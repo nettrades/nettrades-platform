@@ -37,6 +37,7 @@ const organisation = (title, about, panels, top = null) => function () {
 };
 
 views['org-models'] = organisation('Models and mode', 'Where questions may go, and which model answers them.', () => [ModelRule], () => operationalMode('organisation'));
+views['org-store'] = organisation('Models on the server', 'What a cluster and the server’s own engine can load. Models on this computer are under Models.', () => [ModelsAdmin]);
 views['org-people'] = organisation('People', 'Who is in your organisation, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, WorkspacesAdmin, ExpertsAdmin]);
 views['org-keys'] = organisation('API keys', 'Programs use your AI with a key. Each belongs to a person or to a machine.', () => [KeysAdmin]);
 views['org-connections'] = organisation('Connections', 'The business systems that the AI may ask, and the mail server for notifications.', () => [ConnectionsAdmin, MailAdmin]);

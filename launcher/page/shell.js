@@ -39,6 +39,7 @@ const SCREENS = [
     ] },
     { id: 'organisation', name: 'Organisation', icon: 'organisation', parts: [
         { id: 'org-models', name: 'Models and mode', about: 'which model answers operational mode' },
+        { id: 'org-store', name: 'Models on the server', about: 'download model gguf catalogue delete disk coordinator' },
         { id: 'org-people', name: 'People', about: 'invite roles accounts workspaces experts' },
         { id: 'org-keys', name: 'API keys', about: 'application keys machines' },
         { id: 'org-connections', name: 'Connections', about: 'business systems erp crm e-mail mail server smtp notifications' },

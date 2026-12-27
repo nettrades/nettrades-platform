@@ -1,0 +1,59 @@
+# =============================================================================
+# FILE: src/core/server_console.py
+# PURPOSE:
+#   Where the programs of the server and the administration meet (#636, #617).
+#   scripts/backup-console.py and scripts/model-console.py start this in the
+#   Coordinator's container once a minute, with a report on standard input, and
+#   read their order from standard output, both as JSON. What they mean:
+#   backups.py and model_store.py.
+#
+# USAGE:   python server_console.py backups|models < report.json
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+
+from psycopg_pool import AsyncConnectionPool
+
+import backups
+import db
+import model_store
+import server_orders
+
+PARTS = {"backups": backups, "models": model_store}
+
+
+async def exchange(part, raw: bytes) -> dict:
+    report = part.read_report(raw)
+    url = db.with_password(os.environ["INFRA_DATABASE_URL"])
+    async with AsyncConnectionPool(
+        url, min_size=1, max_size=1, open=False, timeout=20
+    ) as pool:
+        return await part.exchange(pool, report)
+
+
+def main(args: list[str]) -> int:
+    part = PARTS.get(args[0]) if len(args) == 1 else None
+    if part is None:
+        print("server_console: name one of " + ", ".join(PARTS), file=sys.stderr)
+        return 2
+    try:
+        raw = sys.stdin.buffer.read(server_orders.MAX_REPORT + 1)
+        answer = asyncio.run(exchange(part, raw))
+    except server_orders.Invalid as e:
+        print(f"server_console: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # the type only: a message can hold an address
+        print(f"server_console: {type(e).__name__}", file=sys.stderr)
+        return 1
+    print(json.dumps(answer))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

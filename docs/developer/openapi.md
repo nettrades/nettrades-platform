@@ -4318,6 +4318,101 @@ Validation Error
 
 
 
+## GET /model-store
+
+Read Models
+
+Which models are on the server, which can be downloaded, and what the
+last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /model-store/orders
+
+Take Back
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /model-store/orders
+
+Order
+
+An order for the server's next visit, within a minute. get needs the id of
+a model of the catalogue, delete a file on the server.
+
+
+
+
+### Request Body
+
+[ModelOrder](#modelorder)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /node-policy
 
 Get Node Policy
@@ -7475,6 +7570,16 @@ Validation Error
 | rating |  |  |
 | reason |  |  |
 | review |  |  |
+
+
+## ModelOrder
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| model |  |  |
+| what | string |  |
 
 
 ## New

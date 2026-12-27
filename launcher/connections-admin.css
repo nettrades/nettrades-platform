@@ -39,10 +39,11 @@
 .connections-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
 .connections-status { margin-top: 12px !important; font-size: 13px; }
 .connections-status:empty { display: none; }
-.backups-admin .backups-inside { display: grid; gap: 14px; }
-.backups-admin h4 { margin: 20px 0 8px; font-size: 14px; }
+.connections-admin .backups-inside { display: grid; gap: 14px; }
+.connections-admin h4 { margin: 20px 0 8px; font-size: 14px; }
 .connections-admin .backups-tick { display: flex; align-items: baseline; gap: 8px; }
-.backups-admin .connections-buttons > .btn, .backups-admin .connections-row > .btn { flex: none; width: auto; }
-.backups-admin summary { cursor: pointer; font-size: 13px; }
-.backups-admin code { display: block; padding: 8px 10px; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
+.connections-admin .connections-buttons > .btn, .connections-admin .connections-row > .btn { flex: none; width: auto; }
+.models-admin progress { display: block; width: 100%; max-width: 24em; margin: 4px 0; accent-color: var(--blue, #4a8aff); }
+.connections-admin summary { cursor: pointer; font-size: 13px; }
+.connections-admin code { display: block; padding: 8px 10px; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
 .connections-admin .failed { color: var(--danger, #ff7b72); }
