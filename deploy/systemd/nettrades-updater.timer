@@ -1,10 +1,10 @@
 # =============================================================================
 # FILE: deploy/systemd/nettrades-updater.timer
 # PURPOSE:
-#   Starts nettrades-updater.service every half hour (#11). The updater itself
-#   knows the hours for an update and looks at the list of releases once a day;
-#   the rest of the time it ends at once. The random delay spreads the
-#   installations, so that they don't all ask at the same minute.
+#   Starts nettrades-updater.service every five minutes (#11, #602). It asks
+#   the Coordinator's administration what its administrator chose, and ends.
+#   The updater itself knows the hours for an update, looks at the list of
+#   releases once a day, and lets the installations begin at different minutes.
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
@@ -12,8 +12,8 @@
 Description=NETTRADES Coordinator updates
 
 [Timer]
-OnCalendar=*:0/30
-RandomizedDelaySec=20m
+OnCalendar=*:0/5
+RandomizedDelaySec=4m
 Unit=nettrades-updater.service
 
 [Install]

@@ -548,11 +548,21 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
         assert r.status_code == 200, r.text
         # #184: also the API formats and the lapse time, with the defaults.
         formats = {"chat_completions": True, "responses": False, "messages": False}
+        # #644: and the rule for the chats that are saved on NODEs.
+        chats = {
+            "keep_days": 0,
+            "delete_days": 0,
+            "people_delete": "yes",
+            "unrecorded": False,
+            "hold": False,
+        }
         assert r.json()["policy"] == {
             "operational_mode": "sovereign",
             "api_formats": formats,
             "mode_lapse_seconds": 900,
             "model_source": "catalogue",
+            "own_models": {"choice": "any", "models": []},
+            "chats": chats,
         }
 
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
@@ -565,11 +575,19 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             },
             "mode_lapse_seconds": 300,
             "model_source": "cache",
+            "own_models": {
+                "choice": "fixed",
+                "models": [{"name": "One", "sha256": "1" * 64}],
+            },
         }
         r = c.put("/node-policy", headers=KEY, json=new)
         assert r.status_code == 200, r.text
         r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
-        assert r.json()["policy"] == {"operational_mode": "cloud", **new}
+        assert r.json()["policy"] == {
+            "operational_mode": "cloud",
+            **new,
+            "chats": chats,
+        }
 
 
 # --- #192: NODE traffic over TLS ---------------------------------------------

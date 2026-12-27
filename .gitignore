@@ -270,4 +270,5 @@ site/
 /nettrades-node/*.exe
 /nettrades-updater/nettrades-updater
 /launcher/resources/node/
+/launcher/resources/dictionaries/
 /.cache/llama/

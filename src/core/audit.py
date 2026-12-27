@@ -29,13 +29,17 @@ MAX_LIST = 200
 # The parts of the platform that have change records, as in the view.
 DOMAINS = (
     "application_key",
+    "audit",
+    "backup",
     "connection",
+    "conversation",
     "fairness",
     "file",
     "first_page",
     "inference_provider",
     "job",
     "key_files",
+    "model",
     "model_rule",
     "node",
     "node_policy",
@@ -45,6 +49,7 @@ DOMAINS = (
     "rpc_cluster",
     "setting",
     "tenancy",
+    "update",
     "wireguard",
 )
 

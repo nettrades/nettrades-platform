@@ -12,7 +12,7 @@ Three sets of questions come with NETTRADES: gender, age, and names from differe
 
 ## Look at the results
 
-Administrators and auditors open **⚖️ Fairness** in the admin console, or the Launcher's Settings.
+Administrators and auditors open **⚖️ Fairness** in the admin console, or **Organisation, Usage and fairness** in the Launcher.
 
 | You see | It means |
 |---|---|

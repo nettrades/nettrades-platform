@@ -1,6 +1,6 @@
 # Database Schema
 
-**Status:** the tables of `nettrades_infra` as of migration 0038. A migration that adds a table adds it here.
+**Status:** the tables of `nettrades_infra` as of migration 0042. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
 logical databases**. The NODE has no database yet; one is planned (§4).
@@ -35,7 +35,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_egress_audit` | One row per question to a [business system](connector-architecture.md): who, when, which kind of question and how it went, never the question or the answer (#267); [by month](settings-and-retention.md#records-by-the-month) | Shipped (0001) |
 | `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
-| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010); a record per change | Shipped (0005, 0010) |
+| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010), which models people may run (#616, 0046); a record per change | Shipped (0005, 0010, 0046) |
 | `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |
 | `nettrades_inference_provider_change` | One record per provider change | Shipped (0006) |
 | `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
@@ -50,7 +50,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
 | `nettrades_wireguard_peer`, `nettrades_wireguard_change` | WireGuard peers: a principal's device or a NODE, its public key (never a private key), its address in `NETTRADES_WG_SUBNET` and its allowed networks, revoked or not; a record per add and revoke (#265) | Shipped (0015) |
 | `nettrades_notification`, `nettrades_notification_read` | Notifications for one principal, a workspace's members or tenant roles (admin and operator for NODEs, the mode and providers); one read row per principal; deleted after `retention.notifications_days` (#266) | Shipped (0016) |
-| `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran (NODEs, RPC cluster or registered engine), engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435, #437) | Shipped (0014, 0017, 0020) |
+| `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran (NODEs, RPC cluster or registered engine), engines tried, data class, status, tokens (and whether they are an estimate) and timings; never the prompt, the answer or a key (#26, #435, #437) | Shipped (0014, 0017, 0020, 0045) |
 | `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
 | `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0019) |
 | `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#recovery-kit) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
@@ -64,9 +64,20 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_review_field`, `nettrades_reviewer`, `nettrades_field_reviewer`, `nettrades_review_item`, `nettrades_review_ask`, `nettrades_review_change` | [Questions to the organisation's experts](expert-review.md): subjects, who answers for them, the questions with their answers, who was asked, and a record per change without the texts (#238) | Shipped (0027) |
 | `nettrades_passage` | What a workspace can [find again](expert-review.md#finding-an-answer-again): the answers of its experts, with the words they are found by (#238) | Shipped (0029) |
 | `nettrades_connection`, `nettrades_connection_change` | [Business systems](connector-architecture.md) that are connected: address, what may be asked and by which workspaces, the last test, when the credential ends; never the credential. A record per change (#267) | Shipped (0037) |
+| `nettrades_mail_server`, `nettrades_mail_choice`, `nettrades_mail_sent` | [Notifications by e-mail](notifications.md#by-e-mail): the mail server without its password, the kinds that each person wants, and who has got which one. Changes of the server are in `nettrades_connection_change` (#624) | Shipped (0047) |
+| `nettrades_backup`, `nettrades_backup_change` | [The backups](backup-and-restore.md#on-the-administrators-page): what the server reported last, the order for its next visit, and who changed what (#636) | Shipped (0050) |
+| `nettrades_wireguard_server` | [The private network of the server](wireguard.md): what the server reported last about its interface: the devices there, and when it heard from each (#626) | Shipped (0052) |
+| `nettrades_model_store`, `nettrades_model_store_change` | [The models on the server](models-on-the-server.md): what the server reported last, the order for its next visit, and who asked for what (#617) | Shipped (0051) |
+| `nettrades_alert` | [Alerts of the monitoring](monitoring.md#the-alerts) that are there or were there lately, and what people were told of them (#624) | Shipped (0049) |
+| `nettrades_audit_block`, `nettrades_audit_waiting`, `nettrades_audit_check`, `nettrades_audit_change` | [The chain of the change records](changes-and-audit.md#is-the-record-complete): its blocks, the changes that aren't in it yet, what each check found, and what was done with the record itself (#621) | Shipped (0048) |
 | `nettrades_answer_rating`, `nettrades_review_rating`, `nettrades_reputation` | [Whether an answer helped](expert-review.md#ratings): one rating per person and answer, and the sums for each expert and subject; never the question or the answer (#238) | Shipped (0030) |
 | `nettrades_fairness_set`, `nettrades_fairness_result`, `nettrades_fairness_change` | [Fairness checks](fairness.md): the organisation's own sets of questions, each set asked of one model with its scores and what was decided, and a record per change (#276) | Shipped (0035) |
 | `nettrades_usage_day`, `nettrades_usage_counted` | [Usage](usage.md): requests and tokens added up by day, workspace, model, engine and outcome, never by person; and up to which moment they are counted (#272) | Shipped (0036) |
+| `nettrades_update`, `nettrades_update_change` | [Updates of the Coordinator](coordinator-updates.md#in-the-administration): what the updater said last and what the administrator chose (one row), and a record per choice and per update (#602) | Shipped (0039) |
+| `nettrades_conversation`, `nettrades_message`, `nettrades_conversation_change` | [Conversations](conversations.md) of people with models and agents: title and texts encrypted, the words they are found by hashed, in 32 partitions by person; a record per deletion, download and upload, never what was in them (#643) | Shipped (0040) |
+| `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041, 0044) |
+| `nettrades_conversation_access` | [Who may read other people's conversations](conversation-rules.md#reading-other-peoples-conversations): one person, why, whose and until when (#622) | Shipped (0042) |
+| `nettrades_erasure` | [Requests to delete a person's data](conversation-rules.md#deleting-a-persons-data): who, when, how many are gone, and whether something is still kept | Shipped (0043) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 
@@ -107,8 +118,8 @@ local socket and needs no password.
 | Backup | With the nightly dump; can be lost without harm |
 
 The OpenAI-compatible fast path (`/v1/chat/completions`, #26) writes no
-checkpoint: Chat Completions is stateless and the client holds the
-transcript. An interrupted request is recorded as `interrupted` in
+checkpoint. The client holds the transcript, or the question names a
+[conversation](conversations.md) that is kept in `nettrades_infra`. An interrupted request is recorded as `interrupted` in
 `nettrades_inference_request`, and the client retries.
 
 ---
@@ -119,19 +130,19 @@ Keycloak's own data: accounts, passwords (hashed) and sessions. Only Keycloak re
 
 ---
 
-## 4. Node-local store — SQLite (planned, #9)
+## 4. Node-local store — SQLite
 
-The Node tier has **no PostgreSQL**. Today the NODE's daemon keeps its settings
-in files, and the Launcher's chat keeps no history. Planned:
-- `~/.nettrades/node.db` — SQLite WAL mode
-  - local user identity, API keys, chat history, model catalogue cache
-  - `PRAGMA journal_mode = WAL`
-  - `PRAGMA synchronous = NORMAL`
-- OS keychain for secrets (DPAPI / macOS Keychain / Secret Service)
+The Node tier has **no PostgreSQL**. The NODE's daemon has one SQLite file, `node.db`, in its data directory: [what the NODE saves](node-architecture.md#what-the-node-saves-9).
 
-When a Node joins a Coordinator, `node.db` is **not** migrated — only the
-identity and API key are re-issued by the Coordinator. Local chat history
-stays local.
+| Table | What for |
+|---|---|
+| `conversation`, `message` | The Launcher's chats with the models on this computer; titles and messages are encrypted. `hidden_at`: a person deleted it, and the organisation's rule still keeps it (#644) |
+| `app_key` | Application keys for the local API: the hash of each, never the key |
+| `note` | Single values, such as which key the conversations have |
+
+Secrets are in the keychain of the operating system (DPAPI, macOS Keychain, Secret Service).
+
+When a Node joins a Coordinator, `node.db` stays as it is, and what was said before stays on the computer.
 
 ---
 

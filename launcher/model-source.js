@@ -13,13 +13,13 @@
 //   can't be read, or a value that isn't one of the three, is cache only:
 //   the Launcher never allows more than the organisation chose.
 //
-//   main.js asks allows() before it starts a download (modelSourceGate);
-//   page.js hides the buttons for downloads that aren't allowed. The daemon
+//   the main process asks allows() before it starts a download (modelSourceGate);
+//   the page hides the buttons for downloads that aren't allowed. The daemon
 //   refuses every internet download itself under cache only, so the rule
 //   holds even for a caller that skips the Launcher.
 //
-//   index.html loads it as a plain script (ModelSource), before page.js;
-//   main.js and the tests load it through module.exports.
+//   index.html loads it as a plain script (ModelSource);
+//   the main process and the tests load it through module.exports.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -59,7 +59,25 @@
         return allows(source, want) ? null : describe(source);
     }
 
-    const api = { SOURCES, inForce, allows, describe, refusal };
+    /**
+     * Which models may run here (#616), from the answer of node-policy-get:
+     * allows(sha256), and text, the organisation's rule in words. The NODE
+     * enforces it; this only keeps the page from offering what it refuses.
+     */
+    function ownModels(r) {
+        const rule = r && r.success && r.data ? r.data.own_models : null;
+        if (!rule || rule.choice === 'any') return { allows: () => true, text: '' };
+        const models = Array.isArray(rule.models) ? rule.models : [];
+        const names = models.map((m) => m.name).join(', ');
+        return {
+            allows: (sha256) => models.some((m) => m.sha256 === sha256),
+            text: !models.length ? 'Your organisation allows no models on this computer at the moment.'
+                : rule.choice === 'fixed' ? `Your organisation uses one model on every computer: ${names}.`
+                    : `Your organisation allows these models on this computer: ${names}.`,
+        };
+    }
+
+    const api = { SOURCES, inForce, allows, describe, refusal, ownModels };
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.ModelSource = api;
 })(typeof window !== 'undefined' ? window : globalThis);

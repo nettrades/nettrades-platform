@@ -52,6 +52,9 @@ func TestMain(m *testing.M) {
 		}
 		fs.String("api-key-file", "", "")
 		fs.Bool("no-ui", false, "")
+		fs.String("reasoning-budget", "", "")
+		fs.String("reasoning-budget-message", "", "")
+		fs.String("reasoning", "", "")
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			// NT_FAKE_LLAMA_VERSION=slow-fail: a version check that takes a
 			// while and then fails, so the daemon's engine check logs late

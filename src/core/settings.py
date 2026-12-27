@@ -72,6 +72,7 @@ _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
+_API = "The description of the API"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
@@ -170,6 +171,17 @@ SETTINGS = {
             hint=_BY_MONTH,
         ),
         Setting(
+            "retention.conversation_changes_days",
+            _KEEPING,
+            "Who deleted, downloaded or uploaded conversations, and how many."
+            " Never what was in them.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
             "reviews.answer_minutes",
             _REVIEWS,
             "How long an expert has for a question before the next one is asked",
@@ -220,6 +232,17 @@ SETTINGS = {
             low=0,
             high=3650,
             hint="Keys that are there already keep their end.",
+        ),
+        Setting(
+            "api.description_for_everybody",
+            _API,
+            "Everybody who is signed in can read what the API can do",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="If not, only administrators, operators and auditors can. It"
+            " gives nobody any more rights.",
         ),
         Setting(
             "notifications.check_seconds",

@@ -3,7 +3,7 @@
 // PURPOSE:
 //   Turns the NODE daemon's GET /health answer into the operational mode the
 //   Node panel shows (#185, ADR-045 decision 8). index.html loads it as a
-//   plain script (ModeView), before page.js; the tests load it through
+//   plain script (ModeView); the tests load it through
 //   module.exports.
 //
 //   The three modes and their names are the documented ones:
@@ -59,7 +59,7 @@
     function welcomeLine(r) {
         const c = r && r.success === true && r.data && typeof r.data === 'object' ? r.data.coordinator : null;
         if (!c || typeof c !== 'object') {
-            return 'The privacy mode could not be read, because the NODE did not answer. The Node panel shows it once the NODE runs.';
+            return 'The privacy mode could not be read, because the NODE did not answer. Settings, Privacy shows it once the NODE runs.';
         }
         const v = modeView(r);
         if (!v.setByOrganisation) return `${v.label}: your questions and files stay on this computer.`;

@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { policyView, formatsBody, validBody, FORMATS } = require('../policy-view');
+const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule } = require('../policy-view');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ok = (data) => ({ success: true, data });
@@ -107,24 +107,19 @@ test('wired through the daemon client, preload, main and the page', () => {
     assert.match(read('node-daemon.js'), /policyGet\(\)\s*{\s*return this\._r\('GET', '\/v1\/policy'\)/);
     assert.match(read('node-daemon.js'), /policySet\(body\)\s*{\s*return this\._r\('PUT', '\/v1\/policy', body\)/);
     const pre = read('preload.js');
-    assert.match(pre, /nodePolicyGet:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('node-policy-get'\)/);
-    assert.match(pre, /nodePolicySet:\s*\(body\)\s*=>\s*ipcRenderer\.invoke\('node-policy-set',\s*body\)/);
-    const main = read('main.js');
+    assert.ok(require('./page-source').offers('nodePolicyGet', 'node-policy-get'));
+    assert.ok(require('./page-source').offers('nodePolicySet', 'node-policy-set'));
+    const main = require('./page-source').mainSource();
     assert.match(main, /registerSafe\('node-policy-get'/);
     // The body is checked again in the main process before it is sent, and
     // it can't change the mode there: mode-control.js asks before a looser one.
     assert.match(main, /registerSafe\('node-policy-set'[\s\S]{0,120}!policyView\.validBody\(body\) \|\| 'operational_mode' in body/);
     const html = read('index.html');
-    assert.match(html, /<script src="policy-view.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
+    assert.match(html, /<script src="policy-view.js"><\/script>/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('policy-view.js'));
-    const page = read('page.js');
-    assert.match(page, /function renderNodePolicySection\(/);
-    const i = page.indexOf('function renderNodePolicySection(');
-    const j = page.indexOf('// ─── end of the NODE policy', i);
-    assert.ok(j > i, 'the section ends with its marker comment');
-    const block = page.slice(i, j);
-    // Messages are inserted as text, never as HTML.
-    assert.doesNotMatch(block, /innerHTML/);
+    const page = require('./page-source').pageSource();
+    assert.match(page, /PolicyView\.formatsBody\(v, /);
+    assert.match(page, /if \(!v\.ok\) \{ fill\(list, h\('p', \{ class: 'bad-text' \}/);
 });
 
 test('validBody accepts only the settings shape', () => {
@@ -137,9 +132,36 @@ test('validBody accepts only the settings shape', () => {
     // A merge patch may name only some formats.
     assert.strictEqual(validBody({ api_formats: { chat_completions: true } }), true);
     assert.strictEqual(validBody({ api_formats: {} }), true);
+    for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
     for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
         { api_formats: { chat_completions: 1, responses: false, messages: false } },
+        { chat_delete_days: -1 }, { chat_delete_days: 1.5 }, { chat_delete_days: '30' }, { chat_delete_days: 36501 },
         { api_formats: { other: true } }, { api_formats: { responses: null } }, { api_formats: [] }, { api_formats: true }]) {
         assert.strictEqual(validBody(b), false, JSON.stringify(b));
     }
+});
+
+// ─── The chats saved on this computer (#644) ───
+const answer = (chats, theirs) => ({ success: true, data: { chats, ...(theirs && { enrolled: true, organisation: { chats: theirs } }) } });
+const rule = (more) => ({ keep_days: 0, delete_days: 0, people_delete: 'yes', unrecorded: false, hold: false, ...more });
+
+test('who decides how long chats are kept', () => {
+    assert.deepStrictEqual(chatsView(answer({ delete_days: 30, set_by_organisation: false, unsaved_allowed: true })),
+        { ok: true, days: 30, locked: false, rule: '', unsaved: true });
+    const theirs = chatsView(answer({ delete_days: 0, set_by_organisation: true, unsaved_allowed: false }, rule({ keep_days: 365, people_delete: 'no' })));
+    assert.deepStrictEqual(theirs, { ok: true, days: 0, locked: true, unsaved: false, rule: "Chats are kept for at least 1 year. You can't delete them." });
+    // Without an answer nothing is offered that may not be allowed.
+    for (const r of [undefined, { success: false }, answer(undefined), { success: true, data: [] }]) {
+        assert.deepStrictEqual(chatsView(r), { ok: false, days: 0, locked: false, rule: '', unsaved: false });
+    }
+});
+
+test("the organisation's rule for chats, in words", () => {
+    const said = (more) => chatRule(rule(more));
+    assert.strictEqual(said({ delete_days: 90 }), 'Chats are deleted 90 days after the last message. You can delete them.');
+    assert.strictEqual(said({ keep_days: 10 }), 'Chats are kept for at least 10 days. What you delete is removed after 10 days.');
+    assert.strictEqual(said({ keep_days: 90, delete_days: 30, people_delete: 'list' }),
+        'Chats are kept for at least 90 days. They are deleted 90 days after the last message. You can take them off your list; your organisation keeps them.');
+    assert.match(said({ hold: true, delete_days: 1 }), /^No chat is removed at present\./);
+    for (const unknown of [null, {}, rule({ people_delete: 'sometimes' })]) assert.match(chatRule(unknown), /isn't known now/);
 });

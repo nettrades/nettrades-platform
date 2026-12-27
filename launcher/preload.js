@@ -1,433 +1,151 @@
 // =============================================================================
 // FILE: launcher/preload.js
-// =============================================================================
 // PURPOSE:
-//   Exposes a safe API to the renderer process via contextBridge.
-//   Only whitelisted functions are exposed to prevent arbitrary code execution.
+//   The only way from the page to the main process: window.api has a function
+//   for each request below, and nothing else. The page can't reach Node.js,
+//   files or programs. The main process checks who asks (registerSafe in
+//   main/context.js) and what is asked, in each handler.
 //
-// KEY FEATURES:
-//   - Secure IPC communication between renderer and main process
-//   - Model management APIs
-//   - Platform control APIs
-//   - GPU management APIs
-//   - Training and fine-tuning APIs
-//   - "Ask Someone" and "Good Answer" APIs
-//   - Queue and task management APIs
-//   - Marketplace APIs
-//   - Backup and restore APIs
-//   - Universal Enterprise Proxy integration
-//   - Hub/Spoke detection
-//   - Cluster topology, start and stop (NEW 2026-10)
-//   - Live node health via LangGraph /nodes (NEW 2026-10)
-//   - Routing events + active track (NEW 2026-10)
-//   - Registration token CRUD (NEW 2026-10)
-//   - Inference config read (NEW 2026-10)
-//   - Platform GPUs (Sub Hub + Spokes) (NEW 2026-10-22)
-//   - Chat invocation via LangGraph /invoke (NEW 2026-10-22)
-//   - Model upload from local disk (NEW 2026-10-22)
-//   - WSL install helpers (NEW 2026-10-22)
+//   To add one: registerSafe('do-it', ...) in a file of main/, a line here.
+//   test/ipc-channels.test.js finds a line without a handler, a handler
+//   without a line, and a line that the page doesn't use.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
+'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-// -----------------------------------------------------------------------------
-// Expose safe API to renderer
-// -----------------------------------------------------------------------------
-
-contextBridge.exposeInMainWorld('api', {
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Platform & System
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getPlatform: () => ipcRenderer.invoke('get-platform'),
-    getProjectRoot: () => ipcRenderer.invoke('get-project-root'),
-    getModelsDir: () => ipcRenderer.invoke('get-models-dir'),
-    getServerUrl: () => ipcRenderer.invoke('get-server-url'),
-    saveServerUrl: (url) => ipcRenderer.invoke('save-server-url', url),
-    showWindow: () => ipcRenderer.invoke('show-window'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Whether this folder has an installation
-    // ──────────────────────────────────────────────────────────────────────────
-
-    isPlatformSetup: () => ipcRenderer.invoke('is-platform-setup'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Feature Flags
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getFeatureFlags: () => ipcRenderer.invoke('get-feature-flags'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Deployment Mode Detection
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getDeploymentMode: () => ipcRenderer.invoke('get-deployment-mode'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Hub configuration
-    // ──────────────────────────────────────────────────────────────────────────
-    getHubConfig: () => ipcRenderer.invoke('get-hub-config'),
-    saveHubConfig: (hub) => ipcRenderer.invoke('save-hub-config', hub),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Container Management (Docker)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listContainers: () => ipcRenderer.invoke('list-containers'),
-    startContainer: (containerId) => ipcRenderer.invoke('start-container', containerId),
-    stopContainer: (containerId) => ipcRenderer.invoke('stop-container', containerId),
-    restartContainer: (containerId) => ipcRenderer.invoke('restart-container', containerId),
-    startAllContainers: () => ipcRenderer.invoke('start-all-containers'),
-    stopAllContainers: () => ipcRenderer.invoke('stop-all-containers'),
-    restartAllContainers: () => ipcRenderer.invoke('restart-all-containers'),
-    containerLogs: (containerId, lines) => ipcRenderer.invoke('container-logs', containerId, lines),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Installation / Deployment
-    // ──────────────────────────────────────────────────────────────────────────
-
-    // The Deploy tab (#590, deploy-control.js)
-    deployLook: () => ipcRenderer.invoke('deploy-look'),
-    deployPlan: (request) => ipcRenderer.invoke('deploy-plan', request),
-    deployGo: (request) => ipcRenderer.invoke('deploy-go', request),
-    deployCancel: () => ipcRenderer.invoke('deploy-cancel'),
-    deployStatus: () => ipcRenderer.invoke('deploy-status'),
-    deploySaveChoice: (modules) => ipcRenderer.invoke('deploy-save-choice', modules),
-    deployLoadChoice: () => ipcRenderer.invoke('deploy-load-choice'),
-    onDeployEvent: (callback) => {
-        ipcRenderer.on('deploy-event', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Platform Control (Docker Compose)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    startPlatform: () => ipcRenderer.invoke('start-platform'),
-    stopPlatform: () => ipcRenderer.invoke('stop-platform'),
-    restartPlatform: () => ipcRenderer.invoke('restart-platform'),
-    platformStatus: () => ipcRenderer.invoke('platform-status'),
-    onPlatformOutput: (callback) => {
-        ipcRenderer.on('platform-output', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Platform status
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getPlatformStatus: () => ipcRenderer.invoke('get-platform-status'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Model Management
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listModels: () => ipcRenderer.invoke('list-models'),
-    downloadModel: (options) => ipcRenderer.invoke('download-model', options),
-    deleteModel: (path) => ipcRenderer.invoke('delete-model', path),
-    loadModel: (path) => ipcRenderer.invoke('load-model', path),
-    uploadModel: () => ipcRenderer.invoke('upload-model'),
-    onDownloadProgress: (callback) => {
-        ipcRenderer.on('download-progress', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // GPU Detection
-    // ──────────────────────────────────────────────────────────────────────────
-
-    detectGpu: () => ipcRenderer.invoke('detect-gpu'),
-    getPlatformGPUs: () => ipcRenderer.invoke('get-platform-gpus'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Chat invocation (NEW 2026-10-22)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    chatInvoke: (options) => ipcRenderer.invoke('chat-invoke', options),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // GPU management (local registration and job handling)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    proxyGetGpuNodes: () => ipcRenderer.invoke('proxy-get-gpu-nodes'),
-    proxyRegisterGpuNode: (data) => ipcRenderer.invoke('proxy-register-gpu-node', data),
-    proxyCreateJob: (jobData) => ipcRenderer.invoke('proxy-create-job', jobData),
-    proxyGetJob: (jobId) => ipcRenderer.invoke('proxy-get-job', jobId),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // "Ask Someone" Expert System
-    // ──────────────────────────────────────────────────────────────────────────
-
-    askSomeone: (data) => ipcRenderer.invoke('ask-someone', data),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // "Good Answer" Training Data
-    // ──────────────────────────────────────────────────────────────────────────
-
-    goodAnswer: (data) => ipcRenderer.invoke('good-answer', data),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Training & Fine-Tuning
-    // ──────────────────────────────────────────────────────────────────────────
-
-    startTraining: (data) => ipcRenderer.invoke('start-training', data),
-    trainingStatus: () => ipcRenderer.invoke('training-status'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Agent Management
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listAgents: () => ipcRenderer.invoke('list-agents'),
-    agentStatus: (agentId) => ipcRenderer.invoke('agent-status', agentId),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Queue Management
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listQueue: () => ipcRenderer.invoke('list-queue'),
-    cancelTask: (taskId) => ipcRenderer.invoke('cancel-task', taskId),
-    retryTask: (taskId) => ipcRenderer.invoke('retry-task', taskId),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // GPU Marketplace
-    // ──────────────────────────────────────────────────────────────────────────
-
-    marketplaceListings: () => ipcRenderer.invoke('marketplace-listings'),
-    marketplaceListGPU: (data) => ipcRenderer.invoke('marketplace-list-gpu', data),
-    marketplaceBookGPU: (data) => ipcRenderer.invoke('marketplace-book-gpu', data),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Node Discovery (mDNS)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getDiscoveredNodes: () => ipcRenderer.invoke('get-discovered-nodes'),
-    onNodeDiscovered: (callback) => {
-        ipcRenderer.on('node-discovered', (event, data) => callback(data));
-    },
-    onNodeLost: (callback) => {
-        ipcRenderer.on('node-lost', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // VPN Management (WireGuard)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    vpnAddPeer: (username, ip) => ipcRenderer.invoke('vpn-add-peer', username, ip),
-    vpnListPeers: () => ipcRenderer.invoke('vpn-list-peers'),
-    vpnStatus: () => ipcRenderer.invoke('vpn-status'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // VPN removal
-    // ──────────────────────────────────────────────────────────────────────────
-
-    vpnRemovePeer: (username) => ipcRenderer.invoke('vpn-remove-peer', username),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // System Health & Monitoring
-    // ──────────────────────────────────────────────────────────────────────────
-
-    systemHealth: () => ipcRenderer.invoke('system-health'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Logs
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getLogs: (options) => ipcRenderer.invoke('get-logs', options),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Alerts & Notifications
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getAlerts: () => ipcRenderer.invoke('get-alerts'),
-    getNotifications: () => ipcRenderer.invoke('get-notifications'),
-    markNotificationRead: (id) => ipcRenderer.invoke('mark-notification-read', id),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Backup & Restore
-    // ──────────────────────────────────────────────────────────────────────────
-
-    createBackup: (options) => ipcRenderer.invoke('create-backup', options),
-    listBackups: () => ipcRenderer.invoke('list-backups'),
-    restoreBackup: (backupPath) => ipcRenderer.invoke('restore-backup', backupPath),
-    onBackupOutput: (callback) => {
-        ipcRenderer.on('backup-output', (event, data) => callback(data));
-    },
-
-    backupConfigGet:   ()    => ipcRenderer.invoke('backup-config-get'),
-    backupConfigSave:  (cfg) => ipcRenderer.invoke('backup-config-save', cfg),
-    backupTestRemote:  ()    => ipcRenderer.invoke('backup-test-remote'),
-    backupRunRemote:   ()    => ipcRenderer.invoke('backup-run-remote'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Tenant Configuration
-    // ──────────────────────────────────────────────────────────────────────────
-
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Developer Tools – Wine Installer
-    // ──────────────────────────────────────────────────────────────────────────
-
-    installWine: () => ipcRenderer.invoke('install-wine'),
-    onWineOutput: (callback) => {
-        ipcRenderer.on('wine-output', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Utilities
-    // ──────────────────────────────────────────────────────────────────────────
-
-    // shell is not available in a sandboxed preload; main checks the URL.
-    openExternal: (url) => ipcRenderer.invoke('open-external', url),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Window Controls (channel names match ipcMain.on in main.js)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    minimize: () => ipcRenderer.send('window-minimize'),
-    maximize: () => ipcRenderer.send('window-maximize'),
-    close: () => ipcRenderer.send('window-close'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // System Check
-    // ──────────────────────────────────────────────────────────────────────────
-
-    systemCheck: () => ipcRenderer.invoke('system-check'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // NETTRADES Node daemon (issue #70). The API token stays in the main
-    // process. WireGuard replaced the old netsvc named-pipe calls.
-    // ──────────────────────────────────────────────────────────────────────────
-
-    nodeStart: () => ipcRenderer.invoke('node-start'),
-    nodeStatus: () => ipcRenderer.invoke('node-status'),
-    nodeGpus: () => ipcRenderer.invoke('node-gpus'),
-    nodeModels: () => ipcRenderer.invoke('node-models'),
-    nodeModelDownload: (req) => ipcRenderer.invoke('node-model-download', req),
-    nodeModelDownloadStatus: (id) => ipcRenderer.invoke('node-model-download-status', id),
-    // Downloads that run, wait or stopped; and deleting a model (models-store.js).
-    nodeDownloads: () => ipcRenderer.invoke('node-downloads'),
-    nodeDownloadPause: (id) => ipcRenderer.invoke('node-download-pause', id),
-    nodeDownloadResume: (id) => ipcRenderer.invoke('node-download-resume', id),
-    nodeDownloadRemove: (id) => ipcRenderer.invoke('node-download-remove', id),
-    nodeModelDelete: (model) => ipcRenderer.invoke('node-model-delete', model),
-    // Streamed chat (#347): text arrives through onNodeChatText as
-    // { id, text, reasoning } until nodeChatStream resolves with the whole
-    // answer.
-    nodeChatStream: (id, body) => ipcRenderer.invoke('node-chat-stream', id, body),
-    nodeChatStop: (id) => ipcRenderer.invoke('node-chat-stop', id),
-    onNodeChatText: (callback) => {
-        const listener = (event, data) => callback(data);
-        ipcRenderer.on('node-chat-text', listener);
-        return () => ipcRenderer.removeListener('node-chat-text', listener);
-    },
-    nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
-    nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
-    nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
-    // Application keys for the NODE's local API (#178).
-    nodeKeysList: () => ipcRenderer.invoke('node-keys-list'),
-    nodeKeyCreate: (req) => ipcRenderer.invoke('node-key-create', req),
-    nodeKeyRevoke: (id) => ipcRenderer.invoke('node-key-revoke', id),
-    // The NODE's operational mode and API formats (#184).
-    nodePolicyGet: () => ipcRenderer.invoke('node-policy-get'),
-    nodePolicySet: (body) => ipcRenderer.invoke('node-policy-set', body),
-    // The operational mode (mode-switch.js): what to show, and { scope, mode }
-    // when a button was pressed. A looser mode is asked about in a dialog.
-    operationalModeGet: () => ipcRenderer.invoke('operational-mode-get'),
-    operationalModeSet: (req) => ipcRenderer.invoke('operational-mode-set', req),
-    // Which model answers in the organisation (model-rule.js): { method, path,
-    // body } of a request on the list in coordinator-api.js.
-    coordinatorRequest: (req) => ipcRenderer.invoke('coordinator-request', req),
-    nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
-    // VRAM admission (issue #28): badges, a checked "Start", and the override.
-    nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
-    nodeLoadModel: (model) => ipcRenderer.invoke('node-load-model', model),
-    nodeUnloadModel: () => ipcRenderer.invoke('node-unload-model'),
-    // Whether this computer can be sold, and why not (#218). Read only.
-    nodeSellingEligibility: () => ipcRenderer.invoke('node-selling-eligibility'),
-    nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
-    nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
-    // Simple or Advanced view (#300).
-    viewLevelGet: () => ipcRenderer.invoke('view-level-get'),
-    viewLevelSet: (level) => ipcRenderer.invoke('view-level-set', level),
-    // First-run welcome (#302).
-    firstRunGet: () => ipcRenderer.invoke('first-run-get'),
-    firstRunSet: (done) => ipcRenderer.invoke('first-run-set', done),
-    // Model search on Hugging Face (#308): words, a repository and a file name only.
-    hfSearch: (query) => ipcRenderer.invoke('hf-search', query),
-    hfFiles: (repo) => ipcRenderer.invoke('hf-files', repo),
-    hfDownload: (repo, filename, site) => ipcRenderer.invoke('hf-download', repo, filename, site),
-    downloadSitesGet: () => ipcRenderer.invoke('download-sites-get'),
-    downloadSitesSet: (prefs) => ipcRenderer.invoke('download-sites-set', prefs),
-    hfSearchSettingsGet: () => ipcRenderer.invoke('hf-search-settings-get'),
-    hfSearchSettingsSet: (enabled) => ipcRenderer.invoke('hf-search-settings-set', enabled),
-    // Model catalogue: the renderer sends an id, never a URL.
-    nodeCatalog: () => ipcRenderer.invoke('node-catalog'),
-    nodeCatalogDownload: (id, sourceId) => ipcRenderer.invoke('node-catalog-download', id, sourceId),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // WSL Installation Helpers (NEW 2026-10-22)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    checkWSL: () => ipcRenderer.invoke('check-wsl'),
-    checkWSLDistro: () => ipcRenderer.invoke('check-wsl-distro'),
-    installWSL: () => ipcRenderer.invoke('install-wsl'),
-    installUbuntu: () => ipcRenderer.invoke('install-ubuntu'),
-    openWSLTerminal: () => ipcRenderer.invoke('open-wsl-terminal'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Update Status
-    // ──────────────────────────────────────────────────────────────────────────
-
-    onUpdateStatus: (callback) => {
-        ipcRenderer.on('update-status', (event, data) => callback(data));
-    },
-    getUpdateStatus: () => ipcRenderer.invoke('get-update-status'),
-    updateStateGet: () => ipcRenderer.invoke('update-state-get'),
-    installUpdateNow: () => ipcRenderer.invoke('install-update-now'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Cluster topology, start and stop (NEW 2026-10)
-    // ──────────────────────────────────────────────────────────────────────────
-    // Surfaces the RPC scheduler's state to the Cluster tab. The Launcher
-    // does not run the scheduler directly; it calls the LangGraph service,
-    // which owns the scheduler.
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getClusterState: () => ipcRenderer.invoke('get-cluster-state'),
-    switchCluster: (cluster) => ipcRenderer.invoke('switch-cluster', cluster),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Live node health (NEW 2026-10)
-    // ──────────────────────────────────────────────────────────────────────────
-    // Reads /nodes and /nodes/{id}/health from the LangGraph service. This
-    // is the authoritative live state — mDNS discovery is complementary,
-    // not a substitute.
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getHealthNodes: () => ipcRenderer.invoke('get-health-nodes'),
-    getNodeHealth: (nodeId) => ipcRenderer.invoke('get-node-health', nodeId),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Routing & failover (NEW 2026-10)
-    // ──────────────────────────────────────────────────────────────────────────
-    // The supervisor publishes recent routing decisions to /routing/events.
-    // The Launcher polls this to show a live failover timeline and the
-    // currently active inference track.
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getRoutingEvents: (limit) => ipcRenderer.invoke('get-routing-events', limit),
-    getActiveTrack: () => ipcRenderer.invoke('get-active-track'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Enrolment tokens (Tokens tab, #337)
-    // ──────────────────────────────────────────────────────────────────────────
-    // Single-use tokens with which a NODE joins this Coordinator. The main
-    // process calls the Coordinator (enrolment-tokens.js). Only ids and the
-    // tab's choices are sent from here, never a token.
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listTokens: (opts) => ipcRenderer.invoke('list-tokens', opts),
-    createToken: (opts) => ipcRenderer.invoke('create-token', opts),
-    revokeToken: (id) => ipcRenderer.invoke('revoke-token', id),
-    saveEnrolmentToken: (id) => ipcRenderer.invoke('save-enrolment-token', id),
-    forgetEnrolmentToken: (id) => ipcRenderer.invoke('forget-enrolment-token', id),
-});
+// What the page calls: the name of the channel. All that the page passes on
+// goes to the handler, and its answer comes back.
+const REQUESTS = {
+    // This computer and this program (main/computer.js, screens.js, window.js)
+    getPlatform: 'get-platform',
+    computerState: 'computer-state',
+    openExternal: 'open-external',
+    viewLevelGet: 'view-level-get',
+    viewLevelSet: 'view-level-set',
+    themeGet: 'theme-get',
+    themeSet: 'theme-set',
+    firstRunGet: 'first-run-get',
+    firstRunSet: 'first-run-set',
+    installWSL: 'install-wsl',
+    installUbuntu: 'install-ubuntu',
+
+    // Updates of the Launcher (main/updates.js)
+    getUpdateStatus: 'get-update-status',
+    updateStateGet: 'update-state-get',
+    checkForUpdate: 'check-for-update',
+    installUpdateNow: 'install-update-now',
+    updateApprove: 'update-approve',
+    updatePlanGet: 'update-plan-get',
+    updatePlanSet: 'update-plan-set',
+
+    // The NODE: its models, chats, keys and policy (main/node*.js, model-search.js)
+    nodeStatus: 'node-status',
+    nodeInstallService: 'node-install-service',
+    nodeCatalog: 'node-catalog',
+    nodeCatalogDownload: 'node-catalog-download',
+    nodeDownloads: 'node-downloads',
+    nodeDownloadPause: 'node-download-pause',
+    nodeDownloadResume: 'node-download-resume',
+    nodeDownloadRemove: 'node-download-remove',
+    nodeModelAdmission: 'node-model-admission',
+    nodeModelDelete: 'node-model-delete',
+    nodeLoadModel: 'node-load-model',
+    nodeUnloadModel: 'node-unload-model',
+    nodeAdmissionSettingsGet: 'node-admission-settings-get',
+    nodeAdmissionSettingsSet: 'node-admission-settings-set',
+    hfSearch: 'hf-search',
+    hfFiles: 'hf-files',
+    hfDownload: 'hf-download',
+    hfSearchSettingsGet: 'hf-search-settings-get',
+    hfSearchSettingsSet: 'hf-search-settings-set',
+    spellingGet: 'spelling-get',
+    spellingSet: 'spelling-set',
+    spellingForget: 'spelling-forget',
+    downloadSitesGet: 'download-sites-get',
+    downloadSitesSet: 'download-sites-set',
+    nodeChatStream: 'node-chat-stream',
+    chatStop: 'chat-stop',
+    nodeConversations: 'node-conversations',
+    nodeConversation: 'node-conversation',
+    nodeConversationSave: 'node-conversation-save',
+    nodeConversationDelete: 'node-conversation-delete',
+    nodeConversationsDelete: 'node-conversations-delete',
+    nodeKeysList: 'node-keys-list',
+    nodeKeyCreate: 'node-key-create',
+    nodeKeyRevoke: 'node-key-revoke',
+    nodePolicyGet: 'node-policy-get',
+    nodePolicySet: 'node-policy-set',
+    nodeSellingEligibility: 'node-selling-eligibility',
+    nodeWireGuardStatus: 'node-wireguard-status',
+    nodeWireGuardAction: 'node-wireguard-action',
+
+    // A Coordinator, wherever it is (main/server-address.js, coordinator.js, join-tokens.js)
+    signInState: 'sign-in-state',
+    signInBegin: 'sign-in-begin',
+    signInCancel: 'sign-in-cancel',
+    signOut: 'sign-out',
+    getServerUrl: 'get-server-url',
+    saveServerUrl: 'save-server-url',
+    getHubConfig: 'get-hub-config',
+    saveHubConfig: 'save-hub-config',
+    coordinatorModels: 'coordinator-models',
+    coordinatorChatStream: 'coordinator-chat-stream',
+    chatInvoke: 'chat-invoke',
+    operationalModeGet: 'operational-mode-get',
+    operationalModeSet: 'operational-mode-set',
+    coordinatorRequest: 'coordinator-request',
+    getPlatformGPUs: 'get-platform-gpus',
+    getClusterState: 'get-cluster-state',
+    switchCluster: 'switch-cluster',
+    getRoutingEvents: 'get-routing-events',
+    getActiveTrack: 'get-active-track',
+    listTokens: 'list-tokens',
+    createToken: 'create-token',
+    revokeToken: 'revoke-token',
+    saveEnrolmentToken: 'save-enrolment-token',
+    forgetEnrolmentToken: 'forget-enrolment-token',
+
+    // A Coordinator on this computer (main/deploy.js, containers.js, backups.js, docker-models.js)
+    deployLook: 'deploy-look',
+    deployPlan: 'deploy-plan',
+    deployGo: 'deploy-go',
+    deployCancel: 'deploy-cancel',
+    deployStatus: 'deploy-status',
+    deploySaveChoice: 'deploy-save-choice',
+    deployLoadChoice: 'deploy-load-choice',
+    coordinatorUpdates: 'coordinator-updates',
+    listContainers: 'list-containers',
+    startContainer: 'start-container',
+    stopContainer: 'stop-container',
+    restartContainer: 'restart-container',
+    startAllContainers: 'start-all-containers',
+    stopAllContainers: 'stop-all-containers',
+    containerLogs: 'container-logs',
+    listBackups: 'list-backups',
+    listModels: 'list-models',
+    downloadModel: 'download-model',
+    uploadModel: 'upload-model',
+};
+
+// What the main process tells the page by itself. Each function takes one
+// that is called with the news, and returns one that ends it.
+const NEWS = {
+    onDeployEvent: 'deploy-event',
+    onChatText: 'chat-text',
+    onSignIn: 'sign-in',
+    onUpdateStatus: 'update-status',
+};
+
+const api = {};
+for (const [name, channel] of Object.entries(REQUESTS)) api[name] = (...args) => ipcRenderer.invoke(channel, ...args);
+for (const [name, channel] of Object.entries(NEWS)) {
+    api[name] = (callback) => {
+        const listener = (_event, data) => callback(data);
+        ipcRenderer.on(channel, listener);
+        return () => { ipcRenderer.removeListener(channel, listener); };
+    };
+}
+contextBridge.exposeInMainWorld('api', api);

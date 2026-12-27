@@ -4,7 +4,7 @@
 //   Turns the NODE daemon's answer to GET /v1/selling/eligibility (#214)
 //   into what the Launcher's "Can this computer be sold?" panel shows
 //   (#218). index.html loads it as a plain script (SellingView), before
-//   page.js, whose renderNodeSellingSection() uses it; the tests load it
+//   the page, whose Privacy settings use it; the tests load it
 //   through module.exports.
 //
 //   The panel has four states:

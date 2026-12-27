@@ -33,4 +33,5 @@
 .mode-switch-question { margin-top: 14px; padding: 16px; border: 1px solid var(--warning, #b8860b); border-radius: 10px; }
 .mode-switch-question p { margin-top: 8px; font-size: 13px; line-height: 1.5; }
 .mode-switch-answers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.mode-switch .mode-switch-status { margin-top: 10px; min-height: 1.3em; font-size: 13px; }
+.mode-switch .mode-switch-status { margin-top: 10px; font-size: 13px; }
+.mode-switch .mode-switch-status:empty { margin-top: 0; }

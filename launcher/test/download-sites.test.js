@@ -82,32 +82,24 @@ test('every catalogue model is on both sites, under one pinned SHA-256', () => {
 });
 
 test('main.js: the preferences are stored, read safely and checked', () => {
-    const main = read('main.js');
-    assert.match(main, /require\('\.\/download-sites'\)/);
+    const main = require('./page-source').mainSource();
+    assert.match(main, /require\('\.\.\/download-sites'\)/);
     for (const ch of ['download-sites-get', 'download-sites-set']) assert.match(main, new RegExp(`registerSafe\\('${ch}'`), ch);
     assert.match(main, /downloadSites\.validPrefs\(/);
     assert.match(main, /downloadSites\.normalisePrefs\(/);
     const preload = read('preload.js');
-    assert.match(preload, /downloadSitesGet: \(\) => ipcRenderer\.invoke\('download-sites-get'\)/);
-    assert.match(preload, /downloadSitesSet: \(prefs\) => ipcRenderer\.invoke\('download-sites-set', prefs\)/);
-});
-
-test('the page loads download-sites.js before page.js, and it is packaged', () => {
-    const html = read('index.html');
-    const a = html.indexOf('<script src="download-sites.js"></script>');
-    const b = html.indexOf('<script src="page.js"></script>');
-    assert.ok(a > 0 && a < b, 'download-sites.js is loaded before page.js');
-    assert.ok(JSON.parse(read('package.json')).build.files.includes('download-sites.js'));
+    assert.ok(require('./page-source').offers('downloadSitesGet', 'download-sites-get'));
+    assert.ok(require('./page-source').offers('downloadSitesSet', 'download-sites-set'));
 });
 
 test('page: the plan decides, the site is named with its country, and Settings show both choices', () => {
     const page = pageSource();
     assert.match(page, /DownloadSites\.afterFailure\(/);
     assert.match(page, /DownloadSites\.orderSources\(/);
-    assert.match(page, /DownloadSites\.siteLabel\(/);
-    assert.match(page, /id="settings-download-site"/);
-    assert.match(page, /id="settings-download-fallback"/);
-    // The retry is off unless chosen: the checkbox is not checked in the markup.
-    assert.doesNotMatch(page, /id="settings-download-fallback"[^>]*checked/);
-    assert.match(page, /same SHA-256/);
+    const settings = read('page/settings.js');
+    assert.match(settings, /choice\('Download from', \['huggingface', 'modelscope'\]\.map\(\(id\) => \[id, DownloadSites\.siteLabel\(id\)\]\), prefs\.preferred/);
+    // The retry is what was saved, which is off unless chosen.
+    assert.match(settings, /toggle\('Try the other site when a download fails', prefs\.autoFallback,/);
+    assert.strictEqual(sites.DEFAULTS.autoFallback, false);
+    assert.match(settings, /checked to be the same file, whichever site it comes from/);
 });

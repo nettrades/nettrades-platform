@@ -14,7 +14,8 @@
 //   Why: extraResources copies resources/node/${os}-${arch}. If
 //   scripts/build-node-bundle.sh was not run for that target, electron-builder
 //   copies nothing and would ship an installer whose Node cannot start. That
-//   must be a build error, not a support ticket.
+//   must be a build error, not a support ticket. The same counts for the
+//   spelling dictionaries (fetch-dictionaries.js).
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // =============================================================================
@@ -22,6 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { checkDictionaries } = require('./fetch-dictionaries');
 
 // electron-builder's Arch enum: ia32=0, x64=1, armv7l=2, arm64=3, universal=4.
 const ARCH_NAMES = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64', 4: 'universal' };
@@ -105,6 +107,9 @@ async function afterPack(context) {
         throw new Error(`Node bundle check failed for ${platform}-${arch} (${nodeDir}):\n  - ${problems.join('\n  - ')}`);
     }
     console.log(`  • Node bundle OK for ${platform}-${arch}: ${nodeDir}`);
+    // macOS checks spelling itself; the others need the dictionaries (#411).
+    const missing = platform === 'darwin' ? [] : checkDictionaries(path.join(resources, 'dictionaries'));
+    if (missing.length) throw new Error(`The spelling dictionaries are not in the package (npm run bundle:dictionaries):\n  - ${missing.join('\n  - ')}`);
 }
 
 module.exports = afterPack;

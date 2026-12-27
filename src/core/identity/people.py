@@ -70,14 +70,21 @@ _PERSON = (
     " ARRAY(SELECT r.role FROM nettrades_tenant_role r"
     " WHERE r.principal_id = p.principal_id ORDER BY r.role) AS roles,"
     " p.created_at, p.disabled_at, p.disabled_by, p.disabled_reason,"
+    " (SELECT e.started_at FROM nettrades_erasure e"
+    " WHERE e.principal_id = p.principal_id) AS erased_at,"
     " (SELECT s.occurred_at FROM nettrades_signin_event s"
     " WHERE s.principal_id = p.principal_id AND s.outcome <> 'refused'"
     " ORDER BY s.occurred_at DESC LIMIT 1) AS last_signin_at"
 )
+ERASED = "the data of this person are being deleted, or are gone"
 
 
 class NotAllowed(tenancy.TenancyError):
     """Only an owner may do this."""
+
+
+class NotNow(tenancy.TenancyError):
+    """The account is not in the state for this."""
 
 
 class LastOwner(tenancy.TenancyError):
@@ -111,6 +118,12 @@ async def find(
     words = " & ".join(f"{w}:*" for w in _WORD.findall(text))
     address = re.sub(r"([\\%_])", r"\\\1", text) + "%"
     who = f"AND p.disabled_at IS {'NOT NULL' if closed else 'NULL'}"
+    if closed:
+        # Nobody whose data are gone.
+        who += (
+            " AND NOT EXISTS (SELECT 1 FROM nettrades_erasure e WHERE"
+            " e.principal_id = p.principal_id AND e.finished_at IS NOT NULL)"
+        )
     if role is not None:
         if role not in tenancy.TENANT_ROLES:
             raise tenancy.Invalid("no such role")
@@ -203,9 +216,10 @@ def check_owner(roles: Iterable[str], by_owner: bool) -> None:
 
 
 @contextlib.asynccontextmanager
-async def _changing(pool, principal_id: str, by_owner: bool):
+async def changing(pool, principal_id: str, by_owner: bool):
     """(cursor, the person's roles, whether the account is closed), in a
-    transaction that other changes to people wait for."""
+    transaction that other changes to people wait for. NotNow for somebody
+    whose data are being deleted, or are gone."""
     tenancy._check_id(principal_id, "prn", "principal_id")
     async with pool.connection() as conn, conn.transaction():
         async with conn.cursor() as cur:
@@ -225,6 +239,12 @@ async def _changing(pool, principal_id: str, by_owner: bool):
                 raise tenancy.NotFound("no such person")
             closed, roles = row
             check_owner(roles, by_owner)
+            await cur.execute(
+                "SELECT 1 FROM nettrades_erasure WHERE principal_id = %s",
+                (principal_id,),
+            )
+            if await cur.fetchone():
+                raise NotNow(ERASED)
             yield cur, set(roles), closed
 
 
@@ -250,7 +270,7 @@ async def set_roles(
             f"roles must be one or more of {', '.join(tenancy.TENANT_ROLES)}"
         )
     check_owner(want, by_owner)
-    async with _changing(pool, principal_id, by_owner) as (cur, have, _):
+    async with changing(pool, principal_id, by_owner) as (cur, have, _):
         if "owner" in have - want:
             await _keep_an_owner(cur, principal_id)
         for role in sorted(want - have):
@@ -284,7 +304,7 @@ async def close(
     """The person has no access any more, and their application keys are
     revoked. Closing it again changes nothing. issuer: the sign-in service
     whose account is closed too."""
-    async with _changing(pool, principal_id, by_owner) as (cur, roles, closed):
+    async with changing(pool, principal_id, by_owner) as (cur, roles, closed):
         if closed:
             return
         if "owner" in roles:
@@ -302,7 +322,7 @@ async def close(
 async def reopen(pool, principal_id: str, *, by_owner: bool, changed_by: str) -> None:
     """The person has access again, with the roles and the workspaces they had.
     Their application keys stay revoked."""
-    async with _changing(pool, principal_id, by_owner) as (cur, _, closed):
+    async with changing(pool, principal_id, by_owner) as (cur, _, closed):
         if not closed:
             return
         await cur.execute(

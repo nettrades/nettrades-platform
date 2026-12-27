@@ -23,7 +23,7 @@ func setupKeys(t *testing.T) (*httptest.Server, *appkeys.Store) {
 		io.WriteString(w, `{"choices":[]}`)
 	}))
 	t.Cleanup(up.Close)
-	store, err := appkeys.Open(filepath.Join(t.TempDir(), "keys.json"))
+	store, err := appkeys.Open(t.Context(), openDB(t), filepath.Join(t.TempDir(), "keys.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

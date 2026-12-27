@@ -43,7 +43,7 @@ test('anything unclear is shown as 100% Sovereign AI, never looser', () => {
 
 test('the page shows the mode and the build ships the file', () => {
     const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-    assert.match(read('index.html'), /<script src="mode-view.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
-    assert.match(read('page.js'), /ModeView\.modeView\(/);
+    assert.match(read('index.html'), /<script src="mode-view.js"><\/script>/);
+    assert.match(require('./page-source').pageSource(), /ModeSwitch\.fromNode\(PolicyView\.policyView\(/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('mode-view.js'));
 });

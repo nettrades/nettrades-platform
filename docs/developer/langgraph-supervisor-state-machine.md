@@ -17,9 +17,10 @@ stateDiagram-v2
         [*] --> CheckSufficiency
         CheckSufficiency --> AskFollowUp: insufficient context
         CheckSufficiency --> ScreeningDone: sufficient
+        CheckSufficiency --> NotAnswered: the check could not be made
     }
     
-    medical_screening --> [*]: the question back is the answer
+    medical_screening --> [*]: the question back, or that the check could not be made
     medical_screening --> route: screening_done
     route --> recruitment_agent: recruit
     route --> freelance_agent: freelance

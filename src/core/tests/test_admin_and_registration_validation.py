@@ -1,11 +1,10 @@
 """Admin-API shell/.env injection and LAN-registration IP validation."""
 
 import importlib.util
-import os
-import stat
 import sys
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -119,137 +118,28 @@ def test_container_action_rejects_unknown_action(admin_client):
 
 
 # ---------------------------------------------------------------------------
-# restore path traversal + injection
+# backups: the server makes them (#636), so this app has no way to them
 # ---------------------------------------------------------------------------
-@pytest.fixture()
-def backups(tmp_path, monkeypatch):
-    d = tmp_path / "backups"
-    d.mkdir()
-    good = d / "nettrades-backup-2026-12-03.tar.gz"
-    good.write_bytes(b"x")
-    (tmp_path / "secret.tar.gz").write_bytes(b"x")
-    (d / "evil-link.tar.gz").symlink_to(tmp_path / "secret.tar.gz")
-    monkeypatch.setenv("BACKUP_DIR", str(d))
-    return d, good
-
-
 @pytest.mark.parametrize(
-    "bad",
+    "method, path",
     [
-        "../secret.tar.gz",
-        "/etc/passwd",
-        "nettrades-backup-x.tar.gz; id",
-        "$(id)",
-        "evil-link.tar.gz",
-        "nettrades-backup-2026-12-03.tar.gz\x00.sh",
-        "nonexistent.tar.gz",
-        "",
+        ("GET", "/admin/api/backups"),
+        ("POST", "/admin/api/backup/run"),
+        ("POST", "/admin/api/backup/config"),
+        ("POST", "/admin/api/restore"),
     ],
 )
-def test_restore_rejects_bad_paths(admin_client, backups, bad):
+def test_this_app_neither_makes_nor_restores_backups(admin_client, method, path):
     c, calls = admin_client
-    r = c.post("/admin/api/restore", json={"backup_path": bad})
-    assert r.status_code == 400, (bad, r.text)
-    assert calls == []
+    r = c.request(method, path, json={"backup_path": "nettrades-backup-1.tar.gz"})
+    assert r.status_code == 404 and calls == []
 
 
-def test_restore_accepts_real_backup_and_passes_resolved_path(admin_client, backups):
-    c, calls = admin_client
-    d, good = backups
-    for given in (good.name, str(good)):
-        calls.clear()
-        r = c.post("/admin/api/restore", json={"backup_path": given})
-        assert r.status_code == 200
-        assert calls and calls[0][:2] == ["bash", "/app/scripts/restore.sh"]
-        assert calls[0][2] == str(good.resolve()) and calls[0][3] == "--auto"
-
-
-# ---------------------------------------------------------------------------
-# .env writing
-# ---------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    "repo",
-    [
-        "x'; touch /tmp/pwned_env; #",
-        "a\nB=evil",
-        "$(id)",
-        "`id`",
-        "a b",
-        "/ok/../../etc",
-        "",
-        "x" * 600,
-        "a\\b",
-        'q"q',
-    ],
-)
-def test_backup_config_rejects_values_that_could_inject_into_env(
-    admin_client, admin_mod, tmp_path, monkeypatch, repo
-):
-    c, _ = admin_client
-    env = tmp_path / ".env"
-    env.write_text("KEEP=1\n")
-    monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post(
-        "/admin/api/backup/config", json={"repository": repo, "schedule": "0 2 * * *"}
+def test_this_app_has_neither_the_scripts_nor_the_backups():
+    compose = yaml.safe_load(
+        (REPO / "deploy" / "docker" / "docker-compose.yaml").read_text()
     )
-    assert r.status_code == 400
-    assert env.read_text() == "KEEP=1\n"
-
-
-@pytest.mark.parametrize(
-    "sched", ["* * * * *; id", "0 2 * *", "a b c d e", "0 2 * * * *", "$(id) * * * *"]
-)
-def test_backup_config_rejects_bad_cron(
-    admin_client, admin_mod, tmp_path, monkeypatch, sched
-):
-    c, _ = admin_client
-    monkeypatch.setattr(admin_mod, "ENV_FILE", str(tmp_path / ".env"))
-    r = c.post(
-        "/admin/api/backup/config",
-        json={"repository": "/srv/backups", "schedule": sched},
-    )
-    assert r.status_code == 400
-
-
-def test_backup_config_good_values_written_owner_only(
-    admin_client, admin_mod, tmp_path, monkeypatch
-):
-    c, _ = admin_client
-    env = tmp_path / ".env"
-    env.write_text("KEEP=1\nBACKUP_REPOSITORY='old'\n")
-    monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post(
-        "/admin/api/backup/config",
-        json={
-            "repository": "sftp:backup@host.example:/srv/restic",
-            "schedule": "0 2 * * *",
-        },
-    )
-    assert r.status_code == 200
-    text = env.read_text()
-    assert "KEEP=1\n" in text
-    assert "BACKUP_REPOSITORY='sftp:backup@host.example:/srv/restic'\n" in text
-    assert "BACKUP_SCHEDULE='0 2 * * *'\n" in text
-    assert stat.S_IMODE(os.stat(env).st_mode) == 0o600
-
-
-def test_env_values_that_pass_validation_are_inert_when_sourced(
-    admin_client, admin_mod, tmp_path, monkeypatch
-):
-    """Belt and braces: whatever validation lets through must not execute when
-    the scripts `source` the file."""
-    import subprocess
-
-    c, _ = admin_client
-    env = tmp_path / ".env"
-    monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    marker = tmp_path / "pwned"
-    c.post(
-        "/admin/api/backup/config",
-        json={"repository": "/srv/restic", "schedule": "0 2 * * *"},
-    )
-    subprocess.run(["bash", "-c", f"set -a; source {env}; true"], check=True)
-    assert not marker.exists()
+    assert compose["services"]["nettrades-ui"]["volumes"] == ["./secrets/ui:/run/ui:ro"]
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 
+import audit_chain
 import jobs
 import notifications
 import settings
@@ -37,6 +38,7 @@ BY_MONTH = {
     "nettrades_egress_audit": "retention.egress_days",
     "nettrades_file_change": "retention.file_changes_days",
     "nettrades_review_change": "retention.review_changes_days",
+    "nettrades_conversation_change": "retention.conversation_changes_days",
 }
 
 
@@ -44,9 +46,14 @@ async def keep_months(pool, table: str) -> list[str]:
     """Make this table's months to come and drop its old ones. Returns the
     names of the months that were dropped."""
     days = await settings.value(pool, BY_MONTH[table])
-    async with pool.connection() as conn:
+    if table in audit_chain.MONTHLY:
+        await audit_chain.extend(pool)  # nothing is dropped that isn't in the chain
+    async with pool.connection() as conn, conn.transaction():
+        if table in audit_chain.MONTHLY:
+            await conn.execute(audit_chain.DROPPING)
         cur = await conn.execute("SELECT nettrades_keep_months(%s, %s)", (table, days))
         dropped = [name for (name,) in await cur.fetchall()]
+        await audit_chain.months_dropped(cur, table, dropped)
     for name in dropped:
         _logger.warning("%s dropped: older than %d days", name, days)
     return dropped
@@ -54,8 +61,8 @@ async def keep_months(pool, table: str) -> list[str]:
 
 @jobs.job(
     "events.keep_months",
-    "Deletes old records of requests, sign-ins, outgoing connections, files and"
-    " questions to experts",
+    "Deletes old records of requests, sign-ins, outgoing connections, files,"
+    " questions to experts and deleted conversations",
     every=DAILY,
 )
 async def _keep_all_months(work: jobs.Work) -> None:

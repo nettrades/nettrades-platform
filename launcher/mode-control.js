@@ -5,7 +5,7 @@
 //   (mode-switch.js, #428), in the main process:
 //
 //     organisation  the mode of the Coordinator this Launcher administers
-//                   (its service key is in the .env file)
+//                   (as somebody who is signed in, or with its key)
 //     computer      the limit of the NODE on this computer
 //
 //   The page only says which button was pressed. Here the mode in force is
@@ -17,7 +17,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
-const { call } = require('./coordinator-api');
+const { call, leads } = require('./coordinator-api');
 const { fromCoordinator, fromNode, question } = require('./mode-switch');
 const { policyView } = require('./policy-view');
 
@@ -35,13 +35,13 @@ async function readOrganisation(deps) {
 }
 
 /**
- * The mode for the Dashboard: the organisation's when this Launcher has the
- * Coordinator's service key, otherwise this computer's.
- * deps: { coordinator: { fetch, baseUrl, apiKey, person }, node: { policyGet, policySet },
+ * The mode for the Dashboard: the organisation's when this Launcher
+ * administers a Coordinator, otherwise this computer's.
+ * deps: { coordinator: as for call() in coordinator-api.js, node: { policyGet, policySet },
  *         ask(question), log }
  */
 async function readMode(deps) {
-    return deps.coordinator.apiKey ? readOrganisation(deps) : { ...(await deps.node.policyGet()), scope: 'computer' };
+    return leads(deps.coordinator) ? readOrganisation(deps) : { ...(await deps.node.policyGet()), scope: 'computer' };
 }
 
 /** What the page's button asks for: { scope, mode }. */

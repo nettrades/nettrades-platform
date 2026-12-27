@@ -13,8 +13,11 @@
 //   The mode itself is shown and changed with three buttons, which take what
 //   they need from here (mode-switch.js).
 //
-//   index.html loads it as a plain script (PolicyView), before page.js;
-//   main.js and the tests load it through module.exports.
+//   chatsView() is about the chats saved on this computer (#644): who decides
+//   how long they are kept, and that in words.
+//
+//   index.html loads it as a plain script (PolicyView);
+//   the main process and the tests load it through module.exports.
 // =============================================================================
 
 (function (root) {
@@ -88,12 +91,54 @@
         };
     }
 
+    // ─── The chats saved on this computer ───
+    const CHAT_TIMES = [[0, 'Never'], [30, '30 days'], [90, '90 days'], [183, '6 months'], [365, '1 year']];
+    const wholeDays = (n) => Number.isInteger(n) && n >= 0 && n <= 36500;
+    /** A number of days as people say it. */
+    const length = (n) => ((n && CHAT_TIMES.find(([days]) => days === n)) || [0, `${n} ${n === 1 ? 'day' : 'days'}`])[1];
+
+    /** The organisation's rule for chats, in sentences. */
+    function chatRule(rule) {
+        const { keep_days: keep, delete_days: remove, people_delete: people, hold } = isObj(rule) ? rule : {};
+        const theirs = {
+            yes: keep ? '' : 'You can delete them.',
+            list: 'You can take them off your list; your organisation keeps them.',
+            no: 'You can\'t delete them.',
+        }[people];
+        if (theirs === undefined) return 'The rule isn\'t known now. Until it is, no chat is removed.';
+        return [
+            hold ? 'No chat is removed at present.' : [keep && `Chats are kept for at least ${length(keep)}.`,
+                remove && `${keep ? 'They' : 'Chats'} are deleted ${length(Math.max(remove, keep || 0))} after the last message.`].filter(Boolean).join(' '),
+            theirs || `What you delete is removed after ${length(keep)}.`,
+        ].filter(Boolean).join(' ');
+    }
+
+    /**
+     * r: the answer of GET /v1/policy. days: how long after its last message a
+     * chat is deleted, 0 is never. locked: the organisation decides, and rule
+     * says what. unsaved: whether a chat may be kept nowhere; not while the
+     * NODE doesn't say so.
+     */
+    function chatsView(r) {
+        const d = r && r.success === true && isObj(r.data) ? r.data : {};
+        const c = isObj(d.chats) ? d.chats : null;
+        const locked = !!c && c.set_by_organisation === true;
+        return {
+            ok: !!c,
+            days: c && wholeDays(c.delete_days) ? c.delete_days : 0,
+            locked,
+            rule: locked ? chatRule(isObj(d.organisation) ? d.organisation.chats : null) : '',
+            unsaved: !!c && c.unsaved_allowed === true,
+        };
+    }
+
     // The shape of a PUT /v1/policy body: a merge patch. A field left out
     // keeps its value; null removes the local limit; api_formats may name
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (k !== 'operational_mode' && k !== 'api_formats') return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days'].includes(k)) return false;
+        if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('operational_mode' in b && b.operational_mode !== null && RANK[b.operational_mode] === undefined) return false;
         if ('api_formats' in b && b.api_formats !== null) {
             const f = b.api_formats;
@@ -122,7 +167,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

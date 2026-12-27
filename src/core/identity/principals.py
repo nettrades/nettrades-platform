@@ -112,7 +112,8 @@ async def create_invitation(
                     cur,
                     "create_invitation",
                     invitation_id,
-                    {"email": email, "role": role, "days": days},
+                    # The address is with the invitation, and can be deleted.
+                    {"role": role, "days": days},
                     invited_by,
                 )
     return row

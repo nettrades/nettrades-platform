@@ -103,6 +103,13 @@ def dictionary_of(text: str) -> str:
     return f"{language}_stem" if score else "simple"
 
 
+def dictionaries_for(question: str) -> list[str]:
+    """The dictionaries for a few words that are looked for: often too few to
+    tell their language, and then they can be of each one."""
+    found = dictionary_of(question)
+    return [found] if found != "simple" else [f"{name}_stem" for name in _COMMON]
+
+
 def words_of(text: str) -> list[str]:
     """The words of a text, each once, in their order; pairs of characters
     where there are no spaces."""

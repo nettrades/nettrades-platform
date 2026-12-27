@@ -10,25 +10,33 @@ who is signed in, in one of their workspaces. Every answer carries X-Request-Id,
 ID of the request's record in nettrades_inference_request, and Server-Timing
 with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
+
+A question can ask for an answer from the documents of its workspace
+(grounding.py), and can belong to a conversation that is kept here
+(conversations.py).
 """
 
 import asyncio
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
+import conversations
 import engine_errors
+import grounding
 import inference_api
 import model_rules
 import placement
 from identity import access as identity_access
+from routes.conversations import conversation_turn, without_a_record
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["inference"])
 
+_INVALID = "invalid_request_error"
 _inference = identity_access.require_access("inference", people=True)
 _models_read = identity_access.require_access("models:read", people=True)
 
@@ -82,6 +90,31 @@ class _Stream(StreamingResponse):
             await _finish(self._cleanup)
 
 
+class _Gone(Exception):
+    """The caller has closed the connection."""
+
+
+async def _unless_gone(request: Request, answer):
+    """The answer, or _Gone as soon as the caller has left: then the work for
+    it stops, and its place at the engine is free. The body was read before, so
+    the only thing that can still arrive is that the caller has left."""
+
+    async def left():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    working, leaving = asyncio.create_task(answer), asyncio.create_task(left())
+    try:
+        await asyncio.wait({working, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        if not working.done() and leaving.exception() is None:
+            raise _Gone
+        return await working  # also when it can't be seen whether they left
+    finally:
+        for task in (working, leaving):
+            task.cancel()
+        await asyncio.wait({working, leaving})
+
+
 @router.post("/v1/chat/completions")
 async def chat_completions(
     request: Request,
@@ -116,6 +149,53 @@ async def chat_completions(
         started=started,
     )
     pool = _pool(request)
+    turn = None
+    try:
+        try:
+            asked = conversations.taken_from(body)
+        except conversations.Invalid as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        if asked is not None:
+            turn = await conversation_turn(pool, caller, asked, body["messages"])
+            body["messages"] = turn.messages
+        else:
+            await without_a_record(pool, caller)
+    except HTTPException as e:
+        kind = "service_unavailable" if e.status_code == 503 else _INVALID
+        return JSONResponse(
+            engine_errors.error_body(e.detail, kind, "conversation"),
+            status_code=e.status_code,
+            headers=headers,
+        )
+    if turn is None:
+        return await _answer(request, pool, caller, body, record, headers, None)
+
+    # However this ends, the conversation says how.
+    async def no_answer():
+        await turn.keep({"content": "", "request": request_id}, "failed")
+
+    try:
+        response = await _answer(request, pool, caller, body, record, headers, turn)
+    except BaseException:
+        await _finish(no_answer)
+        raise
+    if not isinstance(response, _Stream):
+        await _finish(no_answer)  # nothing, when the answer is stored
+    return response
+
+
+async def _answer(
+    request: Request, pool, caller, body: dict, record, headers: dict, turn
+) -> Response:
+    """The answer to a checked body. turn: the conversation it belongs to."""
+    request_id, stream = record.request_id, record.stream
+
+    def about(sources) -> dict:
+        """What NETTRADES says about an answer, beside it."""
+        return {
+            **({} if turn is None else {"conversation": turn.public()}),
+            **({} if sources is None else {"sources": sources}),
+        }
 
     def timed() -> dict:
         if record.route_us is not None:
@@ -123,11 +203,50 @@ async def chat_completions(
         return headers
 
     def refusal(error: dict, status: int, **more) -> JSONResponse:
+        if turn is not None:
+            error = {**error, conversations.FIELD: about(None)}
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
+
+    asked, sources = body["messages"], None
+    try:
+        names_engine = inference_api.wants_the_engine(body)
+        documents = grounding.taken_from(body)
+        if documents is not None:
+            # A key is for the models only: what it may read is its owner's to
+            # say, and there is no way yet to say it.
+            if caller.key_id is not None:
+                return refusal(
+                    engine_errors.error_body(
+                        "an API key can't read the documents of a workspace",
+                        "invalid_request_error",
+                        "documents_not_allowed",
+                    ),
+                    403,
+                )
+            sources = await grounding.ground(pool, body, documents, caller.workspace_id)
+            if turn is not None:
+                turn.sources = sources
+    except (grounding.Invalid, inference_api.BadRequest) as e:
+        return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
+    except Exception:
+        # Never an answer without the documents that were asked for.
+        logger.exception("inference request %s: searching documents", request_id)
+        return refusal(
+            engine_errors.error_body(
+                "the documents can't be searched right now",
+                "service_unavailable",
+                "documents_unavailable",
+            ),
+            503,
+        )
 
     try:
         exchange = inference_api.Exchange(
-            body, record, caller.key_id or caller.principal_id
+            body,
+            record,
+            caller.key_id or caller.principal_id,
+            asked,
+            collect=turn is not None,
         )
     except (inference_api.BadRequest, placement.Unsuitable) as e:
         return refusal(
@@ -143,6 +262,17 @@ async def chat_completions(
             ),
             403,
         )
+    except placement.ModelNotFound as e:
+        # OpenAI's answer for a name that it doesn't know.
+        record.status, record.http_status = "no_placement", 404
+        await inference_api.write(pool, record)
+        there = inference_api.models_to_ask_for(caller.workspace_id)
+        return refusal(
+            engine_errors.error_body(
+                f"{e.message}. {there}", "invalid_request_error", e.code
+            ),
+            404,
+        )
     except placement.NoPlacement as e:
         logger.warning("inference request %s: no placement: %s", request_id, e)
         record.status, record.http_status = "no_placement", 503
@@ -155,22 +285,67 @@ async def chat_completions(
 
     if not stream:
         try:
-            result = await exchange.complete()
+            result = await _unless_gone(request, exchange.complete())
+        except _Gone:
+            record.status, record.http_status = "interrupted", 499
+            record.estimate(exchange.prompt_tokens, None)
+            await inference_api.write(pool, record)
+            if turn is not None:
+                said = {"content": "", "request": request_id}
+                await turn.keep(said, "stopped")
+            return Response(status_code=499, headers=headers)  # nobody reads it
         except engine_errors.EngineFailure as e:
             await inference_api.write(pool, record)
             return refusal(e.error, e.status, **e.headers())
         await inference_api.write(pool, record)
+        if turn is not None:
+            said = conversations.answer_of([result]) | {"request": request_id}
+            await turn.keep(said, "complete")
+        beside = about(sources)
+        if names_engine:
+            beside["answered_by"] = exchange.answered_by
+        if beside:
+            result = grounding.beside(result, beside)
         return Response(result, media_type="application/json", headers=timed())
 
     # The first piece comes from whichever engine gives one. If it takes
     # long, the answer's headers go out before it (Exchange.stream).
     opening = asyncio.create_task(exchange.open())
 
+    async def keep(state: str) -> None:
+        said = conversations.answer_of(exchange.said()) | {"request": request_id}
+        await turn.keep(said, state)
+
+    async def kept(answer):
+        """The answer, which is stored before the person reads that it is
+        complete: their next question follows it."""
+        async for piece in answer:
+            if exchange.is_complete and turn.kept is None:
+                await keep("complete")
+                yield grounding.event(about(None))
+            yield piece
+
+    async def named(answer):
+        """The answer, and before its first piece who gives it. That is known
+        once an engine has begun: one that fails before is not named."""
+        told = False
+        async for piece in answer:
+            if not told and opening.done() and opening.exception() is None:
+                told = True
+                yield grounding.event({"answered_by": exchange.answered_by})
+            yield piece
+
     async def cleanup():
         opening.cancel()
         await asyncio.wait({opening})
         if not opening.cancelled():
             opening.exception()  # looked at here if nobody has
+        if turn is not None and turn.kept is None:
+            if exchange.is_complete:
+                await keep("complete")
+            else:
+                left = record.status == "interrupted" and not exchange.broke
+                await keep("stopped" if left else "failed")
         try:
             await exchange.close()
         finally:
@@ -187,8 +362,13 @@ async def chat_completions(
         if not isinstance(failed, engine_errors.EngineFailure):
             raise failed
         return refusal(failed.error, failed.status, **failed.headers())
+    answer = exchange.stream(opening)
+    if names_engine:
+        answer = named(answer)
+    if turn is not None:
+        answer = kept(answer)
     return _Stream(
-        exchange.stream(opening),
+        grounding.first(about(sources), answer) if about(sources) else answer,
         cleanup,
         media_type="text/event-stream",
         headers={**timed(), "X-Accel-Buffering": "no"},

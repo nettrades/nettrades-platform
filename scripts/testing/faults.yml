@@ -66,3 +66,10 @@ faults:
     find: "        errors=\"replace\",\n        check=True,"
     replace: "        check=True,"
     tests: [tests/test_testing_tools.py]
+
+  - id: the-coordinator-asks-the-engine-that-runs
+    promise: after an installation the Coordinator asks the engine that the installer has started
+    file: scripts/phase-inference.sh
+    find: export LLM_BASE_URL="$1"
+    replace: "true"
+    tests: [tests/test_settings_reach_the_service.py]

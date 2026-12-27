@@ -63,6 +63,9 @@
         return `about ${count(hours, 'hour')}${rounded % 60 ? ` ${rounded % 60} minutes` : ''} left`;
     }
 
+    // As in first-run.js: 1 GB stays free. What isn't known stops nothing.
+    const hasRoom = (size, free) => !(free >= 0) || !(size > 0) || size + GB <= free;
+
     const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
     /** How far a download is, from 0 to 100, or null when the size isn't known. */
@@ -266,6 +269,7 @@
         return dl;
     }
 
+    const REFUSED = 'Your organisation chooses the models for this computer, and this one isn\'t among them.';
     const madeBy = (m) => [['Made by', m.maker], ['Licence', m.licence]];
     const version = (m) => [m.quant, m.version].filter(Boolean).join(': ');
     const check = (sha256) => (sha256 ? `SHA-256 ${sha256}. A file that is different is refused.` : '');
@@ -281,7 +285,7 @@
         const more = details(li, first.name, () => [
             table([['Version', version(m)], ['Memory', m.suit && m.suit.memory], ['Right now', runs() ? '' : m.message], ...madeBy(m), ['File', m.id]]),
             el('div', 'model-actions',
-                runs() ? null : button('Start without a chat', 'btn-secondary', start, 'For programs that use this computer\'s models'),
+                runs() || m.allowed === false ? null : button('Start without a chat', 'btn-secondary', start, 'For programs that use this computer\'s models'),
                 button('Delete from this computer', 'btn-secondary', () => ask(true))),
         ]);
         parts.below.append(question);
@@ -312,13 +316,14 @@
         li.draw = (model) => {
             m = model;
             const { loaded, starting } = store.state;
-            const is = starting === m.id ? 'starting' : loaded === m.id ? 'running' : 'ready';
+            const is = starting === m.id ? 'starting' : loaded === m.id ? 'running' : m.allowed === false ? 'refused' : 'ready';
             li.dataset.is = is;
             setText(parts.name, m.name);
-            put(parts.tag, { starting: 'Starting…', running: 'Running' }[is]);
+            put(parts.tag, { starting: 'Starting…', running: 'Running', refused: 'Not allowed' }[is]);
+            put(parts.about, is === 'refused' ? REFUSED : '');
             facts(parts, m.suit, [sizeText(m.size_bytes)]);
             setButtons(parts.buttons, is, () => [
-                button('Chat', 'btn-primary', () => does.chat(m.id)),
+                is !== 'refused' && button('Chat', 'btn-primary', () => does.chat(m.id)),
                 is === 'running' && button('Stop', 'btn-secondary', () => store.stop(), 'Its memory is free then. The next message starts it again.'),
                 more.toggle]);
             for (const b of parts.buttons.children) if (b !== more.toggle) b.disabled = is === 'starting';
@@ -339,13 +344,14 @@
             const is = here ? 'here' : p.is === 'done' ? 'none' : p.is;
             show(line, !here && is !== 'none');
             if (!line.hidden) line.draw(p);
-            setButtons(li.parts.buttons, `${is === 'here' || is === 'none' ? is : 'busy'}${may}`, () => {
+            const room = hasRoom(size, store.state.freeBytes);
+            setButtons(li.parts.buttons, `${is === 'here' || is === 'none' ? is : 'busy'}${may}${room}`, () => {
                 if (is === 'here') return [el('span', 'model-is-here', '✓ On this computer'), button('Chat', 'btn-secondary', () => does.chat(item.filename)), toggle];
                 if (is !== 'none') return [toggle];
                 if (!may) return [el('span', 'model-off catalog-source-off', 'Set by your organisation'), toggle];
-                const get = button(`Download ${sizeText(size)}`, `${good() ? 'btn-primary' : 'btn-secondary'} catalog-download`, () => store.download(item));
+                const get = button(`Download ${sizeText(size)}`, `${room && good() ? 'btn-primary' : 'btn-secondary'} catalog-download`, () => store.download(item));
                 get.setAttribute('aria-label', `Download ${item.name}, ${sizeText(size)}`);
-                return [get, toggle];
+                return [!room && el('span', 'model-off', 'Too little room on the drive'), get, toggle].filter(Boolean);
             });
         };
     }
@@ -363,7 +369,7 @@
         ]);
         // The site the person prefers is behind "Download"; any other one is here.
         function sites() {
-            if (here() || !store.state.mayDownload || store.progressOf(e.filename).is !== 'none') return [];
+            if (here() || !store.state.mayDownload || e.allowed === false || store.progressOf(e.filename).is !== 'none') return [];
             return e.sources.map((s) => button(`Download from ${label(s.id)}`, 'btn-secondary', () => store.download(ModelsStore.itemOf(e), s.id)));
         }
         const here = () => !!e.downloaded || (store.state.models || []).some((m) => m.id === e.filename);
@@ -375,7 +381,7 @@
             li.classList.toggle('model-best', e.id === store.state.recommended);
             put(parts.about, e.about);
             facts(parts, e.suit, [e.maker]);
-            get(here(), { may: store.state.mayDownload, toggle: more.toggle });
+            get(here(), { may: store.state.mayDownload && e.allowed !== false, toggle: more.toggle });
             more.redraw(here(), store.state.mayDownload, store.progressOf(e.filename).is === 'none', e.message, e.suit);
         };
         return li;
@@ -493,7 +499,7 @@
             return s;
         };
         const box = el('div', 'models',
-            el('div', 'models-head', el('h2', '', 'Models'), room), trouble,
+            el('div', 'head', el('div', '', el('h2', '', 'Models'), el('p', '', 'A model is what answers you. Each works on this computer, also without the internet.')), room), trouble,
             section('On this computer', gpu, here, none),
             section('Get a model', form, hint, rule, ours, nothing, large, found), ...extra);
 
@@ -562,9 +568,9 @@
         return box;
     }
 
-    // ─── The bar at the bottom of the window ─────────────────────────────────
+    // ─── The downloads ───────────────────────────────────────────────────────
 
-    /** Downloads, on every screen: what is running, waiting or has just arrived. */
+    /** For the Downloads screen: what is running, waiting or has just arrived. */
     function bar(store, does) {
         const list = el('ul', 'bar-list');
         const said = el('p', 'bar-said'); // for screen readers: what has arrived

@@ -219,7 +219,7 @@ function handlerBody(src, channel) {
 }
 
 test('main.js serves the Tokens tab from the Coordinator', () => {
-    const main = read('main.js');
+    const main = require('./page-source').mainSource();
     assert.ok(!main.includes('gpu.registration.token'), 'the earlier registration tokens are gone');
     for (const ch of ['list-tokens', 'create-token', 'revoke-token', 'save-enrolment-token', 'forget-enrolment-token']) {
         const body = handlerBody(main, ch);
@@ -229,14 +229,11 @@ test('main.js serves the Tokens tab from the Coordinator', () => {
     assert.match(handlerBody(main, 'save-enrolment-token'), /dialog\.showSaveDialog/);
 });
 
-test('the preload sends only ids and choices, never a token', () => {
-    const preload = read('preload.js');
-    const lines = preload.split('\n').filter((l) => /'(list-tokens|create-token|revoke-token|save-enrolment-token|forget-enrolment-token)'/.test(l));
-    assert.strictEqual(lines.length, 5, lines.join('\n'));
-    for (const l of lines) {
-        assert.ok(!/\btoken\b\s*[,)]/.test(l.replace(/Token/g, '')), `no token argument: ${l}`);
-    }
-    assert.match(preload, /saveEnrolmentToken:\s*\(id\)\s*=>\s*ipcRenderer\.invoke\('save-enrolment-token',\s*id\)/);
+test('the page sends only ids and choices, never a token', () => {
+    const page = require('./page-source').pageSource();
+    const calls = [...page.matchAll(/ask\('(listTokens|createToken|revokeToken|saveEnrolmentToken|forgetEnrolmentToken)'(.*?)\);/g)].map((m) => `${m[1]}${m[2]}`).sort();
+    assert.deepStrictEqual(calls, ['createToken, { role: role.value, ttlSeconds: Number(ttl.value) }', 'forgetEnrolmentToken, id', 'forgetEnrolmentToken, r.id',
+        'listTokens, { includeClosed: closedTokens }', 'revokeToken, id', 'saveEnrolmentToken, id']);
 });
 
 test('the module ships with the Launcher', () => {

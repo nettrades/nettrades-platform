@@ -230,6 +230,35 @@ test('without a way to ask for the password it starts nothing and gives the comm
     assert.ok(!fs.existsSync(path.join(home, 'ran')));
 });
 
+test('a backup is brought back by its name, and only from the usual folder', () => {
+    const name = 'nettrades-backup-2026-12-26_02-00-00.tar.gz';
+    assert.strictEqual(text(HAS, { action: 'restore', backup: name }).split(' && ').at(-1), `./scripts/restore.sh ~/.nettrades/backups/${name} --auto`);
+    for (const bad of [undefined, '', '../x.tar.gz', `../${name}`, `/tmp/${name}`, `${name};id`, 'nettrades-backup-$(id).tar.gz', `${name}\n`, 'other.tar.gz', `${name}.gpg.sh`, [name]]) {
+        assert.throws(() => text(HAS, { action: 'restore', backup: bad }), undefined, JSON.stringify(bad));
+    }
+    assert.ok(text(HAS, { action: 'restore', backup: `${name}.gpg` }).includes(`${name}.gpg --auto`));
+    assert.throws(() => text(NEW, { action: 'restore', backup: name }));
+    assert.match(read('scripts', 'restore.sh'), /--auto/);
+});
+
+test('a program of the platform runs in its folder, with the words exactly as they are', { skip }, async (t) => {
+    const { deploy, root } = platform(t, 'exit 0');
+    fs.writeFileSync(path.join(root, 'scripts', 'say'), '#!/bin/bash\npwd\nprintf "[%s]\\n" "$@"\necho wrong >&2\nexit 4\n', { mode: 0o755 });
+    const r = await deploy.inside(['./scripts/say', 'a b', '$(id)', ';', '*', "it's"]);
+    assert.deepStrictEqual(r, { code: 4, out: `${fs.realpathSync(root)}\n[a b]\n[$(id)]\n[;]\n[*]\n[it's]\n`, err: 'wrong\n' });
+    // Also a script that has lost its mark as a program, as on some drives.
+    fs.chmodSync(path.join(root, 'scripts', 'say'), 0o644);
+    assert.deepStrictEqual(await deploy.inside(['./scripts/say', 'a']), { code: 4, out: `${fs.realpathSync(root)}\n[a]\n`, err: 'wrong\n' });
+    fs.rmSync(root, { recursive: true });
+    assert.notStrictEqual((await deploy.inside(['./scripts/say'])).code, 0);
+});
+
+test('without a Coordinator on this computer nothing is run', { skip }, async (t) => {
+    const { deploy, root } = platform(t, 'exit 0');
+    fs.rmSync(root, { recursive: true });
+    assert.deepStrictEqual(await deploy.inside(['id']), { code: -1, out: '', err: 'There is no Coordinator on this computer.' });
+});
+
 // ── Windows, with a stand-in for wsl.exe ────────────────────────────────────
 function windows(answers) {
     const asked = [];
@@ -273,9 +302,16 @@ test('elsewhere the tab says where a Coordinator can run', async () => {
 test('the Launcher runs no Compose and reads no .env for this, and ships the list', () => {
     const code = fs.readFileSync(path.join(__dirname, '..', 'deploy-control.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     assert.ok(!/compose (up|down)|readFile|shell: true/.test(code));
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const main = require('./page-source').mainSource();
     assert.ok(!/run-install|run-quick-setup|set-tenant-config|nettrades-setup\.sh', 'all'/.test(main));
     const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     for (const f of ['deploy-control.js', 'deploy-view.js', 'deploy-view.css']) assert.ok(build.files.includes(f), f);
-    assert.ok(build.extraResources.some((r) => r.filter.includes('catalogue.json')));
+    // One by one: a folder here is searched by electron-builder from top to bottom, and on a
+    // Coordinator deploy/docker holds folders of the services that only they can read.
+    const taken = build.extraResources.filter((r) => r.from.startsWith('../deploy/'));
+    assert.deepEqual(taken.map((r) => r.to), ['docker-compose.yaml', 'catalogue.json', '.env.example'].map((f) => `deploy/docker/${f}`));
+    for (const r of taken) {
+        assert.equal(r.from, `../${r.to}`);
+        assert.ok(fs.statSync(path.join(__dirname, '..', r.from)).isFile(), r.from);
+    }
 });

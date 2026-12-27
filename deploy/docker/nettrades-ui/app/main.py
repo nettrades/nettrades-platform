@@ -199,10 +199,14 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 # Routers
 # -----------------------------------------------------------------------------
 from app.admin import router as admin_router
+from app.api_docs import router as api_docs_router
 from app.bell import router as bell_router
+from app.conversations import router as conversations_router
+from app.documents import router as documents_router
 from app.experts import router as experts_router
 from app.first import router as first_router
 from app.keys import router as keys_router
+from app.reading import router as reading_router
 from app.workspaces import router as workspaces_router
 
 app.include_router(admin_router)
@@ -210,7 +214,11 @@ app.include_router(experts_router)
 app.include_router(first_router)
 app.include_router(workspaces_router)
 app.include_router(keys_router)
+app.include_router(reading_router)
+app.include_router(api_docs_router)
 app.include_router(bell_router)
+app.include_router(documents_router)
+app.include_router(conversations_router)
 app.include_router(signin.router)
 
 
@@ -235,7 +243,12 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None
     # The agents answer, not a model.
     agents: bool = False
+    # The answer comes from the documents of the workspace, with its sources.
+    documents: bool = False
     system_prompt: Optional[str] = None
+    # The conversation on the Coordinator that the question belongs to: its
+    # "id", "parent" and "files". messages then holds the new question only.
+    conversation: Optional[Dict[str, Any]] = None
 
 
 # -----------------------------------------------------------------------------
@@ -280,6 +293,10 @@ def _messages(request: ChatRequest, content_of: Callable) -> List[dict]:
     if request.system_prompt:
         said.insert(0, {"role": "system", "content": request.system_prompt})
     return said
+
+
+def _of_the_conversation(request: ChatRequest) -> Dict[str, Any]:
+    return {"conversation": request.conversation} if request.conversation else {}
 
 
 def _event(data: dict) -> str:
@@ -383,6 +400,11 @@ async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
     }
     if request.model:
         body["model"] = request.model
+    more = _of_the_conversation(request)
+    if request.documents:
+        more["documents"] = {}
+    if more:
+        body["nettrades"] = more
     return await coordinator.relay("POST", "/v1/chat/completions", json=body, **who)
 
 
@@ -390,12 +412,20 @@ async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
     """An answer from the agents. They give it as a whole; the page gets it
     in the form of a model's answer, so it reads both the same way."""
 
+    asked: Dict[str, Any] = {"messages": _messages(request, _text_of)}
+    if request.conversation:
+        # The Coordinator keeps the question as it is, also its pictures.
+        asked = {
+            "messages": _messages(request, _content_to_openai),
+            "nettrades": _of_the_conversation(request),
+        }
+
     async def written():
         try:
             r = await coordinator.client.post(
                 f"{coordinator.URL}/runs",
                 headers=coordinator.asking(**who),
-                json={"messages": _messages(request, _text_of)},
+                json=asked,
                 timeout=600,
             )
             if r.status_code == 503 and "retry-after" in r.headers:
@@ -403,18 +433,21 @@ async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
                 # Coordinator says which one, why, and when to ask again.
                 yield _event({"error": {"message": r.json()["detail"]}})
                 return
-            if r.status_code in (400, 401, 403) and who:
+            if r.status_code in (400, 401, 403, 409, 422) and who:
                 # About the person or their workspace: they can do something.
                 yield _event({"error": {"message": coordinator.reason(r)}})
                 return
             r.raise_for_status()
-            text = r.json()["messages"][0]["content"]
+            said = r.json()
+            text = said["messages"][0]["content"]
         except Exception as e:
             # What went wrong can name internal hosts: it stays in the log.
             logger.error("The agents gave no answer: %s: %s", type(e).__name__, e)
             text = "the agents could not finish it. You can choose a model instead"
             yield _event({"error": {"message": text}})
             return
+        if "nettrades" in said:
+            yield _event({"choices": [], "nettrades": said["nettrades"]})
         yield _event({"choices": [{"delta": {"content": text}}]})
         yield "data: [DONE]\n\n"
 

@@ -351,13 +351,19 @@ func (wg *WireGuardManager) Uninstall() error {
 func (wg *WireGuardManager) Status() (*WireGuardStatus, error) {
 	st := &WireGuardStatus{ConfigPath: wg.configPath}
 
-	m, err := mgr.Connect()
+	// Only the rights to look: mgr.Connect and OpenService ask for all of
+	// them, which only an administrator has.
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return st, err
 	}
-	defer m.Disconnect()
+	defer windows.CloseServiceHandle(manager)
 
-	s, err := m.OpenService(TunnelServiceName)
+	name, err := windows.UTF16PtrFromString(TunnelServiceName)
+	if err != nil {
+		return st, err
+	}
+	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		if err == windows.ERROR_SERVICE_DOES_NOT_EXIST {
 			st.State = "not_installed"
@@ -365,6 +371,7 @@ func (wg *WireGuardManager) Status() (*WireGuardStatus, error) {
 		}
 		return st, err
 	}
+	s := &mgr.Service{Name: TunnelServiceName, Handle: handle}
 	defer s.Close()
 
 	st.Installed = true

@@ -44,10 +44,11 @@ app.whenReady().then(async () => {
     const last = async () => (await js('window.__rules.asked()')).filter((a) => a.method === 'PUT').at(-1);
     const saved = `${text('.model-rule-status')}.startsWith('Saved.')`;
     const now = (words) => `${text('.model-rule-now')}.includes(${JSON.stringify(words)})`;
-    const settings = async () => { await js("switchTab('settings'); 0;"); await until('Settings', "document.querySelector('.tab-content.active .mode-switch')"); };
+    const settings = async () => { await js("switchTab('chat'); switchTab('org-models'); 0;"); await until('the screen', "document.querySelector('.tab-content.active .organisation')?.textContent.length > 20"); };
 
     // Somebody at their own computer, then an administrator.
     await settings();
+    await until('why there is nothing to set', "document.querySelector('.tab-content.active').textContent.includes('This Launcher looks after this computer only')");
     checks.onlyForAnAdministrator = await js(`!${panel}`);
     await js("window.__rules.administers(true); 0;");
     await settings();

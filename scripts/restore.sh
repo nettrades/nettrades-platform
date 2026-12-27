@@ -14,6 +14,14 @@
 #   - Docker volumes are matched to this Compose project by their labels,
 #     emptied and refilled. A volume that is empty in the backup (older
 #     backups copied empty look-alike volumes) is left as it is.
+#   - OpenBao gets the snapshot of the backup, in an empty volume. The unseal
+#     key of the backup's installation opens it.
+#   - An encrypted backup (.tar.gz.gpg) is opened with the key on this computer,
+#     or with the one in the recovery kit.
+#   - What was decided since the backup still counts: conversations that people
+#     deleted, holds, rules, closed accounts, revoked keys, a stricter mode. It
+#     is read from the current database, and written into the restored one
+#     before any service starts (lib/restore-read.sql, lib/restore-write.sql).
 #   - Model files on disk are kept as they are. Models listed in the
 #     backup but missing on disk are reported, to download again.
 #   - .env is restored (passwords must match the restored databases; the
@@ -175,15 +183,15 @@ if [[ "$FROM_REMOTE" == true ]]; then
     SNAPSHOT="${SNAPSHOT_ID:-latest}"
     log_step "Downloading snapshot: $SNAPSHOT..."
     RESTORE_TMP=$(mktemp -d)
-    if ! restic restore "$SNAPSHOT" --target "$RESTORE_TMP"; then
+    if ! restic restore "$SNAPSHOT" --tag nettrades --target "$RESTORE_TMP"; then
         log_error "restic restore failed"
         rm -rf "$RESTORE_TMP"
         exit 1
     fi
 
-    BACKUP_FILE=$(find "$RESTORE_TMP" -name "nettrades-backup-*.tar.gz" -type f | head -1)
+    BACKUP_FILE=$(find "$RESTORE_TMP" \( -name "nettrades-backup-*.tar.gz" -o -name "nettrades-backup-*.tar.gz.gpg" \) -type f | head -1)
     if [[ -z "$BACKUP_FILE" || ! -f "$BACKUP_FILE" ]]; then
-        log_error "No .tar.gz archive found in snapshot $SNAPSHOT"
+        log_error "No backup archive found in snapshot $SNAPSHOT"
         rm -rf "$RESTORE_TMP"
         exit 1
     fi
@@ -233,25 +241,6 @@ TEMP_DIR=$(mktemp -d)
 # On every exit: remove the extracted backup and any restore scratch space.
 trap 'rm -rf "$TEMP_DIR"; if [[ -n "$RESTORE_TMP" ]]; then rm -rf "$RESTORE_TMP"; fi' EXIT
 
-log_step "Extracting backup..."
-if ! tar xzf "$BACKUP_FILE" -C "$TEMP_DIR"; then
-    log_error "The backup archive is damaged or incomplete: $BACKUP_FILE"
-    exit 1
-fi
-BACKUP_PATH=$(find "$TEMP_DIR" -maxdepth 1 -type d -name "nettrades-backup-*" | head -1)
-if [[ -z "$BACKUP_PATH" ]]; then
-    log_error "Invalid backup format: could not find backup directory"
-    exit 1
-fi
-FORMAT=$(cat "$BACKUP_PATH/format" 2>/dev/null || echo 1)
-DUMP="$BACKUP_PATH/postgres/dumpall.sql"
-if [[ ! -s "$DUMP" ]] || ! grep -q "PostgreSQL database cluster dump" "$DUMP"; then
-    log_error "The backup has no usable PostgreSQL dump. Nothing was changed."
-    exit 1
-fi
-[[ -f "$BACKUP_PATH/metadata.txt" ]] && { log_info "Backup metadata:"; head -12 "$BACKUP_PATH/metadata.txt"; }
-log_success "Backup extracted (format $FORMAT)"
-
 # Recovery kit (#235): checked now, before anything changes, and opened
 # once the services are stopped. The passphrase is kept in TEMP_DIR (0700,
 # removed on exit), never on a command line.
@@ -277,6 +266,47 @@ if [[ -n "$RECOVERY_KIT" ]]; then
     fi
 fi
 
+log_step "Extracting backup..."
+unpack() {
+    if [[ "$BACKUP_FILE" != *.gpg ]]; then
+        tar xzf "$BACKUP_FILE" -C "$TEMP_DIR"
+        return
+    fi
+    # The kit is the one that belongs to the backup, so its key goes first.
+    local key="$PROJECT_ROOT/$BACKUP_KEY_FILE"
+    if [[ -n "$RECOVERY_KIT" ]]; then
+        mkdir "$TEMP_DIR/kit"
+        "$SCRIPT_DIR/recovery-kit.sh" open "$RECOVERY_KIT" --into "$TEMP_DIR/kit" --passphrase-file "$KIT_PASS" >/dev/null || return 1
+        [[ -s "$TEMP_DIR/kit/secrets/backup/key" ]] && key="$TEMP_DIR/kit/secrets/backup/key"
+    fi
+    if [[ ! -s "$key" ]]; then
+        log_error "This backup is encrypted, and its key isn't here. It is in the recovery kit of the installation that made it: add --recovery-kit KIT. Nothing was changed."
+        exit 1
+    fi
+    command -v gpg >/dev/null || { log_error "Opening it needs gpg: sudo apt install gpg. Nothing was changed."; exit 1; }
+    if ! backup_decrypt "$key" < "$BACKUP_FILE" | tar xzf - -C "$TEMP_DIR"; then
+        log_error "The key doesn't open this backup: it belongs to another one, or the file is damaged. Nothing was changed."
+        exit 1
+    fi
+}
+if ! unpack; then
+    log_error "The backup archive is damaged or incomplete: $BACKUP_FILE"
+    exit 1
+fi
+BACKUP_PATH=$(find "$TEMP_DIR" -maxdepth 1 -type d -name "nettrades-backup-*" | head -1)
+if [[ -z "$BACKUP_PATH" ]]; then
+    log_error "Invalid backup format: could not find backup directory"
+    exit 1
+fi
+FORMAT=$(cat "$BACKUP_PATH/format" 2>/dev/null || echo 1)
+DUMP="$BACKUP_PATH/postgres/dumpall.sql"
+if [[ ! -s "$DUMP" ]] || ! grep -q "PostgreSQL database cluster dump" "$DUMP"; then
+    log_error "The backup has no usable PostgreSQL dump. Nothing was changed."
+    exit 1
+fi
+[[ -f "$BACKUP_PATH/metadata.txt" ]] && { log_info "Backup metadata:"; head -12 "$BACKUP_PATH/metadata.txt"; }
+log_success "Backup extracted (format $FORMAT)"
+
 PROJECT="$(compose_project)"
 if [[ -z "$PROJECT" ]]; then
     log_error "Cannot read the Compose project from $COMPOSE_FILE"
@@ -300,6 +330,29 @@ else
     log_warning "Could not save the current database (it may be the damage being repaired)."
     if [[ "$AUTO" != true ]]; then
         read -r -p "Restore anyway, without a safety copy? Type 'YES': " c
+        [[ "$c" == "YES" ]] || { log_info "Restore cancelled. Nothing was changed."; exit 0; }
+    fi
+fi
+
+# -----------------------------------------------------------------------------
+# What was decided since the backup (see restore-read.sql). The name of a backup
+# has its time; an hour more is taken, because a backup takes a while.
+# -----------------------------------------------------------------------------
+in_infra() { docker_compose -f "$COMPOSE_FILE" exec -T postgres psql -X -U odoo -d nettrades_infra "$@"; }
+SINCE="1970-01-01"
+if [[ "$(basename "$BACKUP_PATH")" =~ ([0-9]{8})_([0-9]{2})([0-9]{2})([0-9]{2})$ ]]; then
+    taken="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
+    SINCE="$(date -u -d "@$(( $(date -d "$taken" +%s) - 3600 ))" +%Y-%m-%dT%H:%M:%SZ)"
+fi
+DECIDED="$TEMP_DIR/decided.jsonl"
+if [[ -f "$SAFETY_DUMP" ]] \
+    && in_infra -v since="$SINCE" < "$SCRIPT_DIR/lib/restore-read.sql" > "$DECIDED" 2> "$TEMP_DIR/decided.log"; then
+    log_info "Decisions since $SINCE are carried over after the restore"
+else
+    rm -f "$DECIDED"
+    log_warning "What was decided since the backup can't be read from the current database. After the restore, look at these again: deleted conversations and holds, closed accounts, revoked keys and roles, and the operational mode."
+    if [[ -f "$SAFETY_DUMP" && "$AUTO" != true ]]; then
+        read -r -p "Restore anyway? Type 'YES': " c
         [[ "$c" == "YES" ]] || { log_info "Restore cancelled. Nothing was changed."; exit 0; }
     fi
 fi
@@ -366,13 +419,30 @@ for vol_file in "$BACKUP_PATH"/volumes/*.tar.gz; do
         docker_cmd volume create --label "com.docker.compose.project=$PROJECT" \
             --label "com.docker.compose.volume=$key" "$vol" >/dev/null
     fi
-    if docker_cmd run --rm -i -v "$vol:/data" alpine sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$vol_file"; then
+    if in_volume "$vol:/data" sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$vol_file"; then
         log_success "  $vol restored"
     else
         log_error "  Failed to restore volume $vol"
         exit 1
     fi
 done
+
+# -----------------------------------------------------------------------------
+# OpenBao, from its snapshot, into an empty volume. Older backups have its files
+# among the volumes above.
+# -----------------------------------------------------------------------------
+if [[ -s "$BACKUP_PATH/vault/openbao.snap" ]]; then
+    log_step "Restoring OpenBao..."
+    vol=$(volume_for_key "$PROJECT" "$VAULT_VOLUME_KEY")
+    if [[ -n "$vol" ]]; then docker_cmd volume rm "$vol" >/dev/null; fi
+    docker_compose -f "$COMPOSE_FILE" up -d --no-deps openbao >/dev/null 2>&1 \
+        || { log_error "OpenBao doesn't start: docker compose logs openbao"; exit 1; }
+    if ! "$SCRIPT_DIR/init-openbao.sh" restore-snapshot < "$BACKUP_PATH/vault/openbao.snap"; then
+        log_error "OpenBao could not be restored (see above). The backup is unchanged: run this again with the recovery kit of its installation (--recovery-kit KIT). The previous database is in $SAFETY_DUMP"
+        exit 1
+    fi
+    log_success "OpenBao restored"
+fi
 
 # -----------------------------------------------------------------------------
 # Bind-mounted data. Model files on disk are never overwritten.
@@ -412,6 +482,25 @@ if [[ -n "$UNEXPECTED" ]]; then
     exit 1
 fi
 log_success "PostgreSQL restored"
+
+if [[ -s "$DECIDED" ]]; then
+    log_step "Carrying over what was decided since the backup..."
+    # First the tables as this version of NETTRADES has them.
+    services=$(docker_compose -f "$COMPOSE_FILE" config --services)
+    if [[ $'\n'"$services"$'\n' == *$'\ninfra-migrate\n'* ]] \
+        && ! docker_compose -f "$COMPOSE_FILE" run --rm -T infra-migrate > "$TEMP_DIR/migrate.log" 2>&1; then
+        tail -20 "$TEMP_DIR/migrate.log"
+        log_error "The restored database could not be brought up to date. The services are stopped. The previous database is in $SAFETY_DUMP"
+        exit 1
+    fi
+    write="$SCRIPT_DIR/lib/restore-write.sql"
+    if ! carried=$({ sed '/^-- THE LINES/,$d' "$write"; cat "$DECIDED"; echo '\.'; sed '1,/^-- THE LINES/d' "$write"; } | in_infra 2>&1); then
+        echo "$carried" | tail -20
+        log_error "What was decided since the backup could not be carried over, so the services stay stopped. The previous database is in $SAFETY_DUMP"
+        exit 1
+    fi
+    if [[ -n "$carried" ]]; then echo "  ${carried//$'\n'/$'\n'  }"; else echo "  Nothing was decided since"; fi
+fi
 
 # -----------------------------------------------------------------------------
 # Start and check

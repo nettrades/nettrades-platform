@@ -204,30 +204,6 @@ nettrades_remove_retired_containers() {
         --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}' 2>/dev/null)
 }
 
-check_kubectl() {
-    if ! command -v kubectl &>/dev/null; then
-        log_error "kubectl not found. Please install kubectl."
-        return 1
-    fi
-    return 0
-}
-
-check_helm() {
-    if ! command -v helm &>/dev/null; then
-        log_error "helm not found. Please install helm."
-        return 1
-    fi
-    return 0
-}
-
-check_talosctl() {
-    if ! command -v talosctl &>/dev/null; then
-        log_error "talosctl not found. Please install talosctl."
-        return 1
-    fi
-    return 0
-}
-
 
 # -----------------------------------------------------------------------------
 # Docker command wrapper — handles sudo when the current shell does not
@@ -306,25 +282,10 @@ export -f docker_compose
 # asked once.
 
 # -----------------------------------------------------------------------------
-# WireGuard Helper
-# -----------------------------------------------------------------------------
-generate_wireguard_key() {
-    if command -v wg &>/dev/null; then
-        wg genkey | tr -d '\n'
-    else
-        openssl rand -base64 32 | tr -d '\n'
-    fi
-}
-
-# -----------------------------------------------------------------------------
 # Secret Generation
 # -----------------------------------------------------------------------------
 generate_secret() {
     openssl rand -base64 32 | tr -d '\n'
-}
-
-generate_password() {
-    openssl rand -base64 24 | tr -d '\n'
 }
 
 # =============================================================================
@@ -379,121 +340,8 @@ with open(file, 'w') as f:
 }
 
 # -----------------------------------------------------------------------------
-# Model Download Functions
-# -----------------------------------------------------------------------------
-download_llm_model() {
-    local model_name="$1"
-    local output_dir="$2"
-    local force="${3:-false}"
-    
-    # Map model names to Hugging Face URLs
-    case "$model_name" in
-        "deepseek-1.5b")
-            local MODEL_URL="https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
-            local MODEL_FILE="DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
-            ;;
-        "deepseek-7b")
-            local MODEL_URL="https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
-            local MODEL_FILE="deepseek-r1-distill-qwen-7b-q4_k_m.gguf"
-            ;;
-        *)
-            log_error "Unknown model: $model_name"
-            return 1
-            ;;
-    esac
-    
-    mkdir -p "$output_dir"
-    local output_path="$output_dir/$MODEL_FILE"
-    
-    if [[ -f "$output_path" ]] && [[ "$force" != "true" ]]; then
-        log_success "Model already cached: $output_path"
-        return 0
-    fi
-    
-    log_info "Downloading $model_name from Hugging Face..."
-    log_info "This may take several minutes depending on your connection speed."
-    
-    if command -v wget &>/dev/null; then
-        wget -O "$output_path" "$MODEL_URL" --progress=dot:giga
-    elif command -v curl &>/dev/null; then
-        curl -L -o "$output_path" "$MODEL_URL" --progress-bar
-    else
-        log_error "Neither wget nor curl found. Please install one of them."
-        return 1
-    fi
-    
-    if [[ -f "$output_path" ]]; then
-        log_success "Model downloaded successfully: $output_path"
-        return 0
-    else
-        log_error "Failed to download model."
-        return 1
-    fi
-}
-
-# -----------------------------------------------------------------------------
 # WireGuard Helper Functions
 # -----------------------------------------------------------------------------
-
-# Generate a WireGuard client configuration
-# Usage: generate_wireguard_client <client_name> <server_public_key> <server_endpoint> <client_ip>
-generate_wireguard_client() {
-    local client_name="$1"
-    local server_pubkey="$2"
-    local server_endpoint="$3"
-    local client_ip="$4"
-
-    local client_priv
-    client_priv=$(wg genkey)
-    local client_pub
-    client_pub=$(echo "$client_priv" | wg pubkey)
-
-    cat << EOF
-[Interface]
-PrivateKey = $client_priv
-Address = $client_ip/24
-DNS = 8.8.8.8
-
-[Peer]
-PublicKey = $server_pubkey
-Endpoint = $server_endpoint
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 25
-EOF
-}
-
-# ----------------------------------------------------------------------
-# pull_with_retry - Attempt to pull a Docker image with retries and fallback
-# Usage: pull_with_retry <image_name> [max_attempts] [fallback_mirror]
-# ----------------------------------------------------------------------
-pull_with_retry() {
-    local image="$1"
-    local max_attempts="${2:-5}"
-    local fallback_mirror="${3:-https://docker.mirror.example.com}"
-    local attempt=1
-    local delay=2
-
-    echo "Pulling Docker image: $image"
-    while [ "$attempt" -le "$max_attempts" ]; do
-        if docker pull "$image" 2>/dev/null; then
-            echo "Successfully pulled $image"
-            return 0
-        fi
-
-        echo "Pull failed (attempt $attempt/$max_attempts). Retrying in ${delay}s..." >&2
-        sleep $delay
-        delay=$((delay * 2))
-        attempt=$((attempt + 1))
-    done
-
-    # NOTE: --registry-mirror is not a valid `docker pull` flag. Mirrors are
-    # configured at the daemon level in /etc/docker/daemon.json. The fallback
-    # below tries the plain image name one more time, which succeeds if a
-    # mirror has been configured there.
-    echo "All $max_attempts attempts failed. Please check the daemon-level mirror configuration." >&2
-    echo "ERROR: Failed to pull $image after all retries." >&2
-    return 1
-}
 
 # nettrades_retry WHAT COMMAND [ARGUMENT...]
 # Runs a command that needs the network. When it fails, it is tried again
@@ -513,44 +361,6 @@ nettrades_retry() {
 # -----------------------------------------------------------------------------
 # CPU Feature Detection
 # -----------------------------------------------------------------------------
-
-# Detect CPU features (AVX512, AMX, etc.)
-# Usage: detect_cpu_features
-# Returns: Space-separated list of features
-detect_cpu_features() {
-    local features=""
-    if [[ -f /proc/cpuinfo ]]; then
-        if grep -q "avx512" /proc/cpuinfo 2>/dev/null; then
-            features+=" avx512"
-        fi
-        if grep -q "avx512_vnni" /proc/cpuinfo 2>/dev/null; then
-            features+=" avx512_vnni"
-        fi
-        if grep -q "amx" /proc/cpuinfo 2>/dev/null; then
-            features+=" amx"
-        fi
-        if grep -q "amx_bf16" /proc/cpuinfo 2>/dev/null; then
-            features+=" amx_bf16"
-        fi
-        if grep -q "avx" /proc/cpuinfo 2>/dev/null; then
-            features+=" avx"
-        fi
-    fi
-    echo "$features"
-}
-
-# Check if CPU supports specific feature
-# Usage: cpu_has_feature <feature>
-cpu_has_feature() {
-    local feature="$1"
-    local features
-    features=$(detect_cpu_features)
-    if echo "$features" | grep -q "$feature"; then
-        return 0
-    else
-        return 1
-    fi
-}
 
 # -----------------------------------------------------------------------------
 # GPU Vendor Detection (extended)
@@ -575,120 +385,6 @@ detect_gpu_vendor() {
     fi
 }
 
-# Get detailed GPU information
-# Usage: get_gpu_details
-# Returns: JSON-like string with GPU details
-get_gpu_details() {
-    local vendor
-    vendor=$(detect_gpu_vendor)
-    local details="{\"vendor\":\"$vendor\""
-    
-    case "$vendor" in
-        nvidia)
-            local model
-            model=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) || true
-            local memory
-            memory=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader | head -1 | tr -d ' MiB') || true
-            local compute
-            compute=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1) || true
-            details+=",\"model\":\"$model\",\"memory_mb\":$memory,\"compute_capability\":\"$compute\""
-            ;;
-        amd)
-            if command -v rocminfo &>/dev/null; then
-                local model
-                model=$(rocminfo 2>/dev/null | grep "Name:" | head -1 | cut -d: -f2 | sed 's/^ //') || true
-                details+=",\"model\":\"$model\""
-            fi
-            ;;
-        intel)
-            if command -v clinfo &>/dev/null; then
-                local model
-                model=$(clinfo 2>/dev/null | grep "Device Name" | head -1 | cut -d: -f2 | sed 's/^ //') || true
-                details+=",\"model\":\"$model\""
-            fi
-            ;;
-    esac
-    details+="}"
-    echo "$details"
-}
-
-# -----------------------------------------------------------------------------
-# Inference Backend Selection
-# -----------------------------------------------------------------------------
-
-# Determine the optimal inference backend based on hardware
-# Usage: select_inference_backend
-# Returns: One of: dynamo-gpu, dynamo-cpu-vllm, dynamo-frontend, llama-cpp
-select_inference_backend() {
-    local gpu_vendor
-    gpu_vendor=$(detect_gpu_vendor)
-    local cpu_features
-    cpu_features=$(detect_cpu_features)
-    
-    case "$gpu_vendor" in
-        nvidia)
-            # Check if we have a modern NVIDIA GPU with sufficient VRAM
-            local vram
-            vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader | head -1 | tr -d ' MiB' 2>/dev/null || echo 0)
-            if [[ "$vram" -gt 4096 ]]; then
-                echo "dynamo-gpu"
-            else
-                # Low VRAM - use llama.cpp with GPU offload
-                echo "llama-cpp"
-            fi
-            ;;
-        amd)
-            # AMD GPU support via ROCm
-            echo "dynamo-gpu"  # Will use ROCm-enabled vLLM
-            ;;
-        intel)
-            # Intel GPU support via OpenVINO
-            echo "dynamo-gpu"  # Will use OpenVINO-enabled vLLM
-            ;;
-        none)
-            # No GPU - check CPU capabilities
-            if cpu_has_feature "avx512" || cpu_has_feature "amx"; then
-                # CPU with AVX512/AMX - can run CPU-optimised vLLM
-                echo "dynamo-cpu-vllm"
-            else
-                # Standard CPU - use llama.cpp
-                echo "llama-cpp"
-            fi
-            ;;
-        *)
-            echo "llama-cpp"  # Fallback
-            ;;
-    esac
-}
-
-# -----------------------------------------------------------------------------
-# Feature Flag Helpers
-# -----------------------------------------------------------------------------
-# Read feature flags from .env (if exists)
-read_feature_flags() {
-    local env_file="$PROJECT_ROOT/deploy/docker/.env"
-    if [[ -f "$env_file" ]]; then
-        # Source only the FEATURE_* variables
-        set -a
-        # shellcheck source=/dev/null
-        source "$env_file"
-        set +a
-    fi
-    # Defaults if not set
-    FEATURE_ASK_SOMEONE="${FEATURE_ASK_SOMEONE:-true}"
-    FEATURE_GOOD_ANSWER="${FEATURE_GOOD_ANSWER:-true}"
-    FEATURE_GPU_MARKETPLACE="${FEATURE_GPU_MARKETPLACE:-false}"
-    FEATURE_ROUTER="${FEATURE_ROUTER:-false}"
-    FEATURE_TRAINING="${FEATURE_TRAINING:-false}"
-    FEATURE_ENTERPRISE="${FEATURE_ENTERPRISE:-false}"
-    FEATURE_RECRUITMENT="${FEATURE_RECRUITMENT:-false}"
-    FEATURE_LEAD_GEN="${FEATURE_LEAD_GEN:-false}"
-    FEATURE_FREELANCE="${FEATURE_FREELANCE:-false}"
-    export FEATURE_ASK_SOMEONE FEATURE_GOOD_ANSWER FEATURE_GPU_MARKETPLACE \
-           FEATURE_ROUTER FEATURE_TRAINING FEATURE_ENTERPRISE \
-           FEATURE_RECRUITMENT FEATURE_LEAD_GEN FEATURE_FREELANCE
-}
-
 # =============================================================================
 # Domain Validation
 # =============================================================================
@@ -707,19 +403,6 @@ validate_domain() {
         return 0
     fi
     return 1
-}
-
-# -----------------------------------------------------------------------------
-# ROCm gfx target → HSA_OVERRIDE_GFX_VERSION mapping
-# Used by install-node.sh and by phase-env.sh when the host is an AMD box.
-# -----------------------------------------------------------------------------
-hsa_override_for_gfx() {
-    local gfx="$1"
-    case "$gfx" in
-        gfx1010|gfx1011|gfx1012|gfx1030|gfx1031|gfx1032|gfx1034) echo "10.3.0" ;;
-        gfx1100|gfx1101|gfx1102|gfx1103) echo "11.0.0" ;;
-        *) echo "" ;;
-    esac
 }
 
 # -----------------------------------------------------------------------------

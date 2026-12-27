@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const cat = require('../model-catalog');
-const { recommend, hardwareSummary, readBytes, READ_LIMIT } = require('../first-run');
+const { recommend, hasRoom, hardwareSummary, readBytes, READ_LIMIT } = require('../first-run');
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -170,26 +170,22 @@ test('the hardware summary names the GPUs and memory in GB', () => {
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 test('main.js serves the welcome and remembers that it ran', () => {
-    const main = read('main.js');
+    const main = require('./page-source').mainSource();
     assert.match(main, /registerSafe\('first-run-get'/);
     assert.match(main, /registerSafe\('first-run-set'/);
     assert.match(main, /firstRunDone/);
     const preload = read('preload.js');
-    assert.match(preload, /firstRunGet: \(\) => ipcRenderer\.invoke\('first-run-get'\)/);
-    assert.match(preload, /firstRunSet: \(done\) => ipcRenderer\.invoke\('first-run-set', done\)/);
+    assert.ok(require('./page-source').offers('firstRunGet', 'first-run-get'));
+    assert.ok(require('./page-source').offers('firstRunSet', 'first-run-set'));
 });
 
 test('the page shows the welcome, and Settings can run it again', () => {
-    const page = read('page.js');
-    assert.match(page, /async function openWelcome\(/);
-    // A wrapper with another name: page.js's functions are page globals, so
-    // window.showWelcome = () => showWelcome() would call itself forever.
-    assert.match(page, /window\.showWelcome = \(\) => openWelcome\(\)/);
-    assert.doesNotMatch(page, /function showWelcome\(/);
-    assert.ok(read('page-actions.js').includes("'showWelcome'"));
-    assert.match(page, /data-action="showWelcome"/);
+    const welcome = read('page/welcome.js');
+    assert.match(read('page/start.js'), /\n    offerWelcome\(\);/);
+    assert.match(welcome, /if \(r\.success && r\.done === false\) showWelcome\(r\);/);
+    assert.match(read('page/settings.js'), /action\('Show the welcome', \(\) => showWelcome\(\)\)/);
     // The download goes through the catalogue path: an id, never a URL.
-    assert.match(page, /modelStore\.download\(ModelsStore\.itemOf\(entry\), source\.value\)/);
+    assert.match(welcome, /modelStore\.download\(ModelsStore\.itemOf\(entry\), site\.value\)/);
     assert.match(read('models-store.js'), /item\.entry \? await call\('nodeCatalogDownload', item\.entry, site\)/);
     const { itemOf } = require('../models-store');
     for (const e of cat.CATALOG) {
@@ -221,14 +217,34 @@ test('the welcome says where questions go, from the mode in force', () => {
     }
 });
 
-test('the page shows the line it is given and has no mode text of its own', () => {
-    const page = read('page.js');
-    const end = page.indexOf('// ─── Connect apps ───');
-    const welcome = page.slice(page.indexOf('function renderWelcome('), end);
-    assert.ok(end > 0 && welcome.length > 1000, 'the welcome was found');
-    assert.doesNotMatch(welcome, /Sovereign/);
-    assert.match(welcome, /r\.privacy/);
-    assert.match(read('main.js'), /privacy: modeView\.welcomeLine\(/);
+test('the welcome shows the line it is given and has no mode text of its own', () => {
+    const welcome = read('page/welcome.js');
+    assert.doesNotMatch(welcome, /Sovereign|stays? on/);
+    assert.match(welcome, /r\.privacy && h\('p', \{\}, r\.privacy\)/);
+    assert.match(require('./page-source').mainSource(), /privacy: modeView\.welcomeLine\(/);
+});
+
+test('a model that the drive has no room for is not the one to recommend', () => {
+    const on = (freeGiB) => pick({ gpuResult: nvidia(16, 16), totalRamBytes: 64 * GiB, freeDiskBytes: freeGiB * GiB });
+    assert.strictEqual(on(100).entry.id, 'gemma-4-26b-a4b-it-qat-q4_0');
+    const less = on(9.4);
+    assert.strictEqual(less.entry.id, 'gemma-4-12b-it-qat-q4_0');
+    assert.strictEqual(less.fits, true);
+    assert.match(less.reason, /^The best one that there is room for\. The drive for models has 9\.4 GB free\. .*Gemma 4 26B A4B, a download of 13\.\d GB\.$/);
+    const none = on(0.5);
+    assert.strictEqual(none.fits, false);
+    assert.match(none.reason, /too little room for a model\..*make room first/);
+    // Not known: it doesn't count.
+    for (const freeDiskBytes of [undefined, -1]) {
+        assert.strictEqual(pick({ gpuResult: nvidia(16, 16), totalRamBytes: 64 * GiB, freeDiskBytes }).entry.id, 'gemma-4-26b-a4b-it-qat-q4_0');
+    }
+});
+
+test('a download leaves 1 GB on the drive', () => {
+    assert.strictEqual(hasRoom(4 * GiB, 5 * GiB), true);
+    assert.strictEqual(hasRoom(4 * GiB, 5 * GiB - 1), false);
+    assert.strictEqual(hasRoom(4 * GiB, -1), true);
+    assert.strictEqual(hasRoom(undefined, 5), true);
 });
 
 // The NODE program recommends a model too, on a computer without a screen

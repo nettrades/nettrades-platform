@@ -51,21 +51,25 @@ app.whenReady().then(async () => {
     const click = (id) => js(`document.getElementById('${id}').click(); 0;`);
     const toasts = "[...document.querySelectorAll('.toast')].map((t) => t.textContent)";
 
+    // A state is a word of its own beside the name it belongs to.
+    const chip = (word) => `[...document.querySelectorAll('#cluster-status .chip')].find((c) => c.textContent === '${word}')`;
+    const answer = (words) => js(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent === '${words}').click(); 0;`);
+
     // No cluster, and no Coordinator.
     await js("window.toggleViewLevel(); switchTab('cluster'); 0;");
     await until('that there is no cluster', `${text('cluster-status')}.startsWith('No cluster yet')`);
-    checks.nothingToStart = !(await js(`${seen('cluster-start')} || ${seen('cluster-stop')} || ${seen('cluster-computers')}`));
+    checks.nothingToStart = !(await js(`${seen('cluster-start')} || ${seen('cluster-stop')} || !!document.getElementById('cluster-computers')`));
     await set({ state: { success: false, error: "The Coordinator can't be reached (ECONNREFUSED)." } });
-    await js("document.querySelector('[data-action=\"refreshCluster\"]').click(); 0;");
+    await js("document.querySelector('#cluster-refresh').click(); 0;");
     await until('why there is nothing', `${text('cluster-status')}.includes('ECONNREFUSED')`);
 
     // One that is off.
     await set({ state: cluster({}) });
-    await js("document.querySelector('[data-action=\"refreshCluster\"]').click(); 0;");
+    await js("document.querySelector('#cluster-refresh').click(); 0;");
     await until('the cluster', `${text('cluster-status')}.includes('Lab <b>one</b>')`);
-    checks.itsModelAndState = await js(`${text('cluster-status')}.includes('Status: Off') && ${text('cluster-status')}.includes('Model: acme-assistant@v3')`);
-    checks.itsComputers = await js(`${text('cluster-computers')}.includes('1 of 2 online, 23.0 GB') && ${text('cluster-computers')}.includes('Desk <i>1</i> Online') && ${text('cluster-computers')}.includes('desk-2 Offline')`);
-    checks.onlyStart = await js(`${seen('cluster-start')} && !${seen('cluster-stop')}`);
+    checks.itsModelAndState = await js(`${text('cluster-status')}.includes('Lab <b>one</b>Off') && ${text('cluster-status')}.includes('acme-assistant@v3')`);
+    checks.itsComputers = await js(`${text('cluster-computers')}.includes('1 of 2 online, 23.0 GB') && ${text('cluster-computers')}.includes('Desk <i>1</i>23.0 GBOnline') && ${text('cluster-computers')}.includes('desk-2')`);
+    checks.onlyStart = await js(`${seen('cluster-start')} && !${seen('cluster-stop')} && !!${chip('Off')} && !!${chip('Offline')}`);
 
     // The Coordinator refuses.
     await set({ answer: { success: false, error: 'acme needs 40.0 GB <img src=x>' } });
@@ -76,7 +80,7 @@ app.whenReady().then(async () => {
     // Started: it loads, and is ready without another click.
     await set({ answer: { success: true }, state: cluster({ running: true, engine: { ...OFF, state: 'starting' } }) });
     await click('cluster-start');
-    await until('that it loads', `${text('cluster-status')}.includes('Status: Loading the model')`);
+    await until('that it loads', chip('Loading the model'));
     checks.startedByItsId = same(await js('window.__cluster.asked()'), [{ id: 8, on: true }, { id: 8, on: true }]);
     await set({ state: cluster({
         running: true,
@@ -84,24 +88,28 @@ app.whenReady().then(async () => {
         computers: [computer('desk-1', { in_use: true }), computer('desk-2')], memory_mb: 47104,
         layer_assignment: { 'nd-1:50052': { hostname: 'desk-1', wg_ip: '10.0.0.5', rpc_port: 50052, start_layer: 0, end_layer: 47, share: 1, memory_mb: 23552 } },
     }) });
-    await until('that it is ready, by itself', `${text('cluster-status')}.includes('Status: Ready')`);
-    checks.whatItCanDo = await js(`${text('cluster-status')}.includes('Answers at once: 4') && ${text('cluster-status')}.includes((262144).toLocaleString() + ' tokens')`);
-    checks.whoWorks = await js(`${text('cluster-computers')}.includes('desk-1 In use') && ${text('cluster-computers')}.includes('desk-2 Joins at the next start')`);
-    checks.itsLayers = await js(`${text('layer-assignment-card')}.includes('10.0.0.5:50052') && ${text('layer-assignment-card')}.includes('0 → 47')`);
+    await until('that it is ready, by itself', chip('Ready'));
+    checks.whatItCanDo = await js(`${text('cluster-status')}.includes('Answers at once4') && ${text('cluster-status')}.includes((262144).toLocaleString() + ' tokens')`);
+    checks.whoWorks = await js(`!!${chip('In use')} && ${text('cluster-computers')}.includes('Joins at the next start')`);
+    checks.itsLayers = await js(`${text('layer-assignment-card')}.includes('10.0.0.5:50052') && ${text('layer-assignment-card')}.includes('0 to 47')`);
 
-    // Stopping loses answers: asked first ("no" is this test's answer to begin with).
+    // Stopping loses answers: asked first.
     await click('cluster-stop');
+    await until('the question', "document.querySelector('.dialog')?.textContent.includes('Answers that are being written now are lost.')");
+    checks.cancelHasTheFocus = await js("document.activeElement.textContent === 'Cancel'");
+    await answer('Cancel');
     checks.noChangesNothing = (await js('window.__cluster.asked()')).length === 2;
-    await js('window.confirm = () => true; 0;');
     await set({ state: cluster({}) });
     await click('cluster-stop');
-    await until('that it is off', `${text('cluster-status')}.includes('Status: Off')`);
+    await until('the question again', "document.querySelector('.dialog')");
+    await answer('Stop');
+    await until('that it is off', chip('Off'));
     checks.stoppedByItsId = same((await js('window.__cluster.asked()')).at(-1), { id: 8, on: false });
 
     // Why it waits, and nobody looks while another tab is open.
     await set({ state: cluster({ running: true, engine: { ...OFF, state: 'waiting', why: 'Not there now: <u>desk-2</u>.' } }) });
-    await js("document.querySelector('[data-action=\"refreshCluster\"]').click(); 0;");
-    await until('why it waits', `${text('cluster-status')}.includes('Waiting for its computers') && ${text('cluster-status')}.includes('Not there now: <u>desk-2</u>.')`);
+    await js("document.querySelector('#cluster-refresh').click(); 0;");
+    await until('why it waits', `!!${chip('Waiting for its computers')} && ${text('cluster-status')}.includes('Not there now: <u>desk-2</u>.')`);
     checks.nothingBecameHtml = await js("!document.querySelector('#tab-cluster b, #tab-cluster i, #tab-cluster u, #tab-cluster img, .toast img')");
     await js("switchTab('tokens'); 0;");
     const looks = await js('window.__cluster.looks()');

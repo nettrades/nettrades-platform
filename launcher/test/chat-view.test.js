@@ -11,7 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { toSend, finish, sends, whereText } = require('../chat-view');
+const { toSend, finish, sends, whereText, byText, organisationsModels, choice } = require('../chat-view');
 
 const user = (content) => ({ role: 'user', content, time: '10:00' });
 const answer = (content, more = {}) => ({ role: 'assistant', content, reasoning: '', time: '10:01', ...more });
@@ -47,6 +47,7 @@ test('what is said when an answer does not end as it should', () => {
     const none = end('', { success: false, status: 503 });
     assert.strictEqual(none.content, '❌ The model on this computer did not answer: HTTP 503');
     assert.strictEqual(none.isError, true);
+    assert.strictEqual(finish(answer(''), { success: false, error: 'no engine is free' }, 'The Coordinator').content, '❌ The Coordinator did not answer: no engine is free');
     assert.match(end('', {}).content, /no answer/);
 });
 
@@ -60,6 +61,30 @@ test('Enter sends; Shift+Enter and choosing a word while composing do not', () =
 
 test('the chat says where the words go', () => {
     assert.match(whereText('node:a.gguf'), /on this computer. What you write stays here/);
-    assert.match(whereText('coordinator'), /organisation's Coordinator. What you write goes there/);
+    for (const there of ['coordinator', 'org:', 'org:big']) assert.match(whereText(there), /organisation's Coordinator. What you write goes there/);
     assert.strictEqual(whereText(''), '');
+});
+
+test('an answer says which model wrote it, and where (#620)', () => {
+    assert.strictEqual(byText({ model: 'Small' }), 'Written on this computer by Small');
+    assert.strictEqual(byText({ model: 'big', where: 'own_computers' }), "Written by big on your organisation's computers");
+    assert.strictEqual(byText({ model: 'big', where: 'registered_engine' }), 'Written by big in a data centre that your administrator added');
+    assert.strictEqual(byText({ model: '', where: 'a newer kind' }), 'Written by a model through your Coordinator');
+    assert.strictEqual(byText({ track: 'rpc', intent: 'general' }), 'Coordinator, track: rpc, intent: general');
+});
+
+test("the organisation's models in the menu, its default first (#620)", () => {
+    assert.deepStrictEqual(organisationsModels({ success: true, models: ['a', 'auto', 'big'], standard: 'big' }),
+        [['org:', "🏢 big (your organisation's default)"], ['org:a', '🏢 a'], ['org:auto', '🏢 Automatic']]);
+    assert.deepStrictEqual(organisationsModels({ success: true, models: ['a'], standard: '' }), [['org:a', '🏢 a']]);
+    assert.deepStrictEqual(organisationsModels({ success: false, error: 'no key' }), []);
+});
+
+test('a chat on this computer never moves to the organisation by itself (#620)', () => {
+    assert.strictEqual(choice(['node:a', 'node:b', 'org:'], '', 'b'), 'node:b');
+    assert.strictEqual(choice(['node:a', 'org:'], 'org:', 'a'), 'org:', 'what the person chose stays');
+    assert.strictEqual(choice(['node:a', 'org:'], 'node:gone', null), 'node:a');
+    assert.strictEqual(choice(['org:', 'coordinator'], 'node:gone', null), '');
+    assert.strictEqual(choice(['org:', 'coordinator'], '', null), 'org:', 'there was nothing here from the beginning');
+    assert.strictEqual(choice([], '', null), '');
 });

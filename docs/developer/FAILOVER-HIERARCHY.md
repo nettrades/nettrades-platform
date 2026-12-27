@@ -112,8 +112,8 @@ block Dynamo and local answers as well, for 30 seconds.
 
 ## What an administrator sees
 
-The supervisor keeps its last 200 decisions in memory. The Routing tab shows
-them, and `GET /routing/events` returns them:
+The supervisor keeps its last 200 decisions in memory. The Launcher's
+screen **Computers, Where answers come from** shows them, and `GET /routing/events` returns them:
 
 | Event | Meaning |
 |---|---|

@@ -80,7 +80,7 @@ Only programs on your own computer can reach this address.
 
 ### Switching the operational mode
 
-The Launcher needs no account and no sign-in. Three buttons under **Settings** decide where your requests may go:
+The Launcher needs no account and no sign-in. Three buttons on **Home**, and under **Settings, Privacy**, decide where your requests may go:
 
 - **🔴 100% Sovereign AI** – everything stays on your own computers. A new installation starts in this mode.
 - **🟡 Hybrid Mode** – your own computers first. When they are busy, requests can go to the GPU marketplace.
@@ -91,7 +91,7 @@ The Launcher needs no account and no sign-in. Three buttons under **Settings** d
 
 The change applies from your next message, also in conversations that are open.
 
-**In an organisation,** the administrator sets the mode for everyone, on the Launcher's **Dashboard** or in the Coordinator's admin console under **Operational mode**. You can make your own computer stricter, never looser: a button that is locked says "Set by your organisation".
+**In an organisation,** the administrator sets the mode for everyone, on the Launcher's **Home** screen or in the Coordinator's admin console under **Operational mode**. You can make your own computer stricter, never looser: a button that is locked says "Set by your organisation".
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless somebody connected an engine outside your network; the Launcher names it before you switch.
 
@@ -103,7 +103,21 @@ An organisation that runs a Coordinator also has a chat in the browser. The menu
 - **⚡ Automatic** appears when the administrator lets the AI Router choose the best free model for each question.
 - **🤖 Agents** work on your request instead of a model.
 
-The line under an answer names the model that wrote it. You can attach pictures, PDF, Word, Excel, PowerPoint and OpenDocument files, and text. If a page has no text, for example a scan, the chat says which. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+The line under an answer names the model that wrote it. You can attach pictures, PDF, Word, Excel, PowerPoint and OpenDocument files, and text. If a page has no text, for example a scan, the chat says which. Files you attach stay part of the conversation, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+
+**Your conversations** are on the Coordinator when you are signed in. So you can begin on one computer and go on at another.
+
+- The field above the list finds a conversation by the words in it.
+- **⋯** next to a conversation renames, downloads or deletes it. **⚙️** at the top downloads or deletes all of them.
+- **↻** asks for another answer, and **✎** changes a question. What was there before stays: **‹ 1/2 ›** goes back to it.
+- Other people can't open your conversations, and being an administrator isn't enough either. For an audit or a legal matter, your organisation can allow one named person to read them for a limited time. Each time they look is recorded.
+- If you are that person, **👁 Reading for an audit** appears in the side bar.
+- A conversation that you delete can't be brought back.
+- Your organisation decides how long conversations are kept, and whether you may delete them. The line under the list says what counts for the one on the screen.
+- **🕶 Chat without a record** appears if your organisation allows it. Nobody keeps what is said there, and it is gone when you close or reload the page.
+- If this browser still has conversations from before, the chat offers to move them to your account. It moves nothing by itself.
+
+Without signing in, a conversation is only in this browser.
 
 ---
 
@@ -238,14 +252,9 @@ Press **👍** or **👎** under an answer of the AI or of an expert. After 👎
 
 ---
 
-## 8. Exploring the Dashboard
+## 8. Finding your way in the Launcher
 
-Your dashboard gives you an overview of:
-
-- **Jobs** – Your posted jobs and applications
-- **Projects** – Your active projects
-- **Notifications** – Real-time updates
-- **GPU Usage** – Your GPU sharing status and earnings
+**Ctrl+K** finds every screen and setting by a word. [What each screen does](launcher.md) shows them all.
 
 ---
 

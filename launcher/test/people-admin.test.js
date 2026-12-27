@@ -13,7 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ROLES, allowed, message, query } = require('../people-admin');
+const { ROLES, allowed, erasing, message, query } = require('../people-admin');
 
 test('the list is asked for with what was chosen, and nothing else', () => {
     assert.equal(query({ q: '', role: '', closed: false }), '/identity/people');
@@ -35,6 +35,25 @@ test('a new person is told where to sign in, with what, and what comes next', ()
     const made = { sign_in_at: 'https://ai.example.org/chat', email: 'mia@example.org', first_password: 'abcde-fghjk' };
     assert.equal(message(made), 'Sign in at: https://ai.example.org/chat\nE-mail: mia@example.org\nFirst password: abcde-fghjk\nYou choose your own password when you sign in.');
     assert.ok(message({ ...made, sign_in_at: '' }).startsWith('E-mail: '));
+});
+
+test('the reasons for deleting or keeping somebody\'s data are sentences', () => {
+    const none = erasing({ goes: { conversations: 0, questions: 0 }, stays: [], erasure: null });
+    assert.equal(none.goes[0], 'There are no conversations and questions that can go now');
+    assert.equal(none.goes[2], 'Their name and e-mail address');
+    const some = erasing({
+        goes: { conversations: 1, questions: 2 },
+        stays: [
+            { what: 'conversations', count: 3, why: 'hold', holds: ['Case 7', 'Case 8'] },
+            { what: 'conversations', count: 1, why: 'rule', until: '2027-01-06' },
+        ],
+        erasure: { deleted: { conversations: 4, ratings: 9 } },
+    });
+    assert.equal(some.goes[0], '5 conversations and 2 questions to experts');
+    assert.match(some.goes[2], /as soon as nothing of the list below is kept/);
+    assert.equal(some.stays[0], '3 conversations, because of a hold: Case 7, Case 8');
+    assert.match(some.stays[1], /^1 conversation, because your rules keep them\. The last goes on .*2027/);
+    assert.ok(some.always.some((line) => line.startsWith('Backups')));
 });
 
 test('every role of the Coordinator is there, with what it is for', () => {

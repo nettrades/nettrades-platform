@@ -169,6 +169,34 @@ async def set_open(pool, issuer: str, principal_id: str, is_open: bool) -> str:
     return await _ask(work)
 
 
+async def remove(pool, principal_id: str) -> str:
+    """Delete the person's account at the sign-in service, and the link to it.
+    "done", or why it isn't. Doing it again is fine."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT subject FROM nettrades_principal_identity WHERE principal_id = %s",
+            (principal_id,),
+        )
+        subjects = [s for (s,) in await cur.fetchall()]
+    if subjects and os.environ.get("NETTRADES_KEYCLOAK_URL", "").strip():
+
+        def work(k: KeycloakAdmin) -> str:
+            for subject in subjects:
+                k.remove_person(subject)
+            return "done"
+
+        state = await _ask(work)
+        if state != "done":
+            return state
+    async with pool.connection() as conn:
+        await conn.execute(
+            "DELETE FROM nettrades_principal_identity"
+            " WHERE principal_id = %s AND subject = ANY(%s)",
+            (principal_id, subjects),
+        )
+    return "done"
+
+
 @jobs.job(
     people.END_SIGNIN,
     "Ends the sign-in of people whose account was closed",

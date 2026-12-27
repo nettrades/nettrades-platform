@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -35,6 +36,11 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  # backup.sh and restore.sh read and write volumes with this image.
+  valkey:
+    image: VALKEY_IMAGE
+    init: true
+    command: ["sleep", "infinity"]
   app:
     image: alpine:3.20
     command: ["sleep", "infinity"]
@@ -45,6 +51,12 @@ volumes:
   postgres_data: {}
   app_data: {}
 """
+
+
+def platforms(service: str) -> str:
+    """The image that the platform's own Compose file has for a service."""
+    compose = (REPO / "deploy/docker/docker-compose.yaml").read_text()
+    return yaml.safe_load(compose)["services"][service]["image"]
 
 
 def _docker_ok() -> bool:
@@ -105,12 +117,14 @@ class Stack:
 def stack(tmp_path):
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
-    for f in ("backup.sh", "restore.sh"):
+    for f in ("backup.sh", "restore.sh", "init-openbao.sh"):
         shutil.copy(REPO / "scripts" / f, root / "scripts" / f)
     shutil.copytree(REPO / "scripts/lib", root / "scripts/lib")
     dd = root / "deploy/docker"
     (dd / "dynamo-data/models").mkdir(parents=True)
-    (dd / "docker-compose.yaml").write_text(COMPOSE)
+    (dd / "docker-compose.yaml").write_text(
+        COMPOSE.replace("VALKEY_IMAGE", platforms("valkey"))
+    )
     (dd / ".env").write_text("POSTGRES_PASSWORD=test-pw\n")
     s = Stack(root)
     # A volume that only shares the SHORT name with the project's app_data.
@@ -213,7 +227,11 @@ def test_backup_then_restore_returns_to_a_working_state_and_keeps_models(
     # A safety dump of the state before the restore is kept next to the backup.
     assert list(bk.glob("pre-restore-*.sql.gz"))
     states = s.compose("ps", "--format", "{{.Service}} {{.State}}").stdout.split("\n")
-    assert sorted(x for x in states if x) == ["app running", "postgres running"]
+    assert sorted(x for x in states if x) == [
+        "app running",
+        "postgres running",
+        "valkey running",
+    ]
 
 
 def test_backup_refuses_to_start_without_enough_free_space(stack, tmp_path):
@@ -308,7 +326,11 @@ def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     assert r.returncode != 0 and "Nothing was changed" in r.stdout + r.stderr
     assert not (s.dd / "secrets").exists()
     states = s.compose("ps", "--format", "{{.Service}} {{.State}}").stdout.split("\n")
-    assert sorted(x for x in states if x) == ["app running", "postgres running"]
+    assert sorted(x for x in states if x) == [
+        "app running",
+        "postgres running",
+        "valkey running",
+    ]
 
     s.env["NETTRADES_RECOVERY_PASSPHRASE_FILE"] = str(pf)
     r = s.script("restore.sh", str(archive), "--auto", "--recovery-kit", str(kit))
@@ -318,3 +340,152 @@ def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     assert stat.S_IMODE((s.dd / "secrets").stat().st_mode) == 0o700
     # The backup's .env is the one kept: it matches the restored databases.
     assert (s.dd / ".env").read_text() == "POSTGRES_PASSWORD=test-pw\n"
+
+
+# ---- OpenBao's snapshot and encrypted archives (#614) --------------------------
+OPENBAO = """\
+  openbao:
+    image: {image}
+    cap_add: [IPC_LOCK]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      BAO_LOCAL_CONFIG: |
+        disable_mlock = true
+        storage "raft" {{
+          path = "/openbao/file"
+          node_id = "openbao-1"
+          performance_multiplier = 1
+        }}
+        listener "tcp" {{
+          address = "0.0.0.0:8200"
+          cluster_address = "0.0.0.0:8201"
+          tls_disable = 1
+        }}
+        api_addr = "http://openbao:8200"
+        cluster_addr = "http://openbao:8201"
+    command: ["server", "-config=/openbao/config/local.json"]
+    volumes:
+      - openbao_data:/openbao/file
+"""
+
+
+@pytest.fixture
+def with_openbao(stack):
+    """The stack, with the OpenBao that the platform runs."""
+    s = stack
+    seed(s)
+    real = (REPO / "deploy/docker/docker-compose.yaml").read_text()
+    image = real.split("\n  openbao:\n", 1)[1].split("image: ", 1)[1].split("\n", 1)[0]
+    text = (s.dd / "docker-compose.yaml").read_text()
+    text = text.replace(
+        "\nvolumes:\n", "\n" + OPENBAO.format(image=image) + "volumes:\n"
+    )
+    (s.dd / "docker-compose.yaml").write_text(text + "  openbao_data: {}\n")
+    s.compose("up", "-d", "--wait")
+    s.env["HOME"] = str(s.root.parent)  # where encrypted archives are put together
+    r = s.script("init-openbao.sh", "ensure")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return s
+
+
+def put(s: Stack, name: str, value: str):
+    r = subprocess.run(
+        ["bash", str(s.root / "scripts/init-openbao.sh"), "put", name],
+        env=s.env,
+        input=value,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def secrets_in(s: Stack) -> str:
+    token = (s.dd / "secrets/app/openbao_token").read_text()
+    return s.compose(
+        *("exec", "-T", "-e", f"BAO_TOKEN={token}", "openbao", "bao", "kv", "get"),
+        *("-mount=secret", "-format=json", "nettrades/global"),
+    ).stdout
+
+
+def test_an_encrypted_backup_opens_on_a_new_computer_with_the_kit(
+    with_openbao, tmp_path
+):
+    import sys
+
+    s = with_openbao
+    shutil.copy(REPO / "scripts" / "recovery-kit.sh", s.root / "scripts")
+    (s.root / "src" / "core").mkdir(parents=True)
+    shutil.copy(REPO / "src" / "core" / "recovery_kit.py", s.root / "src" / "core")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "python3").symlink_to(sys.executable)  # has cryptography
+    s.env["PATH"] = f"{tools}:{s.env['PATH']}"
+    put(s, "BEFORE", "one")
+    bk = tmp_path / "backups"
+
+    r = s.script("backup.sh", "--auto", "--encrypt", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "OpenBao: snapshot made" in r.stdout
+    archive = next(bk.glob("nettrades-backup-*"))
+    assert archive.name.endswith(".tar.gz.gpg") and stat.S_IMODE(
+        archive.stat().st_mode
+    ) == (0o600)
+    assert not tarfile.is_tarfile(archive)
+    # The parts are gone, also where they were put together.
+    left = [p.name for p in tmp_path.rglob("nettrades-backup-*")]
+    assert left == [archive.name]
+
+    secret = tmp_path / "pass"
+    secret.write_text("a long enough passphrase\n")
+    r = s.script(
+        *("recovery-kit.sh", "create", "--output-dir", str(bk)),
+        *("--passphrase-file", str(secret)),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    kit = next(bk.glob("*.ntkit"))
+    put(s, "AFTER", "two")
+
+    # A new computer: no key files, no data.
+    shutil.rmtree(s.dd / "secrets")
+    s.compose("down", "-v")
+    r = s.script("restore.sh", str(archive), "--auto")
+    assert r.returncode != 0 and "add --recovery-kit KIT" in r.stdout + r.stderr
+    assert "Nothing was changed" in r.stdout + r.stderr
+
+    damaged = bk / "nettrades-backup-damaged.tar.gz.gpg"
+    whole = archive.read_bytes()
+    damaged.write_bytes(whole[:-200] + bytes(200))
+    s.env["NETTRADES_RECOVERY_PASSPHRASE_FILE"] = str(secret)
+    r = s.script("restore.sh", str(damaged), "--auto", "--recovery-kit", str(kit))
+    assert r.returncode != 0 and "Nothing was changed" in r.stdout + r.stderr
+    assert not (s.dd / "secrets").exists()
+
+    r = s.script("restore.sh", str(archive), "--auto", "--recovery-kit", str(kit))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert s.psql("SELECT v FROM t") == "before"
+    held = secrets_in(s)
+    assert "BEFORE" in held and "AFTER" not in held
+    # Both go on: a secret can be stored, and the next backup made.
+    put(s, "LATER", "three")
+
+
+def test_a_closed_openbao_is_copied_as_it_is(with_openbao, tmp_path):
+    s = with_openbao
+    put(s, "BEFORE", "one")
+    s.compose("restart", "openbao")  # closed until somebody opens it
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    with tarfile.open(only_backup(bk)) as t:
+        names = t.getnames()
+    assert any(n.endswith("volumes/openbao_data.tar.gz") for n in names)
+    assert not any(n.endswith("openbao.snap") for n in names)
+
+
+def test_a_setting_that_is_not_clear_makes_no_backup(stack, tmp_path):
+    s = stack
+    (s.dd / ".env").write_text("POSTGRES_PASSWORD=test-pw\nBACKUP_ENCRYPT=maybe\n")
+    r = s.script("backup.sh", "--auto", "--output-dir", str(tmp_path / "b"))
+    assert r.returncode != 0 and "BACKUP_ENCRYPT" in r.stdout + r.stderr
+    assert not list((tmp_path / "b").glob("nettrades-backup-*"))

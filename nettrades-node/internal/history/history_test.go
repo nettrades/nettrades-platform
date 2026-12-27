@@ -1,0 +1,290 @@
+package history
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
+)
+
+var ctx = context.Background()
+
+// setup is a NODE with its data directory and its keychain.
+type setup struct {
+	*Store
+	t        *testing.T
+	dir      string
+	db       *store.DB
+	keychain secrets.FileStore
+	what     Rules
+	clock    time.Time
+}
+
+func start(t *testing.T) *setup {
+	s := &setup{t: t, dir: t.TempDir(), keychain: secrets.FileStore{Path: filepath.Join(t.TempDir(), "key")},
+		clock: time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)}
+	s.restart()
+	t.Cleanup(func() { s.db.Close() })
+	return s
+}
+
+func (s *setup) restart() {
+	s.t.Helper()
+	if s.db != nil {
+		s.db.Close()
+	}
+	db, err := store.Open(ctx, filepath.Join(s.dir, "node.db"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.db = db
+	s.Store = New(db, func(fits func(string) bool, create bool) (string, error) {
+		return secrets.DataKey([]secrets.Store{s.keychain}, fits, create)
+	}, func() Rules { return s.what })
+	s.now = func() time.Time { s.clock = s.clock.Add(time.Second); return s.clock }
+}
+
+func id(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
+
+func said(texts ...string) (out []Message) {
+	for i, t := range texts {
+		out = append(out, Message{Role: []string{"user", "assistant"}[i%2], Content: t})
+	}
+	return out
+}
+
+func (s *setup) save(n int, title string, from int, m []Message) Conversation {
+	s.t.Helper()
+	c, err := s.Save(ctx, id(n), title, from, m)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c
+}
+
+func (s *setup) texts(n int) string {
+	s.t.Helper()
+	_, m, err := s.Get(ctx, id(n))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var out []string
+	for _, x := range m {
+		out = append(out, x.Content)
+	}
+	return strings.Join(out, "|")
+}
+
+// inFiles says whether words are in any file of the data directory.
+func (s *setup) inFiles(words []byte) bool {
+	s.t.Helper()
+	found := false
+	err := filepath.WalkDir(s.dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		found = found || bytes.Contains(b, words)
+		return err
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return found
+}
+
+func TestAConversationIsThereAfterARestart(t *testing.T) {
+	s := start(t)
+	at := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
+	answer := Message{Role: "assistant", Content: "24 h 37 min", Reasoning: "Mars…", Model: "Small One", Note: "Stopped", Tokens: 9, PerSecond: 21.5, At: at}
+	s.save(1, "  A day\non Mars ", 0, []Message{{Role: "user", Content: "How long is a day on Mars?", At: at}})
+	s.save(1, "", 1, []Message{answer})
+	s.restart()
+	c, m, err := s.Get(ctx, id(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Title != "A day on Mars" || !c.Own || !c.ChangedAt.After(c.CreatedAt) {
+		t.Errorf("the conversation: %+v", c)
+	}
+	if len(m) != 2 || m[1] != answer {
+		t.Errorf("the messages: %+v", m)
+	}
+}
+
+func TestAnEarlierMessageIsChanged(t *testing.T) {
+	s := start(t)
+	s.save(1, "a", 0, said("one", "two", "three", "four"))
+	s.save(1, "", 2, said("other"))
+	if got := s.texts(1); got != "one|two|other" {
+		t.Errorf("got %s", got)
+	}
+	if _, err := s.Save(ctx, id(1), "", 4, said("x")); !errors.Is(err, ErrPlace) {
+		t.Errorf("a gap: %v", err)
+	}
+	if got := s.texts(1); got != "one|two|other" {
+		t.Errorf("after a refusal: %s", got)
+	}
+}
+
+func TestTheLastChangedComesFirst(t *testing.T) {
+	s := start(t)
+	for n := 1; n <= 5; n++ {
+		s.save(n, fmt.Sprint("number ", n), 0, said("x"))
+	}
+	s.save(2, "", 1, said("y")[:1])
+	var got []string
+	var before *Conversation
+	for {
+		page, err := s.List(ctx, before, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, c := range page {
+			got = append(got, c.Title)
+		}
+		before = &page[len(page)-1]
+	}
+	if want := "number 2,number 5,number 4,number 3,number 1"; strings.Join(got, ",") != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+}
+
+func TestADeletedConversationIsInNoFile(t *testing.T) {
+	s := start(t)
+	s.save(1, "private title", 0, said("private words"))
+	s.save(2, "other", 0, said("other words"))
+	if s.inFiles([]byte("private")) {
+		t.Fatal("the files show the text")
+	}
+	var sealed []byte
+	if err := s.db.QueryRow("SELECT body FROM message WHERE conversation_id = ?", id(1)).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if !s.inFiles(sealed) {
+		t.Fatal("this test looks in the wrong place")
+	}
+	if _, err := s.Delete(ctx, id(1)); err != nil {
+		t.Fatal(err)
+	}
+	if s.inFiles(sealed) || s.inFiles([]byte(id(1))) {
+		t.Error("it is still in a file")
+	}
+	if _, err := s.Delete(ctx, id(1)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting it again: %v", err)
+	}
+	// An answer that was still being written doesn't bring it back.
+	if _, err := s.Save(ctx, id(1), "", 1, said("late")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("saving a late answer: %v", err)
+	}
+	if s.texts(2) != "other words" {
+		t.Error("the other conversation has changed")
+	}
+
+	// The same for a message that was replaced, and for all of them.
+	if err := s.db.QueryRow("SELECT body FROM message WHERE conversation_id = ?", id(2)).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	s.save(2, "", 0, said("new words"))
+	if s.inFiles(sealed) {
+		t.Error("the message before is still in a file")
+	}
+	if n, err := s.DeleteAll(ctx); n != (Deleted{Deleted: 1}) || err != nil {
+		t.Errorf("DeleteAll = %+v, %v", n, err)
+	}
+	if s.inFiles([]byte(id(2))) {
+		t.Error("it is still in a file")
+	}
+}
+
+func TestWithoutTheKey(t *testing.T) {
+	s := start(t)
+	if list, err := s.List(ctx, nil, 0); err != nil || len(list) != 0 {
+		t.Fatalf("a new NODE: %v, %v", list, err)
+	}
+	if _, err := os.Stat(s.keychain.Path); err == nil {
+		t.Fatal("no key is needed before the first conversation")
+	}
+	s.save(1, "a", 0, said("words"))
+	right := s.keychain
+	other := secrets.FileStore{Path: filepath.Join(t.TempDir(), "key")}
+	if err := other.Set(strings.Repeat("ab", 32)); err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []secrets.FileStore{{Path: filepath.Join(t.TempDir(), "none")}, other} {
+		s.keychain = wrong
+		s.restart()
+		if _, err := s.List(ctx, nil, 0); !errors.Is(err, ErrLocked) {
+			t.Errorf("List: %v", err)
+		}
+		if _, err := s.Save(ctx, id(2), "b", 0, said("x")); !errors.Is(err, ErrLocked) {
+			t.Errorf("Save: %v", err)
+		}
+	}
+	if _, err := os.Stat(s.keychain.Path); err != nil {
+		t.Fatal("the other key must stay")
+	}
+	// The keychain is there again: no restart is needed.
+	s.keychain = right
+	if s.texts(1) != "words" {
+		t.Error("the words are gone")
+	}
+	// Whoever has lost the key can start again.
+	s.keychain = secrets.FileStore{Path: filepath.Join(t.TempDir(), "new")}
+	s.restart()
+	if n, err := s.DeleteAll(ctx); n != (Deleted{Deleted: 1}) || err != nil {
+		t.Fatalf("DeleteAll = %+v, %v", n, err)
+	}
+	s.save(3, "c", 0, said("again"))
+	s.restart()
+	if s.texts(3) != "again" {
+		t.Error("the new conversation can't be read")
+	}
+}
+
+func TestATextBelongsToItsPlace(t *testing.T) {
+	s := start(t)
+	s.save(1, "a", 0, said("one", "two"))
+	s.save(2, "b", 0, said("three"))
+	if _, err := s.db.Exec("UPDATE message SET body = (SELECT body FROM message WHERE conversation_id = ?) WHERE conversation_id = ? AND place = 0", id(2), id(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Get(ctx, id(1)); err == nil {
+		t.Error("a message of another conversation was accepted")
+	}
+}
+
+func TestWhatIsRefused(t *testing.T) {
+	s := start(t)
+	for name, c := range map[string]struct {
+		id   string
+		from int
+		m    []Message
+	}{
+		"no UUID":      {"../x", 0, said("x")},
+		"no message":   {id(1), 0, nil},
+		"before zero":  {id(1), -1, said("x")},
+		"too many":     {id(1), MaxMessages, said("x")},
+		"another role": {id(1), 0, []Message{{Role: "system", Content: "x"}}},
+	} {
+		var invalid InvalidError
+		if _, err := s.Save(ctx, c.id, "a", c.from, c.m); !errors.As(err, &invalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	c := s.save(1, strings.Repeat("ü", MaxTitle+5), 0, said("x"))
+	if len([]rune(c.Title)) != MaxTitle {
+		t.Errorf("a title of %d characters", len([]rune(c.Title)))
+	}
+}

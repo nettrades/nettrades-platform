@@ -32,15 +32,6 @@ detect_nvidia_compute_cap() {
     nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' '
 }
 
-detect_nvlink_present() {
-    if ! command -v nvidia-smi >/dev/null 2>&1; then echo "false"; return; fi
-    if nvidia-smi topo -m 2>/dev/null | grep -qE 'NV[0-9]+'; then
-        echo "true"
-    else
-        echo "false"
-    fi
-}
-
 select_inference_backend() {
     local vendor
     vendor=$(detect_gpu_vendor)

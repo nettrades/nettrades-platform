@@ -120,7 +120,11 @@ def test_from_choosing_the_model_to_the_running_cluster(office):
     o.engine = ce.State(ce.READY, places=4, context_tokens=8192)
     now = o.client.get(url, headers=o.operator).json()
     assert now["engine"]["state"] == "ready" and now["engine"]["places"] == 4
-    [listed] = o.client.get("/rpc-clusters", headers=o.operator).json()["clusters"]
+    seen = o.client.get("/rpc-clusters", headers=o.operator).json()
+    [listed] = seen["clusters"]
+    assert seen["may_change"] is False
+    for who in (o.admin, SERVICE):
+        assert o.client.get("/rpc-clusters", headers=who).json()["may_change"]
     assert listed["engine"]["state"] == "ready"
     # The Launcher's Cluster tab reads the same, with the service key.
     r = o.client.get(url.replace("/rpc-clusters", "/cluster"), headers=SERVICE)

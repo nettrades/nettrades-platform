@@ -6,7 +6,7 @@
 # browser's webm/opus output to 16 kHz mono PCM WAV, which is what
 # llama.cpp's mtmd audio decoder accepts.
 # =============================================================================
-FROM python:3.12-slim
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # The ASR service is a thin transcription proxy. It does not manage
 # containers, so it does not need the Docker CLI. The previous version

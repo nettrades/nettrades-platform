@@ -156,7 +156,7 @@ test('parseUpdateInfo reads the fields electron-builder writes', () => {
 });
 
 test('the Launcher wires the check in before an update may install', () => {
-    const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const mainSrc = require('./page-source').mainSource();
     const start = mainSrc.indexOf("autoUpdater.on('update-downloaded'");
     const body = mainSrc.slice(start, mainSrc.indexOf('\n    });\n', start));
     assert.match(body, /checkDownloadedUpdate\(/);

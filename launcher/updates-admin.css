@@ -1,0 +1,45 @@
+/* =============================================================================
+   FILE: launcher/updates-admin.css
+   PURPOSE:
+     How the Coordinator's updates look (updates-admin.js), in the Launcher and
+     on the Coordinator's web pages, light and dark. The colours of the page are
+     used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.updates-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.updates-admin h3, .updates-admin h4, .updates-admin p, .updates-admin ul { margin: 0; padding: 0; }
+.updates-admin h4 { font-size: 15px; }
+.updates-admin small { display: block; font-size: 12px; color: var(--muted, #8a9bb5); }
+.updates-inside { display: grid; gap: 16px; margin-top: 16px; }
+.updates-hint { font-size: 13px; color: var(--muted, #8a9bb5); }
+.updates-now { display: flex; align-items: flex-start; gap: 14px; }
+.updates-now > div { min-width: 0; overflow-wrap: anywhere; }
+.updates-sign { font-size: 28px; line-height: 1.2; }
+.updates-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.updates-major {
+    display: grid; gap: 10px; padding: 16px; overflow-wrap: anywhere;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-inline-start: 4px solid var(--blue, #4a8aff); border-radius: 8px;
+}
+.updates-changes { padding-inline-start: 20px !important; }
+.updates-form { display: grid; gap: 12px; justify-items: start; margin-top: 8px; }
+.updates-form label { font-size: 13px; }
+.updates-tick { display: flex; align-items: flex-start; gap: 8px; }
+.updates-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.updates-hours small { flex: 1 1 100%; }
+.updates-admin input:not([type="checkbox"]) {
+    box-sizing: border-box; width: auto; padding: 6px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+/* The picker is drawn black on black in some themes. The time can be typed. */
+.updates-admin input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
+.updates-admin input[type="number"] { width: 5em; }
+.updates-admin input[type="checkbox"] { flex: none; width: auto; margin: 4px 0 0; accent-color: var(--blue, #4a8aff); }
+.updates-history { list-style: none; }
+.updates-history > li { padding: 8px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.updates-history summary { font-size: 12px; cursor: pointer; }
+.updates-history code { display: block; padding: 6px 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.updates-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.updates-status { margin-top: 12px !important; font-size: 13px; }
+.updates-status:empty { display: none; }
+.updates-admin .failed { color: var(--danger, #ff7b72); }

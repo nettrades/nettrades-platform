@@ -19,6 +19,9 @@
     <link rel="stylesheet" href="/static/keys-admin.css">
     <link rel="stylesheet" href="/static/fairness-admin.css">
     <link rel="stylesheet" href="/static/connections-admin.css">
+    <link rel="stylesheet" href="/static/conversations-admin.css">
+    <link rel="stylesheet" href="/static/nodes-admin.css">
+    <link rel="stylesheet" href="/static/updates-admin.css">
     <link rel="stylesheet" href="/static/usage-view.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
     <link rel="stylesheet" href="/static/bell.css">
@@ -33,9 +36,19 @@
     <script defer src="/static/keys-admin.js"></script>
     <script defer src="/static/fairness-admin.js"></script>
     <script defer src="/static/connections-admin.js"></script>
+    <script defer src="/static/mail-admin.js"></script>
+    <script defer src="/static/cluster-admin.js"></script>
+    <script defer src="/static/models-admin.js"></script>
+    <script defer src="/static/wireguard-admin.js"></script>
+    <script defer src="/static/backups-admin.js"></script>
+    <script defer src="/static/conversations-admin.js"></script>
+    <script defer src="/static/conversations-access.js"></script>
+    <script defer src="/static/nodes-admin.js"></script>
+    <script defer src="/static/updates-admin.js"></script>
     <script defer src="/static/usage-view.js"></script>
     <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/node-tokens.js"></script>
+    <script defer src="/static/audit-check.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
 <body>
@@ -44,11 +57,14 @@
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
+        <button class="nav-item" data-tab="store">📦 Models on the server</button>
+        <button class="nav-item" data-tab="network">🔐 Private network</button>
         <button class="nav-item" data-tab="connections">🔌 Connections</button>
         <button class="nav-item" data-tab="usage">📈 Usage</button>
         {% if sees_people %}
         <button class="nav-item" data-tab="people">👥 People</button>
         <button class="nav-item" data-tab="keys">🔑 API keys</button>
+        <button class="nav-item" data-tab="conversations">💬 Conversations</button>
         <button class="nav-item" data-tab="fairness">⚖️ Fairness</button>
         {% endif %}
         {% if is_admin %}
@@ -65,6 +81,7 @@
         <button class="nav-item" data-tab="studio">🛠️ LangGraph Studio</button>
         <button class="nav-item" data-tab="voice">🎤 Voice &amp; Speech</button>
         {% endif %}
+        <button class="nav-item" data-tab="updates">⬆️ Updates</button>
         <button class="nav-item" data-tab="settings">⚙️ Settings</button>
     </aside>
 
@@ -74,6 +91,7 @@
             <div class="row">
                 <div class="bell" id="bell"></div>
                 <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
+                <a href="/developer" class="link">API</a>
                 <a href="/chat" class="link">← Back to chat</a>
                 <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>
                 <a href="/auth/logout" class="btn btn-secondary">Sign out</a>
@@ -86,8 +104,14 @@
         <!-- ── Which model answers (model-rule.js) ── -->
         <div class="tab-content" id="tab-models"></div>
 
-        <!-- ── The organisation's business systems (connections-admin.js) ── -->
+        <!-- ── The organisation's business systems (connections-admin.js) and its mail server (mail-admin.js) ── -->
         <div class="tab-content" id="tab-connections"></div>
+
+        <!-- ── How long conversations are kept (conversations-admin.js) ── -->
+        <div class="tab-content" id="tab-conversations"></div>
+
+        <!-- ── The updates of this Coordinator (updates-admin.js) ── -->
+        <div class="tab-content" id="tab-updates"></div>
 
         <!-- ── How much they are used (usage-view.js) ── -->
         <div class="tab-content" id="tab-usage"></div>
@@ -104,53 +128,15 @@
         <!-- ── Who answers people's questions (experts-admin.js) ── -->
         <div class="tab-content" id="tab-experts"></div>
 
-        <!-- ── Backup ── -->
+        <!-- ── Backups (backups-admin.js) ── -->
         <div class="tab-content" id="tab-backup">
-            <div class="halves">
-                <div class="card">
-                    <h3>📤 Backup</h3>
-                    <p class="hint">Create a full backup of all NETTRADES data.</p>
-                    <button class="btn btn-primary btn-block" data-do="backup">💾 Create Backup</button>
-                </div>
-                <div class="card">
-                    <h3>📥 Restore</h3>
-                    <p class="hint">Restore from a previous backup.</p>
-                    <div class="form-group">
-                        <label for="restore-select">Select Backup</label>
-                        <select id="restore-select"><option value="">Loading…</option></select>
-                    </div>
-                    <button class="btn btn-warning btn-block" data-do="restore">↩️ Restore Selected</button>
-                </div>
-            </div>
-
-            <div class="card">
-                <h3>☁️ Off-Host Backup (restic)</h3>
-                <p class="hint">Optional. Local backups always run.</p>
-                <div class="halves">
-                    <div class="form-group">
-                        <label for="repo-url">Repository URL</label>
-                        <input type="text" id="repo-url" placeholder="s3:… / sftp:… / /mnt/…">
-                    </div>
-                    <div class="form-group">
-                        <label for="repo-schedule">Schedule (cron)</label>
-                        <input type="text" id="repo-schedule" placeholder="0 2 * * *">
-                    </div>
-                </div>
-                <div class="row">
-                    <button class="btn btn-primary" data-do="test-repository">Test Connection</button>
-                    <button class="btn btn-secondary" data-do="save-repository">Save</button>
-                    <button class="btn btn-secondary" data-do="backup-remote">Backup Now (Remote)</button>
-                </div>
-            </div>
+            <div id="backups"></div>
 
             <div class="card">
                 <h3>🔑 Recovery kit</h3>
                 <p class="hint">A backup holds no keys. To start again on a new computer you also need a recovery kit: one encrypted file with the key files. Keep it apart from the backups.</p>
                 <div id="recovery-kit" role="status"></div>
             </div>
-
-            <h3 class="list-title">Available Backups</h3>
-            <div class="backup-list" id="backup-list"></div>
         </div>
 
         <!-- ── Containers ── -->
@@ -188,7 +174,14 @@
                 </div>
                 <div id="cluster-list"></div>
             </div>
+            <div id="cluster-admin"></div>
         </div>
+
+        <!-- ── Models on the server (models-admin.js) ── -->
+        <div class="tab-content" id="tab-store"></div>
+
+        <!-- ── Private network (wireguard-admin.js) ── -->
+        <div class="tab-content" id="tab-network"></div>
 
         <!-- ── Routing ── -->
         <div class="tab-content" id="tab-routing">
@@ -225,6 +218,7 @@
                 <select id="changes-part"></select>
                 <div id="changes-list"></div>
             </div>
+            <div id="audit-check"></div>
         </div>
 
         <!-- ── LangGraph Studio ── -->
@@ -281,7 +275,7 @@
         <!-- ── Settings ── -->
         <div class="tab-content" id="tab-settings"></div>
 
-        <!-- What a backup, a restore or a test says while it runs. -->
+        <!-- What a test says. -->
         <div id="log-terminal" class="log-terminal"></div>
     </main>
 </body>
