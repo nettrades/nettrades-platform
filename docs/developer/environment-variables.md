@@ -98,7 +98,9 @@ The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `do
 | `NETTRADES_CLAMAV_MIRROR` | Where it gets its signatures | `database.clamav.net` |
 | `LOG_LEVEL` | How much the Coordinator writes to its log | `info` |
 
-## Backups away from this computer
+## Backups
+
+`BACKUP_ENCRYPT=true` [encrypts the archive on this computer](backup-and-restore.md#encrypted-backups) too, so that you can copy it anywhere. The default is `false`.
 
 [Backups](backup-and-restore.md) are uploaded when both are set:
 
