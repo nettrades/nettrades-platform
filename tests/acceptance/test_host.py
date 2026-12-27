@@ -44,6 +44,19 @@ def test_the_api_is_ready(target):
     assert target.service_api("GET", "/ready").status == 200
 
 
+@pytest.mark.scenario("host.models")
+def test_the_server_reports_its_models(target):
+    """A program of the server comes to the Coordinator once a minute."""
+    for _ in range(50):
+        said = target.service_api("GET", "/model-store").json()
+        if said["server"] and not said["silent"]:
+            break
+        time.sleep(3)
+    assert said["server"] and not said["silent"], "the server doesn't report"
+    installed = str(target.settings["MODEL_FILE"])
+    assert installed in [model["file"] for model in said["report"]["models"]]
+
+
 @pytest.mark.scenario("host.firewall")
 def test_the_firewall_is_on(target):
     if target.run("sudo", "-n", "true", check=False).returncode:

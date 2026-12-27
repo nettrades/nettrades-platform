@@ -71,6 +71,7 @@ api:
   /jobs: "untested: unit tests"
   /knowledge: "untested: unit tests"
   /mail: "untested: needs a mail server"
+  /model-store: [host.models]
   /model-rules: "untested: unit tests"
   /notifications: "untested: unit tests"
   /ratings: "untested: unit tests"
