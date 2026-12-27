@@ -23,6 +23,8 @@
 //   nettrades-node firewall show|apply|remove  GPU worker firewall rule (#196)
 //   nettrades-node status | models | get [NAME] | ask "QUESTION"
 //                                     for a person at a terminal (#673)
+//   nettrades-node wireguard ...      the encrypted connection to a Coordinator
+//                                     over the internet (Linux, #101)
 //   nettrades-node install [flags]    register the OS service
 //   nettrades-node uninstall          remove the OS service
 //   nettrades-node version
@@ -70,6 +72,8 @@ func realMain(args []string) int {
 		return firewallCmd(args, os.Stdout)
 	case "enrol":
 		return enrolCmd(args, os.Stdin, os.Stdout)
+	case "wireguard":
+		return wireguardCmd(args, os.Stdin, os.Stdout)
 	case "status", "models", "get", "ask":
 		return terminalCmd(cmd, args)
 	case "install", "uninstall":
@@ -83,7 +87,7 @@ func realMain(args []string) int {
 		if code, ok := platformCmd(cmd, args); ok {
 			return code
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (status | models | get | ask | run | enrol | firewall | install | uninstall | version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (status | models | get | ask | run | enrol | firewall | wireguard | install | uninstall | version)\n", cmd)
 		return 2
 	}
 }
