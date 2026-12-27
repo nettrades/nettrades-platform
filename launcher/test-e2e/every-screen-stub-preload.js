@@ -21,6 +21,7 @@ const updatesStandIn = require('./updates-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
 const backupsStandIn = require('./backups-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
+const modelsStandIn = require('./models-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const { recommend, hardwareSummary } = require('../first-run');
@@ -116,6 +117,7 @@ if (WORLD !== 'down') {
         if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/backups')) return { ok: true, status: 200, data: backupsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

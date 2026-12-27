@@ -4,7 +4,7 @@
 #   The backups of this Coordinator (#636, backups.py), for the administration's
 #   screen (launcher/backups-admin.js). For administrators; auditors and
 #   operators read. The program on the server doesn't come this way
-#   (backup_console.py).
+#   (server_console.py).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================

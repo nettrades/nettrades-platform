@@ -418,7 +418,7 @@ def ask(said):
     """Gives the report to the Coordinator, and returns its answer."""
     command = ["bash", str(ROOT / "scripts" / "compose.sh"), "exec", "-T"]
     done = subprocess.run(
-        [*command, "langgraph-server", "python", "backup_console.py"],
+        [*command, "langgraph-server", "python", "server_console.py", "backups"],
         input=json.dumps(said),
         capture_output=True,
         text=True,

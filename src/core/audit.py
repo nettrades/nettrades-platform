@@ -39,6 +39,7 @@ DOMAINS = (
     "inference_provider",
     "job",
     "key_files",
+    "model",
     "model_rule",
     "node",
     "node_policy",

@@ -420,6 +420,33 @@
         "title": "Marks",
         "type": "object"
       },
+      "ModelOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "what": {
+            "maxLength": 20,
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "title": "ModelOrder",
+        "type": "object"
+      },
       "New": {
         "additionalProperties": false,
         "properties": {
@@ -2446,6 +2473,7 @@
                     "inference_provider",
                     "job",
                     "key_files",
+                    "model",
                     "model_rule",
                     "node",
                     "node_policy",
@@ -2712,6 +2740,7 @@
                     "inference_provider",
                     "job",
                     "key_files",
+                    "model",
                     "model_rule",
                     "node",
                     "node_policy",
@@ -6655,6 +6684,84 @@
         "summary": "Put Model Rule",
         "tags": [
           "ai-router"
+        ]
+      }
+    },
+    "/model-store": {
+      "get": {
+        "description": "Which models are on the server, which can be downloaded, and what the\nlast order did.",
+        "operationId": "read_models_model_store_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Models",
+        "tags": [
+          "models"
+        ]
+      }
+    },
+    "/model-store/orders": {
+      "delete": {
+        "description": "Takes an order back that the server hasn't come for.",
+        "operationId": "take_back_model_store_orders_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Take Back",
+        "tags": [
+          "models"
+        ]
+      },
+      "post": {
+        "description": "An order for the server's next visit, within a minute. get needs the id of\na model of the catalogue, delete a file on the server.",
+        "operationId": "order_model_store_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order",
+        "tags": [
+          "models"
         ]
       }
     },
