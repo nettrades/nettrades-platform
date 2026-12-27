@@ -250,7 +250,7 @@ def test_the_exporter_can_read_when_the_last_backup_was(tmp_path):
         "PATH": os.environ["PATH"],
         "PROJECT_ROOT": str(tmp_path),
         "BACKUP_DIR": str(tmp_path),
-        "BACKUP_NAME": "b",
+        "ARCHIVE": "b.tar.gz",
     }
     subprocess.run(
         ["bash", "-c", "set -euo pipefail; umask 077\n" + part], env=env, check=True

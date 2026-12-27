@@ -162,7 +162,7 @@ def test_the_effective_settings_are_checked_and_reverted_if_wrong():
 def test_no_hardening_that_would_lock_out_the_session_running_it():
     # No user key, and the session comes from outside the password networks:
     # Phase 0 stops before changing SSH.
-    harden = CODE.index("00-nettrades.conf")
+    harden = CODE.index("nettrades_write_setting sshd")
     before = CODE[:harden]
     assert "ssh_login_key_present" in before
     assert "address_in_networks" in before
@@ -171,7 +171,7 @@ def test_no_hardening_that_would_lock_out_the_session_running_it():
 def test_a_root_only_key_is_named_before_it_stops_working():
     # Run from the console with a key for root only: no root login means that
     # key stops working, so Phase 0 says so before writing the settings.
-    harden = CODE.index("00-nettrades.conf")
+    harden = CODE.index("nettrades_write_setting sshd")
     before = CODE[:harden]
     assert "/root/.ssh/authorized_keys" in before
     assert "root's SSH key will stop working" in before

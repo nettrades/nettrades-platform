@@ -11,7 +11,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { toSave, fromSaved, titleOf, dayOf, timeText } = require('../page/saved-chats');
+const { toSave, fromSaved, titleOf, dayOf, timeText, deleting, deletedText } = require('../page/saved-chats');
 
 test('a message is the same after it was saved', () => {
     const at = '2026-12-01T09:00:00.000Z';
@@ -38,6 +38,17 @@ test('the days of the list', () => {
     assert.strictEqual(at(2026, 11, 1), 'The last 30 days');
     assert.strictEqual(at(2026, 5, 1), 'Older');
     assert.match(timeText(new Date(2026, 5, 1, 9, 0).toISOString(), now), /2026/);
+});
+
+test('what deleting does is said before and after (#644)', () => {
+    const some = (...kinds) => kinds.map((k) => ({ delete: k }));
+    assert.strictEqual(deleting([{}]), 'It is deleted from this computer for good.');
+    assert.strictEqual(deleting(some('yes', 'yes')), 'They are deleted from this computer for good.');
+    assert.match(deleting(some('kept')), /^It leaves your list\. Your organisation keeps it/);
+    assert.match(deleting(some('yes', 'kept', 'kept', 'no')), /^One chat is deleted .* 2 chats leave your list\. .* One chat stays: your organisation doesn't allow deleting it\.$/);
+    assert.strictEqual(deletedText({ deleted: 1 }), 'One chat is deleted for good.');
+    assert.strictEqual(deletedText({ deleted: 0 }), '0 chats are deleted for good.');
+    assert.match(deletedText({ deleted: 0, kept: 2, refused: 1 }), /^2 chats are off your list.*One chat stays/);
 });
 
 test('what the client asks the NODE for', async (t) => {

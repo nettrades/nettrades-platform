@@ -16,6 +16,7 @@
 //   NT_TEST_FILES     the models that are there at the start (file names)
 //   NT_TEST_COMPUTER  "small": 8 GB of memory and no graphics card
 //   NT_TEST_FIRST     "1": the first-run welcome is shown
+//   NT_TEST_OWN       which models may run, as the policy has it (#616);
 //   NT_TEST_RULE      where the organisation lets models come from (#310);
 //                     "internet" without it
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -79,17 +80,18 @@ answer('nodeKeyCreate', ({ name, scopes, expiresInDays }) => {
 const entry = (e) => ({ id: e.id, name: e.name, quant: e.quant, version: fit.versionText(e.quant), filename: e.filename, maker: e.maker, about: e.about,
     licence: e.licence, sha256: e.sha256, recommended: e.recommended, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
     sources: e.sources.map((s) => ({ id: s.id, label: s.label })) });
+const own = modelSource.ownModels({ success: true, data: { own_models: JSON.parse(process.env.NT_TEST_OWN || 'null') } });
 answer('nodeCatalog', () => yes({
     dockerOnly: [], modelSource: node.rule, searchEnabled: node.search,
-    modelSourceText: modelSource.describe(node.rule),
+    modelSourceText: modelSource.describe(node.rule), ownModelsText: own.text,
     recommended: recommend({ catalog: catalog.CATALOG, ...computer }).entry.id,
-    entries: catalog.CATALOG.map((e) => ({ ...entry(e), downloaded: node.files.has(e.filename), suit: fit.suit(e, computer), message: 'Fits: needs ~2.2 GB; 14.1 GB available.' })),
+    entries: catalog.CATALOG.map((e) => ({ ...entry(e), allowed: own.allows(e.sha256), downloaded: node.files.has(e.filename), suit: fit.suit(e, computer), message: 'Fits: needs ~2.2 GB; 14.1 GB available.' })),
 }));
 answer('nodeModelAdmission', () => yes({
     loaded: node.loaded,
     models: [...node.files].map(([id, size]) => {
         const e = catalog.byFile(id);
-        return { id, name: catalog.nameOf(id), size_bytes: size, badge: 'green', decision: 'allow', message: 'Fits: needs ~2.2 GB; 14.1 GB available.',
+        return { id, name: catalog.nameOf(id), size_bytes: size, badge: 'green', allowed: own.allows((e || {}).sha256), decision: 'allow', message: 'Fits: needs ~2.2 GB; 14.1 GB available.',
             ...(e ? { quant: e.quant, maker: e.maker, licence: e.licence, version: fit.versionText(e.quant) } : {}),
             suit: fit.suit(e || fit.asEntry({ filename: id, size_bytes: size }), computer) };
     }),
@@ -121,7 +123,7 @@ answer('firstRunGet', () => {
 api.downloadSitesGet = () => yes({ ...sites.DEFAULTS });
 api.isPlatformSetup = () => Promise.resolve(false);
 api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {} } });
-api.onNodeChatText = () => () => {};
+api.onChatText = () => () => {};
 contextBridge.exposeInMainWorld('api', api);
 
 contextBridge.exposeInMainWorld('__node', {

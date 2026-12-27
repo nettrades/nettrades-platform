@@ -157,7 +157,7 @@ app.whenReady().then(async () => {
 
     const calls = await js('window.__chatCalls()');
     const streams = calls.filter((c) => c.name === 'nodeChatStream');
-    const stops = calls.filter((c) => c.name === 'nodeChatStop');
+    const stops = calls.filter((c) => c.name === 'chatStop');
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     checks.streamsWithUuids = streams.length === 4 && streams.every((c) => uuid.test(c.args[0]))
         && new Set(streams.map((c) => c.args[0])).size === 4;

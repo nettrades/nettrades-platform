@@ -46,7 +46,13 @@ source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
 
-read_feature_flags
+# The settings of an .env that is about to be replaced, such as ENVIRONMENT and
+# WEB_BIND_IP, stand in the new one too.
+if [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
+    # shellcheck source=lib/installation-data.sh
+    source "$SCRIPT_DIR/lib/installation-data.sh"
+    nettrades_load_env "$PROJECT_ROOT/deploy/docker/.env"
+fi
 
 # -----------------------------------------------------------------------------
 # Determine .env location based on PER_USER
@@ -256,11 +262,6 @@ generate_safe_api_key() {
 # choose or remember it.
 POSTGRES_PASSWORD=$(generate_safe_password)
 
-SECRET_KEY=$(generate_safe_password)
-JWT_SECRET=$(generate_safe_password)
-VLLM_API_KEY=$(generate_safe_password)
-WIREGUARD_PRIVATE_KEY=$(generate_wireguard_key)
-WIREGUARD_PUBLIC_KEY=$(echo "$WIREGUARD_PRIVATE_KEY" | wg pubkey 2>/dev/null || echo "manual")
 GRAFANA_PASSWORD=$(generate_safe_password)
 PROMETHEUS_PASSWORD=$(generate_safe_password)
 DYNAMO_API_KEY=$(generate_safe_api_key)   # NEW – replaces GPUStack
@@ -277,11 +278,6 @@ LANGGRAPH_API_KEY=$(generate_safe_api_key)
 # Write secrets to .env using safe_sed_replace (handles special characters)
 # -----------------------------------------------------------------------------
 safe_sed_replace "$NEW_ENV" "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"
-safe_sed_replace "$NEW_ENV" "SECRET_KEY" "$SECRET_KEY"
-safe_sed_replace "$NEW_ENV" "JWT_SECRET" "$JWT_SECRET"
-safe_sed_replace "$NEW_ENV" "VLLM_API_KEY" "$VLLM_API_KEY"
-safe_sed_replace "$NEW_ENV" "WIREGUARD_PRIVATE_KEY" "$WIREGUARD_PRIVATE_KEY"
-safe_sed_replace "$NEW_ENV" "WIREGUARD_PUBLIC_KEY" "$WIREGUARD_PUBLIC_KEY"
 safe_sed_replace "$NEW_ENV" "GRAFANA_PASSWORD" "$GRAFANA_PASSWORD"
 safe_sed_replace "$NEW_ENV" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
 
@@ -340,9 +336,8 @@ if [[ "$AUTO" != true ]]; then
     # them. They are in the .env file, made readable by its owner only above.
     echo -e "${YELLOW}Passwords and keys:${NC}"
     echo "  Generated into $ENV_FILE (readable by its owner only):"
-    echo "  POSTGRES_PASSWORD, VLLM_API_KEY,"
-    echo "  GRAFANA_PASSWORD, PROMETHEUS_PASSWORD, DYNAMO_API_KEY, LANGGRAPH_API_KEY,"
-    echo "  WIREGUARD_PRIVATE_KEY. Read one with: grep '^NAME=' $ENV_FILE"
+    echo "  POSTGRES_PASSWORD, GRAFANA_PASSWORD, PROMETHEUS_PASSWORD, DYNAMO_API_KEY,"
+    echo "  LANGGRAPH_API_KEY, SESSION_SECRET. Read one with: grep '^NAME=' $ENV_FILE"
     echo "  Keep a backup of the file somewhere private."
     echo ""
     echo -e "${YELLOW}Web address:${NC} https://$DOMAIN"
@@ -354,7 +349,6 @@ if [[ "$AUTO" != true ]]; then
         echo "  ./scripts/nettrades-setup.sh coordinator --domain=ai.example.org"
     fi
     echo ""
-    echo -e "${YELLOW}WireGuard public key:${NC} $WIREGUARD_PUBLIC_KEY"
 fi
 
 # -----------------------------------------------------------------------------

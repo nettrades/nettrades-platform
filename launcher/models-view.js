@@ -269,6 +269,7 @@
         return dl;
     }
 
+    const REFUSED = 'Your organisation chooses the models for this computer, and this one isn\'t among them.';
     const madeBy = (m) => [['Made by', m.maker], ['Licence', m.licence]];
     const version = (m) => [m.quant, m.version].filter(Boolean).join(': ');
     const check = (sha256) => (sha256 ? `SHA-256 ${sha256}. A file that is different is refused.` : '');
@@ -284,7 +285,7 @@
         const more = details(li, first.name, () => [
             table([['Version', version(m)], ['Memory', m.suit && m.suit.memory], ['Right now', runs() ? '' : m.message], ...madeBy(m), ['File', m.id]]),
             el('div', 'model-actions',
-                runs() ? null : button('Start without a chat', 'btn-secondary', start, 'For programs that use this computer\'s models'),
+                runs() || m.allowed === false ? null : button('Start without a chat', 'btn-secondary', start, 'For programs that use this computer\'s models'),
                 button('Delete from this computer', 'btn-secondary', () => ask(true))),
         ]);
         parts.below.append(question);
@@ -315,13 +316,14 @@
         li.draw = (model) => {
             m = model;
             const { loaded, starting } = store.state;
-            const is = starting === m.id ? 'starting' : loaded === m.id ? 'running' : 'ready';
+            const is = starting === m.id ? 'starting' : loaded === m.id ? 'running' : m.allowed === false ? 'refused' : 'ready';
             li.dataset.is = is;
             setText(parts.name, m.name);
-            put(parts.tag, { starting: 'Starting…', running: 'Running' }[is]);
+            put(parts.tag, { starting: 'Starting…', running: 'Running', refused: 'Not allowed' }[is]);
+            put(parts.about, is === 'refused' ? REFUSED : '');
             facts(parts, m.suit, [sizeText(m.size_bytes)]);
             setButtons(parts.buttons, is, () => [
-                button('Chat', 'btn-primary', () => does.chat(m.id)),
+                is !== 'refused' && button('Chat', 'btn-primary', () => does.chat(m.id)),
                 is === 'running' && button('Stop', 'btn-secondary', () => store.stop(), 'Its memory is free then. The next message starts it again.'),
                 more.toggle]);
             for (const b of parts.buttons.children) if (b !== more.toggle) b.disabled = is === 'starting';
@@ -367,7 +369,7 @@
         ]);
         // The site the person prefers is behind "Download"; any other one is here.
         function sites() {
-            if (here() || !store.state.mayDownload || store.progressOf(e.filename).is !== 'none') return [];
+            if (here() || !store.state.mayDownload || e.allowed === false || store.progressOf(e.filename).is !== 'none') return [];
             return e.sources.map((s) => button(`Download from ${label(s.id)}`, 'btn-secondary', () => store.download(ModelsStore.itemOf(e), s.id)));
         }
         const here = () => !!e.downloaded || (store.state.models || []).some((m) => m.id === e.filename);
@@ -379,7 +381,7 @@
             li.classList.toggle('model-best', e.id === store.state.recommended);
             put(parts.about, e.about);
             facts(parts, e.suit, [e.maker]);
-            get(here(), { may: store.state.mayDownload, toggle: more.toggle });
+            get(here(), { may: store.state.mayDownload && e.allowed !== false, toggle: more.toggle });
             more.redraw(here(), store.state.mayDownload, store.progressOf(e.filename).is === 'none', e.message, e.suit);
         };
         return li;

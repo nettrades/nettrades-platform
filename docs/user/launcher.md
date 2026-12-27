@@ -18,9 +18,25 @@ At first you see what you need on your own computer. **Show all screens**, at th
 | **Connect apps** | Use your models from other programs: the address, a key and the name of the model |
 | **Library** | Install NETTRADES for a team, add modules, and look after its services, backups and private network |
 | **Downloads** | Everything that is on its way. You can pause it, close the window and go on working |
-| **Settings** | Colours, updates, where models come from, privacy |
+| **Settings** | Colours, spelling, updates, where models come from, privacy |
 
 ![The Models screen, with the model that suits this computer first](../screenshots/launcher-models.png)
+
+## Your chats
+
+They are saved on this computer only, encrypted, so that you can go on later.
+
+- **Delete one** with ✕, **some** with *Choose some…*, or all of them. Deleted chats can't be brought back.
+- **Delete them automatically:** choose a time under **Settings, Privacy**, such as 90 days after the last message. At first nothing is deleted by itself.
+- **New chat without saving** is kept nowhere. It's gone when you open another one or close the Launcher.
+
+**In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
+
+## Spelling
+
+Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.
+
+At first the language of your computer is checked, when there is a dictionary for it: English (UK, US, Australia, Canada), French or Dutch. Choose others, or none, under **Settings, Check spelling**. There you can also remove your own words. On a Mac, macOS checks spelling, in the languages of its own settings.
 
 ## Updates
 
@@ -38,7 +54,9 @@ The **Library** shows what a computer can be for, compares it with yours and sho
 
 | Screen | What you do there |
 |---|---|
-| **Computers** | See which computers answer together, add one with a token, start a cluster for a very large model, and see where the last answers came from |
+| **Computers** | See which computers answer together, add one with a token, put several together into a cluster for a very large model, and see where the last answers came from |
 | **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, see how much is used, and choose when the Coordinator updates itself. A new major version waits there until you approve it |
 
-*Organisation* needs a Launcher that runs on the Coordinator's computer, from its source. From any other computer, open the web interface of your Coordinator: **Administration** has the same panels.
+To see the screens of your organisation from any computer, open **Settings, Your organisation**, type the address that you open in the browser, for example `https://ai.example.org`, and press **Sign in**. Your browser opens the sign-in page of your organisation; the Launcher never sees your password. You then have the panels that your role can use. You stay signed in for 14 days without use, and for 90 days at most. **Sign out** is in the same place.
+
+On the Coordinator's own computer, a Launcher that runs from its source shows *Organisation* without a sign-in. The web interface of your Coordinator has the same panels under **Administration**.

@@ -40,6 +40,8 @@ The AI can look things up in the business system that your organisation already 
 
 [Connect your ERP or CRM →](business-systems.md)
 
+[Notifications by e-mail →](notifications-by-email.md)
+
 
 ## 🎯 Operational Modes
 

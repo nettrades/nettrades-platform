@@ -253,16 +253,28 @@ on this computer. Nothing sends them anywhere.
 - Deleting is real: SQLite overwrites the text (`secure_delete`), and its log is
   emptied before the daemon answers. Copies that a backup program made aren't
   reached; without the key they can't be read.
-- The daemon notes whether a conversation began before this computer belonged to
-  an organisation (`own`).
+- **Who decides how long they are kept** (`internal/policy/chats.go`,
+  `internal/history/rules.go`, #644):
+  - On a NODE alone, the person: `chat_delete_days` in `PUT /v1/policy`, 0 is
+    never. The daemon looks when it starts, every hour, and after a change.
+  - In an organisation, its [rule](conversation-rules.md#chats-on-a-node),
+    for chats that began while the computer belonged to it. The daemon keeps the
+    rule, so it counts without a connection too. `chat_delete_days` is then 409.
+  - Chats from before that, or from another organisation, stay the person's own
+    (`own`). After the computer left, no rule of an organisation counts.
+  - While the rule isn't known, nothing is removed; a chat only leaves the list.
+  - An earlier message that is changed replaces what followed. Where the
+    organisation keeps chats, what was replaced is kept as well, off the list.
+  - When the clock jumps by more than 30 days, the daemon waits a day before it
+    deletes anything.
 - What the Coordinator's agent answered isn't saved on this computer.
 
 ```
 GET    /v1/conversations?limit=&before=&id=   the last changed first; before and id are those of the last one known
 GET    /v1/conversations/{id}                 one with its messages
 PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...]}: its messages from a place on
-DELETE /v1/conversations/{id}                 for good
-DELETE /v1/conversations                      all of them, for good
+DELETE /v1/conversations/{id}                 204: for good; 200 {"kept": true}: off the list, kept for the organisation; 403: not allowed
+DELETE /v1/conversations                      {"deleted", "kept", "refused"}: how many of each
 ```
 
 They need the Launcher's token; an application key gets 403. Saving to a
@@ -615,11 +627,16 @@ Two sources decide what is in force (`internal/policy`):
 - for an enrolled NODE, the Coordinator's policy, which each heartbeat
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
-  "responses", "messages"}, "mode_lapse_seconds", "model_source"}}`. The
-  administrator sets it with `PUT /node-policy` (migrations 0005 and 0010).
+  "responses", "messages"}, "mode_lapse_seconds", "model_source",
+  "own_models", "chats"}}`.
+  The administrator sets it under **Nodes** in the admin console, or under
+  **Organisation, Rules for computers** in the Launcher (`launcher/nodes-admin.js`).
+  Both use `PUT /node-policy` (migrations 0005, 0010 and 0046),
+  and `chats` with the [rules for conversations](conversation-rules.md#chats-on-a-node).
   The NODE keeps the last one it received in `coordinator-policy.json`, so
   it still applies after a restart without contact. A stored policy that
-  can't be read counts as every format off and models from the cache only.
+  can't be read counts as every format off, models from the cache only and
+  none that may run.
 
 Stricter wins:
 - a format is served only if both allow it;
@@ -635,6 +652,23 @@ on serving. A stricter policy applies from the next request.
 The Launcher shows the formats under **Connect apps**
 (`launcher/policy-view.js`). For an enrolled NODE, what the organisation
 switched off is greyed out with "Set by your organisation".
+
+### Which models may run (#616)
+
+On a NODE alone the person chooses. `own_models` is the organisation's choice for its enrolled NODEs:
+
+| `choice` | `models` | What may run |
+|---|---|---|
+| `any` (the default) | empty | Any model |
+| `listed` | `[{"name", "sha256"}, …]`, at most 200 | Only these; an empty list means none |
+| `fixed` | exactly one | Only this one |
+
+- **A model is known by the SHA-256 of its file.** The name is for people to read, so a file with another name is the same model, and another file with this name is not.
+- **The daemon checks it** before every request that would use a model, whoever asks: the Launcher, an application with a key, or a program with the daemon's token. The answer is 403 with the code `model_not_allowed`, and names what is allowed. A download that would end in such a model is refused too.
+- **A new rule also stops a model that runs already**, within seconds of the heartbeat that brings it.
+- **It counts without a connection.** Before the Coordinator's first answer, and while the stored rule can't be read, no model runs.
+- **The Launcher shows it:** the rule in words, only the downloads that are allowed, and *Not allowed* beside a model that is here but may not run.
+- `GET /v1/models` says for each model whether it is `allowed`, once its file has been read. A file is read again only when it changes. Without a rule no file is read.
 
 ### Where models come from (#310, ADR-048 decision 5)
 

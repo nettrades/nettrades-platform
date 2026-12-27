@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { policyView, formatsBody, validBody, FORMATS } = require('../policy-view');
+const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule } = require('../policy-view');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ok = (data) => ({ success: true, data });
@@ -132,9 +132,36 @@ test('validBody accepts only the settings shape', () => {
     // A merge patch may name only some formats.
     assert.strictEqual(validBody({ api_formats: { chat_completions: true } }), true);
     assert.strictEqual(validBody({ api_formats: {} }), true);
+    for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
     for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
         { api_formats: { chat_completions: 1, responses: false, messages: false } },
+        { chat_delete_days: -1 }, { chat_delete_days: 1.5 }, { chat_delete_days: '30' }, { chat_delete_days: 36501 },
         { api_formats: { other: true } }, { api_formats: { responses: null } }, { api_formats: [] }, { api_formats: true }]) {
         assert.strictEqual(validBody(b), false, JSON.stringify(b));
     }
+});
+
+// ─── The chats saved on this computer (#644) ───
+const answer = (chats, theirs) => ({ success: true, data: { chats, ...(theirs && { enrolled: true, organisation: { chats: theirs } }) } });
+const rule = (more) => ({ keep_days: 0, delete_days: 0, people_delete: 'yes', unrecorded: false, hold: false, ...more });
+
+test('who decides how long chats are kept', () => {
+    assert.deepStrictEqual(chatsView(answer({ delete_days: 30, set_by_organisation: false, unsaved_allowed: true })),
+        { ok: true, days: 30, locked: false, rule: '', unsaved: true });
+    const theirs = chatsView(answer({ delete_days: 0, set_by_organisation: true, unsaved_allowed: false }, rule({ keep_days: 365, people_delete: 'no' })));
+    assert.deepStrictEqual(theirs, { ok: true, days: 0, locked: true, unsaved: false, rule: "Chats are kept for at least 1 year. You can't delete them." });
+    // Without an answer nothing is offered that may not be allowed.
+    for (const r of [undefined, { success: false }, answer(undefined), { success: true, data: [] }]) {
+        assert.deepStrictEqual(chatsView(r), { ok: false, days: 0, locked: false, rule: '', unsaved: false });
+    }
+});
+
+test("the organisation's rule for chats, in words", () => {
+    const said = (more) => chatRule(rule(more));
+    assert.strictEqual(said({ delete_days: 90 }), 'Chats are deleted 90 days after the last message. You can delete them.');
+    assert.strictEqual(said({ keep_days: 10 }), 'Chats are kept for at least 10 days. What you delete is removed after 10 days.');
+    assert.strictEqual(said({ keep_days: 90, delete_days: 30, people_delete: 'list' }),
+        'Chats are kept for at least 90 days. They are deleted 90 days after the last message. You can take them off your list; your organisation keeps them.');
+    assert.match(said({ hold: true, delete_days: 1 }), /^No chat is removed at present\./);
+    for (const unknown of [null, {}, rule({ people_delete: 'sometimes' })]) assert.match(chatRule(unknown), /isn't known now/);
 });

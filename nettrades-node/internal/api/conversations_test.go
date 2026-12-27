@@ -11,6 +11,7 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
 
@@ -34,8 +35,9 @@ func TestConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var rules history.Rules
 	saved := history.New(db, func(func(string) bool, bool) (string, error) { return strings.Repeat("ab", 32), nil },
-		func() string { return "" })
+		func() history.Rules { return rules })
 	srv := httptest.NewServer(New(Deps{Token: tok, Keys: keys, Conversations: saved}))
 	defer srv.Close()
 	without := httptest.NewServer(New(Deps{Token: tok}))
@@ -111,6 +113,21 @@ func TestConversations(t *testing.T) {
 			t.Errorf("with an application key: DELETE %s = %d, want 403", path, got)
 		}
 	}
+	// In an organisation its rule decides (#644).
+	rules = history.Rules{Organisation: "ca-x", Rule: policy.ChatRule{PeopleDelete: "no"}}
+	const theirs = "/00000000-0000-4000-8000-00000000000f"
+	if got, out := ask(srv.URL, tok, "PUT", theirs, `{"title":"T","from":0,"messages":[{"role":"user","content":"x"}]}`); got != 200 || out["conversation"].(map[string]any)["delete"] != "no" {
+		t.Errorf("PUT = %d %v", got, out)
+	}
+	if got, out := ask(srv.URL, tok, "DELETE", theirs, ""); got != 403 {
+		t.Errorf("DELETE of what the organisation keeps = %d %v", got, out)
+	}
+	rules.Rule.PeopleDelete = "list"
+	if got, out := ask(srv.URL, tok, "DELETE", theirs, ""); got != 200 || out["kept"] != true {
+		t.Errorf("DELETE from the list = %d %v", got, out)
+	}
+	rules = history.Rules{}
+
 	if got, _ := ask(srv.URL, tok, "DELETE", one, ""); got != 204 {
 		t.Errorf("DELETE = %d", got)
 	}

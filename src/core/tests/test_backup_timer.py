@@ -67,6 +67,19 @@ def test_the_service_runs_the_backup_as_the_deploy_user_at_low_priority():
     assert k["ProtectSystem"] == ["full"]
 
 
+def test_the_page_of_the_administrator_is_asked_every_minute():
+    """As the deploy user too, and never a second time while it works (#636)."""
+    k = _keys((UNITS / "nettrades-backup-console.service").read_text())
+    nightly = _keys((UNITS / "nettrades-backup.service").read_text())
+    assert k["ExecStart"] == ["@INSTALL_DIR@/scripts/backup-console.py"]
+    for same in ("Type", "User", "WorkingDirectory", "NoNewPrivileges", "PrivateTmp"):
+        assert k[same] == nightly[same], same
+    timer = _keys((UNITS / "nettrades-backup-console.timer").read_text())
+    assert timer["OnUnitInactiveSec"] == ["1min"]
+    assert timer["Unit"] == ["nettrades-backup-console.service"]
+    assert timer["WantedBy"] == ["timers.target"]
+
+
 def test_the_timer_runs_nightly_and_catches_up():
     k = _keys((UNITS / "nettrades-backup.timer").read_text())
     assert k["OnCalendar"] == ["*-*-* 02:00:00"]
@@ -78,7 +91,9 @@ def test_the_timer_runs_nightly_and_catches_up():
 
 def test_rendered_units_pass_systemd_analyze_verify(tmp_path):
     assert shutil.which("systemd-analyze"), "systemd-analyze is needed"
-    for name in ("nettrades-backup.service", "nettrades-backup.timer"):
+    names = [f"nettrades-backup{n}" for n in (".service", ".timer")]
+    names += [f"nettrades-backup-console{n}" for n in (".service", ".timer")]
+    for name in names:
         text = _render(name, REPO, getpass.getuser())
         assert "@" not in text.replace("@nettrades", ""), text
         (tmp_path / name).write_text(text)
@@ -86,8 +101,7 @@ def test_rendered_units_pass_systemd_analyze_verify(tmp_path):
         [
             "systemd-analyze",
             "verify",
-            str(tmp_path / "nettrades-backup.service"),
-            str(tmp_path / "nettrades-backup.timer"),
+            *(str(tmp_path / name) for name in names),
         ],
         capture_output=True,
         text=True,
@@ -172,7 +186,10 @@ def test_install_writes_both_units_and_enables_the_timer(tmp_path):
     assert f"ExecStart={REPO}/scripts/backup.sh --auto --remote" in service
     assert f"User={getpass.getuser()}" in service
     assert (unit_dir / "nettrades-backup.timer").exists()
-    assert calls == ["daemon-reload", "enable --now nettrades-backup.timer"]
+    assert calls == [
+        "daemon-reload",
+        "enable --now nettrades-backup.timer nettrades-backup-console.timer",
+    ]
 
 
 def test_install_twice_changes_nothing_the_second_time(tmp_path):
@@ -185,7 +202,9 @@ def test_install_twice_changes_nothing_the_second_time(tmp_path):
     assert before == after
     # The timer is still enabled (in case someone disabled it), but nothing
     # is reloaded.
-    assert calls == ["enable --now nettrades-backup.timer"]
+    assert calls == [
+        "enable --now nettrades-backup.timer nettrades-backup-console.timer"
+    ]
 
 
 def test_install_without_systemd_skips_with_a_message(tmp_path):
@@ -208,7 +227,7 @@ def test_with_systemd_the_timer_replaces_an_earlier_cron_line(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert (unit_dir / "nettrades-backup.timer").exists()
     table = (tmp_path / "crontab.txt").read_text()
-    assert "backup.sh" not in table, "the backup must not run twice"
+    assert "scripts/backup" not in table, "the backup must not run twice"
     assert "/usr/bin/other-job" in table, "other cron jobs are kept"
 
 
@@ -219,12 +238,11 @@ def test_without_systemd_a_cron_line_runs_the_backup_unattended(tmp_path):
             tmp_path, systemd_running=False, func="nettrades_schedule_backups"
         )
         assert r.returncode == 0, r.stdout + r.stderr
-    lines = [
-        x
-        for x in (tmp_path / "crontab.txt").read_text().splitlines()
-        if "backup.sh" in x
+    lines = (tmp_path / "crontab.txt").read_text().splitlines()
+    assert lines == [
+        f"0 2 * * * {REPO}/scripts/backup.sh --auto --remote",
+        f"* * * * * {REPO}/scripts/backup-console.py >/dev/null 2>&1",
     ]
-    assert lines == [f"0 2 * * * {REPO}/scripts/backup.sh --auto --remote"], lines
     assert list(unit_dir.iterdir()) == [] and calls == []
 
 

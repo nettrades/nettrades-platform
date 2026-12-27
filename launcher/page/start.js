@@ -50,6 +50,7 @@ async function watchRouting() {
     offerWelcome();
     window.api.onUpdateStatus(tellUpdate);
     window.api.onUpdateStatus(tellMajor);
+    window.api.onSignIn(({ ended }) => { if (ended) showToast(`Your organisation: ${ended}`, 'warning', 10_000, ['Sign in', () => switchTab('settings')]); });
     tellUpdate(await ask('getUpdateStatus'));
     setInterval(watchRouting, ROUTING_LOOK_MS);
 }());

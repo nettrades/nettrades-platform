@@ -149,6 +149,18 @@ updates:
       - dependency-name: python
         update-types:
           ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker
+    directory: /deploy/docker/nettrades-ui/asr_service
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      speech-image-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # As above: every image moves to a new Python together.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
 
   # The images that the Coordinator runs unchanged, each with its version and
   # digest in docker-compose.yaml. The two engines are left out: both publish

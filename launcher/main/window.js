@@ -13,6 +13,7 @@ const { BrowserWindow, nativeTheme, shell } = require('electron');
 const windowGuard = require('../window-guard');
 const { isPermissionAllowed } = require('../permission-policy');
 const { isSafeExternalUrl } = require('../external-url');
+const { addContextMenu } = require('./spelling');
 const { PAGE_FILE, APP_PAGE_URL, setWindow, registerSafe, logError } = require('./context');
 
 // Create the main window
@@ -46,6 +47,7 @@ function createWindow() {
 
     setWindow(window);
     installPermissionPolicy(window.webContents.session);
+    addContextMenu(window);
     // Electron fuses (issue #164) are set in package.json build.electronFuses
     // and written into the packaged binary by electron-builder, before
     // signing. They cannot be changed at run time:
@@ -98,22 +100,6 @@ function createWindow() {
     window.on('closed', () => setWindow(null));
 }
 
-// Electron's spell checker downloads its dictionaries from a Google server the
-// first time the Launcher starts. Nothing may leave this computer unless the
-// person or the administrator chose it, so the checker is off, for every
-// session: the updater has one of its own. macOS checks spelling itself, on
-// the computer, and keeps it.
-//
-// The download is already waiting when a session is handed to us, and
-// setSpellCheckerEnabled(false) or a window's "spellcheck: false" do not stop
-// it. An empty list of languages does. test-e2e/first-start-requests.js checks
-// that a first start contacts nothing.
-function turnOffSpellChecker(ses) {
-    if (process.platform === 'darwin') return;
-    ses.setSpellCheckerLanguages([]);
-    ses.setSpellCheckerEnabled(false);
-}
-
 // Web permissions (issue #164): Electron grants every permission a page asks
 // for unless the session says otherwise. permission-policy.js allows only
 // clipboard writes from the Launcher page (the Copy buttons); camera,
@@ -154,4 +140,4 @@ registerSafe('open-external', async (event, url) => {
     return { success: true };
 });
 
-module.exports = { createWindow, turnOffSpellChecker };
+module.exports = { createWindow };

@@ -595,15 +595,14 @@ Phases that are finished are skipped, so you can start it again after an interru
 
 ```bash
 
-./scripts/backup.sh
 git pull
 ./scripts/nettrades-setup.sh coordinator --upgrade
 
 ```
 
-`--upgrade` brings the services to the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
+`--upgrade` makes a backup in `~/.nettrades/backups`, then brings the services to the code that is here now. If the backup fails, nothing is upgraded. `--no-backup` leaves it out. **An upgrade keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
 
-`--force` keeps the same things and repeats every phase. That includes Phase 0, which sets up the firewall, SSH and the administrators' VPN again: if you changed these yourself, use `--upgrade`.
+`--force` keeps the same things and repeats every phase. That includes Phase 0, which sets up the firewall, SSH, fail2ban and the administrators' VPN. What you changed or removed there yourself stays as you have it: the installation names each difference and says what it recommends.
 
 An earlier version installed Odoo. The first update removes its containers and keeps its data: [what to do with it](docs/developer/odoo-exit-plan.md#the-data-of-an-earlier-odoo).
 
@@ -691,7 +690,8 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 |---------|-------------|
 | `--force` | Repeat phases that are already completed, with the code that is here now. The data, passwords and `.env` stay. The services stop and start again |
 | `--reset-data` | Start from nothing: delete all the data and install again. You type `DELETE` to confirm. With `--auto` there is no question, and an installation in production mode refuses |
-| `--upgrade` | Bring the services to the code that is here now: repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
+| `--upgrade` | Bring the services to the code that is here now: makes a backup, then repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
+| `--no-backup` | With `--upgrade`: no backup first |
 | `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
 | `--auto` | Ask nothing and take the defaults, for scripts and CI |
 | `--interactive` | Ask what to install, as without a profile |

@@ -191,6 +191,13 @@ type Deps struct {
 	// Policy holds the local settings and the Coordinator's policy (#184).
 	// nil: only Chat Completions is served, and /v1/policy answers 501.
 	Policy *policy.Store
+	// ModelAllowed says whether the organisation's rule allows a model, and
+	// false for known while its file is still being read (#616). nil: every
+	// model is allowed.
+	ModelAllowed func(name string) (allowed, known bool)
+	// SettingsChanged, if set, is called after a person changed the local
+	// settings.
+	SettingsChanged func()
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
 	// Fit runs the memory check for a model without loading it (#102):
@@ -497,6 +504,11 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		if m.Thinking != "" {
 			item["thinking"] = m.Thinking // what it does when a request doesn't say
 		}
+		if s.d.ModelAllowed != nil {
+			if allowed, known := s.d.ModelAllowed(m.Name); known {
+				item["allowed"] = allowed
+			}
+		}
 		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
@@ -530,6 +542,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.downloadsOff(w) {
+		return
+	}
+	// A model that could never be started isn't worth the wait (#616).
+	if rule := s.effective().OwnModels; !rule.Allows(req.SHA256) {
+		writeNotAllowed(w, rule.Refusal())
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.
@@ -675,6 +692,9 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.d.SettingsChanged != nil {
+		s.d.SettingsChanged()
+	}
 	writeJSON(w, http.StatusOK, s.effective())
 }
 
@@ -695,7 +715,7 @@ func (s *Server) fit(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 	case errors.Is(err, engine.ErrNoSuchModel):
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -763,6 +783,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 		return
+	case errors.Is(err, engine.ErrNotAllowed):
+		writeNotAllowed(w, s.effective().OwnModels.Refusal())
+		return
 	case errors.Is(err, engine.ErrEngineUnusable):
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -771,7 +794,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, engine.ErrNoSuchModel):
 		// Never substitute another model: say it is missing.
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 		return
 	case err != nil:
 		writeErr(w, http.StatusBadGateway, err.Error())
@@ -878,6 +901,40 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// namedModels is how many models an error names; GET /v1/models has them all.
+const namedModels = 10
+
+// noSuchModel answers as OpenAI and the Coordinator do for a name that isn't
+// known here, so that a program can tell it from a wrong address. It says what
+// to ask for in its place.
+func (s *Server) noSuchModel(w http.ResponseWriter, model string) {
+	there := "There is no model yet: download one first"
+	if ms, err := s.d.Engine.Models(); err != nil {
+		there = "GET /v1/models lists what there is"
+	} else if len(ms) > 0 {
+		names := make([]string, 0, namedModels+1)
+		for _, m := range ms[:min(len(ms), namedModels)] {
+			names = append(names, m.Name)
+		}
+		if len(ms) > namedModels {
+			names = append(names, "...")
+		}
+		there = "Ask for one of: " + strings.Join(names, ", ")
+	}
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]any{
+		"message": "model not found: " + model + ". " + there,
+		"type":    "invalid_request_error", "code": "model_not_found", "param": "model",
+	}})
+}
+
+// writeNotAllowed: the organisation's rule refuses the model. The code is the
+// one that the Coordinator's API uses.
+func writeNotAllowed(w http.ResponseWriter, why string) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{
+		"message": why, "type": "invalid_request_error", "code": "model_not_allowed",
+	}})
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {

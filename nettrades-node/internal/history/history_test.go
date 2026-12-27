@@ -24,7 +24,7 @@ type setup struct {
 	dir      string
 	db       *store.DB
 	keychain secrets.FileStore
-	org      string
+	what     Rules
 	clock    time.Time
 }
 
@@ -48,7 +48,7 @@ func (s *setup) restart() {
 	s.db = db
 	s.Store = New(db, func(fits func(string) bool, create bool) (string, error) {
 		return secrets.DataKey([]secrets.Store{s.keychain}, fits, create)
-	}, func() string { return s.org })
+	}, func() Rules { return s.what })
 	s.now = func() time.Time { s.clock = s.clock.Add(time.Second); return s.clock }
 }
 
@@ -175,13 +175,13 @@ func TestADeletedConversationIsInNoFile(t *testing.T) {
 	if !s.inFiles(sealed) {
 		t.Fatal("this test looks in the wrong place")
 	}
-	if err := s.Delete(ctx, id(1)); err != nil {
+	if _, err := s.Delete(ctx, id(1)); err != nil {
 		t.Fatal(err)
 	}
 	if s.inFiles(sealed) || s.inFiles([]byte(id(1))) {
 		t.Error("it is still in a file")
 	}
-	if err := s.Delete(ctx, id(1)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Delete(ctx, id(1)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("deleting it again: %v", err)
 	}
 	// An answer that was still being written doesn't bring it back.
@@ -200,8 +200,8 @@ func TestADeletedConversationIsInNoFile(t *testing.T) {
 	if s.inFiles(sealed) {
 		t.Error("the message before is still in a file")
 	}
-	if n, err := s.DeleteAll(ctx); n != 1 || err != nil {
-		t.Errorf("DeleteAll = %d, %v", n, err)
+	if n, err := s.DeleteAll(ctx); n != (Deleted{Deleted: 1}) || err != nil {
+		t.Errorf("DeleteAll = %+v, %v", n, err)
 	}
 	if s.inFiles([]byte(id(2))) {
 		t.Error("it is still in a file")
@@ -243,8 +243,8 @@ func TestWithoutTheKey(t *testing.T) {
 	// Whoever has lost the key can start again.
 	s.keychain = secrets.FileStore{Path: filepath.Join(t.TempDir(), "new")}
 	s.restart()
-	if n, err := s.DeleteAll(ctx); n != 1 || err != nil {
-		t.Fatalf("DeleteAll = %d, %v", n, err)
+	if n, err := s.DeleteAll(ctx); n != (Deleted{Deleted: 1}) || err != nil {
+		t.Fatalf("DeleteAll = %+v, %v", n, err)
 	}
 	s.save(3, "c", 0, said("again"))
 	s.restart()
@@ -262,22 +262,6 @@ func TestATextBelongsToItsPlace(t *testing.T) {
 	}
 	if _, _, err := s.Get(ctx, id(1)); err == nil {
 		t.Error("a message of another conversation was accepted")
-	}
-}
-
-func TestWhoseItIs(t *testing.T) {
-	s := start(t)
-	s.save(1, "a", 0, said("x"))
-	s.org = "node-7"
-	s.save(1, "", 1, said("y"))
-	s.save(2, "b", 0, said("x"))
-	s.org = ""
-	list, err := s.List(ctx, nil, 0)
-	if err != nil || len(list) != 2 {
-		t.Fatal(list, err)
-	}
-	if list[0].Own || !list[1].Own {
-		t.Errorf("own: %v and %v, want false and true", list[0].Own, list[1].Own)
 	}
 }
 

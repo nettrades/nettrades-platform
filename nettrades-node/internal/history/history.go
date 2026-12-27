@@ -15,6 +15,9 @@
 //	  everything works without the key.
 //	- Deleting is real: the text is overwritten in the database file, and
 //	  the log is emptied before the caller is told that it is done.
+//	- On a computer of an organisation its rule counts for the conversations
+//	  that began there (#644, rules.go): some can't be deleted, or leave the
+//	  list and are removed later.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -61,6 +64,9 @@ var (
 	ErrPlace = errors.New("this conversation has changed: load it again")
 )
 
+// ErrKept: the organisation doesn't let people delete this conversation.
+var ErrKept = errors.New("your organisation keeps this conversation: it can't be deleted here")
+
 // InvalidError says what is wrong with what was sent.
 type InvalidError string
 
@@ -79,12 +85,21 @@ type Message struct {
 	At        time.Time `json:"at"`
 }
 
+// What deleting a conversation does now.
+const (
+	DeleteYes  = "yes"  // it is removed for good
+	DeleteKept = "kept" // it leaves the list, and the organisation's rule keeps it for a time
+	DeleteNo   = "no"   // the organisation doesn't allow it
+)
+
 // Conversation is one without its messages.
 type Conversation struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	// Own: it began while this computer belonged to no organisation.
+	// Own: it is the person's own, because it began while this computer
+	// didn't belong to the organisation that it belongs to now.
 	Own       bool      `json:"own"`
+	Delete    string    `json:"delete"` // DeleteYes, DeleteKept or DeleteNo
 	CreatedAt time.Time `json:"created_at"`
 	ChangedAt time.Time `json:"changed_at"`
 }
@@ -95,19 +110,18 @@ type Key func(fits func(key string) bool, create bool) (string, error)
 
 // Store holds the conversations of one NODE. It is safe for concurrent use.
 type Store struct {
-	db           *store.DB
-	key          Key
-	organisation func() string
-	now          func() time.Time
+	db    *store.DB
+	key   Key
+	rules func() Rules
+	now   func() time.Time
 
 	mu     sync.Mutex
 	cipher cipher.AEAD
 }
 
-// New uses db. organisation names the one that this computer belongs to, ""
-// for none.
-func New(db *store.DB, key Key, organisation func() string) *Store {
-	return &Store{db: db, key: key, organisation: organisation, now: time.Now}
+// New uses db. rules says what counts now.
+func New(db *store.DB, key Key, rules func() Rules) *Store {
+	return &Store{db: db, key: key, rules: rules, now: time.Now}
 }
 
 var validID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -141,22 +155,26 @@ func (s *Store) Save(ctx context.Context, id, title string, from int, messages [
 		return Conversation{}, err
 	}
 	now := s.now().UTC().Truncate(time.Millisecond)
+	rules := s.rules()
 	c := Conversation{ID: id, ChangedAt: now}
 	removed := false
 	err = s.db.Do(ctx, func(tx *sql.Tx) error {
 		var sealed []byte
 		var organisation string
-		var created int64
-		err := tx.QueryRowContext(ctx, "SELECT title, organisation, created_at FROM conversation WHERE id = ?", id).
-			Scan(&sealed, &organisation, &created)
+		var created, changed int64
+		var hidden sql.NullInt64
+		err := tx.QueryRowContext(ctx, "SELECT title, organisation, created_at, changed_at, hidden_at FROM conversation WHERE id = ?", id).
+			Scan(&sealed, &organisation, &created, &changed, &hidden)
 		switch {
+		case hidden.Valid:
+			return ErrNotFound
 		case errors.Is(err, sql.ErrNoRows) && from > 0:
 			return ErrNotFound
 		case errors.Is(err, sql.ErrNoRows):
 			if title == "" {
 				title = "Conversation"
 			}
-			organisation, created = s.organisation(), now.UnixMilli()
+			organisation, created = rules.Organisation, now.UnixMilli()
 		case err != nil:
 			return err
 		case title == "":
@@ -166,7 +184,9 @@ func (s *Store) Save(ctx context.Context, id, title string, from int, messages [
 			}
 			title = string(t)
 		}
-		c.Title, c.Own, c.CreatedAt = title, organisation == "", time.UnixMilli(created).UTC()
+		c.Title, c.CreatedAt = title, time.UnixMilli(created).UTC()
+		c.Own, c.Delete = !rules.theirs(organisation), rules.deleting(organisation)
+		oldTitle := sealed
 		if sealed, err = encrypt(seal, []byte(title), id, "title"); err != nil {
 			return err
 		}
@@ -183,29 +203,39 @@ func (s *Store) Save(ctx context.Context, id, title string, from int, messages [
 			return ErrPlace
 		}
 		if count > from {
+			if c.Delete != DeleteYes {
+				if err := s.keepReplaced(ctx, tx, seal, id, oldTitle, organisation, created, changed, from, messages); err != nil {
+					return err
+				}
+			}
 			removed = true
 			if _, err := tx.ExecContext(ctx, "DELETE FROM message WHERE conversation_id = ? AND place >= ?", id, from); err != nil {
 				return err
 			}
 		}
-		for i, m := range messages {
-			body, err := json.Marshal(m)
-			if err != nil {
-				return err
-			}
-			if body, err = encrypt(seal, body, id, fmt.Sprint(from+i)); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO message (conversation_id, place, body) VALUES (?, ?, ?)", id, from+i, body); err != nil {
-				return err
-			}
-		}
-		return nil
+		return write(ctx, tx, seal, id, from, messages)
 	})
 	if err == nil && removed {
 		err = s.db.Settle(ctx)
 	}
 	return c, err
+}
+
+// write adds messages from a place on.
+func write(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, id string, from int, messages []Message) error {
+	for i, m := range messages {
+		body, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if body, err = encrypt(seal, body, id, fmt.Sprint(from+i)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO message (conversation_id, place, body) VALUES (?, ?, ?)", id, from+i, body); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // List gives the conversations, the last changed first. before is the last one
@@ -223,14 +253,15 @@ func (s *Store) List(ctx context.Context, before *Conversation, limit int) ([]Co
 		at, id = before.ChangedAt.UnixMilli(), before.ID
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT id, title, organisation, created_at, changed_at FROM conversation"+
-		" WHERE (changed_at, id) < (?, ?) ORDER BY changed_at DESC, id DESC LIMIT ?", at, id, limit)
+		" WHERE hidden_at IS NULL AND (changed_at, id) < (?, ?) ORDER BY changed_at DESC, id DESC LIMIT ?", at, id, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	rules := s.rules()
 	out := []Conversation{}
 	for rows.Next() {
-		c, err := read(rows, seal)
+		c, err := read(rows, seal, rules)
 		if err != nil {
 			return nil, err
 		}
@@ -239,7 +270,7 @@ func (s *Store) List(ctx context.Context, before *Conversation, limit int) ([]Co
 	return out, rows.Err()
 }
 
-func read(row interface{ Scan(...any) error }, seal cipher.AEAD) (Conversation, error) {
+func read(row interface{ Scan(...any) error }, seal cipher.AEAD, rules Rules) (Conversation, error) {
 	var c Conversation
 	var sealed []byte
 	var organisation string
@@ -248,7 +279,7 @@ func read(row interface{ Scan(...any) error }, seal cipher.AEAD) (Conversation, 
 		return c, err
 	}
 	title, err := decrypt(seal, sealed, c.ID, "title")
-	c.Title, c.Own = string(title), organisation == ""
+	c.Title, c.Own, c.Delete = string(title), !rules.theirs(organisation), rules.deleting(organisation)
 	c.CreatedAt, c.ChangedAt = time.UnixMilli(created).UTC(), time.UnixMilli(changed).UTC()
 	return c, err
 }
@@ -262,73 +293,43 @@ func (s *Store) Get(ctx context.Context, id string) (Conversation, []Message, er
 	var c Conversation
 	messages := []Message{}
 	err = s.db.Do(ctx, func(tx *sql.Tx) error {
-		c, err = read(tx.QueryRowContext(ctx, "SELECT id, title, organisation, created_at, changed_at FROM conversation WHERE id = ?", id), seal)
+		c, err = read(tx.QueryRowContext(ctx, "SELECT id, title, organisation, created_at, changed_at FROM conversation WHERE id = ? AND hidden_at IS NULL", id), seal, s.rules())
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT place, body FROM message WHERE conversation_id = ? ORDER BY place", id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var place int
-			var body []byte
-			if err := rows.Scan(&place, &body); err != nil {
-				return err
-			}
-			if body, err = decrypt(seal, body, id, fmt.Sprint(place)); err != nil {
-				return err
-			}
-			var m Message
-			if err := json.Unmarshal(body, &m); err != nil {
-				return err
-			}
-			messages = append(messages, m)
-		}
-		return rows.Err()
+		messages, err = messagesOf(ctx, tx, seal, id, 0)
+		return err
 	})
 	return c, messages, err
 }
 
-// Delete removes one conversation, for good.
-func (s *Store) Delete(ctx context.Context, id string) error {
-	r, err := s.db.ExecContext(ctx, "DELETE FROM conversation WHERE id = ?", id)
+// messagesOf gives the messages of a conversation from a place on.
+func messagesOf(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, id string, from int) ([]Message, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT place, body FROM message WHERE conversation_id = ? AND place >= ? ORDER BY place", id, from)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if n, err := r.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(ErrNotFound, err)
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		var place int
+		var body []byte
+		if err := rows.Scan(&place, &body); err != nil {
+			return nil, err
+		}
+		if body, err = decrypt(seal, body, id, fmt.Sprint(place)); err != nil {
+			return nil, err
+		}
+		var m Message
+		if err := json.Unmarshal(body, &m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
 	}
-	return s.db.Settle(ctx)
-}
-
-// DeleteAll removes every conversation, for good, and says how many. It needs
-// no key; the next conversation finds or makes one.
-func (s *Store) DeleteAll(ctx context.Context) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var n int64
-	err := s.db.Do(ctx, func(tx *sql.Tx) error {
-		r, err := tx.ExecContext(ctx, "DELETE FROM conversation")
-		if err != nil {
-			return err
-		}
-		if n, err = r.RowsAffected(); err != nil {
-			return err
-		}
-		if s.cipher != nil {
-			return nil // the key is here, and stays the one
-		}
-		return store.SetNote(ctx, tx, keyNote, "")
-	})
-	if err != nil {
-		return 0, err
-	}
-	return n, s.db.Settle(ctx)
+	return out, rows.Err()
 }
 
 // unlocked gives what encrypts and decrypts, with the key from the keychain.

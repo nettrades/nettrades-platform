@@ -1,0 +1,25 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/api-docs.css
+   PURPOSE:
+     How the page /developer looks (api-docs.js), light and dark, with the
+     colours of admin.css.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.api-search { display: block; width: min(100%, 32em); margin: 12px 0 4px; }
+.api-group { margin: 12px 0; }
+.api-group > summary { font-size: 16px; font-weight: 600; }
+#api summary { padding: 8px 4px; cursor: pointer; overflow-wrap: anywhere; }
+.api-call { margin-inline-start: 12px; border-top: 1px solid var(--border); }
+.api-call > div { padding: 0 4px 16px 20px; }
+.api-call code { font-size: 13px; }
+.api-method {
+    display: inline-block; min-width: 5em; margin-inline-end: 8px; padding: 2px 6px; font: 600 12px monospace; text-align: center;
+    border: 1px solid var(--border); border-radius: 4px;
+}
+.api-text { max-width: 60em; white-space: pre-wrap; line-height: 1.55; }
+.api-call h4 { margin: 14px 0 4px; }
+.api-fields { margin: 0; padding-inline-start: 20px; line-height: 1.6; overflow-wrap: anywhere; }
+.api-fields small { color: var(--muted); }
+.api-example { max-width: 100%; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+#api :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

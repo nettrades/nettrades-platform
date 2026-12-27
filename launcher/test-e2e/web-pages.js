@@ -34,6 +34,9 @@ const { webApp, EVIL } = require('./web-app');
 const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
+const backupsStandIn = require('./backups-stand-in');
+const nodesStandIn = require('./nodes-stand-in');
+const clusterStandIn = require('./cluster-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -55,7 +58,8 @@ const rules = rulesCoordinator({ person: EVIL });
 
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
-    '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
+    ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
+    '/admin/api/coordinator/backups': backupsStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
     '/admin/api/coordinator/jobs': [
         { name: 'jobs.prune', about: `Deletes ${EVIL}`, enabled: true, every_seconds: 600, default_every_seconds: 86400, next_run_at: '2026-12-25T10:00:00Z', last_state: 'failed', last_finished_at: '2026-12-24T10:00:00Z', last_error: EVIL },
@@ -70,7 +74,6 @@ const LISTS = {
         { domain: 'router_policy', action: 'change', target: 'organisation', detail: { previous: { attempts: 2, failover: true }, now: { attempts: 3, failover: true } }, changed_by: 'service', changed_by_name: '', changed_at: '2026-12-24T10:00:00Z' },
         { domain: 'node', action: 'enrol', target: `nd-1 ${EVIL}`, detail: { role: EVIL }, changed_by: 'x', changed_by_name: '', changed_at: '2026-12-23T10:00:00Z' },
     ] },
-    '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
         { name: 'asr', service: 'asr', state: 'exited', status: 'Exited (1)', health: '' }] },
@@ -172,6 +175,16 @@ function enrolmentTokens(method, path, body) {
     return [{ id: 5, token: 'the-token', join_token: JOIN, ca_pin: 'sha256:abcd' }, 201];
 }
 
+// Whether the record is as it was written: a stand-in for src/core/routes/audit.py.
+const recordAsked = [];
+const record = { check: { finished_at: '2026-12-26T10:00:00Z', blocks: 12, records: 340, checkpoints: 1, findings: [{ what: 'checkpoint', name: `2026-12-24T09Z ${EVIL}` }] }, running: false, blocks: 12, checkpoints_on: true, may_explain: true };
+let exportFails = true;
+function recordCheck(method, path, body) {
+    if (method !== 'GET') recordAsked.push([method, path, body && JSON.parse(body)]);
+    if (path.endsWith('/explain')) record.check = { ...record.check, findings: [] };
+    return [record, 202];
+}
+
 const usageAsked = [];
 function usage(path) {
     usageAsked.push(path);
@@ -211,6 +224,7 @@ function connections(method, path, body) {
 const keeping = conversationRulesStandIn(EVIL);
 // The updates of the Coordinator.
 const updating = updatesStandIn(EVIL);
+const nodeRules = nodesStandIn(EVIL);
 
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
@@ -269,6 +283,7 @@ const PAGES = {
 function answer({ method, url, pathname, body, json, stream }) {
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
     if (pathname.startsWith('/ui/keys/')) return json(...apiKeys(method, url.slice('/ui/keys'.length), body));
+    if (pathname === '/admin/api/audit/export') return exportFails ? json({ detail: 'OpenBao is away' }, 503) : json({ end: {}, signature: 'x' });
     const passedOn = '/admin/api/coordinator';
     if (pathname === `${passedOn}/audit`) lastAudit = url.slice(url.indexOf('?'));
     if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
@@ -292,11 +307,13 @@ function answer({ method, url, pathname, body, json, stream }) {
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
+        if (/^\/audit\/(check|explain)$/.test(pathname.slice(passedOn.length))) return json(...recordCheck(method, pathname.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname === `${passedOn}/conversation-access`) return json({ access: [], max_days: 90, may_change: true });
         if (pathname.startsWith(`${passedOn}/conversation-rules`)) return json(...keeping.answer(method, url.slice(passedOn.length), body));
+        if (pathname === `${passedOn}/node-policy`) return json(...nodeRules.answer(method, '', body));
         if (pathname.startsWith(`${passedOn}/updates`)) return json(...updating.answer(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
@@ -313,14 +330,6 @@ function answer({ method, url, pathname, body, json, stream }) {
         LISTS[pathname] = mode(change.mode);
         return json(LISTS[pathname]);
     }
-    const script = { '/admin/api/backup/run': 'backup.sh', '/admin/api/restore': 'restore.sh' }[pathname];
-    if (script) {
-        // One line arrives in two halves, as it can over a network.
-        const res = stream();
-        res.write('data: [INFO] Exec');
-        return setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
-    }
-    if (pathname === '/admin/api/backup/config') return json({ detail: 'The schedule is not a cron expression' }, 400);
     if (pathname in LISTS) return json(LISTS[pathname]);
     return json({ success: true, ok: true, message: 'Reachable' });
 }
@@ -395,20 +404,20 @@ app.whenReady().then(async () => {
     // Every tab, then the buttons.
     asked.length = 0;
     await p.js("document.querySelector('[data-tab=backup]').click(); 0;");
-    await p.until('the backups', "document.querySelector('.backup-item')");
+    await p.until('the backups', "document.querySelector('.backups-admin li')");
     checks.themeIsKept = await p.js('document.documentElement.dataset.theme') === theme;
     checks.adminName = await p.js("document.querySelector('.header strong').textContent.startsWith('ada <img')");
     const shows = {
         containers: "document.querySelectorAll('.container-row').length === 2 && document.querySelector('.container-row strong').textContent.startsWith('postgres <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
-        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%'",
+        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",
         models: "document.querySelectorAll('.model-rule-card').length === 4",
-        backup: "document.getElementById('repo-url').value === '/mnt/backup'",
+        backup: "document.querySelector('.backups-admin').textContent.includes('nettrades-backup-1 <img')",
     };
     for (const [tab, there] of Object.entries(shows)) {
         await p.js(`document.querySelector('[data-tab=${tab}]').click(); 0;`);
@@ -468,6 +477,28 @@ app.whenReady().then(async () => {
     await p.js("{ const s = document.getElementById('changes-part'); s.value = 'node'; s.dispatchEvent(new Event('change')); }");
     await p.until('one part only', `!${changed}.includes('Newer') && ${changed}.includes('nd-1')`);
     checks.onePartOnly = lastAudit === '?limit=50&domain=node';
+
+    const labelled = (where, label) => `[...${where}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const intact = "document.getElementById('audit-check')";
+    await p.until('what the check found', `${intact}.textContent.includes('1 difference') && ${intact}.textContent.includes('2026-12-24T09Z')`);
+    await press(labelled(intact, 'Explain'));
+    await p.until('that a reason is needed', `${intact}.textContent.includes('Write down why')`);
+    await p.js(`${intact}.querySelector('input[type=text]').value = 'the backup was restored'`);
+    await press(labelled(intact, 'Explain'));
+    await p.until('the record is right again', `${intact}.textContent.includes('✓ The record is as it was written')`);
+    checks.aFindingIsExplained = await p.js(harmless) && JSON.stringify(recordAsked) === '[["POST","/audit/explain",{"reason":"the backup was restored"}]]';
+    await press(labelled(intact, 'Export'));
+    await p.until('why there is no file', `${intact}.textContent.includes('Not exported: OpenBao is away')`);
+    exportFails = false;
+    const file = new Promise((done) => { p.win.webContents.session.once('will-download', (event, item) => { done(item.getFilename()); event.preventDefault(); }); });
+    await p.js(`{ const [a, b] = ${intact}.querySelectorAll('input[type=date]'); a.value = '2026-11-01'; b.value = '2026-11-30'; }`);
+    await press(labelled(intact, 'Export'));
+    checks.theRecordIsAFile = await file === 'nettrades-changes-2026-11-01-2026-11-30.jsonl';
+    if (process.env.SHOTS) {
+        await p.js(`${intact}.scrollIntoView()`);
+        await new Promise((done) => { setTimeout(done, 300); });
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/audit-check.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
 
     const settingsList = "document.querySelector('.settings-list')";
     await p.js(`${settingsList}.replaceChildren()`); // what an earlier look at the tab left there
@@ -631,7 +662,6 @@ app.whenReady().then(async () => {
     const inKeys = "document.querySelector('.keys-admin')";
     const keyRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].findLast((li) => li.textContent.includes('${text}'))`;
     const machineRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].find((li) => li.textContent.includes('${text}'))`;
-    const labelled = (where, label) => `[...${where}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
     const keysSay = `${inKeys}.querySelector('.keys-status').textContent`;
     const keyAsked = () => JSON.stringify(keysAsked.findLast(([m]) => m !== 'GET'));
     await p.until('the keys and the machines', `!!${keyRow('Editor')} && !!${machineRow('Night watch')}`);
@@ -746,6 +776,41 @@ app.whenReady().then(async () => {
         await p.win.webContents.capturePage();
         require('node:fs').writeFileSync(`${process.env.SHOTS}/conversations-admin.png`, (await p.win.webContents.capturePage()).toPNG());
     }
+
+    // The rules for the NODEs: which models people may run there (#616).
+    await press("document.querySelector('[data-tab=nodes]')");
+    const nod = "document.querySelector('.nodes-admin')";
+    const nodSaid = `${nod}.querySelector('.nodes-status').textContent`;
+    const tick = (name, value) => press(`${nod}.querySelector('input[name=${name}][value="${value}"]')`);
+    // Whoever comes back to them finds no old form, whose changes would be lost.
+    await p.until('the rules for the first time', `!!${nod}.querySelector('form')`);
+    checks.noOldForm = await p.js(`document.querySelector('[data-tab=nodes]').click(); !${nod}.querySelector('form')`);
+    await p.until('the rules', `${nod}.querySelectorAll('.nodes-models li').length > 5`);
+    checks.nodeRulesAreText = await p.js(`${harmless} && ${nod}.textContent.includes('Our own <img') && ${nod}.querySelector('input[name=model]:checked').value === '${'a'.repeat(64)}'`);
+    await tick('own_models', 'fixed');
+    await p.js(`[...${nod}.querySelectorAll('input[name=model]')].forEach((i) => { i.checked = false; }); 0;`);
+    await p.js(`${nod}.querySelector('details').open = true; ${nod}.querySelector('[id^=nodes-name]').value = 'Another'; ${nod}.querySelector('[id^=nodes-digest]').value = 'zz'; 0;`);
+    await press(labelled(nod, 'Add'));
+    await p.until('what a SHA-256 is', `${nodSaid}.includes('64 characters')`);
+    await p.js(`${nod}.querySelector('[id^=nodes-digest]').value = '${'B'.repeat(64)}'; 0;`);
+    await press(labelled(nod, 'Add'));
+    await tick('model_source', 'cache');
+    await press(labelled(nod, 'Save'));
+    await p.until('what it means', `${nod}.querySelector('.nodes-question')?.textContent.includes('not chosen here stops')`);
+    checks.nodeRulesAskFirst = nodeRules.asked.length === 0;
+    if (process.env.SHOTS) {
+        await p.js(`${nod}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/nodes-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(labelled(nod, 'Save it'));
+    await p.until('that it is saved', `${nodSaid}.startsWith('Saved.')`);
+    await tick('own_models', 'any');
+    await p.js(`${nod}.querySelector('[name=lapse]').value = '61'; 0;`);
+    await press(labelled(nod, 'Save'));
+    await p.until('why not', `${nodSaid}.startsWith('Not saved: too long <img')`);
+    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds]))
+        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900], [{ choice: 'any', models: [] }, 'cache', 3660]]);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");
@@ -866,14 +931,6 @@ app.whenReady().then(async () => {
     const kit = "document.getElementById('recovery-kit').textContent";
     await p.until('the recovery kit', `${kit}.includes('out of date')`);
     checks.saysHowToMakeAKit = await p.js(`${kit}.includes('./scripts/recovery-kit.sh create') && ${kit}.includes('backup-and-restore.md')`);
-    await press("document.querySelector('[data-do=backup]')");
-    await p.until('the end of the backup', `${log}.includes('[DONE] exit=0')`);
-    checks.logIsWholeAndText = await p.js(`${harmless} && ${log} === ${JSON.stringify(`[INFO] Executing: backup.sh\n${EVIL}\n[DONE] exit=0\n`)}`);
-    await press("document.querySelector('[data-do=save-repository]')");
-    await p.until('why it was not saved', `${log}.includes('[ERROR] The schedule is not a cron expression')`);
-    await press("document.querySelector('.backup-item .btn')");
-    await p.until('the end of the restore', `${log}.includes('restore.sh') && ${log}.includes('[DONE] exit=0')`);
-    checks.restoresThatBackup = JSON.parse(bodies['/admin/api/restore']).backup_path === "/backups/it's.tar.gz";
     LISTS['/admin/api/nodes'] = { nodes: [], error: 'LangGraph HTTP 500' };
     await press("document.querySelector('[data-tab=nodes]')");
     await p.until('why there is no list', "document.querySelector('#nodes-list .failed')?.textContent === 'LangGraph HTTP 500'");

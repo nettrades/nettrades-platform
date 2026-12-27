@@ -15,6 +15,7 @@ const ViewLevel = require('../view-level');
 const firstRun = require('../first-run');
 const modelCatalog = require('../model-catalog');
 const modeView = require('../mode-view');
+const modelSource = require('../model-source');
 const { registerSafe, logInfo, logError } = require('./context');
 const { readConfig, changeConfig } = require('./config');
 const { nodeCall } = require('./node');
@@ -102,7 +103,8 @@ registerSafe('first-run-get', async () => {
     // macOS counts memory it can give back at once as used, so its free
     // figure would raise a false alarm there.
     const freeRamBytes = process.platform === 'darwin' ? undefined : os.freemem();
-    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes, freeRamBytes, freeDiskBytes: await freeDisk() });
+    const own = modelSource.ownModels(await nodeCall((c) => c.policyGet()));
+    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG.filter((e) => own.allows(e.sha256)), gpuResult, gpuError, totalRamBytes, freeRamBytes, freeDiskBytes: await freeDisk() });
     const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
         maker: rec.entry.maker, about: rec.entry.about, licence: rec.entry.licence,
         filename: rec.entry.filename, approx_size_bytes: rec.entry.approx_size_bytes,

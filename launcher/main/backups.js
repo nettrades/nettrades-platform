@@ -13,7 +13,7 @@ const { registerSafe } = require('./context');
 const { inside } = require('./deploy');
 
 // Size, time and name of each. The folder is that of scripts/backup.sh.
-const LIST = 'cd ~/.nettrades/backups 2>/dev/null && for f in nettrades-backup-*.tar.gz; do [ -f "$f" ] && stat -c "%s %Y %n" "$f"; done; true';
+const LIST = 'cd ~/.nettrades/backups 2>/dev/null && for f in nettrades-backup-*.tar.gz nettrades-backup-*.tar.gz.gpg; do [ -f "$f" ] && stat -c "%s %Y %n" "$f"; done; true';
 
 registerSafe('list-backups', async () => {
     const r = await inside(['sh', '-c', LIST]);
