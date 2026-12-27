@@ -8,7 +8,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, views, head, empty, ask, reason, operationalMode, webInstead, problem, switchTab,
-   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, NodesAdmin, UpdatesAdmin */
+   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, NodesAdmin, UpdatesAdmin */
 
 async function callCoordinator(method, path, body) {
     const r = await ask('coordinatorRequest', { method, path, body });
@@ -43,5 +43,6 @@ views['org-connections'] = organisation('Connections', 'The business systems tha
 views['org-conversations'] = organisation('Conversations', 'How long people’s conversations are kept, who may delete them, and who may read them for an audit.', () => [ConversationsAdmin, ConversationsAccess]);
 views['org-nodes'] = organisation('Rules for computers', 'Which models people may run on their computers, and where those come from.', () => [NodesAdmin]);
 views['org-usage'] = organisation('Usage and fairness', 'How much the models are used, and whether they treat people alike.', () => [UsageView, FairnessAdmin]);
+views['org-backups'] = organisation('Backups', 'What the Coordinator saves every night, and a second place for it.', () => [BackupsAdmin]);
 views['org-updates'] = organisation('Updates', 'The Coordinator keeps itself up to date. A new major version waits for you.', () => [UpdatesAdmin]);
 views['org-settings'] = organisation('Settings', 'The first page that people see, and every setting of the Coordinator.', () => [FirstPage, SettingsList]);

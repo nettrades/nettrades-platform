@@ -140,6 +140,7 @@ from routes import (
     application_keys_router,
     assistants_router,
     audit_router,
+    backups_router,
     connections_router,
     conversation_access_router,
     conversation_rules_router,
@@ -672,6 +673,7 @@ app.include_router(key_files_router)
 # Background jobs (#273): each route declares require_principal.
 app.include_router(jobs_router)
 app.include_router(audit_router)
+app.include_router(backups_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)

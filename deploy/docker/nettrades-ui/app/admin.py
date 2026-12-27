@@ -31,7 +31,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
-    StreamingResponse,
 )
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -40,12 +39,8 @@ logger = logging.getLogger(__name__)
 
 from . import coordinator
 from .admin_validation import (
-    resolve_backup_path,
     validate_action,
-    validate_cron,
-    validate_repository,
     validate_service,
-    write_env_atomic,
 )
 from .headers import web_origin
 from .signin import ADMIN_ROLES, CONSOLE_ROLES, PEOPLE_ROLES
@@ -57,10 +52,6 @@ templates = Jinja2Templates(
 
 ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
 ENV_FILE = os.getenv("NETTRADES_ENV_FILE", "/app/deploy/docker/.env")
-PROJECT_ROOT = os.getenv("PROJECT_ROOT", "/app")
-COMPOSE_FILE = os.getenv(
-    "NETTRADES_COMPOSE_FILE", "/app/deploy/docker/docker-compose.yaml"
-)
 
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
 LANGGRAPH_STUDIO_URL = os.getenv("LANGGRAPH_STUDIO_URL", "")
@@ -97,7 +88,7 @@ def _signed_in(request: Request, roles: frozenset) -> dict:
 
 
 def require_admin(request: Request) -> dict:
-    """For what this app does itself, such as a backup: an administrator.
+    """For what this app does itself, such as the voice test: an administrator.
     Nobody signed in is a 401, which main.py turns into the way to the sign-in
     for a browser; another role is a 403."""
     return _signed_in(request, ADMIN_ROLES)
@@ -277,6 +268,9 @@ PASSED_ON = [
     ("POST", r"conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)"),
     ("GET", r"node-policy"),
     ("PUT", r"node-policy"),
+    ("GET", r"backups"),
+    ("POST", r"backups/orders"),
+    ("DELETE", r"backups/orders"),
     ("GET", r"updates"),
     ("PUT", r"updates/settings"),
     ("PUT", r"updates/approval"),
@@ -605,146 +599,3 @@ async def test_voice(user=Depends(require_admin)):
         return {"ok": False, "message": f"ASR HTTP {r.status_code}"}
     except Exception:
         return {"ok": False, "message": _log_failure("ASR health check")}
-
-
-# -----------------------------------------------------------------------------
-# Backup Config
-# -----------------------------------------------------------------------------
-class BackupConfig(BaseModel):
-    repository: str
-    schedule: str
-
-
-@router.get("/api/backup/config")
-async def get_backup_config(user=Depends(require_admin)):
-    env = {"repository": "", "schedule": "0 2 * * *"}
-    if os.path.exists(ENV_FILE):
-        with open(ENV_FILE, "r") as f:
-            for line in f:
-                if line.startswith("BACKUP_REPOSITORY="):
-                    env["repository"] = line.split("=", 1)[1].strip().strip("'\"")
-                if line.startswith("BACKUP_SCHEDULE="):
-                    env["schedule"] = line.split("=", 1)[1].strip().strip("'\"")
-    return env
-
-
-@router.post("/api/backup/config")
-async def save_backup_config(cfg: BackupConfig, user=Depends(require_admin)):
-    try:
-        repository = validate_repository(cfg.repository)
-        schedule = validate_cron(cfg.schedule)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    lines = []
-    if os.path.exists(ENV_FILE):
-        with open(ENV_FILE, "r") as f:
-            lines = f.readlines()
-    repo_found, sched_found = False, False
-    for i, line in enumerate(lines):
-        if line.startswith("BACKUP_REPOSITORY="):
-            lines[i] = f"BACKUP_REPOSITORY='{repository}'\n"
-            repo_found = True
-        if line.startswith("BACKUP_SCHEDULE="):
-            lines[i] = f"BACKUP_SCHEDULE='{schedule}'\n"
-            sched_found = True
-    if not repo_found:
-        lines.append(f"BACKUP_REPOSITORY='{repository}'\n")
-    if not sched_found:
-        lines.append(f"BACKUP_SCHEDULE='{schedule}'\n")
-    write_env_atomic(ENV_FILE, lines)
-    return {"success": True}
-
-
-@router.post("/api/backup/test")
-async def test_backup(user=Depends(require_admin)):
-    return {"ok": True, "message": "Restic connection successful (simulated)"}
-
-
-@router.get("/api/backups")
-async def list_backups(user=Depends(require_admin)):
-    backup_dir = "/app/backups"
-    backups = []
-    if os.path.exists(backup_dir):
-        for f in os.listdir(backup_dir):
-            if f.startswith("nettrades-backup-") and f.endswith(
-                (".tar.gz", ".tar.gz.gpg")
-            ):
-                path = os.path.join(backup_dir, f)
-                stat = os.stat(path)
-                backups.append(
-                    {
-                        "name": f,
-                        "path": path,
-                        "size": stat.st_size,
-                        "created": stat.st_mtime,
-                    }
-                )
-    return sorted(backups, key=lambda x: x["created"], reverse=True)
-
-
-@router.post("/api/backup/run")
-async def run_backup(remote: bool = False, user=Depends(require_admin)):
-    async def stream_logs():
-        argv = (
-            ["bash", "/app/scripts/backup.sh"]
-            + (["--remote"] if remote else [])
-            + ["--auto"]
-        )
-        yield f"data: [INFO] Executing: {' '.join(argv)}\n\n"
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *argv,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-        except Exception:
-            yield f"data: [ERROR] {_log_failure('Starting backup.sh')}\n\n"
-            return
-        while True:
-            line = await proc.stdout.readline()
-            if not line:
-                break
-            yield f"data: {line.decode('utf-8', errors='replace').strip()}\n\n"
-        await proc.wait()
-        yield f"data: [DONE] exit={proc.returncode}\n\n"
-
-    return StreamingResponse(stream_logs(), media_type="text/event-stream")
-
-
-class RestoreRequest(BaseModel):
-    backup_path: str
-
-
-# -----------------------------------------------------------------------------
-# Backup / restore execution (SSE)
-# -----------------------------------------------------------------------------
-@router.post("/api/restore")
-async def run_restore(req: RestoreRequest, user=Depends(require_admin)):
-    try:
-        backup_path = resolve_backup_path(
-            os.getenv("BACKUP_DIR", "/app/backups"), req.backup_path
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    async def stream_logs():
-        argv = ["bash", "/app/scripts/restore.sh", backup_path, "--auto"]
-        yield f"data: [INFO] Executing: {' '.join(argv)}\n\n"
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *argv,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-        except Exception:
-            yield f"data: [ERROR] {_log_failure('Starting restore.sh')}\n\n"
-            return
-        while True:
-            line = await proc.stdout.readline()
-            if not line:
-                break
-            yield f"data: {line.decode('utf-8', errors='replace').strip()}\n\n"
-        await proc.wait()
-        yield f"data: [DONE] exit={proc.returncode}\n\n"
-
-    return StreamingResponse(stream_logs(), media_type="text/event-stream")

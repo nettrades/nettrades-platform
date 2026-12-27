@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, nodeTokens, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, BackupsAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -107,6 +107,8 @@ byId('tab-conversations').append(conversationsPanel, accessPanel);
 if (document.querySelector('[data-tab=conversations]')) {
     ConversationsAdmin.reminder({ call: askCoordinator, open: () => switchTab('conversations') }).then((el) => el && byId('tab-mode').prepend(el));
 }
+const backupsPanel = BackupsAdmin.panel({ call: askCoordinator }); // (#636)
+byId('backups').replaceWith(backupsPanel);
 const updatesPanel = UpdatesAdmin.panel({ call: askCoordinator });
 byId('tab-updates').append(updatesPanel);
 const tokensPanel = nodeTokens(askCoordinator);
@@ -327,7 +329,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', audit: 'The record itself', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    application_key: 'API keys', audit: 'The record itself', backup: 'Backups', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
     model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', update: 'Updates', wireguard: 'WireGuard',
 };
@@ -376,41 +378,13 @@ const recordPanel = auditCheck(askCoordinator, PARTS); // whether it is as it wa
 byId('audit-check').replaceWith(recordPanel);
 
 // -----------------------------------------------------------------------------
-// The log: what a backup, a restore or a test says while it runs
+// The log: what a test says
 // -----------------------------------------------------------------------------
 function appendLog(line) {
     const log = byId('log-terminal');
     log.classList.add('open');
     log.append(`${line}\n`);
     log.scrollTop = log.scrollHeight;
-}
-
-/** Runs something that takes a while and shows each line as it comes. */
-async function follow(path, body = {}) {
-    byId('log-terminal').replaceChildren();
-    const reader = (await request(path, body)).body.pipeThrough(new TextDecoderStream()).getReader();
-    let rest = '';
-    for (let part = await reader.read(); !part.done; part = await reader.read()) {
-        const events = (rest + part.value).split('\n\n');
-        rest = events.pop(); // the last one may not be complete yet
-        for (const e of events) if (e.startsWith('data: ')) appendLog(e.slice(6));
-    }
-    await loadBackups();
-}
-
-// -----------------------------------------------------------------------------
-// Backups
-// -----------------------------------------------------------------------------
-async function loadBackups() {
-    const backups = await ask('/admin/api/backups');
-    byId('backup-list').replaceChildren(...(backups.length ? backups.map((b) => h('div', { class: 'backup-item' },
-        h('div', {},
-            h('div', { class: 'backup-name' }, b.name),
-            h('div', { class: 'backup-meta' }, `${(b.size / 1024 / 1024).toFixed(2)} MB • ${new Date(b.created * 1000).toLocaleString()}`)),
-        h('button', { class: 'btn btn-secondary', click: () => say(() => restore(b.path)) }, 'Restore'))) : [note('No backups found.')]));
-    byId('restore-select').replaceChildren(...(backups.length
-        ? backups.map((b) => h('option', { value: b.path }, b.name))
-        : [h('option', { value: '' }, 'No backups')]));
 }
 
 // -----------------------------------------------------------------------------
@@ -441,24 +415,6 @@ async function loadRecoveryKit() {
     box.append(h('p', { class: 'hint' }, 'The guide, in the same folder: ', h('code', {}, KIT_GUIDE)));
 }
 
-async function restore(path) {
-    if (path && confirm('WARNING: This will overwrite all existing data.')) await follow('/admin/api/restore', { backup_path: path });
-}
-
-async function loadRepository() {
-    const d = await ask('/admin/api/backup/config');
-    byId('repo-url').value = d.repository || '';
-    byId('repo-schedule').value = d.schedule || '0 2 * * *';
-}
-
-let repositoryIsShown = false;
-function openBackups() {
-    say(loadBackups);
-    say(loadRecoveryKit);
-    // Only once: what somebody is typing there stays.
-    if (!repositoryIsShown) say(async () => { await loadRepository(); repositoryIsShown = true; });
-}
-
 /** Tests something and says how it went. */
 async function test(what, path) {
     appendLog(`[INFO] Testing ${what}…`);
@@ -469,20 +425,12 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,
     'cluster-start': () => switchCluster('start'),
     'cluster-stop': () => switchCluster('stop'),
-    backup: () => follow('/admin/api/backup/run'),
-    'backup-remote': () => follow('/admin/api/backup/run?remote=true'),
-    restore: () => restore(byId('restore-select').value),
-    'test-repository': () => test('the repository connection', '/admin/api/backup/test'),
-    'save-repository': async () => {
-        await ask('/admin/api/backup/config', { repository: byId('repo-url').value, schedule: byId('repo-schedule').value });
-        appendLog('[SUCCESS] Configuration saved.');
-    },
     'test-voice': () => test('the ASR service', '/admin/api/voice/test'),
     'save-voice': async () => {
         await ask('/admin/api/voice/config', { service_url: byId('asr-url').value, model: byId('asr-model').value });
@@ -500,8 +448,7 @@ function switchTab(id) {
     for (const t of document.querySelectorAll('.tab-content')) t.classList.toggle('active', t.id === `tab-${id}`);
     byId('page-title').textContent = document.querySelector('.nav-item.active').textContent;
     // A list is filled each time its tab opens.
-    if (id === 'backup') openBackups();
-    else if (id in LISTS) LISTS[id]();
+    if (id in LISTS) LISTS[id]();
 }
 
 for (const n of document.querySelectorAll('[data-tab]')) n.addEventListener('click', () => switchTab(n.dataset.tab));

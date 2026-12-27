@@ -16,7 +16,7 @@ It is one file that only its owner can read. It holds passwords, so keep copies 
 
 Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13).
 
-It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
+It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when a [second place](#on-the-administrators-page) is chosen, or `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
 
 - **With systemd:**
   - `nettrades-backup.timer` and `nettrades-backup.service` (`deploy/systemd/`) are installed and enabled;
@@ -31,6 +31,34 @@ It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRAD
   - change the time: `sudo systemctl edit nettrades-backup.timer`, then `OnCalendar=` (empty) and the new `OnCalendar=`.
 - **Older installations:** `source scripts/lib/backup-timer.sh && nettrades_schedule_backups "$PWD" "$USER"` from the install folder.
 - **Monitoring:** a successful backup updates the metric `nettrades_backup_last_success_timestamp`, and the `BackupTooOld` alert fires when it is more than a day old.
+
+## On the administrator's page
+
+**Backup & Restore** in the administration, and **Organisation → Backups** in the Launcher (#636), show:
+
+- the last backup, the next one, and those on the server;
+- **Back up now**;
+- **a second place**, where every backup is kept as well: a folder such as a network drive, a [restic REST server](https://github.com/restic/rest-server), S3 storage, a computer with SSH, or Backblaze B2. Before it is used, a small file is written there, read again and removed.
+
+Administrators may change this; operators and auditors may look. Every change is in the [record](changes-and-audit.md).
+
+**How it works.** The Coordinator can't reach the server or the backups. `scripts/backup-console.py` runs on the server once a minute (`nettrades-backup-console.timer`, or cron without systemd), tells the Coordinator what backups there are, and takes at most one order with it. An order can't name a command or a file.
+
+**Passwords.** What you enter for a place is encrypted at once with a key that only the server can open. The server writes it into `deploy/docker/.env`. The Coordinator, its database and the page never hold it in readable form.
+
+**A place that you choose here:**
+
+- gets encrypted archives only (`BACKUP_ENCRYPT=true`). Make a new [recovery kit](#recovery-kit) after choosing one, because the kit holds the keys;
+- gets a new backup password, unless there are NETTRADES backups already. Then enter theirs;
+- needs `restic` on the server: `sudo apt install restic`. The version in Ubuntu 24.04 (0.16.4) works;
+- needs a certificate that the server trusts. For your own certificate authority, use `update-ca-certificates` on the server;
+- with SSH: the key of the deploy user, and one connection by hand, so that the server knows the other computer.
+
+**In 100% Sovereign AI,** you can only choose a place on your own computers. If one elsewhere was chosen before, nothing is sent there while the mode is on, and the backups on the server go on.
+
+**Restoring isn't on the page.** It replaces everybody's data and stops the Coordinator, so a person [does it on the server](#restore). The page names the command.
+
+To turn this off, run `sudo systemctl disable --now nettrades-backup-console.timer`. To see what the server reports, run `./scripts/backup-console.py --show`.
 
 ## A backup now
 

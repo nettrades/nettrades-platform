@@ -407,6 +407,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/ratings/models"),
             ("DELETE", "/reviews/{item_id}"),
             # The updates of this Coordinator (#602).
+            ("GET", "/backups"),
+            ("POST", "/backups/orders"),
+            ("DELETE", "/backups/orders"),
             ("GET", "/updates"),
             ("PUT", "/updates/settings"),
             ("PUT", "/updates/approval"),

@@ -39,4 +39,10 @@
 .connections-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
 .connections-status { margin-top: 12px !important; font-size: 13px; }
 .connections-status:empty { display: none; }
+.backups-admin .backups-inside { display: grid; gap: 14px; }
+.backups-admin h4 { margin: 20px 0 8px; font-size: 14px; }
+.backups-admin .backups-tick { display: flex; align-items: baseline; gap: 8px; }
+.backups-admin .connections-buttons > .btn, .backups-admin .connections-row > .btn { flex: none; width: auto; }
+.backups-admin summary { cursor: pointer; font-size: 13px; }
+.backups-admin code { display: block; padding: 8px 10px; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
 .connections-admin .failed { color: var(--danger, #ff7b72); }
