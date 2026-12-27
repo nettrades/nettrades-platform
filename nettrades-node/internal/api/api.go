@@ -52,9 +52,10 @@
 //
 //   WireGuard replaced the old Windows named-pipe channel (which never worked:
 //   Go cannot listen on \\.\pipe\ with net.Listen("unix", ...)). It is only
-//   available where the daemon has a WireGuard backend (Windows service today)
-//   and answers 501 elsewhere. Installing a tunnel needs Administrator rights,
-//   so it works when the daemon runs as the Windows service.
+//   available where the daemon has a WireGuard backend (Windows and Linux) and
+//   answers 501 elsewhere. Changing a tunnel needs administrator rights, so it
+//   works when the daemon runs as the Windows service, or as root on Linux.
+//   Without them, Linux answers 403 with the command to run.
 //
 //   Security:
 //     - Listen() refuses any address that is not a loopback IP, so the API can
@@ -129,6 +130,18 @@ type Downloads interface {
 	Resume(ctx context.Context, id string) (models.Job, error)
 	Remove(ctx context.Context, id string) error
 	Free() int64 // bytes left on the models drive; -1 when not known
+}
+
+// ErrNeedsAdministrator: the daemon runs without the rights for this. The
+// error's text has the command that does it. The answer is 403.
+var ErrNeedsAdministrator = errors.New("this needs administrator rights")
+
+func writeWireGuardErr(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	if errors.Is(err, ErrNeedsAdministrator) {
+		code = http.StatusForbidden
+	}
+	writeErr(w, code, err.Error())
 }
 
 // WireGuard is the tunnel backend. nil means "not available on this OS".
@@ -837,7 +850,7 @@ func (s *Server) wgInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.d.WireGuard.Install(cfg); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeWireGuardErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -861,7 +874,7 @@ func (s *Server) wgAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeWireGuardErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
