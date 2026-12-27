@@ -38,6 +38,7 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
+from . import coordinator
 from .admin_validation import (
     resolve_backup_path,
     validate_action,
