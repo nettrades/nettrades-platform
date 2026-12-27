@@ -148,6 +148,28 @@ curl -sS -H "X-API-Key: $LANGGRAPH_API_KEY" \
 wg syncconf wg0 <(cat /etc/wireguard/admin/wg0.conf /etc/wireguard/admin/peers.conf)
 ```
 
+### A NODE on Linux
+
+The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg` isn't needed.
+
+1. On the NODE, `sudo nettrades-node wireguard key` makes its key and shows the public half. A GPU worker that isn't installed yet uses `sudo ./scripts/install-node.sh --wireguard-key`.
+2. An administrator adds that key with `POST /api/wireguard/users`, and applies the peers as above. The answer has what the file below needs.
+3. The file for the NODE, without a private key:
+
+    ```ini
+    [Interface]
+    Address = 10.10.10.7/32            # the peer's address from the answer
+
+    [Peer]
+    PublicKey = <the interface's public key>
+    Endpoint = coordinator.example:51821
+    AllowedIPs = 10.10.10.0/24         # the Coordinator's private network only
+    ```
+
+4. On the NODE: `chmod 600 node.conf`, then `sudo nettrades-node wireguard install --config-file node.conf`.
+
+The files that `add-wireguard-user.sh` makes are for people's devices: they send all traffic through the connection, which a NODE refuses.
+
 ### Connecting from a Client
 
 #### Windows / macOS
