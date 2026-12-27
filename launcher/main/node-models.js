@@ -192,13 +192,15 @@ registerSafe('node-catalog', async () => {
         });
         const byId = new Map(evals.map((x) => [x.id, x]));
         // The source in force, so the page shows only the downloads it allows (#310).
-        const source = modelSource.inForce(await nodeCall((c) => c.policyGet()));
+        const policy = await nodeCall((c) => c.policyGet());
+        const source = modelSource.inForce(policy);
+        const own = modelSource.ownModels(policy);
         const computer = await thisComputer();
-        const best = firstRun.recommend({ catalog: modelCatalog.CATALOG, ...computer, freeDiskBytes: await freeDisk() });
+        const best = firstRun.recommend({ catalog: modelCatalog.CATALOG.filter((e) => own.allows(e.sha256)), ...computer, freeDiskBytes: await freeDisk() });
         return { success: true, dockerOnly, searchEnabled: modelSearchEnabled(),
-            entries: base.map((e) => ({ ...e, ...byId.get(e.id), suit: modelFit.suit(modelCatalog.byId(e.id), computer) })),
+            entries: base.map((e) => ({ ...e, ...byId.get(e.id), allowed: own.allows(e.sha256), suit: modelFit.suit(modelCatalog.byId(e.id), computer) })),
             recommended: best.entry && best.fits ? best.entry.id : null,
-            modelSource: source, modelSourceText: modelSource.describe(source) };
+            modelSource: source, modelSourceText: modelSource.describe(source), ownModelsText: own.text };
     } catch (e) {
         // No daemon: still show the catalogue, unchecked.
         return { success: true, nodeError: e.message, recommended: null, searchEnabled: modelSearchEnabled(),

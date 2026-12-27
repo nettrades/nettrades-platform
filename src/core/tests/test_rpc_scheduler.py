@@ -512,6 +512,26 @@ def test_another_set_of_computers_is_not_kept_waiting(world):
     world.run(story)
 
 
+def test_a_reason_names_the_computers(world):
+    async def story(w):
+        three(w)
+        cid = await w.cluster("w1", "w2", "w3")
+
+        async def why():
+            c = await w.scheduler.view(await cs.get(cs.pool(), cid))
+            return c["engine"]["why"]
+
+        w.failed("a computer can't be reached", missing=("10.0.0.2:50052",))
+        assert await why() == "a computer can't be reached: pc-w2"
+        # The engine doesn't say which one: the one that isn't there now.
+        w.failed("the engine has ended (code 1)")
+        assert await why() == "the engine has ended (code 1)"
+        w.offline("w3")
+        assert await why() == "the engine has ended (code 1): pc-w3"
+
+    world.run(story)
+
+
 def test_too_little_free_memory_is_said_and_tried_again(world):
     async def story(w):
         three(w)

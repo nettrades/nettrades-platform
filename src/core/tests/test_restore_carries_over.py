@@ -166,6 +166,10 @@ def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
         + f"UPDATE nettrades_workspace_membership SET role = 'member' WHERE principal_id = '{ROB}';"  # fmt: skip
         + record("add_member", ROB, {"workspace_id": HOME, "role": "member"}, "boss", "tenancy")  # fmt: skip
         + "UPDATE nettrades_operational_mode SET mode = 'sovereign';"
+        # Eve asked for her data to be deleted, and they are gone.
+        + "INSERT INTO nettrades_erasure (principal_id, received_on, started_by,"
+        " finished_at) VALUES "
+        + f"('{EVE}', '2026-12-20', 'boss', now()), ('{NEW}', '2026-12-20', 'boss', NULL);"  # fmt: skip
     )
 
     r = s.script("restore.sh", str(archive), "--auto")
@@ -196,6 +200,10 @@ def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
     member = "SELECT principal_id || ' ' || role FROM nettrades_workspace_membership"
     assert ids(member) == {f"{ROB} member", f"{MIA} member"}
     assert s.psql("SELECT mode FROM nettrades_operational_mode") == "sovereign"
+    # The backup has them again: the job does it once more.
+    erased = "SELECT principal_id, received_on, finished_at FROM nettrades_erasure"
+    assert s.psql(erased) == f"{EVE}|2026-12-20|"
+    assert "people whose data are deleted again: 1" in out
     # The next ones get numbers of their own.
     s.psql(record("rules", "organisation", {}, "boss"))
     s.psql(

@@ -293,6 +293,8 @@ async def preview_route(sample: _Sample):
         ) from None
     except model_rules.NotAllowed as e:
         return {**out, "refusal": e.message}
+    except placement.ModelNotFound as e:
+        return {**out, "refusal": e.why, "excluded": _excluded(e.excluded)}
     except placement.NoPlacement as e:
         return {**out, "refusal": e.message, "excluded": _excluded(e.excluded)}
     tried = len(decided.tries(now.policy))

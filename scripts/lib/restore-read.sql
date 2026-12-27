@@ -56,6 +56,8 @@ BEGIN
          ' FROM nettrades_tenancy_change c WHERE c.action = ''remove_role'' AND c.changed_at >= $1'
          ' AND NOT EXISTS (SELECT 1 FROM nettrades_tenant_role r'
          ' WHERE r.principal_id = c.target AND r.role = c.detail->>''role'')'),
+        ('erasure', 'nettrades_erasure',
+         'SELECT to_jsonb(t) FROM nettrades_erasure t'),
         -- role null: not a member any more.
         ('member', 'nettrades_tenancy_change',
          'SELECT DISTINCT jsonb_build_object(''principal_id'', c.target,'

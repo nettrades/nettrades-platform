@@ -278,6 +278,8 @@ class Record:
     served_model: Optional[str] = None
     attempts: int = 0
     route_us: Optional[int] = None
+    # The engine didn't say how many tokens it was, so they are estimated.
+    usage_estimated: bool = False
 
     def usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
@@ -285,6 +287,13 @@ class Record:
                 v = usage.get(name)
                 if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
                     setattr(self, name, v)
+
+    def estimate(self, prompt: int, completion: Optional[int]) -> None:
+        """The counts that the engine left out."""
+        if self.prompt_tokens is None:
+            self.prompt_tokens, self.usage_estimated = prompt, True
+        if self.completion_tokens is None and completion is not None:
+            self.completion_tokens, self.usage_estimated = completion, True
 
 
 async def write(pool, r: Record) -> None:
@@ -300,9 +309,10 @@ async def write(pool, r: Record) -> None:
                 "INSERT INTO nettrades_inference_request (request_id, route, key_id,"
                 " principal_id, workspace_id, model, placement, provider, data_class,"
                 " stream, status, http_status, prompt_tokens, completion_tokens,"
-                " first_token_ms, duration_ms, served_model, attempts, route_us)"
+                " first_token_ms, duration_ms, served_model, attempts, route_us,"
+                " usage_estimated)"
                 " VALUES (%s, 'chat.completions', %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     r.request_id,
                     r.key_id,
@@ -322,6 +332,7 @@ async def write(pool, r: Record) -> None:
                     r.served_model,
                     r.attempts,
                     r.route_us,
+                    r.usage_estimated,
                 ),
             )
     except Exception as e:
@@ -333,14 +344,26 @@ async def write(pool, r: Record) -> None:
 # -----------------------------------------------------------------------------
 # 3 to 5. Sending and answering
 # -----------------------------------------------------------------------------
+# How many models an error names. GET /v1/models has them all.
+NAMED_MODELS = 10
+
+# Engines that refuse the field "stream_options". They are asked without it, and
+# their tokens are estimated.
+_WITHOUT_USAGE: set[tuple[Optional[str], Optional[str]]] = set()
+
+
 class _Events:
     """Reads an engine's streamed answer as it passes: the number of pieces,
     the usage object, the end mark, and an error in place of an answer. The
     text is not changed; what is not a complete line yet is held back until
     the rest of it has arrived."""
 
-    def __init__(self, collect: bool = False):
+    def __init__(self, collect: bool = False, without_usage: bool = False):
+        """without_usage: the caller didn't ask for the event that has only the
+        usage, so it isn't passed on."""
         self.pieces = 0
+        self._without_usage = without_usage
+        self._skipped = False  # the line before was left out
         # What was said, for a conversation that is kept.
         self.said: Optional[list[bytes]] = [] if collect else None
         self.usage: Optional[dict] = None
@@ -358,41 +381,48 @@ class _Events:
             return b""
         cut = cut or len(self._tail)
         text, self._tail = self._tail[:cut], self._tail[cut:]
-        position = 0
+        passed: list[bytes] = []
         for line in text.splitlines(keepends=True):
-            self._line(line.strip())
+            bare = line.strip()
+            only_usage = self._line(bare)
             if self.error is not None:
-                return text[:position]
-            position += len(line)
-        return text
+                break
+            # An event ends with an empty line, which goes with it.
+            if not (only_usage or (self._skipped and not bare)):
+                passed.append(line)
+            self._skipped = only_usage
+        return b"".join(passed)
 
     def rest(self) -> bytes:
         """The end of an answer that did not end with a line break."""
         text, self._tail = self._tail, b""
-        self._line(text.strip())
-        return b"" if self.error is not None else text
+        only_usage = self._line(text.strip())
+        return b"" if only_usage or self.error is not None else text
 
-    def _line(self, line: bytes) -> None:
+    def _line(self, line: bytes) -> bool:
+        """Reads one line. True when it is to be left out."""
         if not line.startswith(b"data:"):
-            return
+            return False
         data = line[5:].strip()
         if data == b"[DONE]":
             self.done = True
-            return
+            return False
         if not data:
-            return
+            return False
+        if b'"usage"' in data or b'"error"' in data:
+            try:
+                obj = json.loads(data)
+            except ValueError:
+                obj = None
+            if isinstance(obj, dict) and isinstance(obj.get("usage"), dict):
+                self.usage = obj["usage"]
+                if self._without_usage and obj.get("choices") == []:
+                    return True
+            self.error = reported_in_the_answer(obj)
         self.pieces += 1
         if self.said is not None:
             self.said.append(data)
-        if b'"usage"' not in data and b'"error"' not in data:
-            return
-        try:
-            obj = json.loads(data)
-        except ValueError:
-            return
-        if isinstance(obj, dict) and isinstance(obj.get("usage"), dict):
-            self.usage = obj["usage"]
-        self.error = reported_in_the_answer(obj)
+        return False
 
 
 class Exchange:
@@ -424,14 +454,20 @@ class Exchange:
         self._conversation = conversations.key(
             body.get("model"), caller, messages or body["messages"]
         )
+        needs = needs_of(body)
+        self.prompt_tokens = needs.prompt_tokens
         self.plan = placement.plan(
             model=body.get("model"),
             data_class=record.data_class,
             now=placement.situation(record.workspace_id),
-            needs=needs_of(body),
+            needs=needs,
             previous=conversations.engine(self._conversation),
         )
-        self._payloads: dict[Optional[str], bytes] = {}
+        # A streamed answer says how many tokens it was only when it is asked.
+        options = body.get("stream_options")
+        asked = isinstance(options, dict) and options.get("include_usage") is True
+        self._ask_usage = record.stream and not asked
+        self._payloads: dict[tuple[Optional[str], bool], bytes] = {}
         try:
             self._payload(self.plan.first.model)
         except ValueError:  # NaN, or half of a surrogate pair
@@ -447,18 +483,23 @@ class Exchange:
         self._events = _Events(collect)
         self._held = b""
 
-    def _payload(self, model: Optional[str]) -> bytes:
+    def _payload(self, model: Optional[str], usage: bool = True) -> bytes:
         """The body for an engine: as it came, with the model's name when it
-        is another one than in the body, and the settings that the
-        administrator's rule gives every answer."""
-        if model not in self._payloads:
+        is another one than in the body, the settings that the administrator's
+        rule gives every answer, and the wish to know the usage."""
+        usage = usage and self._ask_usage
+        if (model, usage) not in self._payloads:
             body = {**self.body, **self.plan.settings}
             if model is not None:
                 body["model"] = model
-            self._payloads[model] = json.dumps(
+            if usage:
+                options = body.get("stream_options") or {}
+                if isinstance(options, dict):  # else the engine refuses it
+                    body["stream_options"] = {**options, "include_usage": True}
+            self._payloads[model, usage] = json.dumps(
                 body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ).encode()
-        return self._payloads[model]
+        return self._payloads[model, usage]
 
     def _left(self) -> float:
         """How much of the time for one request is left, in seconds."""
@@ -520,16 +561,18 @@ class Exchange:
         """Send the request to one engine: its answer with status 200, not
         read yet, or EngineFailure. ``stack`` closes what this opens. An
         engine that refuses its key is asked once more if the key in OpenBao
-        is a new one."""
+        is a new one, and one that doesn't know "stream_options", without."""
         if p.kind == "local":
             await stack.enter_async_context(placement.queue().slot())
         base, key = await placement.address(p)
         client = placement.engine_client()
-        for again in (True, False):
+        usage = (p.provider, p.endpoint) not in _WITHOUT_USAGE
+        renewed = False
+        while True:
             request = client.build_request(
                 "POST",
                 base + "/chat/completions",
-                content=self._payload(p.model),
+                content=self._payload(p.model, usage),
                 headers=forward_headers(key, stream),
             )
             if self.record.route_us is None:
@@ -539,9 +582,16 @@ class Exchange:
             except httpx.HTTPError as e:
                 raise broken(e) from None
             stack.push_async_callback(response.aclose)
+            if response.status_code in (400, 422) and usage and self._ask_usage:
+                with contextlib.suppress(httpx.HTTPError):
+                    if b"stream_options" in await response.aread():
+                        _WITHOUT_USAGE.add((p.provider, p.endpoint))
+                        usage = False
+                        continue
             refuses_the_key = response.status_code in (401, 403)
-            if not (again and refuses_the_key and p.kind == "provider"):
+            if renewed or not refuses_the_key or p.kind != "provider":
                 break
+            renewed = True
             key = await inference_providers.renewed_api_key(p.provider, p.endpoint, key)
             if key is None:
                 break
@@ -582,6 +632,7 @@ class Exchange:
                 raise refused(*error)
         if isinstance(answer, dict):
             self.record.usage(answer.get("usage"))
+        self.record.estimate(self.prompt_tokens, None)
         self._served(self.record.completion_tokens)
         attempt.end()
         return raw
@@ -594,7 +645,7 @@ class Exchange:
         await self._in_turn(self._begin, self.policy["first_token_limit_seconds"])
 
     async def _begin(self, p, attempt, limit: Optional[float]) -> None:
-        self._events = _Events(self._collect)
+        self._events = _Events(self._collect, self._ask_usage)
         async with contextlib.AsyncExitStack() as stack:
             try:
                 async with asyncio.timeout(limit):
@@ -699,16 +750,49 @@ class Exchange:
         """The engine that is serving, for the log."""
         return self.plan.placements[self.record.attempts - 1]
 
+    @property
+    def answered_by(self) -> dict:
+        """The model that answers and where it runs, for the caller. An engine
+        is not named: that is the administrator's to know."""
+        engine = self._tried()
+        where = "registered_engine" if engine.kind == "provider" else "own_computers"
+        return {"model": engine.model, "where": where}
+
     async def close(self) -> None:
         """Release the engine's connection and the place in the queue."""
         stack, self._stack = self._stack, None
         if stack is None:
             return
         self.record.usage(self._events.usage)
+        # An engine that was cut off says nothing; a piece is about a token.
+        self.record.estimate(self.prompt_tokens, self._events.pieces)
         if self.record.status == "ok":
             self._served(self.record.completion_tokens or self._events.pieces)
         self._attempt.end()
         await stack.aclose()
+
+
+def models_to_ask_for(workspace_id: Optional[str] = None) -> str:
+    """A sentence for somebody who asked for a model that isn't there."""
+    names = sorted(placement.allowed_models(workspace_id))
+    if not names:
+        return "There is no model yet: ask your administrator"
+    more = ", ..." if len(names) > NAMED_MODELS else ""
+    return f"Ask for one of: {', '.join(names[:NAMED_MODELS])}{more}"
+
+
+def wants_the_engine(body: dict) -> bool:
+    """Whether a request asks who answers it: {"nettrades": {"answered_by":
+    true}}. The question leaves the body: no engine is sent it."""
+    more = body.get("nettrades")
+    if not isinstance(more, dict) or "answered_by" not in more:
+        return False
+    wants = more.pop("answered_by")
+    if not more:
+        del body["nettrades"]
+    if not isinstance(wants, bool):
+        raise BadRequest("'nettrades.answered_by' must be true or false")
+    return wants
 
 
 def model_list(workspace_id: Optional[str] = None) -> dict:

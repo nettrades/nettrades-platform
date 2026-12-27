@@ -244,6 +244,21 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
+      "End": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 5000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "End",
+        "type": "object"
+      },
       "FieldBody": {
         "properties": {
           "about": {
@@ -800,6 +815,24 @@
         "title": "_AutoModel",
         "type": "object"
       },
+      "_ByMail": {
+        "additionalProperties": false,
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "title": "_ByMail",
+        "type": "object"
+      },
       "_Case": {
         "additionalProperties": false,
         "properties": {
@@ -930,6 +963,25 @@
           }
         },
         "title": "_EnrolmentTokenRequest",
+        "type": "object"
+      },
+      "_Erase": {
+        "additionalProperties": false,
+        "properties": {
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          }
+        },
+        "title": "_Erase",
         "type": "object"
       },
       "_Group": {
@@ -1120,6 +1172,16 @@
             ],
             "title": "Model Source",
             "type": "string"
+          },
+          "own_models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_OwnModels"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1162,6 +1224,71 @@
           "mode"
         ],
         "title": "_OperationalModeRequest",
+        "type": "object"
+      },
+      "_OwnModel": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256"
+        ],
+        "title": "_OwnModel",
+        "type": "object"
+      },
+      "_OwnModels": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "any",
+              "listed",
+              "fixed"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/_OwnModel"
+            },
+            "maxItems": 200,
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choice",
+          "models"
+        ],
+        "title": "_OwnModels",
+        "type": "object"
+      },
+      "_Reason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "_Reason",
         "type": "object"
       },
       "_Revoke": {
@@ -1439,6 +1566,32 @@
           }
         },
         "title": "_Sample",
+        "type": "object"
+      },
+      "_Sender": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "sender": {
+            "maxLength": 254,
+            "title": "Sender",
+            "type": "string"
+          },
+          "sender_name": {
+            "maxLength": 100,
+            "title": "Sender Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sender",
+          "sender_name",
+          "enabled"
+        ],
+        "title": "_Sender",
         "type": "object"
       },
       "_Set": {
@@ -1869,6 +2022,25 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "operationId": "protected_resource__well_known_oauth_protected_resource_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Protected Resource",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/wireguard/peers.conf": {
       "get": {
         "operationId": "wireguard_peers_conf_api_wireguard_peers_conf_get",
@@ -2264,6 +2436,8 @@
                 {
                   "enum": [
                     "application_key",
+                    "audit",
+                    "backup",
                     "connection",
                     "conversation",
                     "fairness",
@@ -2416,6 +2590,244 @@
         "summary": "List Changes",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/audit/check": {
+      "get": {
+        "operationId": "read_check_audit_check_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Check",
+        "tags": [
+          "audit"
+        ]
+      },
+      "post": {
+        "operationId": "check_now_audit_check_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Now",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/audit/explain": {
+      "post": {
+        "operationId": "explain_findings_audit_explain_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Findings",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/audit/export": {
+      "get": {
+        "description": "The record of a period, signed, to be handed over.",
+        "operationId": "export_changes_audit_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Until",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application_key",
+                    "audit",
+                    "backup",
+                    "connection",
+                    "conversation",
+                    "fairness",
+                    "file",
+                    "first_page",
+                    "inference_provider",
+                    "job",
+                    "key_files",
+                    "model_rule",
+                    "node",
+                    "node_policy",
+                    "operational_mode",
+                    "review",
+                    "router_policy",
+                    "rpc_cluster",
+                    "setting",
+                    "tenancy",
+                    "update",
+                    "wireguard"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "about",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "About"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Changes",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/backups": {
+      "get": {
+        "description": "What backups there are, where they go, and what the last order did.",
+        "operationId": "read_backups_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Backups",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/backups/orders": {
+      "delete": {
+        "description": "Takes an order back that the server hasn't come for.",
+        "operationId": "cancel_order_backups_orders_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Order",
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "description": "An order for the server's next visit, within a minute: {\"what\"} is test,\nuse, forget or run. For test and use also {\"place\", \"own\"}, and what the\nplace needs of {\"password\", \"user\", \"secret\"}. These three are encrypted\nfor the server at once and never read back.",
+        "operationId": "order_backups_orders_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Order",
+        "tags": [
+          "backups"
         ]
       }
     },
@@ -3060,10 +3472,10 @@
         ]
       }
     },
-    "/conversation-rules/holds/{hold_id}": {
-      "delete": {
-        "description": "End a hold, in seven days.",
-        "operationId": "end_hold_conversation_rules_holds__hold_id__delete",
+    "/conversation-rules/holds/{hold_id}/end": {
+      "post": {
+        "description": "End a hold, in seven days, and say why.",
+        "operationId": "end_hold_conversation_rules_holds__hold_id__end_post",
         "parameters": [
           {
             "in": "path",
@@ -3075,6 +3487,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/End"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -5036,6 +5458,103 @@
         ]
       }
     },
+    "/identity/people/{principal_id}/erasure": {
+      "get": {
+        "description": "What goes when the person's data are deleted, and what stays and why.",
+        "operationId": "what_erasing_does_identity_people__principal_id__erasure_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What Erasing Does",
+        "tags": [
+          "identity"
+        ]
+      },
+      "post": {
+        "description": "Delete what the platform knows about somebody whose account is closed,\nin the background. It can't be undone.",
+        "operationId": "erase_person_identity_people__principal_id__erasure_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_Erase"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/people/{principal_id}/password": {
       "post": {
         "description": "A new first password for somebody who forgot theirs. Their sessions end.",
@@ -5815,6 +6334,114 @@
         ]
       }
     },
+    "/mail": {
+      "get": {
+        "operationId": "read_server_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Server",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/sender": {
+      "put": {
+        "operationId": "change_sender_mail_sender_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Sender"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Sender",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/server": {
+      "delete": {
+        "operationId": "forget_server_mail_server_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Forget Server",
+        "tags": [
+          "connections"
+        ]
+      },
+      "put": {
+        "operationId": "enter_server_mail_server_put",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Enter Server",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/test": {
+      "post": {
+        "operationId": "send_test_message_mail_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Send Test Message",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/metrics": {
       "get": {
         "description": "Prometheus metrics endpoint.\n\nThis endpoint exposes all Prometheus metrics for scraping by a Prometheus\nserver. It includes request counts, durations, and any other metrics\nregistered with the Prometheus registry.",
@@ -6428,6 +7055,62 @@
           }
         },
         "summary": "List Notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/mail": {
+      "get": {
+        "operationId": "what_comes_by_mail_notifications_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What Comes By Mail",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "choose_what_comes_by_mail_notifications_mail_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_ByMail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose What Comes By Mail",
         "tags": [
           "notifications"
         ]

@@ -116,3 +116,18 @@ test('the Models screen has no download buttons when the source does not allow t
     assert.match(view, /if \(!may\) return \[el\('span', 'model-off catalog-source-off', 'Set by your organisation'\)/);
     assert.match(view, /rule\.id = 'node-catalog-source-note';/);
 });
+
+test('which models may run here, and the rule in words (#616)', () => {
+    const rule = (own_models) => ms.ownModels({ success: true, data: { own_models } });
+    const [a, b] = ['a'.repeat(64), 'b'.repeat(64)];
+    assert.ok(rule({ choice: 'any', models: [] }).allows(a));
+    assert.strictEqual(rule({ choice: 'any', models: [] }).text, '');
+    const listed = rule({ choice: 'listed', models: [{ name: 'One', sha256: a }] });
+    assert.deepStrictEqual([listed.allows(a), listed.allows(b), listed.allows(undefined)], [true, false, false]);
+    assert.match(listed.text, /these models on this computer: One\.$/);
+    assert.match(rule({ choice: 'fixed', models: [{ name: 'One', sha256: a }] }).text, /one model on every computer: One\.$/);
+    // The NODE's word for a rule that it can't read: nothing runs.
+    const unknown = rule({ choice: 'unknown', models: [] });
+    assert.strictEqual(unknown.allows(a), false);
+    assert.match(unknown.text, /allows no models/);
+});

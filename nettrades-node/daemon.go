@@ -38,6 +38,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
@@ -45,6 +46,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
 )
@@ -323,6 +325,19 @@ func runDaemon(ctx context.Context, o options) error {
 	// setting in force comes from the policy, which is opened below: until
 	// then (and if it can't be read) the default, Balanced, applies.
 	var polForCheck atomic.Pointer[policy.Store]
+	// Which models may run (#616). A NODE of an organisation whose rule can't
+	// be read runs none.
+	var enrolled atomic.Bool
+	own := &ownModels{rule: func() policy.OwnModels {
+		p := polForCheck.Load()
+		switch {
+		case p != nil && p.Enrolled() == enrolled.Load():
+			return p.Effective(time.Now()).OwnModels
+		case enrolled.Load():
+			return policy.KnownOwnModels(nil)
+		}
+		return policy.AnyModel()
+	}}
 	offload, reserve := engineMemoryArgs(llamaArgs)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
@@ -372,17 +387,47 @@ func runDaemon(ctx context.Context, o options) error {
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
 		RunDir: filepath.Join(o.DataDir, "run"),
 		Admit:  memCheck.admit,
+		// Which models the organisation allows (#616).
+		Allowed: own.allowed,
 	})
 	dl := models.NewDownloader(modelsDir)
 
-	// Application keys (#178), in the data directory. A file that can't be
-	// read leaves keys switched off, never empty: an empty store would
-	// silently revoke every key. The Launcher's token still works.
+	// The NODE's database (#9). Without it the models still answer, but
+	// nothing is saved, and application keys (#178) are switched off, never
+	// empty: an empty store would silently revoke every key. The Launcher's
+	// token still works.
 	var keys api.Keys
-	if ks, err := appkeys.Open(filepath.Join(o.DataDir, "keys.json")); err != nil {
-		logf("WARNING: application keys are switched off: %v", err)
+	var conversations api.Conversations
+	var chats *history.Store
+	// What counts for the saved conversations (#644). Both are set below,
+	// before anything asks.
+	var pol *policy.Store
+	var organisation string
+	saved, err := store.Open(ctx, filepath.Join(o.DataDir, "node.db"))
+	if err != nil {
+		logf("WARNING: conversations aren't saved and application keys are switched off: %v", err)
 	} else {
-		keys = ks
+		defer saved.Close()
+		if ks, err := appkeys.Open(ctx, saved, filepath.Join(o.DataDir, "keys.json")); err != nil {
+			logf("WARNING: application keys are switched off: %v", err)
+		} else {
+			keys = ks
+		}
+		places := secrets.DataStores(o.DataDir, o.TokenFile != "")
+		chats = history.New(saved, func(fits func(string) bool, create bool) (string, error) {
+			return secrets.DataKey(places, fits, create)
+		}, func() history.Rules {
+			if pol == nil {
+				return history.Rules{Organisation: organisation, Rule: policy.KnownChats(nil)}
+			}
+			e := pol.Effective(time.Now())
+			r := history.Rules{Organisation: organisation, DeleteDays: e.Chats.DeleteDays, Everywhere: !e.Chats.SetByOrganisation}
+			if e.Organisation != nil {
+				r.Rule = e.Organisation.Chats
+			}
+			return r
+		})
+		conversations = chats
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -451,23 +496,45 @@ func runDaemon(ctx context.Context, o options) error {
 	// Coordinator's last policy, both kept in the data directory. If they
 	// can't be opened, the API serves Chat Completions only and refuses
 	// policy changes.
-	pol, err := policy.Open(o.DataDir, link != nil)
+	pol, err = policy.Open(o.DataDir, link != nil)
 	if err != nil {
 		logf("WARNING: the policy can't be read, so only Chat Completions is served: %v", err)
 		pol = nil
 	}
 	polForCheck.Store(pol)
+	enrolled.Store(link != nil || linkErr != "")
+	background.Go(func() { own.enforce(runCtx, eng, logf) })
 	if link != nil {
 		link.Policy = pol
+		organisation = link.Enrolment.Organisation()
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
 		background.Go(func() {
 			defer close(linkDone)
 			link.Run(runCtx)
 		})
 	}
+	// Conversations whose time has come are removed: now, every hour, and
+	// when the person has changed the time.
+	tidy := make(chan struct{}, 1)
+	if chats != nil {
+		background.Go(func() { tidyChats(runCtx, chats, tidy, logf) })
+	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Policy: pol,
+		Keys: keys, Conversations: conversations, Policy: pol,
+		ModelAllowed: func(name string) (bool, bool) {
+			path, err := eng.ModelPath(name)
+			if err != nil {
+				return false, false
+			}
+			return own.isAllowed(path)
+		},
+		SettingsChanged: func() {
+			select {
+			case tidy <- struct{}{}:
+			default: // one that waits is enough
+			}
+		},
 		GPUs: gpus.Get,
 		// The memory check without loading (GET /v1/models/fit, #102): for
 		// the model asked, replacing the one running now, if any.
@@ -595,4 +662,26 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	logf("nettrades-node stopped")
 	return result
+}
+
+// tidyChats removes the saved conversations whose time has come, until ctx ends.
+func tidyChats(ctx context.Context, chats *history.Store, now <-chan struct{}, logf func(string, ...any)) {
+	every := time.NewTicker(time.Hour)
+	defer every.Stop()
+	for {
+		switch n, err := chats.Tidy(ctx); {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			logf("WARNING: old conversations could not be deleted, and are tried again in an hour: %v", err)
+		case n > 0:
+			logf("%d saved conversations were deleted: their time had come", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-every.C:
+		case <-now:
+		}
+	}
 }

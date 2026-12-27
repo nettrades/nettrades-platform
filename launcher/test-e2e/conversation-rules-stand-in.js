@@ -14,9 +14,9 @@ module.exports = function conversationRulesStandIn(mark = '') {
     const asked = []; // every change: [method, path, body]
     const hold = (more) => ({
         hold_id: `hld_${'1'.repeat(26)}`, name: `Case 7 ${mark}`, reason: `A claim is expected ${mark}`, people: [`Mia ${mark}`], workspaces: [], first_day: '2026-01-05', last_day: null,
-        created_by: 'Ada', created_at: '2026-12-01T10:00:00Z', ends_at: null, ended_by: null, ...more,
+        created_by: 'Ada', created_at: '2026-12-01T10:00:00Z', ends_at: null, ended_by: null, end_reason: null, ...more,
     });
-    const now = { version: 0, decided: false, grace_days: 7, rules: [], changed_by: null, changed_at: null, waits_until: null, until_then: null, workspaces: { [`wsp_${'0'.repeat(26)}`]: `Research ${mark}` }, holds: [hold()], may_change: true };
+    const now = { version: 0, decided: false, grace_days: 7, rules: [], changed_by: null, changed_at: null, waits_until: null, until_then: null, workspaces: { [`wsp_${'0'.repeat(26)}`]: `Research ${mark}` }, holds: [hold()], past_holds: [hold({ name: `Case 1 ${mark}`, ends_at: '2026-11-01T10:00:00Z', ended_by: `Ada ${mark}`, end_reason: `It is settled ${mark}` })], may_change: true };
     const deletes = (rules) => rules.some((r) => r.delete_days);
     function answer(method, path, body) {
         const sent = body ? JSON.parse(body) : null;
@@ -31,8 +31,8 @@ module.exports = function conversationRulesStandIn(mark = '') {
             if (sent.name === 'wrong') return [{ detail: `there is no such person ${mark}` }, 422];
             now.holds = [hold({ hold_id: `hld_${'2'.repeat(26)}`, name: sent.name, reason: sent.reason, people: [], first_day: null }), ...now.holds];
         }
-        if (method === 'DELETE') now.holds = now.holds.map((x) => (path.endsWith(x.hold_id) ? { ...x, ends_at: '2027-01-02T10:00:00Z', ended_by: 'Ada' } : x));
-        if (path.endsWith('/go-on')) now.holds = now.holds.map((x) => (path.includes(x.hold_id) ? { ...x, ends_at: null, ended_by: null } : x));
+        if (path.endsWith('/end')) now.holds = now.holds.map((x) => (path.includes(x.hold_id) ? { ...x, ends_at: '2027-01-02T10:00:00Z', ended_by: 'Ada', end_reason: sent.reason } : x));
+        if (path.endsWith('/go-on')) now.holds = now.holds.map((x) => (path.includes(x.hold_id) ? { ...x, ends_at: null, ended_by: null, end_reason: null } : x));
         return [now];
     }
     return { answer, asked };

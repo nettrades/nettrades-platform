@@ -442,11 +442,9 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
     chmod 700 "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
 
-    # Host folders under the home directory that docker-compose.yaml
-    # bind-mounts (~/.nettrades/backups). They are made here, as the
-    # installing user, before the first "compose up": when one is missing,
-    # the Docker daemon makes it as root, ~/.nettrades then belongs to root,
-    # and the installer's own writes under it fail with "Permission denied".
+    # Where backup.sh writes. A service that mounts a folder of the home
+    # directory needs it made here too, as the installing user: Docker would
+    # make a missing one as root.
     mkdir -p "$HOME/.nettrades/backups"
 
     # rpc.env carries the Coordinator's orders to the engine of its RPC

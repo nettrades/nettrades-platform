@@ -24,6 +24,8 @@ def engine(monkeypatch):
         if "Sort this message by topic" in asked:
             return engine.topic
         if "SUFFICIENT" in asked:
+            if engine.back is None:  # the connection ends without an answer
+                raise ConnectionAbortedError
             return engine.back
         return "the answer"
 
@@ -176,6 +178,44 @@ def test_the_reply_is_answered_together_with_the_question(engine):
         assert part in screening["messages"][0]["content"]
     assert screening["max_completion_tokens"] == 512
     assert answer["messages"] == talk
+
+
+@pytest.mark.parametrize("topic", ["medical", "legal"])
+@pytest.mark.parametrize("back", [None, "", " \n"])
+def test_without_the_check_there_is_no_answer(engine, topic, back):
+    """The engine fails or says nothing when it is asked what is missing."""
+    engine.topic, engine.back = topic, back
+    after = turn(said("I have a headache. What can I take?"))
+    assert after["analysis"] == supervisor.NOT_CHECKED
+    assert after["messages"][-1] == {
+        "role": "assistant",
+        "content": supervisor.NOT_CHECKED,
+    }
+    assert "the answer" not in [m["content"] for m in after["messages"]]
+
+
+def test_a_check_that_was_not_made_is_not_a_question_back(engine):
+    """However often it fails: the next turn is checked again."""
+    engine.topic, engine.back = "medical", ""
+    talk = said(*["Q", supervisor.NOT_CHECKED] * supervisor.MAX_FOLLOWUP_ROUNDS, "Q")
+    assert turn(list(talk))["analysis"] == supervisor.NOT_CHECKED
+    engine.back = "SUFFICIENT"
+    assert turn(list(talk))["analysis"] == "the answer"
+
+
+@pytest.mark.parametrize(
+    "back, asks",
+    [
+        ("SUFFICIENT", False),
+        ("**Sufficient.**", False),
+        ("INSUFFICIENT. How old are you?", True),
+        ("Not sufficient: how old are you?", True),
+    ],
+)
+def test_only_the_word_itself_says_that_nothing_is_missing(engine, back, asks):
+    engine.topic, engine.back = "medical", back
+    after = turn(said("What can I take?"))
+    assert after["analysis"] == (back if asks else "the answer")
 
 
 def test_nobody_is_asked_back_for_ever(engine):

@@ -19,7 +19,17 @@ What a rule leaves out (`null`), a wider one says: a kind in a workspace, then t
 
 ## Holds
 
-A hold keeps what it covers, whatever the rules say and whatever people delete: people, workspaces, days, or what these have in common. It counts at once and is named, with a reason. It also holds what belongs to a closed account or an archived workspace. After somebody ends it, it goes on for seven days.
+A hold keeps what it covers, whatever the rules say and whatever people delete: people, workspaces, days, or what these have in common. It counts at once and is named, with a reason. It also holds what belongs to a closed account or an archived workspace. Who ends it says why, and it goes on for seven days. The screen still shows the last 50 that have ended, with both reasons.
+
+## Chats on a NODE
+
+The Launcher saves chats with the models of a computer [on that computer](node-architecture.md#what-the-node-saves-9). On a NODE of the organisation the same rules count for them (#644). Each NODE gets them with the answer to its heartbeat, as `policy.chats`, and keeps them, so they count without a connection too.
+
+- **Which rules:** the one for the whole organisation, and the one for the kind `models`. A NODE doesn't know who uses it or which workspace they are in, so the exceptions of workspaces don't count there.
+- **Which chats:** those that began after the computer joined. Older ones are the person's own.
+- **Holds:** while a hold covers everybody, with or without days, no NODE removes a chat. A hold of some people or workspaces can't cover chats on NODEs; the screen says so.
+- **The person sees it:** the choice of a time in the Launcher is greyed out, with the rule in words, and before a chat is deleted the Launcher says whether the organisation keeps it.
+- **What it can't do:** the chats stay on that computer. The organisation can't read them from the Coordinator, and they are gone when the computer is lost. Someone who has full control of their computer can remove the NODE's data. Where records have to be complete, people should use the web chat, which is kept on the Coordinator.
 
 ## Why nothing is deleted by mistake
 
@@ -27,16 +37,16 @@ A hold keeps what it covers, whatever the rules say and whatever people delete: 
 - The screen says how many conversations a change deletes before it is saved.
 - Rules that can't be read delete nothing: the job fails, and administrators are told.
 - Each transaction that deletes reads the rules and holds anew, under a lock that a change and a hold wait for. A hold that was accepted is never too late for what is still there.
-- Every change, hold and deletion is in the record of changes, without the text. The reason of a hold is only with the hold.
+- Every change, hold and deletion is in the record of changes, without the text. The reasons for a hold and for its end are only with the hold.
 
 ## The API
 
 ```
-GET    /conversation-rules                    the rules, those that count until then, and the holds
+GET    /conversation-rules                    the rules, those that count until then, the holds, and the last ones that have ended
 PUT    /conversation-rules                    {"version": 4, "rules": [{"delete_days": 365}]}: all of them
 POST   /conversation-rules/preview            {"rules": [...]}: how many more they would delete
 POST   /conversation-rules/holds              {"name", "reason", "people", "workspaces", "first_day", "last_day"}
-DELETE /conversation-rules/holds/{id}         ends in seven days
+POST   /conversation-rules/holds/{id}/end     {"reason"}: ends in seven days
 POST   /conversation-rules/holds/{id}/go-on   it doesn't end after all
 GET    /conversations/rules                   for a person: what counts for theirs
 ```
@@ -109,6 +119,18 @@ LangGraph keeps the state of each run in the database `checkpoints`, so that a r
 
 Measured in a database in memory, with 300,000 runs of five steps each: 60,000 old ones removed in 5.7 s, and 0.08 s when there is nothing to remove.
 
-## Not there yet
+## Deleting a person's data
 
-This is the next part of #622: answering a person's request to delete their data.
+When somebody asks for it, an administrator has their data deleted ([how](../user/people-and-roles.md#when-somebody-asks-you-to-delete-their-data)). The code is `src/core/identity/erasure.py`, on migration 0043.
+
+- **What counts:** "keep at least" and holds. "People may delete" and "delete after" are about ordinary days, so they don't keep anything after such a request.
+- **A question to an expert** is held like a conversation, and its person can't delete it while a hold covers it.
+- **The account has to be closed first.** After that it can't be opened again or given a role. Only an owner starts it for an owner.
+- **The job `people.erase`** does the work, at once and then every day, for as long as something is kept. Each step can be done again. While the sign-in service doesn't answer, the rest is deleted, and the account is tried again.
+- **The record** has when it was started, by whom, and how many of each are gone. The records of changes only have IDs of people and invitations. A page looks the names up when it shows them.
+- **A restored backup** gets the requests back, and the job goes on from there.
+
+```
+GET  /identity/people/{id}/erasure    for administrators and auditors: what goes, what stays and why
+POST /identity/people/{id}/erasure    {"received_on"}: starts it, and answers with the same
+```

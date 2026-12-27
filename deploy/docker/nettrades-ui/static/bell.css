@@ -35,5 +35,10 @@
 .bell-list li span { white-space: pre-line; }
 .bell-list small { font-size: 12px; color: var(--muted, var(--text-muted)); }
 .bell-all { padding: 0; font: inherit; color: var(--blue, var(--accent)); background: none; border: 0; cursor: pointer; }
+.bell-mail { display: grid; gap: 8px; padding: 0 12px 12px; }
+.bell-mail label { display: flex; align-items: baseline; gap: 8px; }
+.bell-mail input { width: auto; margin: 0; }
+.bell-mail button { justify-self: start; }
+.bell-mail p { padding: 0; }
 .bell :focus-visible { outline: 2px solid #4a8aff; outline-offset: -2px; }
 .bell-button:focus-visible { outline-offset: 2px; }

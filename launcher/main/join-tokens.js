@@ -13,12 +13,12 @@ const fs = require('fs');
 const { app, dialog } = require('electron');
 const enrolmentTokens = require('../enrolment-tokens');
 const { getWindow, registerSafe, logInfo } = require('./context');
-const { getLangGraphUrl, getLangGraphApiKey } = require('./coordinator');
+const { coordinatorDeps } = require('./coordinator');
 
 // Tokens tab: Coordinator enrolment tokens (#337, enrolment-tokens.js)
 // A NODE, such as a GPU worker, joins this Coordinator with a single-use
-// enrolment token. Every call is made here with the service key; the page
-// gets only the Coordinator's answer, never the key. A new token is shown
+// enrolment token. Every call is made here, as the person who is signed
+// in or with the service key; the page gets only the Coordinator's answer. A new token is shown
 // once on the page and kept in tokenVault (memory only, a few minutes) so
 // "Save to file" can write it: the page asks for it by id, so the token is
 // never an IPC argument. Log lines name a token by its id, never its value.
@@ -26,9 +26,7 @@ const tokenVault = new enrolmentTokens.TokenVault();
 
 function enrolmentTokenDeps() {
     return {
-        fetch,
-        baseUrl: getLangGraphUrl(),
-        apiKey: getLangGraphApiKey(),
+        ...coordinatorDeps(),
         vault: tokenVault,
         fs,
         logf: logInfo,

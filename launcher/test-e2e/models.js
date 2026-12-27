@@ -12,6 +12,7 @@
 //     - typing filters our own list and sends nothing; the search on Hugging
 //       Face shows the version for this computer first;
 //     - a small computer: what is too large for it is folded away;
+//     - an organisation's rule: what may not run is not offered, and says so;
 //     - a full drive: the buttons say so before anybody waits for a download;
 //     - the welcome: it can be hidden while the download goes on, and the
 //       chat starts when the model is here;
@@ -30,13 +31,14 @@ const { app, open, finish, wait } = require('./screen');
 const GiB = 1024 ** 3;
 const GEMMA = 'gemma-4-26B_q4_0-it.gguf'; // what a 16 GB graphics card gets
 const GEMMA_ID = 'gemma-4-26b-a4b-it-qat-q4_0';
+const SMALL = 'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517'; // Qwen3.5 0.8B of our catalogue
 const checks = {};
 const violations = [];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The page with a stand-in NODE, and short ways to look at it and to press its buttons. */
 async function start(env = {}) {
-    for (const name of ['NT_TEST_FILES', 'NT_TEST_COMPUTER', 'NT_TEST_FIRST', 'NT_TEST_RULE', 'NT_TEST_FREE_GB']) delete process.env[name];
+    for (const name of ['NT_TEST_FILES', 'NT_TEST_COMPUTER', 'NT_TEST_FIRST', 'NT_TEST_RULE', 'NT_TEST_OWN', 'NT_TEST_FREE_GB']) delete process.env[name];
     Object.assign(process.env, env);
     const page = await open('models-stub-preload.js');
     violations.push(page.violations);
@@ -210,6 +212,19 @@ async function aSmallComputer() {
     win.destroy();
 }
 
+async function anOrganisationsRule() {
+    const { js, until, show, win } = await start({ NT_TEST_FILES: JSON.stringify([GEMMA]), NT_TEST_OWN: JSON.stringify({ choice: 'listed', models: [{ name: 'The small one', sha256: SMALL }] }) });
+    await show('models');
+    await until('the rule', "textOf('.models').includes('Your organisation allows these models on this computer: The small one.')");
+    checks.whatIsNotAllowedSaysSo = await js(`textOf('#node-models-body .model-tag') === 'Not allowed' && !buttonIn('#node-models-body', 'Chat') && !!buttonIn('#node-models-body', 'Details')`);
+    checks.onlyWhatIsAllowedIsOffered = await js("[...document.querySelectorAll('#node-catalog-body .catalog-download')].map((b) => b.getAttribute('aria-label')).join()") === 'Download Qwen3.5 0.8B, 508 MB';
+    if (process.env.SHOTS) { await wait(400); require('node:fs').writeFileSync(`${process.env.SHOTS}/models-rule.png`, (await win.webContents.capturePage()).toPNG()); }
+    await show('chat');
+    await until('the chat', "document.querySelector('#chat-model option')?.textContent === 'No model yet'");
+    checks.theChatOffersNoRefusal = true;
+    win.destroy();
+}
+
 async function otherPrograms() {
     const { js, until, press, shows, calls, show, click, win } = await start({ NT_TEST_FILES: JSON.stringify([GEMMA]) });
     await show('connect');
@@ -245,6 +260,7 @@ app.whenReady().then(async () => {
     await aSearch();
     await aSmallComputer();
     await aFullDrive();
+    await anOrganisationsRule();
     await otherPrograms();
     checks.noCspViolation = violations.flat().length === 0;
     finish(checks, { violations: violations.flat() });

@@ -8,12 +8,15 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, views, head, empty, ask, reason, operationalMode, webInstead, problem, switchTab,
-   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, UpdatesAdmin */
+   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, NodesAdmin, UpdatesAdmin */
 
 async function callCoordinator(method, path, body) {
     const r = await ask('coordinatorRequest', { method, path, body });
     return r.ok === undefined ? { ok: false, status: 0, error: reason(r) } : r;
 }
+
+/** Our catalogue, for a panel that offers its models. */
+const knownModels = async () => (await ask('nodeCatalog')).entries || [];
 
 /** A part of the organisation: its head and its panels. top: something above them. */
 const organisation = (title, about, panels, top = null) => function () {
@@ -25,7 +28,7 @@ const organisation = (title, about, panels, top = null) => function () {
             return;
         }
         if (!mode.success) { fill(inside, problem('Your organisation can’t be shown', reason(mode), draw), webInstead()); return; }
-        const made = panels().map((p) => p.panel({ call: callCoordinator }));
+        const made = panels().map((p) => p.panel({ call: callCoordinator, known: knownModels }));
         fill(inside, ...(top ? [top()] : []), ...made);
         for (const panel of made) panel.refresh();
     }
@@ -36,8 +39,10 @@ const organisation = (title, about, panels, top = null) => function () {
 views['org-models'] = organisation('Models and mode', 'Where questions may go, and which model answers them.', () => [ModelRule], () => operationalMode('organisation'));
 views['org-people'] = organisation('People', 'Who is in your organisation, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, WorkspacesAdmin, ExpertsAdmin]);
 views['org-keys'] = organisation('API keys', 'Programs use your AI with a key. Each belongs to a person or to a machine.', () => [KeysAdmin]);
-views['org-connections'] = organisation('Connections', 'The business systems that the AI may ask, for whom, and about what.', () => [ConnectionsAdmin]);
+views['org-connections'] = organisation('Connections', 'The business systems that the AI may ask, and the mail server for notifications.', () => [ConnectionsAdmin, MailAdmin]);
 views['org-conversations'] = organisation('Conversations', 'How long people’s conversations are kept, who may delete them, and who may read them for an audit.', () => [ConversationsAdmin, ConversationsAccess]);
+views['org-nodes'] = organisation('Rules for computers', 'Which models people may run on their computers, and where those come from.', () => [NodesAdmin]);
 views['org-usage'] = organisation('Usage and fairness', 'How much the models are used, and whether they treat people alike.', () => [UsageView, FairnessAdmin]);
+views['org-backups'] = organisation('Backups', 'What the Coordinator saves every night, and a second place for it.', () => [BackupsAdmin]);
 views['org-updates'] = organisation('Updates', 'The Coordinator keeps itself up to date. A new major version waits for you.', () => [UpdatesAdmin]);
 views['org-settings'] = organisation('Settings', 'The first page that people see, and every setting of the Coordinator.', () => [FirstPage, SettingsList]);

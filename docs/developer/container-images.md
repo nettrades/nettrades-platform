@@ -2,7 +2,7 @@
 
 The Coordinator runs two kinds of container images:
 
-- **Its own**, built from the Dockerfiles in this repository (the LangGraph server, the web interface, speech recognition).
+- **Its own**, built from the Dockerfiles in this repository (the LangGraph server, the web interface, speech recognition). The images they are built on have a version and a digest too.
 - **Other projects' images, unchanged**: PostgreSQL, Valkey, Traefik, Keycloak, OpenBao, Prometheus, Grafana, llama.cpp and a few more. This page is about these.
 
 ## One version, one digest
