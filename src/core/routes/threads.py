@@ -11,10 +11,11 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
+import agent_memory
 import conversations
 from agents import asker
 from routes._shared import cluster_recovering, get_graph
-from routes.conversations import conversation_turn
+from routes.conversations import conversation_turn, without_a_record
 from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
@@ -181,9 +182,10 @@ async def create_run(request: Request):
     This endpoint creates a new thread, runs the supervisor, and returns the
     assistant's response inline. This is the primary endpoint used by the UI.
 
-    A question can belong to a conversation that is kept here
-    (conversations.py). Its text is there then, so what the agents remembered
-    while they worked is removed when they are done.
+    A person's question belongs to a conversation that is kept here
+    (conversations.py), or to none if the organisation allows chats without a
+    record. Either way, what the agents remembered while they worked is
+    removed when they are done.
     """
     try:
         body = await request.json()
@@ -194,8 +196,8 @@ async def create_run(request: Request):
         asked = conversations.taken_from(body) if isinstance(body, dict) else None
     except conversations.Invalid as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
-    if asked is not None:
-        return await _run_in_conversation(request, body, asked)
+    if asked is not None or getattr(_caller(request), "kind", None) == "principal":
+        return await _run_for_a_person(request, body, asked)
     messages = validate_messages(body)
 
     thread_id = str(uuid.uuid4())
@@ -253,24 +255,24 @@ async def create_run(request: Request):
         )
 
 
-async def _run_in_conversation(request: Request, body: dict, asked) -> dict:
-    """The agents' answer to a question of a conversation that is kept."""
+async def _run_for_a_person(request: Request, body: dict, asked) -> dict:
+    """The agents' answer to a person. asked: the conversation that the
+    question belongs to; None: a chat without a record."""
     graph = get_graph(request.app)
     if not graph:
         raise HTTPException(status_code=503, detail="Graph not ready")
-    messages = body.get("messages")
-    if messages:  # none: a question is answered again
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if messages or asked is None:  # none: a question is answered again
         validate_messages(body)
     pools = getattr(request.app.state, "db", None)
-    caller = _caller(request)
-    turn = await conversation_turn(
-        pools.infra if pools is not None else None,
-        caller,
-        asked,
-        messages or [],
-        agents=True,
-    )
-    thread_id, state = str(uuid.uuid4()), "failed"
+    pool = pools.infra if pools is not None else None
+    caller, turn = _caller(request), None
+    if asked is None:
+        await without_a_record(pool, caller, agents=True)
+    else:
+        turn = await conversation_turn(pool, caller, asked, messages or [], agents=True)
+        messages = turn.messages
+    thread_id, state = agent_memory.once(), "failed"
     said = {"content": "", "model": "Agents"}
     try:
         with asker.asking(caller):
@@ -278,8 +280,8 @@ async def _run_in_conversation(request: Request, body: dict, asked) -> dict:
                 graph,
                 {
                     "messages": [
-                        {**m, "content": conversations.text_of(m["content"])}
-                        for m in turn.messages
+                        {**m, "content": conversations.text_of(m.get("content"))}
+                        for m in messages
                     ],
                     "thread_id": thread_id,
                     "workspace_id": caller.workspace_id,
@@ -305,12 +307,13 @@ async def _run_in_conversation(request: Request, body: dict, asked) -> dict:
         "thread_id": thread_id,
         "status": "completed",
         "messages": [{"role": "assistant", "content": said["content"]}],
-        conversations.FIELD: {"conversation": turn.public()},
+        **({conversations.FIELD: {"conversation": turn.public()}} if turn else {}),
     }
 
 
 async def _done(graph, thread_id: str, turn, said: dict, state: str) -> None:
-    await turn.keep(said, state)
+    if turn is not None:
+        await turn.keep(said, state)
     remembered = getattr(graph, "checkpointer", None)
     if remembered is None:
         return

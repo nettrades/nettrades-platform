@@ -12,7 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { covers, length, many, told, undecided, whose } = require('../conversations-admin');
 
-const rule = (more = {}) => ({ workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null, ...more });
+const rule = (more = {}) => ({ workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null, unrecorded: null, ...more });
 const hold = (more = {}) => ({ people: [], workspaces: [], first_day: null, last_day: null, ...more });
 
 test('for which conversations a rule is', () => {
@@ -26,6 +26,8 @@ test('a rule says what it sets, and only that', () => {
     assert.equal(told(rule({ delete_days: 0 })), 'Never deleted by themselves.');
     assert.equal(told(rule({ keep_days: 365, delete_days: 2557, people_delete: 'list' })), 'Kept for at least 1 year. Deleted 7 years after the last message. People may take theirs off their list; the organisation keeps them.');
     assert.equal(told(rule({ keep_days: 0, people_delete: 'no' })), 'No time that they have to be kept. People can\'t delete theirs.');
+    assert.equal(told(rule({ unrecorded: true })), 'People may chat without a record.');
+    assert.equal(told(rule({ unrecorded: false })), 'No chats without a record.');
 });
 
 test('times as people say them', () => {

@@ -222,11 +222,13 @@ class _Page(HTMLParser):
 def test_there_are_pages_and_scripts_to_check():
     assert [p.name for p in PAGES] == [
         "admin.html",
+        "api-docs.html",
         "documents.html",
         "experts.html",
         "first.html",
         "index.html",
         "keys.html",
+        "reading.html",
         "signin.html",
         "workspaces.html",
     ]
@@ -292,8 +294,15 @@ def test_the_image_shares_files_with_the_launcher():
         "fairness-admin.css",
         "connections-admin.js",
         "connections-admin.css",
+        "mail-admin.js",
+        "cluster-admin.js",
+        "backups-admin.js",
         "conversations-admin.js",
         "conversations-admin.css",
+        "conversations-access.js",
+        "nodes-admin.js",
+        "nodes-admin.css",
+        "model-catalog.json",
         "updates-admin.js",
         "updates-admin.css",
         "usage-view.js",
@@ -307,8 +316,12 @@ def test_the_image_shares_files_with_the_launcher():
         assert path.is_file()
         used = [
             p.name
-            for p in PAGES
-            if f'"/static/{path.name}"' in p.read_text(encoding="utf-8")
+            # A page loads scripts and styles; a script fetches data.
+            for p in (SCRIPTS if path.suffix == ".json" else PAGES)
+            if re.search(
+                rf"""["']/static/{re.escape(path.name)}["']""",
+                p.read_text(encoding="utf-8"),
+            )
         ]
         assert used, path.name
         # Its own copy here would be a second one to keep up to date.

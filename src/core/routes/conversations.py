@@ -35,6 +35,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import ClientDisconnect
 
+import conversation_access
+import conversation_rules
 import conversations
 import files
 from identity import access as identity_access
@@ -94,6 +96,27 @@ async def conversation_turn(
         )
     except Exception as e:
         raise refusal(e) from None
+
+
+async def without_a_record(
+    pool, caller: Optional[identity_access.Caller], *, agents: bool = False
+) -> None:
+    """Refuse a person's question that belongs to no conversation, unless the
+    organisation allows chats without a record (conversation_rules.py)."""
+    if caller is None or caller.kind != "principal":
+        return
+    if pool is None:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    try:
+        rules = await conversation_rules.current(pool)
+    except Exception as e:
+        raise refusal(e) from None
+    kind = "agents" if agents else "models"
+    if not rules.unrecorded(caller.workspace_id, kind):
+        raise HTTPException(
+            status_code=403,
+            detail="your organisation doesn't allow chats without a record",
+        )
 
 
 def person(caller: identity_access.Caller = Depends(_caller)) -> str:
@@ -253,12 +276,15 @@ async def rules_of_my_conversations(
 ):
     """For each of the person's workspaces, and for conversations with models
     and with agents: keep_days, delete_days (null: never) and people_delete
-    (yes, list: only from their own list, no)."""
+    (yes, list: only from their own list, no). reads_others: an administrator
+    allowed this person to read some of others (GET /conversation-access/mine)."""
+    pool = infra_pool(request)
     try:
-        found = await conversations.rules_for(infra_pool(request), principal_id)
+        found = await conversations.rules_for(pool, principal_id)
+        reads = bool(await conversation_access.those_open(pool, principal_id))
     except Exception as e:
         raise refusal(e) from None
-    return {"workspaces": found}
+    return {"workspaces": found, "reads_others": reads}
 
 
 @router.get("/{conversation_id}")

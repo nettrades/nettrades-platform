@@ -72,6 +72,7 @@ _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
+_API = "The description of the API"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
@@ -231,6 +232,17 @@ SETTINGS = {
             low=0,
             high=3650,
             hint="Keys that are there already keep their end.",
+        ),
+        Setting(
+            "api.description_for_everybody",
+            _API,
+            "Everybody who is signed in can read what the API can do",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="If not, only administrators, operators and auditors can. It"
+            " gives nobody any more rights.",
         ),
         Setting(
             "notifications.check_seconds",

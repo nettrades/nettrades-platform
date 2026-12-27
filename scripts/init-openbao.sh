@@ -16,6 +16,8 @@
 #           printf %s "$VALUE" | init-openbao.sh admin-put NAME [GROUP]
 #           init-openbao.sh admin-get NAME [GROUP]     value on stdout, no newline
 #           init-openbao.sh admin-delete NAME [GROUP]
+#           init-openbao.sh snapshot > FILE            a consistent copy (backup.sh)
+#           init-openbao.sh restore-snapshot < FILE    into an empty OpenBao (restore.sh)
 #
 #   ADMINISTRATOR SECRETS (#261): admin-* keep credentials that only
 #   administrators use, such as Keycloak's break-glass administrator, under
@@ -53,6 +55,11 @@
 #   can't read it. The gateway's token may read it and nothing else. So only
 #   the Connector Gateway ever has such a credential.
 #
+#   The record of changes (#621) is signed with transit/nettrades-audit, whose
+#   private part never leaves OpenBao. The provider token may use it, and may put
+#   a checkpoint under secret/nettrades-audit/<hour> once: it can neither change
+#   nor delete one.
+#
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
 #   token (reproduced against 2.5.0). 2.7.3 requires a token with sudo on
@@ -76,6 +83,10 @@
 #   with the `put` mode, which derives a short-lived root token from the
 #   recovery token + unseal key, writes, and revokes the root. The value is
 #   read from stdin, never argv.
+#
+# SNAPSHOT: OpenBao's own copy of itself, complete while it is in use. It is
+#   encrypted with keys that only the unseal key opens. No token that could make
+#   one is kept: the mode derives a short-lived root token.
 #
 # TESTING: with BAO_LOCAL=1 the `bao` binary on PATH is used directly instead
 #   of `docker compose exec openbao`; NETTRADES_SECRETS_DIR / NETTRADES_ENV_FILE
@@ -211,6 +222,21 @@ path "transit/decrypt/nettrades-files" {
 }
 path "secret/data/nettrades-connections/*" {
   capabilities = ["create", "update"]
+}
+path "transit/sign/nettrades-audit" {
+  capabilities = ["update"]
+}
+path "transit/keys/nettrades-audit" {
+  capabilities = ["read"]
+}
+path "secret/data/nettrades-audit/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/metadata/nettrades-audit" {
+  capabilities = ["list"]
+}
+path "secret/metadata/nettrades-audit/" {
+  capabilities = ["list"]
 }
 path "secret/metadata/nettrades-connections/*" {
   capabilities = ["list", "delete"]
@@ -358,14 +384,25 @@ ensure_files_key() {  # root_token
         || die "making the key of the file store failed"
 }
 
+# The key that signs the record of changes (#621). It can't be taken out of
+# OpenBao. Who has lost it can still check what it has signed: the public key is
+# in every export.
+ensure_audit_key() {  # root_token
+    bao env BAO_TOKEN="$1" bao write -f transit/keys/nettrades-audit type=ed25519 >/dev/null \
+        || die "making the key of the record of changes failed"
+}
+
 # Exit 0 when the Coordinator's token may do all that PROVIDER_POLICY says: use
-# the key of the file store, and store the credentials of connections.
+# the key of the file store, store the credentials of connections, and sign the
+# record of changes.
 provider_policy_current() {
     local can
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/decrypt/nettrades-files 2>/dev/null)" || return 1
     [[ "$can" == *update* ]] || return 1
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities secret/data/nettrades-connections/any 2>/dev/null)" || return 1
-    [[ "$can" == *create* ]]
+    [[ "$can" == *create* ]] || return 1
+    can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/sign/nettrades-audit 2>/dev/null)" || return 1
+    [[ "$can" == *update* ]]
 }
 
 # Writes the provider policy and issues a fresh provider token, revoking the
@@ -375,6 +412,7 @@ issue_provider_token() {
     local root="${1:-}" own=0 old="" new
     if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
     ensure_files_key "$root"
+    ensure_audit_key "$root"
     printf '%s\n' "$PROVIDER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-providers - >/dev/null
     [[ -f "$PROVIDER_TOKEN_FILE" ]] && old="$(cat "$PROVIDER_TOKEN_FILE")"
     new="$(create_provider_token "$root")"
@@ -470,6 +508,52 @@ admin_delete() {  # NAME [GROUP]
         -remove-data="$name" "nettrades-admin/$group" >/dev/null 2>&1 || true
     log "removed administrator secret $name ($group)"
     release_root
+}
+
+# Raft files that are copied while OpenBao writes may not fit together, so the
+# copy is OpenBao's own.
+snapshot() {
+    acquire_root
+    bao env BAO_TOKEN="$ROOT_TOKEN" bao operator raft snapshot save /dev/stdout \
+        || die "OpenBao did not make a snapshot"
+    release_root
+}
+
+# The snapshot brings its own keys and tokens with it. A new OpenBao must be
+# initialised to accept it; the key and token of that moment end with it and are
+# written nowhere. Afterwards the unseal key of the backup counts.
+restore_snapshot() {
+    local status="" init key root
+    # `docker compose exec` reads the standard input of whoever calls it, so the
+    # snapshot is put aside until it is its turn.
+    exec 3<&0 </dev/null
+    for _ in $(seq 1 60); do
+        status="$(bao bao status 2>&1 || true)"
+        grep -q "Initialized" <<<"$status" && break
+        sleep 1
+    done
+    grep -q "Initialized.*false" <<<"$status" \
+        || die "a snapshot is only restored into an empty OpenBao. This one has data already, or can't be reached"
+    init="$(bao bao operator init -key-shares=1 -key-threshold=1 -format=json)"
+    key="$(json 'd["unseal_keys_b64"][0]' <<<"$init")"
+    root="$(json 'd["root_token"]' <<<"$init")"
+    unseal_vault "$key"
+    wait_active
+    bao env BAO_TOKEN="$root" bao operator raft snapshot restore -force /dev/stdin <&3 >/dev/null \
+        || die "OpenBao did not accept the snapshot"
+    # It seals itself once the snapshot is in place.
+    for _ in $(seq 1 60); do
+        grep -q "Sealed.*true" <<<"$(bao bao status 2>&1 || true)" && break
+        sleep 0.5
+    done
+    if [[ ! -f "$UNSEAL_FILE" ]]; then
+        warn "the snapshot is restored, and sealed: $UNSEAL_FILE is missing"
+        return 0
+    fi
+    unseal_vault "$(cat "$UNSEAL_FILE")" \
+        || die "the unseal key in $UNSEAL_FILE doesn't open the snapshot: it belongs to another installation"
+    wait_active
+    log "snapshot restored"
 }
 
 # wait_active: after unseal, a single-node Raft server answers reads but
@@ -596,7 +680,9 @@ case "${1:-ensure}" in
     admin-put)      shift; admin_put "$@" ;;
     admin-get)      shift; admin_get "$@" ;;
     admin-delete)   shift; admin_delete "$@" ;;
-    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|rotate-gateway-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
+    snapshot)       snapshot ;;
+    restore-snapshot) restore_snapshot ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|rotate-gateway-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]|snapshot|restore-snapshot]" ;;
 esac
 
 # These may have changed the key files, which the administrator screen

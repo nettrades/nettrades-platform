@@ -18,6 +18,9 @@ const { read, command, fits } = require('../deploy-control');
 const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
+const nodesStandIn = require('./nodes-stand-in');
+const backupsStandIn = require('./backups-stand-in');
+const clusterStandIn = require('./cluster-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const { recommend, hardwareSummary } = require('../first-run');
@@ -35,7 +38,7 @@ const computer = { totalRamBytes: 64 * GiB, gpuResult: { errors: {}, gpus: [{ ve
 const entries = catalog.CATALOG.map((e) => ({ ...e, downloaded: false, suit: fit.suit(e, computer), message: '' }));
 const here = full ? entries.slice(0, 2) : [];
 const best = recommend({ catalog: catalog.CATALOG, ...computer });
-const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {} };
+const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {}, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 const coordinator = rulesCoordinator({ person: 'Ada' });
 
 const seen = read(['memory_kb=65000000', 'cores=16', 'disk_kb=500000000', 'gpu=NVIDIA GeForce RTX 5070 Ti, 16376 MiB', 'has=git', 'has=python3', 'has=script', 'has=docker', 'window=zenity',
@@ -60,6 +63,8 @@ const ANSWERS = {
     nodeModelAdmission: yes({ loaded: here.length ? here[0].filename : '', models: here.map((e) => ({ id: e.filename, name: e.name, size_bytes: e.approx_size_bytes, badge: 'green', decision: 'allow', message: '', quant: e.quant, maker: e.maker, licence: e.licence, version: fit.versionText(e.quant), suit: e.suit })) }),
     nodeDownloads: yes({ freeBytes: 412 * GiB, downloads: full ? [{ id: '0000000000000001', filename: entries[2].filename, name: entries[2].name, state: 'running', phase: 'downloading', downloaded_bytes: 0.63 * entries[2].approx_size_bytes, total_bytes: entries[2].approx_size_bytes, bytes_per_second: 38e6, resumable: true, site: 'huggingface' }] : [] }),
     nodeAdmissionSettingsGet: yes({ allowOversizedModels: false }), hfSearchSettingsGet: yes({ enabled: true }), downloadSitesGet: yes({ preferred: 'huggingface', autoFallback: false }),
+    nodeConversations: yes({ data: { conversations: full ? [['1', 'A letter to our landlord about the heating', 3], ['2', 'Plan a garden', 200]].map(([n, title, hours]) => (
+        { id: `00000000-0000-4000-8000-00000000000${n}`, title, own: true, created_at: ago(hours), changed_at: ago(hours) })) : [] } }),
     nodeKeysList: yes({ data: { keys: full ? [{ id: '0000000000000001', name: 'Notes', scopes: ['chat'], last4: 'Zx9Q', last_used: ago(2), expires_at: null }] : [] } }),
     nodePolicyGet: yes({ data: policy }), nodeSellingEligibility: yes({ data: { can_sell: false, supported: true, reasons: [{ code: 'gvisor', message: 'gVisor is not installed.' }] } }),
     nodeWireGuardStatus: { success: false, error: 'the NODE does not manage it on this system' },
@@ -81,8 +86,10 @@ const ANSWERS = {
     listBackups: full ? yes({ backups: [{ name: 'nettrades-backup-20261226-020000.tar.gz', size: 412e6, created: Date.now() - 9 * HOUR }, { name: 'nettrades-backup-20261225-020000.tar.gz', size: 409e6, created: Date.now() - 33 * HOUR }] }) : { success: false, error: 'There is no Coordinator on this computer.' },
     listModels: yes({ canDownload: false, models: [] }), vpnPeers: full ? yes({ peers: [{ key: 'mL9b…EXAMPLE=', address: '10.10.10.4/32', seen: '1 minute, 4 seconds ago' }] }) : { success: false, error: '', command: 'sudo wg show' },
 
+    signInState: yes({ address: 'https://ai.example.org', waiting: false, ended: '', organisation: 'ai.example.org', remembered: true, person: full ? { id: 'prn_1', name: 'Ada', email: 'ada@example.org', roles: ['admin'], leads: true } : null }),
+
     // What a button does. The screens don't change: what they show is above.
-    operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(),
+    operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(), signInBegin: yes(), signInCancel: yes(), signOut: yes(),
     nodeLoadModel: yes(), nodeUnloadModel: yes(), nodeCatalogDownload: yes(), nodeDownloadPause: yes(), nodeDownloadRemove: yes(), nodeDownloadResume: yes(), nodeModelDelete: yes(),
     nodeKeyCreate: yes({ data: { key: 'ntk_example', id: '0000000000000002' } }), nodeKeyRevoke: yes(),
     startAllContainers: yes(), stopAllContainers: yes(), startContainer: yes(), stopContainer: yes(), restartContainer: yes(), vpnAddPeer: yes(), vpnRemovePeer: yes(),
@@ -100,12 +107,16 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) {
         return answer;
     };
 }
-for (const name of ['onDeployEvent', 'onNodeChatText', 'onUpdateStatus']) api[name] = () => () => {};
+for (const name of ['onDeployEvent', 'onChatText', 'onSignIn', 'onUpdateStatus']) api[name] = () => () => {};
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {
+        if (address === '/conversation-access') return { ok: true, status: 200, data: { access: [], max_days: 90, may_change: true } };
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address.startsWith('/backups')) return { ok: true, status: 200, data: backupsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);
         return { ok: status < 400, status, data };

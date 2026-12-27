@@ -163,10 +163,12 @@
     // -------------------------------------------------------------------------
     // How long they are kept: the organisation decides (#622)
     // -------------------------------------------------------------------------
-    const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes' };
+    const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes', unrecorded: false };
     let rules = []; // of each workspace
     async function readRules() {
-        rules = (await call('GET', '/rules')).workspaces;
+        const found = await call('GET', '/rules');
+        rules = found.workspaces;
+        document.getElementById('reading-link').hidden = !found.reads_others;
     }
     const ruleOf = (c) => rules.find((r) => r.workspace_id === c.workspace)?.[c.agents ? 'agents' : 'models'] || FREE;
     const days = (n) => (n === 1 ? 'one day' : `${n} days`);
@@ -181,12 +183,19 @@
     /** Whether the organisation keeps some that the person deletes. */
     const someAreKept = () => rules.some((r) => [r.models, r.agents].some((k) => k.keep_days || k.people_delete !== 'yes'));
 
+    /** Whether the organisation allows chats without a record in a workspace. Without one: in any of theirs. */
+    const mayBeUnrecorded = (workspace) => rules.some((r) => (!workspace || r.workspace_id === workspace) && (r.models.unrecorded || r.agents.unrecorded));
+
+    function notKept(place) {
+        place.replaceChildren(h('summary', {}, '🕶 Not kept'), h('p', {}, 'Nobody keeps what is said here, and it is gone when you close or reload this page. Your organisation still sees that you asked, when, and which model answered. A question to an expert is kept as always.'));
+    }
+
     /** Writes into place how long a conversation is kept, in short, and more when somebody opens it. */
     function keptFor(place, rule) {
         const text = [
             { yes: 'You can delete it.', list: 'You can take it off your list. Your organisation still keeps it.', no: 'Your organisation doesn\'t let you delete it.' }[rule.people_delete],
             rule.people_delete === 'yes' && rule.keep_days > 0 && `What you delete is kept until ${days(rule.keep_days)} after the last message.`,
-            'For a legal matter your organisation can keep conversations longer. Other people don\'t see yours here.',
+            'For a legal matter your organisation can keep conversations longer. Other people don\'t see yours here. For an audit or a legal matter it can let a named person read them, for a limited time, and each reading is recorded.',
         ].filter(Boolean).join(' ');
         place.replaceChildren(h('summary', {}, rule.delete_days ? `Deleted ${days(rule.delete_days)} after the last message` : 'Kept until it is deleted'), h('p', {}, text));
     }
@@ -212,7 +221,7 @@
         // The whole line opens it; the button in it is there for the keyboard.
         const line = (c) => h('div', { class: 'conv-item' + (c.id === current() ? ' active' : ''), click: () => open(c) },
             h('button', { type: 'button', class: 'conv-open', title: c.title },
-                h('span', {}, c.title || 'New chat'),
+                h('span', {}, `${c.unrecorded ? '🕶 ' : ''}${c.title || 'New chat'}`),
                 c.excerpt && h('small', {}, c.excerpt)),
             !c.excerpt && h('button', {
                 type: 'button', class: 'conv-more', title: 'Rename, download or delete', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },
@@ -250,5 +259,5 @@
         return { show, endSearch: () => { if (results) { search.value = ''; results = null; asked++; } } };
     }
 
-    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, readRules, ruleOf, someAreKept, beforeDeleting, keptFor, newTitle, sidebar, CUT_OFF });
+    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, readRules, ruleOf, someAreKept, beforeDeleting, keptFor, mayBeUnrecorded, notKept, newTitle, sidebar, CUT_OFF });
 }(window));

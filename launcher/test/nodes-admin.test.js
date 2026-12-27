@@ -1,0 +1,31 @@
+'use strict';
+// The organisation's rules for its NODEs (nodes-admin.js, #616).
+const test = require('node:test');
+const assert = require('node:assert');
+const { consequences, offered, wrongWith } = require('../nodes-admin');
+
+const [A, B] = ['a'.repeat(64), 'b'.repeat(64)];
+const policy = (choice, models = [], formats = {}) => ({
+    api_formats: { chat_completions: true, responses: true, messages: false, ...formats }, mode_lapse_seconds: 900, model_source: 'catalogue', own_models: { choice, models },
+});
+
+test('each file is offered once, by the name that the administrator gave it', () => {
+    const catalogue = [{ name: 'One', quant: 'Q4', sha256: A }, { name: 'Unchecked', sha256: null }, { name: 'Two', sha256: B }];
+    assert.deepStrictEqual(offered(catalogue, []), [{ name: 'One (Q4)', sha256: A }, { name: 'Two', sha256: B }]);
+    assert.deepStrictEqual(offered(catalogue, [{ name: 'Ours', sha256: B }]).map((m) => m.name), ['One (Q4)', 'Ours']);
+});
+
+test('one model for all needs exactly one', () => {
+    assert.match(wrongWith({ choice: 'fixed', models: [] }), /Choose the one model/);
+    assert.strictEqual(wrongWith({ choice: 'fixed', models: [{ name: 'One', sha256: A }] }), '');
+    assert.strictEqual(wrongWith({ choice: 'listed', models: [] }), '');
+});
+
+test('what takes something away from people is said before it is saved', () => {
+    const one = [{ name: 'One', sha256: A }];
+    assert.deepStrictEqual(consequences(policy('listed', one), policy('any')), []);
+    assert.deepStrictEqual(consequences(policy('listed', one), policy('listed', one)), []);
+    assert.match(consequences(policy('any'), policy('listed', one))[0], /not chosen here stops/);
+    assert.match(consequences(policy('any'), policy('listed'))[0], /no computer answers with a model of its own/);
+    assert.deepStrictEqual(consequences(policy('any'), policy('any', [], { responses: false })), ['Programs that use OpenAI Responses on these computers get no answer any more.']);
+});

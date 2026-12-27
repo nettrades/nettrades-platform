@@ -56,7 +56,7 @@
             mayDownload: true,  // the organisation's rules for our catalogue ...
             maySearch: true,    // ... and for everything else
             searchEnabled: true, // the person's own switch in Settings
-            sourceText: '',     // the organisation's rule, in words
+            sourceText: '',     // the organisation's rules, in words
             dockerOnly: [],
             downloads: [],      // the NODE's downloads, the oldest first
             freeBytes: -1,      // on the drive with the models; -1: not known
@@ -99,7 +99,7 @@
                 state.mayDownload = allows('catalogue');
                 state.maySearch = allows('internet');
                 state.searchEnabled = r.searchEnabled !== false;
-                state.sourceText = state.maySearch ? '' : r.modelSourceText || '';
+                state.sourceText = [r.ownModelsText, !state.maySearch && r.modelSourceText].filter(Boolean).join(' ');
                 state.dockerOnly = r.dockerOnly || [];
             }
             changed();

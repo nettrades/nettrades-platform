@@ -166,6 +166,9 @@ type Settings struct {
 	// admission): strict, balanced or off; unset means balanced on a NODE
 	// on its own, and the Coordinator's choice on an enrolled one.
 	MemoryCheck string `json:"memory_check,omitempty"`
+	// ChatDeleteDays: saved chats are deleted so many days after their last
+	// message; 0 or unset: never (#644, chats.go).
+	ChatDeleteDays *int `json:"chat_delete_days,omitempty"`
 }
 
 // DefaultSettings: no local limits.
@@ -179,7 +182,7 @@ func (s Settings) Validate() error {
 	if s.MemoryCheck != "" && admission.Known(s.MemoryCheck) == "" {
 		return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", s.MemoryCheck)
 	}
-	return nil
+	return checkChatDays(s.ChatDeleteDays)
 }
 
 // memoryCheck is the setting in force: the stricter of the local one and
@@ -252,6 +255,12 @@ type Org struct {
 	// MemoryCheck is the organisation's memory check for its NODEs (#102);
 	// empty: the NODE's own setting applies.
 	MemoryCheck string `json:"memory_check,omitempty"`
+	// Chats is the rule for the chats saved on the NODEs (#644); nil: not
+	// known (KnownChats).
+	Chats *ChatRule `json:"chats,omitempty"`
+	// OwnModels is the rule for the models that people run on the NODEs
+	// (#616); nil: the policy is from before there was one, so any model.
+	OwnModels *OwnModels `json:"own_models,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -260,14 +269,16 @@ type Org struct {
 // strictest is the policy used when the stored one can't be read: 100%
 // Sovereign AI, every format off and models from the cache only, until the
 // Coordinator's next answer.
-func strictest() *Org { return &Org{Mode: ModeSovereign, ModelSource: SourceCache} }
+func strictest() *Org {
+	return &Org{Mode: ModeSovereign, ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
+}
 
 // beforeFirstAnswer is the ceiling of an enrolled NODE that hasn't had an
 // answer yet: 100% Sovereign AI, the default formats, and models from the
 // cache only, so a NODE at a site without internet access never downloads
 // in the seconds before its Coordinator first answers.
 func beforeFirstAnswer() *Org {
-	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache}
+	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
 }
 
 func (o Org) lapse() time.Duration {
@@ -294,6 +305,8 @@ type OrgView struct {
 	Formats     Formats   `json:"api_formats"`
 	ModelSource string    `json:"model_source"`
 	MemoryCheck string    `json:"memory_check,omitempty"`
+	Chats       ChatRule  `json:"chats"`
+	OwnModels   OwnModels `json:"own_models"`
 	ReceivedAt  time.Time `json:"received_at,omitzero"`
 }
 
@@ -306,8 +319,12 @@ type Effective struct {
 	ModelSource string `json:"model_source"`
 	// MemoryCheck is the memory check in force (#102).
 	MemoryCheck string `json:"memory_check"`
-	ModeLapsed  bool   `json:"mode_lapsed"`
-	Enrolled    bool   `json:"enrolled"`
+	// Chats is what counts for the saved chats (#644).
+	Chats Chats `json:"chats"`
+	// OwnModels is which models may run here (#616).
+	OwnModels  OwnModels `json:"own_models"`
+	ModeLapsed bool      `json:"mode_lapsed"`
+	Enrolled   bool      `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
@@ -326,7 +343,8 @@ func ceiling(org *Org) *Org {
 func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
-		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""), Local: local}
+		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
+			Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -338,17 +356,24 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		f = local.Formats.And(c.Formats)
 	}
 	src := KnownSource(c.ModelSource)
+	chats := KnownChats(c.Chats)
+	own := AnyModel()
+	if c.OwnModels != nil {
+		own = KnownOwnModels(c.OwnModels)
+	}
 	return Effective{
 		Mode:        mode,
 		Formats:     f,
 		ModelSource: src,
 		MemoryCheck: memoryCheck(local.MemoryCheck, c.MemoryCheck),
+		Chats:       chatsInForce(local, &chats),
+		OwnModels:   own,
 		ModeLapsed:  lapsed,
 		Enrolled:    true,
 		Local:       local,
 		Organisation: &OrgView{
 			Mode: m, Formats: c.Formats, ModelSource: src,
-			MemoryCheck: admission.Known(c.MemoryCheck), ReceivedAt: c.ReceivedAt,
+			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, OwnModels: own, ReceivedAt: c.ReceivedAt,
 		},
 	}
 }
@@ -369,6 +394,9 @@ func CheckLocal(next Settings, enrolled bool, org *Org, now time.Time) error {
 		return fmt.Errorf("the operational mode is %w (the Coordinator allows at most %q)", ErrSetByOrganisation, KnownMode(c.Mode))
 	}
 	if err := memoryCheckAllowed(next.MemoryCheck, c.MemoryCheck); err != nil {
+		return err
+	}
+	if err := chatDaysAllowed(next.ChatDeleteDays, c); err != nil {
 		return err
 	}
 	if next.Formats == nil {
@@ -399,7 +427,9 @@ func memoryCheckAllowed(local, org string) error {
 //   - "api_formats": an object changes only the formats it names, each to
 //     true or false; null removes the local limit for every format;
 //   - "memory_check": strict, balanced or off; null or "" removes the
-//     local choice (#102).
+//     local choice (#102);
+//   - "chat_delete_days": days until a saved chat is deleted, 0 or null for
+//     never (#644).
 //
 // Any other field, or a value of the wrong type, is refused.
 type Patch struct {
@@ -410,6 +440,8 @@ type Patch struct {
 	formats    map[string]bool
 	memSet     bool
 	mem        string
+	chatSet    bool
+	chatDays   *int
 }
 
 // formatKeys are the JSON names of the formats, as in Formats.
@@ -466,6 +498,19 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 			if p.mem != "" && admission.Known(p.mem) == "" {
 				return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", p.mem)
 			}
+		case "chat_delete_days":
+			p.chatSet = true
+			if isNull(v) {
+				continue
+			}
+			var days int
+			if err := json.Unmarshal(v, &days); err != nil {
+				return errors.New("chat_delete_days must be a whole number or null")
+			}
+			if err := checkChatDays(&days); err != nil {
+				return err
+			}
+			p.chatDays = &days
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -514,6 +559,9 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	if p.memSet {
 		next.MemoryCheck = p.mem
 	}
+	if p.chatSet {
+		next.ChatDeleteDays = p.chatDays
+	}
 	switch {
 	case p.formatsNil:
 		next.Formats = nil
@@ -549,6 +597,9 @@ func (p Patch) check(enrolled bool, org *Org) error {
 		if err := memoryCheckAllowed(p.mem, c.MemoryCheck); err != nil {
 			return err
 		}
+	}
+	if err := chatDaysAllowed(p.chatDays, c); err != nil {
+		return err
 	}
 	var on []string
 	for _, name := range formatKeys {

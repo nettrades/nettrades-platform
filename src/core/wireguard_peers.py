@@ -275,23 +275,25 @@ async def list_peers(pool, *, include_revoked: bool = False) -> list[dict]:
             return await cur.fetchall()
 
 
+async def revoke_in(cur, peer_id: str, *, changed_by: str) -> None:
+    """Revoke the peer in the caller's transaction."""
+    await cur.execute(
+        "UPDATE nettrades_wireguard_peer SET revoked_at = now(), revoked_by = %s"
+        " WHERE peer_id = %s AND revoked_at IS NULL RETURNING peer_id",
+        (changed_by, peer_id),
+    )
+    if await cur.fetchone() is not None:
+        await _record(cur, peer_id, "revoke", {}, changed_by)
+        _logger.warning("WireGuard peer %s revoked by %s", peer_id, changed_by)
+
+
 async def revoke_peer(pool, peer_id: str, *, changed_by: str) -> dict:
     """Revoke the peer. Revoking it again changes and records nothing."""
     peer_id = tenancy._check_id(peer_id, "wgp", "peer_id")
     async with pool.connection() as conn:
         async with conn.transaction():
             async with conn.cursor(row_factory=dict_row) as cur:
-                await cur.execute(
-                    "UPDATE nettrades_wireguard_peer SET revoked_at = now(),"
-                    " revoked_by = %s WHERE peer_id = %s AND revoked_at IS NULL"
-                    " RETURNING peer_id",
-                    (changed_by, peer_id),
-                )
-                if await cur.fetchone() is not None:
-                    await _record(cur, peer_id, "revoke", {}, changed_by)
-                    _logger.warning(
-                        "WireGuard peer %s revoked by %s", peer_id, changed_by
-                    )
+                await revoke_in(cur, peer_id, changed_by=changed_by)
                 await cur.execute(
                     f"SELECT {_COLUMNS} FROM nettrades_wireguard_peer WHERE peer_id = %s",
                     (peer_id,),

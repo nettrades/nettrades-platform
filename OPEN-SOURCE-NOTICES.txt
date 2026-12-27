@@ -33,6 +33,11 @@ Argo CD                  │ Apache-2.0    │ https://github.com/argoproj/argo-
 KubeRay                  │ Apache-2.0    │ https://github.com/ray-project/kuberay
 NVIDIA GPU Operator      │ Apache-2.0    │ https://github.com/NVIDIA/gpu-operator
 MCP-Odoo bridge          │ MIT           │ https://github.com/bmya/claude-odoo-api
+SQLite                   │ Public domain │ https://www.sqlite.org/
+modernc.org/sqlite       │ BSD-3-Clause  │ https://gitlab.com/cznic/sqlite
+SCOWL (en dictionaries)  │ BSD/MIT-style │ http://wordlist.aspell.net/
+Dicollecte (fr)          │ MPL-2.0       │ http://www.dicollecte.org/
+OpenTaal (nl)            │ BSD-3-Clause  │ https://www.opentaal.org/
 Python 3.12              │ PSF (BSD-like)│ https://www.python.org/
 
 The source code for all GPL, LGPL, and AGPL-licensed components is

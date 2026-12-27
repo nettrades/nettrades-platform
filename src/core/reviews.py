@@ -49,6 +49,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import conversation_rules
 import jobs
 import knowledge
 import notifications
@@ -67,6 +68,12 @@ MAX_OPEN = 50  # questions of one person that have no answer yet
 VERDICTS = ("approve", "correct", "answer")
 LIMITS = {"question": 50_000, "ai_answer": 100_000, "note": 5_000, "answer": 100_000}
 LINK = "/experts"
+
+# The columns by which a hold covers a question, as it does a conversation.
+AS_HELD = (
+    "asked_by AS principal_id, created_at,"
+    " coalesce(answered_at, created_at) AS changed_at"
+)
 
 _COLUMNS = (
     "i.item_id, i.workspace_id, i.field_id, f.name AS field, i.asked_by, i.state,"
@@ -866,10 +873,54 @@ async def set_sharing(pool, principal_id: str, item_id: str, share: bool) -> dic
         return await _shown(cur, item_id)
 
 
-async def delete(pool, principal_id: str, item_id: str) -> None:
+async def _is_held(cur, item_id: str) -> bool:
+    """Whether a hold covers it. One that is made meanwhile waits."""
+    await conversation_rules.lock_shared(cur)
+    await cur.execute(
+        f"SELECT 1 FROM (SELECT workspace_id, {AS_HELD} FROM nettrades_review_item"
+        f" WHERE item_id = %s) c WHERE {conversation_rules.HELD}",
+        (item_id,),
+        prepare=False,
+    )
+    return await cur.fetchone() is not None
+
+
+async def erase(pool, principal_id: str) -> int:
+    """For a request to delete a person's data: the texts of what they asked,
+    except what a hold covers. What waits for their answer goes to somebody
+    else. Returns how many of their questions are gone."""
+    async with _change(pool) as cur:
+        await cur.execute(
+            "SELECT item_id FROM nettrades_review_item"
+            " WHERE assigned_to = %s AND state = 'asked' FOR UPDATE",
+            (principal_id,),
+        )
+        for row in await cur.fetchall():
+            await _free(cur, row["item_id"], principal_id, "passed")
+        await cur.execute(
+            "SELECT item_id FROM nettrades_review_item"
+            " WHERE asked_by = %s AND state <> 'deleted'",
+            (principal_id,),
+        )
+        mine = [row["item_id"] for row in await cur.fetchall()]
+    gone = 0
+    for item_id in mine:
+        try:
+            await delete(pool, principal_id, item_id, by="system")
+            gone += 1
+        except NotNow:
+            continue
+    return gone
+
+
+async def delete(
+    pool, principal_id: str, item_id: str, *, by: Optional[str] = None
+) -> None:
     """Remove every text of the item for good. That there was one stays."""
     async with _change(pool) as cur:
         item = await _own(cur, principal_id, item_id)
+        if await _is_held(cur, item_id):
+            raise NotNow("your organisation has to keep this question for now")
         if item["assigned_to"]:
             await _end_ask(cur, item_id, item["assigned_to"], "withdrawn")
         await cur.execute(
@@ -879,4 +930,4 @@ async def delete(pool, principal_id: str, item_id: str) -> None:
             (item_id,),
         )
         await _publish(cur, item_id)
-        await _record(cur, "delete", item_id, {}, principal_id)
+        await _record(cur, "delete", item_id, {}, by or principal_id)

@@ -15,6 +15,8 @@ Covered here:
   - a code request without PKCE is refused;
   - the first administrator of an installation signs in to the web interface,
     chooses a password, administers the Coordinator, and signs out (#555);
+  - the Launcher signs a person in with its own code (launcher/sign-in.js),
+    stays signed in, and signs out (#377);
   - the Coordinator's own client makes accounts for people, gives first
     passwords and closes accounts, which ends the sessions, and may do nothing
     else in Keycloak (#272).
@@ -186,6 +188,9 @@ def test_realm_settings(configured):
     assert realm["bruteForceProtected"] is True
     assert realm["accessTokenLifespan"] == 300
     assert realm["revokeRefreshToken"] is True and realm["refreshTokenMaxReuse"] == 0
+    assert realm["offlineSessionIdleTimeout"] == 14 * 24 * 3600
+    assert realm["offlineSessionMaxLifespanEnabled"] is True
+    assert realm["offlineSessionMaxLifespan"] == 90 * 24 * 3600
     assert "length(12)" in realm["passwordPolicy"]
 
 
@@ -590,6 +595,93 @@ def _renews(configured, tokens_):
     ).is_success
 
 
+# The Launcher's sign-in with this Keycloak. The Coordinator is a stand-in, as
+# its own part is tested elsewhere. It prints a line of JSON for each step.
+LAUNCHER = """
+const http = require('node:http');
+const { signIn } = require(process.argv[1] + '/sign-in.js');
+const say = (o) => console.log(JSON.stringify(o));
+const post = (url, form) => fetch(url, { method: 'POST',
+    body: new URLSearchParams({ client_id: 'nettrades-launcher', ...form }) });
+let web;
+const coordinator = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(req.url.includes('well-known')
+        ? { resource: web + '/api', authorization_servers: [process.argv[2]] }
+        : { principal_id: 'prn_1', display_name: 'Ada', roles: ['admin'] }));
+}).listen(0, '127.0.0.1', async () => {
+    web = 'http://127.0.0.1:' + coordinator.address().port;
+    const kept = [];
+    const s = await signIn({ fetch, web, open: (url) => say({ url }),
+        keep: (refresh) => kept.push(refresh) });
+    const access = await s.token();
+    const next = await s.token(true);
+    const renew = async (token) => (await post(s.place.token,
+        { grant_type: 'refresh_token', refresh_token: token })).status;
+    const told = await s.signOut();
+    say({ name: s.person.name, access, renewed: next !== access, told,
+        kept, after: await renew(kept.at(-1)) });
+    process.exit(0);
+});
+"""
+
+
+@docker_required
+def test_the_launcher_signs_in_and_stays_signed_in(configured):
+    import asyncio
+    import json
+
+    from identity import tokens
+
+    issuer = f"{configured['base']}/realms/nettrades"
+    email, password = "lea@example.org", secrets.token_urlsafe(18) + "aA1!"
+    a = _admin(configured, *configured["glass"])
+    a._call(
+        "POST",
+        "/realms/nettrades/users",
+        json={
+            "username": "lea",
+            "email": email,
+            "emailVerified": True,
+            "enabled": True,
+            "firstName": "Lea",
+            "lastName": "Test",
+            "credentials": [
+                {"type": "password", "value": password, "temporary": False}
+            ],
+        },
+    )
+    a.close()
+    launcher = subprocess.Popen(
+        ["node", "-e", LAUNCHER, str(REPO / "launcher"), issuer],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        page = json.loads(launcher.stdout.readline())["url"]
+        back, _ = _Browser().go(page, [{"username": email, "password": password}])
+        assert re.match(r"http://127\.0\.0\.1:\d+/callback\?", back), back[:500]
+        assert httpx.get(back, timeout=ANSWER_SECONDS).status_code == 200
+        done = json.loads(launcher.stdout.readline())
+    finally:
+        launcher.kill()
+        launcher.wait()
+    assert (done["name"], done["renewed"], done["told"]) == ("Ada", True, True)
+    assert done["after"] == 400  # signed out: the last token renews nothing
+
+    def claims(token):
+        middle = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
+
+    # The token for the Coordinator is one that it takes.
+    verifier = tokens.TokenVerifier(issuer=issuer, audience="nettrades-api")
+    assert asyncio.run(verifier.verify(done["access"]))["email"] == email
+    # Two weeks between two starts, and each token once.
+    first, second = (claims(done["kept"][i]) for i in (0, -1))
+    assert first["typ"] == second["typ"] == "Offline" and first != second
+    assert 13 * 24 * 3600 < second["exp"] - time.time() <= 14 * 24 * 3600
+
+
 @pytest.fixture
 def people_client(configured, monkeypatch, tmp_path):
     a = _admin(configured, *configured["glass"])
@@ -611,7 +703,7 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
     from fastapi.testclient import TestClient
 
     import schema_migrate as sm
-    from identity import access, tokens
+    from identity import access, erasure, tokens
 
     infra, ckpt = pg_database(), pg_database()
     sm.migrate(
@@ -690,6 +782,23 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
             json={"email": email, "role": "admin"},
         )
         assert r.status_code == 409 and _renews(configured, signed_in)
+
+        # Their data are deleted: the account is gone, and the same address is
+        # somebody new.
+        client.post(f"{path}/disable", headers=service)
+        assert client.post(f"{path}/erasure", headers=service).status_code == 202
+        client.portal.call(erasure.carry_out, app_module.app.state.db.infra, mia)
+        assert _session(configured, email, again)[0] is None
+        r = client.get(f"{path}/erasure", headers=service).json()
+        assert r["erasure"]["finished_at"] and r["name"] == erasure.NO_NAME
+        r = client.post(
+            "/identity/invitations",
+            headers=service,
+            json={"email": email, "role": "member"},
+        )
+        assert r.json()["account"] == "ready", r.text
+        signed_in, _ = _session(configured, email, r.json()["first_password"], own)
+        assert me(signed_in).json()["principal_id"] != mia
 
 
 @docker_required

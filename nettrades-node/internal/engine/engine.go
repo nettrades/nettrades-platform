@@ -64,6 +64,9 @@ func ValidModelName(name string) bool {
 var (
 	ErrBadModelName = errors.New("engine: invalid model name")
 	ErrNoSuchModel  = errors.New("engine: model not found")
+	// ErrNotAllowed means the organisation's rule doesn't allow the model
+	// (#616).
+	ErrNotAllowed = errors.New("engine: this model isn't allowed here")
 	// ErrModelInUse means another program has the file open (Windows).
 	ErrModelInUse = errors.New("engine: the model file is in use by another program")
 	ErrClosed     = errors.New("engine: shutting down")
@@ -119,6 +122,10 @@ type Config struct {
 	// load: nothing starts, and a running model keeps running. nil: no
 	// check (tests).
 	Admit func(ctx context.Context, path, releasing string) error
+	// Allowed is asked for every request, also when the model is running
+	// already: an error (ErrNotAllowed) refuses it (#616). nil: every model
+	// is allowed.
+	Allowed func(ctx context.Context, path string) error
 }
 
 // Manager locking:
@@ -419,6 +426,11 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	}
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
+	if m.cfg.Allowed != nil {
+		if err := m.cfg.Allowed(ctx, path); err != nil {
+			return "", err
+		}
+	}
 
 	// Abort the wait if either the request or the manager goes away.
 	wctx, cancel := context.WithCancel(ctx)

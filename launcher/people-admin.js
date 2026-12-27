@@ -67,6 +67,30 @@
         return { change, close: change && person.principal_id !== me };
     }
 
+    /** What a report about deleting somebody's data says, in sentences: what goes, and what stays and why. */
+    function erasing({ goes, stays, erasure }) {
+        const number = (n, what) => `${n} ${{ conversations: 'conversation', questions: 'question' }[what]}${n === 1 ? '' : 's'}${what === 'questions' ? ' to experts' : ''}`;
+        const gone = (erasure && erasure.deleted) || {};
+        const some = Object.keys(goes).filter((what) => goes[what] + (gone[what] || 0)).map((what) => number(goes[what] + (gone[what] || 0), what));
+        return {
+            goes: [
+                some.length ? some.join(' and ') : 'There are no conversations and questions that can go now',
+                'Their account for signing in, their roles, ratings and notifications',
+                stays.length ? 'Their name and e-mail address, as soon as nothing of the list below is kept any more' : 'Their name and e-mail address',
+            ],
+            stays: stays.map(({ what, count, why, holds, until }) => (why === 'hold'
+                ? `${number(count, what)}, because of a hold: ${holds.join(', ')}`
+                : `${number(count, what)}, because your rules keep them. The last goes on ${day(until)}`)),
+            always: [
+                'Files in workspaces: they belong to the workspace, and its members can delete them',
+                'Answers they gave as an expert, without their name',
+                'The records of changes, of sign-ins and of requests to the AI, without their name and without what was said',
+                'Backups, until they are deleted. If one is restored, these data are deleted again',
+                'What is on their own computer',
+            ],
+        };
+    }
+
     const day = (time) => new Date(time).toLocaleDateString();
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
 
@@ -187,6 +211,31 @@
                 why, h('div', { class: 'people-buttons' }, button('Go back', back), h('button', { type: 'submit', class: 'btn btn-danger' }, 'Close the account')));
         }
 
+        async function eraseForm(person, back) {
+            const path = `/identity/people/${person.principal_id}/erasure`;
+            const r = await call('GET', path);
+            if (!r.ok) return h('div', {}, h('p', { class: 'failed' }, failure(r)), button('Go back', back));
+            const { erasure } = r.data;
+            const said = erasing(r.data);
+            const part = (title, lines) => lines.length ? [h('strong', {}, title), h('ul', {}, lines.map((line) => h('li', {}, line)))] : [];
+            const facts = [part(erasure ? 'Deleted, or deleted within a day' : 'This goes', said.goes), part('This is kept for now, and goes by itself later', said.stays), part('This stays', said.always)];
+            if (erasure) {
+                return h('div', { class: 'people-close' }, h('p', {}, `Asked for on ${day(erasure.received_on)}. Started on ${day(erasure.started_at)}${erasure.started_by_name ? ` by ${erasure.started_by_name}` : ''}.`), facts, button('Go back', back));
+            }
+            const asked = h('input', { type: 'date', max: new Date().toLocaleDateString('sv'), 'aria-label': 'The day they asked for it' });
+            const name = h('input', { type: 'text', autocomplete: 'off', required: true, 'aria-label': `Type ${person.name} to delete the data` });
+            const send = async (e) => {
+                e.preventDefault();
+                if (name.value.trim() !== person.name.trim()) return say('The name is not the same. Nothing was deleted.', true);
+                return change('POST', path, { received_on: asked.value || null }, `The data of ${person.name} are being deleted.`);
+            };
+            return h('form', { class: 'people-close', submit: send },
+                h('p', {}, h('strong', {}, `Delete the data of ${person.name}?`), ' This can’t be undone.'), facts,
+                h('p', { class: 'people-hint' }, 'These are the reasons for your answer to them. In many countries it is due within a month. Before you tell anybody about a hold, ask your lawyer.'),
+                h('label', {}, 'They asked on ', asked), h('label', {}, `Type ${person.name} `, name),
+                h('div', { class: 'people-buttons' }, button('Go back', back), h('button', { type: 'submit', class: 'btn btn-danger' }, 'Delete their data')));
+        }
+
         function row(person) {
             const el = h('li', {});
             const { change: may, close } = allowed(person, rights);
@@ -199,16 +248,19 @@
                 el.replaceChildren(h('div', { class: 'people-row' },
                     h('span', {}, h('strong', {}, person.name), person.principal_id === rights.me && ' (you)', ' ',
                         person.roles.map((r) => h('span', { class: 'people-role' }, roleName(r))), h('small', {}, facts)),
-                    may && h('span', { class: 'people-buttons' }, closed ? button('Open again', () => change('POST', `${path}/enable`, undefined, `The account of ${person.name} is open again. Their old API keys stay revoked.`)) : [
+                    may && h('span', { class: 'people-buttons' }, closed ? [
+                        !person.erased_at && button('Open again', () => change('POST', `${path}/enable`, undefined, `The account of ${person.name} is open again. Their old API keys stay revoked.`)),
+                        button(person.erased_at ? 'What is kept' : 'Delete their data', () => open(eraseForm)),
+                    ] : [
                         button('Roles', () => open(rolesForm)),
                         close && button('New password', () => newPassword(`${path}/password`, person.email || person.name)),
                         close && button('Close account', () => open(closeForm)),
                     ])), form || '');
             };
-            const open = (form) => {
+            const open = async (form) => {
                 say('');
-                show(form(person, () => { show(); el.querySelector('button').focus(); }));
-                el.querySelector('form input').focus();
+                show(await form(person, () => { show(); el.querySelector('button').focus(); }));
+                (el.querySelector('form input') || el.querySelector('.people-close button')).focus();
             };
             show();
             return el;
@@ -251,7 +303,7 @@
         return box;
     }
 
-    const api = { ROLES, allowed, message, panel, query };
+    const api = { ROLES, allowed, erasing, message, panel, query };
     root.PeopleAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

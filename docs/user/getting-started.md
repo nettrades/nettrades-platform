@@ -110,9 +110,11 @@ The line under an answer names the model that wrote it. You can attach pictures,
 - The field above the list finds a conversation by the words in it.
 - **⋯** next to a conversation renames, downloads or deletes it. **⚙️** at the top downloads or deletes all of them.
 - **↻** asks for another answer, and **✎** changes a question. What was there before stays: **‹ 1/2 ›** goes back to it.
-- Nobody else can open your conversations here, not even an administrator.
+- Other people can't open your conversations, and being an administrator isn't enough either. For an audit or a legal matter, your organisation can allow one named person to read them for a limited time. Each time they look is recorded.
+- If you are that person, **👁 Reading for an audit** appears in the side bar.
 - A conversation that you delete can't be brought back.
 - Your organisation decides how long conversations are kept, and whether you may delete them. The line under the list says what counts for the one on the screen.
+- **🕶 Chat without a record** appears if your organisation allows it. Nobody keeps what is said there, and it is gone when you close or reload the page.
 - If this browser still has conversations from before, the chat offers to move them to your account. It moves nothing by itself.
 
 Without signing in, a conversation is only in this browser.

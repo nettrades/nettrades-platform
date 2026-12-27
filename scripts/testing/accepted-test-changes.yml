@@ -263,3 +263,24 @@ accepted:
     reason: *r24
   - test: launcher/test/open-app-url.test.js
     reason: *r24
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_restore_rejects_bad_paths
+    reason: &r25 >-
+      the web app neither restores nor writes .env any more (#636). The server
+      does it, and test_backup_console.py and test_backups.py check the same:
+      which places can be, that nothing in a value is run, and who owns .env.
+      test_this_app_neither_makes_nor_restores_backups is stricter
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_restore_accepts_real_backup_and_passes_resolved_path
+    reason: *r25
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_backup_config_rejects_values_that_could_inject_into_env
+    reason: *r25
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_backup_config_rejects_bad_cron
+    reason: *r25
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_backup_config_good_values_written_owner_only
+    reason: *r25
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_env_values_that_pass_validation_are_inert_when_sourced
+    reason: *r25
+  - test: src/core/tests/test_installer_home_mounts_and_output.py::test_there_is_a_home_mount_to_check
+    reason: >-
+      no service mounts a folder of the home directory any more (#636). The rule
+      for such mounts stays, and
+      test_the_backup_folder_belongs_to_the_installing_user takes its place

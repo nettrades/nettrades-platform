@@ -994,7 +994,11 @@ async def delete(pool, principal_id: str, conversation_id: Optional[str] = None)
         count = cur.rowcount
         if count:
             target = conversation_id or principal_id
-            await _record(cur, "delete", target, {"conversations": count}, principal_id)
+            detail = {"conversations": count}
+            if not conversation_id:
+                # So that a restored backup deletes the same ones again.
+                detail["places"] = sorted(may)
+            await _record(cur, "delete", target, detail, principal_id)
     if count:
         await jobs.run_now(pool, "conversations.clean")  # one that waits is enough
     return count
@@ -1051,10 +1055,35 @@ async def _remove(pool, *, hidden: bool) -> int:
     return gone
 
 
-async def _remove_in(pool, workspace_id: str, kind: str, hidden: bool) -> int:
+async def erase(pool, principal_id: str) -> int:
+    """Remove a person's conversations, for a request to delete their data.
+    Only what has to be kept for a time, and holds, count then."""
+    async with _mine(pool, principal_id) as cur:
+        await cur.execute(
+            "SELECT DISTINCT workspace_id, agents FROM nettrades_conversation"
+            " WHERE principal_id = %s",
+            (principal_id,),
+        )
+        places = [(r["workspace_id"], r["agents"]) for r in await cur.fetchall()]
+    return sum(
+        [
+            await _remove_in(
+                pool, w, "agents" if agents else "models", True, principal_id
+            )
+            for w, agents in places
+        ]
+    )
+
+
+async def _remove_in(
+    pool, workspace_id: str, kind: str, hidden: bool, erased: Optional[str] = None
+) -> int:
     """In short transactions. Each reads the rules and the holds anew, so one
     that changes meanwhile counts for what isn't removed yet. Several can run
-    at a time."""
+    at a time. erased: only this person's, whether they deleted them or not."""
+    which = f"c.deleted_at IS {'NOT NULL' if hidden else 'NULL'}"
+    if erased:
+        which = "c.principal_id = %s"
     gone = 0
     after = (dt.datetime(1, 1, 2, tzinfo=dt.timezone.utc), "", "")
     try:
@@ -1063,14 +1092,18 @@ async def _remove_in(pool, workspace_id: str, kind: str, hidden: bool) -> int:
                 cur = conn.cursor()
                 await conversation_rules.lock_shared(cur)
                 rules = await conversation_rules.load(cur)
-                days = rules.days(workspace_id, kind, hidden)
+                days = (
+                    rules.keep(workspace_id, kind)
+                    if erased
+                    else rules.days(workspace_id, kind, hidden)
+                )
                 if days is None:
                     return gone
                 await cur.execute(
                     "SELECT c.changed_at, c.principal_id, c.conversation_id,"
                     " c.last_number FROM nettrades_conversation c"
                     " WHERE c.workspace_id = %s AND c.agents = %s"
-                    f" AND c.deleted_at IS {'NOT NULL' if hidden else 'NULL'}"
+                    f" AND {which}"
                     " AND c.changed_at <= now() - make_interval(days => %s)"
                     " AND c.changed_at >= %s"
                     " AND (c.changed_at, c.principal_id, c.conversation_id)"
@@ -1078,7 +1111,15 @@ async def _remove_in(pool, workspace_id: str, kind: str, hidden: bool) -> int:
                     f" AND NOT {conversation_rules.HELD}"
                     " ORDER BY c.changed_at, c.principal_id, c.conversation_id"
                     " LIMIT %s FOR UPDATE OF c SKIP LOCKED",
-                    (workspace_id, kind == "agents", days, after[0], *after, BATCH),
+                    (
+                        workspace_id,
+                        kind == "agents",
+                        *([erased] if erased else []),
+                        days,
+                        after[0],
+                        *after,
+                        BATCH,
+                    ),
                     prepare=False,
                 )
                 found = await cur.fetchall()
@@ -1090,14 +1131,14 @@ async def _remove_in(pool, workspace_id: str, kind: str, hidden: bool) -> int:
                     messages += row[3]
                 if not rows:
                     return gone
-                which = [r[1] for r in rows], [r[2] for r in rows]
+                ids = [r[1] for r in rows], [r[2] for r in rows]
                 for table in ("nettrades_message", "nettrades_conversation"):
                     await cur.execute(
                         f"DELETE FROM {table} t USING unnest(%s::text[], %s::text[])"
                         " AS g(principal_id, conversation_id)"
                         " WHERE t.principal_id = g.principal_id"
                         " AND t.conversation_id = g.conversation_id",
-                        which,
+                        ids,
                         prepare=False,
                     )
             gone += len(rows)

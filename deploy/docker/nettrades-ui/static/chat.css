@@ -103,6 +103,15 @@ body {
     display: flex; align-items: center; gap: 8px;
 }
 .new-chat:hover { background: var(--accent); }
+.new-unrecorded {
+    margin: 0 16px 12px; padding: 8px 16px; text-align: left; font: inherit; font-size: 0.85rem;
+    background: transparent; color: var(--text); cursor: pointer;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.new-unrecorded[hidden] { display: none; }
+.unrecorded #chat-title::before { content: '🕶 '; }
+.unrecorded .input-wrap { border-style: dashed; }
+.new-unrecorded:hover { background: var(--bg-hover); }
 .conversations { flex: 1; overflow-y: auto; padding: 8px 12px; }
 .conv-item {
     padding: 10px 14px; border-radius: var(--radius-sm);

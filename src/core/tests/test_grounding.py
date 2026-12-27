@@ -42,6 +42,7 @@ def local_engine(monkeypatch):
 @pytest.fixture
 def model(setup, monkeypatch):
     model = test_inference_api.Engine()
+    test_inference_api.allow_chats_without_a_record(setup.dsn)
     monkeypatch.setattr(placement, "_transport", httpx.MockTransport(model))
     return model
 

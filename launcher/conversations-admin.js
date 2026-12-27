@@ -48,11 +48,12 @@
 
     /** What a rule says, in sentences. */
     function told(rule) {
-        const { keep_days: keep, delete_days: remove, people_delete: people } = rule;
+        const { keep_days: keep, delete_days: remove, people_delete: people, unrecorded } = rule;
         return [
             keep !== null && (keep ? `Kept for at least ${length(keep)}.` : 'No time that they have to be kept.'),
             remove !== null && (remove ? `Deleted ${length(remove)} after the last message.` : 'Never deleted by themselves.'),
             people !== null && { yes: 'People may delete theirs.', list: 'People may take theirs off their list; the organisation keeps them.', no: 'People can\'t delete theirs.' }[people],
+            typeof unrecorded === 'boolean' && (unrecorded ? 'People may chat without a record.' : 'No chats without a record.'),
         ].filter(Boolean).join(' ');
     }
 
@@ -63,6 +64,9 @@
         const parts = [people.length && `of ${people.join(', ')}`, workspaces.length && `in ${workspaces.join(', ')}`, time].filter(Boolean);
         return parts.length ? `Conversations ${parts.join(', ')}` : 'All conversations';
     }
+
+    // A NODE doesn't know who uses it (#644).
+    const NOT_ON_NODES = 'A hold of some people or workspaces doesn\'t cover chats that they saved on their own computers with a NODE. A hold of everything, or of some days, does: then no NODE removes a chat.';
 
     /** How many conversations a change deletes. */
     function many(n, more) {
@@ -163,6 +167,8 @@
             const remove = time('remove', whole ? rule.delete_days || 0 : rule.delete_days, new Map([...inherits, [0, 'Never']]));
             const people = h('select', { name: 'people' }, !whole && h('option', { value: '' }, 'As the other rules say'),
                 Object.entries(PEOPLE).map(([value, text]) => h('option', { value, selected: value === (rule.people_delete || (whole ? 'yes' : '')) }, text)));
+            const without = h('select', { name: 'unrecorded' }, !whole && h('option', { value: '' }, 'As the other rules say'),
+                [['no', 'No'], ['yes', 'Yes']].map(([value, text]) => h('option', { value, selected: value === (rule.unrecorded === null ? (whole ? 'no' : '') : rule.unrecorded ? 'yes' : 'no') }, text)));
             const kind = h('select', { name: 'kind' }, h('option', { value: '' }, 'All conversations'), h('option', { value: 'models' }, 'With AI models'), h('option', { value: 'agents' }, 'With agents'));
             const chosen = new Map();
             const where = finder(call, 'workspaces', chosen);
@@ -175,7 +181,7 @@
                 class: 'conversations-form', async submit(e) {
                     e.preventDefault();
                     said.textContent = '';
-                    const says = { keep_days: keep.value(), delete_days: remove.value(), people_delete: people.value || null };
+                    const says = { keep_days: keep.value(), delete_days: remove.value(), people_delete: people.value || null, unrecorded: without.value ? without.value === 'yes' : null };
                     if (says.keep_days && says.delete_days && says.delete_days < says.keep_days) { said.textContent = 'They can\'t be deleted before the time that they are kept.'; return; }
                     if (scope.value && !chosen.size) { said.textContent = 'Choose at least one workspace.'; return; }
                     const places = !isNew ? [rule] : (scope.value ? [...chosen.keys()] : [null]).map((id) => ({ workspace_id: id, kind: kind.value || null }));
@@ -189,6 +195,7 @@
             field('Keep them for at least', keep.el, 'Counted from the last message. It comes before everything else here: also what a person deletes is kept so long.'),
             field('Delete them after', remove.el, 'By themselves, counted from the last message.'),
             field('May people delete their own conversations?', people),
+            field('May people chat without a record?', without, 'Nobody can read or find such a chat later, and no rule or hold covers it. That somebody asked is still recorded.'),
             h('div', { class: 'conversations-buttons' }, submit('Save'), button('Cancel', cancel)), said);
             place.append(form);
             return place;
@@ -213,7 +220,7 @@
         }
 
         function rulesPart() {
-            const everyone = { workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null };
+            const everyone = { workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null, unrecorded: null };
             const whole = data.rules.find((r) => same(r, everyone));
             const making = h('div', {});
             const offer = () => making.replaceChildren(button('Add an exception', () => {
@@ -225,6 +232,7 @@
                 h('h4', {}, 'How long they are kept'),
                 h('ul', { class: 'conversations-list' }, ruleRow(whole || everyone, Boolean(whole)), data.rules.filter((r) => r !== whole).map((r) => ruleRow(r, true))),
                 data.rules.length > 1 && h('p', { class: 'conversations-hint' }, 'The narrower rule counts, but the longest time that they have to be kept always does.'),
+                h('p', { class: 'conversations-hint' }, 'The rules for the whole organisation, and those for conversations with AI models, also count for the chats that people save on their own computers with a NODE. A NODE doesn\'t know workspaces, so exceptions for them don\'t count there.'),
                 making);
         }
 
@@ -260,14 +268,36 @@
             h('div', { class: 'conversations-buttons' }, submit('Hold them'), button('Cancel', cancel)), said);
         }
 
+        /** What a hold covers and why, and why it was ended. */
+        const holdSaid = (hold, state) => h('span', {}, h('strong', {}, `🔒 ${hold.name}`), h('small', {}, covers(hold)), h('small', {}, `Reason: ${hold.reason}`),
+            h('small', { class: hold.ends_at ? 'conversations-look' : '' }, state), hold.end_reason && h('small', {}, `Why it ended: ${hold.end_reason}`));
+
+        /** Asks why, then ends it. */
+        function endForm(hold, cancel) {
+            const reason = h('textarea', { name: 'end_reason', required: true, maxlength: 2000, rows: 2 });
+            const said = h('p', { class: 'conversations-status failed', role: 'status' });
+            return h('form', {
+                class: 'conversations-form', async submit(e) {
+                    e.preventDefault();
+                    const wrong = await send('POST', `/holds/${hold.hold_id}/end`, { reason: reason.value }, `“${hold.name}” ends in ${data.grace_days} days. Then the rules count again.`);
+                    if (wrong) said.textContent = wrong;
+                },
+            },
+            field('Why does it end?', reason, 'It stays with the hold. Administrators and auditors can read it.'),
+            h('div', { class: 'conversations-buttons' }, submit('End the hold'), button('Cancel', cancel)), said);
+        }
+
         function holdRow(hold) {
-            const one = `/holds/${hold.hold_id}`;
+            const asking = h('div', {});
+            const end = button('End', () => {
+                asking.replaceChildren(endForm(hold, () => { asking.replaceChildren(); end.focus(); }));
+                asking.querySelector('textarea').focus();
+            });
             return h('li', {}, h('div', { class: 'conversations-row' },
-                h('span', {}, h('strong', {}, `🔒 ${hold.name}`), h('small', {}, covers(hold)), h('small', {}, `Reason: ${hold.reason}`),
-                    h('small', { class: hold.ends_at ? 'conversations-look' : '' }, hold.ends_at ? `Ended by ${hold.ended_by}. It still holds until ${day(hold.ends_at)}.` : `Since ${day(hold.created_at)}, by ${hold.created_by}`)),
+                holdSaid(hold, hold.ends_at ? `Ended by ${hold.ended_by}. It still holds until ${day(hold.ends_at)}.` : `Since ${day(hold.created_at)}, by ${hold.created_by}`),
                 data.may_change && h('span', { class: 'conversations-buttons' }, hold.ends_at
-                    ? button('Go on holding', () => send('POST', `${one}/go-on`, undefined, `“${hold.name}” goes on.`))
-                    : button('End', () => send('DELETE', one, undefined, `“${hold.name}” ends in ${data.grace_days} days. Then the rules count again.`)))));
+                    ? button('Go on holding', () => send('POST', `/holds/${hold.hold_id}/go-on`, undefined, `“${hold.name}” goes on.`))
+                    : end)), asking);
         }
 
         function holdsPart() {
@@ -280,7 +310,11 @@
             return h('section', {},
                 h('h4', {}, 'Holds'),
                 h('p', { class: 'conversations-hint' }, 'For a legal matter. What a hold covers isn\'t deleted, whatever the rules say and whatever people delete.'),
+                data.rules.some((r) => r.unrecorded) && h('p', { class: 'conversations-hint conversations-look' }, '⚠️ Chats without a record are allowed. A hold can\'t cover them, because nobody keeps them.'),
+                data.holds.some((x) => x.people.length || x.workspaces.length) && h('p', { class: 'conversations-hint conversations-look' }, `⚠️ ${NOT_ON_NODES}`),
                 data.holds.length ? h('ul', { class: 'conversations-list' }, data.holds.map(holdRow)) : h('p', {}, 'There is none.'),
+                data.past_holds.length > 0 && h('details', {}, h('summary', {}, 'Holds that have ended'), h('ul', { class: 'conversations-list' },
+                    data.past_holds.map((hold) => h('li', {}, holdSaid(hold, `Until ${day(hold.ends_at)}. Ended by ${hold.ended_by}.`))))),
                 making);
         }
 
@@ -316,7 +350,7 @@
         return h('div', { class: 'conversations-admin conversations-notice' }, h('p', {}, `⚠️ ${REMINDER}`), button('Choose now', open));
     }
 
-    const api = { covers, length, many, panel, reminder, told, undecided, whose };
+    const api = { NOT_ON_NODES, button, covers, failure, field, finder, length, many, panel, reminder, submit, told, undecided, whose };
     root.ConversationsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

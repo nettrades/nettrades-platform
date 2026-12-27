@@ -27,6 +27,8 @@
 #   mark_read(), mark_all_read()
 #                 one read row per principal: a workspace or role
 #                 notification read by one member stays unread for the rest.
+#   follow()      somebody who is told of each new one, inside its transaction:
+#                 mail.py sends them by e-mail. This module doesn't know it.
 #   prune()       deletes old notifications; retention.py calls it daily.
 #
 #   NODE health: watch_node_health(monitor) registers, once, the callbacks
@@ -41,7 +43,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
-from typing import Any, Iterable, Optional
+from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from psycopg.rows import dict_row
 
@@ -66,6 +68,8 @@ KINDS = (
     "connection",
     "update",
     "conversation_rules",
+    "alert",
+    "alert_over",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
@@ -81,6 +85,15 @@ _CONTROL_LINE = re.compile(r"[\x00-\x1f\x7f]")
 _pool = None
 _watching = False
 _reported_offline: set[str] = set()
+
+
+_followers: list[Callable[[Any, str], Awaitable[None]]] = []
+
+
+def follow(fn: Callable[[Any, str], Awaitable[None]]) -> None:
+    """fn(cur, notification_id) is called for each new notification. What it
+    writes is committed with the notification, or not at all."""
+    _followers.append(fn)
 
 
 class NotificationError(Exception):
@@ -157,6 +170,12 @@ _INSERT = (
 )
 
 
+async def _write(cur, notification_id: str, args: tuple) -> None:
+    await cur.execute(_INSERT, args)
+    for tell in _followers:
+        await tell(cur, notification_id)
+
+
 async def notify(
     target,
     *,
@@ -194,10 +213,11 @@ async def notify(
         link,
     )
     if hasattr(target, "fetchone"):  # a cursor: the caller's transaction
-        await target.execute(_INSERT, args)
+        await _write(target, notification_id, args)
     else:
-        async with target.connection() as conn:
-            await conn.execute(_INSERT, args)
+        async with target.connection() as conn, conn.transaction():
+            async with conn.cursor() as cur:
+                await _write(cur, notification_id, args)
     _logger.info("notification %s (%s) written", notification_id, kind)
     return notification_id
 

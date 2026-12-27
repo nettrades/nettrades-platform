@@ -11,12 +11,14 @@ import conversation_rules as cr
 import conversations
 import test_conversations
 import test_files
+from routes import threads
 from test_application_keys import execute, rows
 
 coordinator = test_files.coordinator
 setup = test_files.setup
 before_the_app_starts = test_conversations.before_the_app_starts
 new = test_conversations.new
+model = test_conversations.model
 run = test_files.run
 URL = "/conversation-rules"
 W = "wsp_" + "0" * 26
@@ -131,6 +133,8 @@ def test_what_deletes_more(old, new, more):
         [rule(keep_days=90, delete_days=30)],
         [rule(kind="other", delete_days=3)],
         [rule(people_delete="maybe")],
+        [rule(unrecorded=1)],
+        [rule(unrecorded="yes")],
         [rule(workspace_id="x", delete_days=3)],
         [rule(delete_days=3), rule(delete_days=4)],
         [rule()] * (cr.MAX_RULES + 1),
@@ -348,8 +352,18 @@ def test_people_who_may_not_delete(setup, mia, boss):
     assert told == [
         {
             "workspace_id": setup.default,
-            "models": {"keep_days": 0, "delete_days": None, "people_delete": "no"},
-            "agents": {"keep_days": 0, "delete_days": None, "people_delete": "yes"},
+            "models": {
+                "keep_days": 0,
+                "delete_days": None,
+                "people_delete": "no",
+                "unrecorded": False,
+            },
+            "agents": {
+                "keep_days": 0,
+                "delete_days": None,
+                "people_delete": "yes",
+                "unrecorded": False,
+            },
         }
     ]
     # Somebody else's isn't there at all, whatever the rules say.
@@ -395,17 +409,28 @@ def test_a_hold_comes_before_every_rule_and_a_persons_delete(setup, mia, boss):
     assert all_jobs(setup) == 1 and stored(setup) == {a, b}
 
     one = f"{URL}/holds/{held}"
-    ended = setup.client.delete(one, headers=boss)
-    assert ended.json()["holds"][0]["ends_at"] is not None
-    assert setup.client.delete(one, headers=boss).status_code == 404
+    why = {"reason": "The claim is settled"}
+    for wrong in ({}, {"reason": " "}):
+        r = setup.client.post(one + "/end", headers=boss, json=wrong)
+        assert r.status_code == 422
+    assert read(setup, boss)["holds"][0]["ends_at"] is None
+    ended = setup.client.post(one + "/end", headers=boss, json=why).json()["holds"][0]
+    assert ended["ends_at"] is not None
+    assert ended["end_reason"] == "The claim is settled"
+    assert setup.client.post(one + "/end", headers=boss, json=why).status_code == 404
     assert all_jobs(setup) == 0  # it goes on for seven days
     again = setup.client.post(one + "/go-on", headers=boss)
     assert again.json()["holds"][0]["ends_at"] is None
+    assert again.json()["holds"][0]["end_reason"] is None
     the_days_pass(setup)
     assert all_jobs(setup) == 0
-    setup.client.delete(one, headers=boss)
+    setup.client.post(one + "/end", headers=boss, json=why)
     the_days_pass(setup)
-    assert read(setup, boss)["holds"] == []
+    found = read(setup, boss)
+    assert found["holds"] == []
+    # Who ended it and why can still be read.
+    assert found["past_holds"][0]["hold_id"] == held
+    assert found["past_holds"][0]["end_reason"] == "The claim is settled"
     assert all_jobs(setup) == 2 and stored(setup) == set()
 
 
@@ -512,6 +537,59 @@ def test_two_administrators_do_not_overwrite_each_other(setup, boss):
     assert r.status_code == 409 and "somebody else" in r.json()["detail"]
 
 
+def test_chats_without_a_record_are_for_who_allows_them(
+    setup, model, mia, boss, monkeypatch
+):
+    """Not until an administrator allows it, and then only there."""
+    question = {
+        "model": test_conversations.MODEL,
+        "messages": [{"role": "user", "content": "Hello?"}],
+    }
+    asked, removed = [], []
+
+    class Memory:
+        async def adelete_thread(self, thread_id):
+            removed.append(thread_id)
+
+    class Graph:
+        checkpointer = Memory()
+
+    async def supervisor(graph, state, config=None):
+        asked.append(state["thread_id"])
+        return {"analysis": "Done."}
+
+    monkeypatch.setattr(threads, "invoke_supervisor_with_retry", supervisor)
+    monkeypatch.setattr(threads, "get_graph", lambda app: Graph())
+
+    def ask():
+        paths = "/v1/chat/completions", "/runs"
+        answers = [setup.client.post(p, headers=mia[0], json=question) for p in paths]
+        return [a.status_code for a in answers], answers
+
+    codes, answers = ask()
+    assert codes == [403, 403] and model.requests == [] and asked == []
+    why = "your organisation doesn't allow chats without a record"
+    assert answers[0].json()["error"]["message"] == why
+    assert answers[1].json()["detail"] == why
+    told = setup.client.get("/conversations/rules", headers=mia[0]).json()[
+        "workspaces"
+    ][0]
+    assert not told["models"]["unrecorded"] and not told["agents"]["unrecorded"]
+
+    allow = [rule(unrecorded=False), rule(kind="models", unrecorded=True)]
+    assert choose(setup, boss, *allow)["waits_until"] is None
+    assert ask()[0] == [200, 403] and len(model.requests) == 1
+    choose(setup, boss, rule(unrecorded=True))
+    assert ask()[0] == [200, 200]
+    # What the agents remembered meanwhile is gone, and no text is stored.
+    assert removed == asked and len(asked) == 1
+    for table in ("nettrades_conversation", "nettrades_message"):
+        assert rows(setup.dsn, f"SELECT count(*) FROM {table}") == [(0,)]
+    # Taking it away counts at once, also while another change waits.
+    assert choose(setup, boss, rule(unrecorded=False, delete_days=30))["waits_until"]
+    assert ask()[0] == [403, 403]
+
+
 def test_who_reads_and_who_changes(setup, mia, boss):
     auditor = setup.person("ada", None, tenant_role="auditor")[0]
     held = hold(setup, boss, everything=True)
@@ -522,7 +600,7 @@ def test_who_reads_and_who_changes(setup, mia, boss):
         ("PUT", URL, body),
         ("POST", URL + "/preview", {"rules": []}),
         ("POST", URL + "/holds", {"name": "a", "reason": "b", "everything": True}),
-        ("DELETE", f"{URL}/holds/{held}", None),
+        ("POST", f"{URL}/holds/{held}/end", {"reason": "b"}),
         ("POST", f"{URL}/holds/{held}/go-on", None),
     ]
     operator = setup.person("olga", None, tenant_role="operator")[0]
@@ -537,7 +615,8 @@ def test_who_reads_and_who_changes(setup, mia, boss):
 def test_every_change_is_recorded(setup, boss):
     choose(setup, boss, rule(delete_days=0))
     held = hold(setup, boss, everything=True)
-    setup.client.delete(f"{URL}/holds/{held}", headers=boss)
+    why = {"reason": "The claim is settled"}
+    setup.client.post(f"{URL}/holds/{held}/end", headers=boss, json=why)
     setup.client.post(f"{URL}/holds/{held}/go-on", headers=boss)
     found = rows(
         setup.dsn,
@@ -548,8 +627,8 @@ def test_every_change_is_recorded(setup, boss):
     assert found[0][2]["now"] == [rule(delete_days=0)]
     assert {f[1] for f in found[1:]} == {held}
     assert "system" not in {f[3] for f in found}
-    # The reason stays with the hold: it can name a legal matter.
-    assert "A claim" not in str(found)
+    # The reasons stay with the hold: they can name a legal matter.
+    assert "laim" not in str(found)
 
 
 def test_a_person_has_no_way_to_the_rules_in_the_database(setup, mia):
@@ -558,3 +637,47 @@ def test_a_person_has_no_way_to_the_rules_in_the_database(setup, mia):
             c.execute("SET LOCAL ROLE nettrades_workspace_scope")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT * FROM {table}")
+
+
+# -----------------------------------------------------------------------------
+# The chats on NODEs (#644)
+# -----------------------------------------------------------------------------
+def test_what_nodes_are_told(setup, mia, boss):
+    def told():
+        return run(setup.dsn, cr.for_nodes)
+
+    free = {
+        "keep_days": 0,
+        "delete_days": 0,
+        "people_delete": "yes",
+        "unrecorded": False,
+        "hold": False,
+    }
+    assert told() == free
+    # A rule of a workspace or for agents isn't theirs. One for chats with
+    # models comes before the one for everything.
+    research = setup.workspace()
+    more = (
+        rule(delete_days=90, people_delete="no"),
+        rule(kind="models", keep_days=10, delete_days=30, people_delete="list"),
+        rule(kind="agents", delete_days=5),
+        rule(workspace_id=research, delete_days=1, unrecorded=True),
+    )
+    choose(setup, boss, *more)
+    # What deletes more waits seven days for NODEs too, the rest counts now.
+    assert told() == free | {"keep_days": 10, "people_delete": "list"}
+    the_days_pass(setup)
+    now = free | {"keep_days": 10, "delete_days": 30, "people_delete": "list"}
+    assert told() == now
+
+    # A NODE can't know whom or which workspace a hold names.
+    hold(setup, boss, people=[mia[1]])
+    hold(setup, boss, workspaces=[research])
+    assert told() == now
+    held = hold(setup, boss, everything=True)
+    assert told() == now | {"hold": True}
+    why = {"reason": "The claim is settled"}
+    setup.client.post(f"{URL}/holds/{held}/end", headers=boss, json=why)
+    assert told() == now | {"hold": True}  # it goes on for seven days
+    the_days_pass(setup)
+    assert told() == now

@@ -54,6 +54,27 @@ Their files and conversations stay. Tick **Closed accounts** to see who was clos
 
 You can't close your own account. Another administrator does that.
 
+## When somebody asks you to delete their data
+
+In many countries people have this right, also after they left, and often an answer is due within a month.
+
+1. Close their account, tick **Closed accounts** and press **Delete their data** beside their name.
+2. Read what goes, what is kept for now and what stays, with the reasons. Nothing has been deleted yet. You can use the reasons in your answer.
+3. Choose the day they asked, type their name and press **Delete their data**. This can't be undone.
+
+| What | What happens |
+|---|---|
+| Their conversations and questions to experts | Deleted. What a rule makes you [keep for a time](../developer/conversation-rules.md), or a hold covers, is deleted later, as soon as nothing keeps it |
+| Their account for signing in, roles, ratings and notifications | Deleted |
+| Their name and e-mail address | Deleted last, because you have to know whose the conversations are that you still keep |
+| Files in workspaces, and answers they gave as an expert | Stay: they belong to the workspace and to who asked. The name is gone |
+| The records of changes, sign-ins and requests | Stay for [as long as you chose](../developer/settings-and-retention.md), without the name and without what was said |
+| Backups | Keep the data until they are deleted themselves. If you restore one, the data are deleted again |
+
+Press **What is kept** to see how far it is. Somebody whose data are all gone isn't in the list any more.
+
+NETTRADES tells you what it keeps and why. Whether that is right in your country is a question for your lawyer. Ask them too before you tell anybody that a hold exists.
+
 ## When somebody forgot their password
 
 Press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
@@ -64,4 +85,4 @@ The bell 🔔 at the top of every page shows what is new for you: an expert has 
 
 ## Who changed what
 
-Every invitation, role, closing and new password is under **📜 Changes**, with the name of who did it. The password itself is never recorded.
+Every invitation, role, closing, deletion and new password is under **📜 Changes**, with the name of who did it. The password itself is never recorded.

@@ -17,5 +17,6 @@ test('a first start needs no other program and contacts nothing outside this com
     assert.strictEqual(run.status, 0, `${run.stdout}\n${run.stderr}`);
     const summary = JSON.parse(run.stdout);
     assert.strictEqual(summary.started, true);
+    assert.strictEqual(summary.spelling, true);
     assert.deepStrictEqual(summary.contacted, {});
 });

@@ -1,0 +1,23 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/reading.css
+   PURPOSE:
+     How the page /reading looks (reading.js), light and dark, with the colours
+     of admin.css.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.reading-list, .reading-messages { margin: 16px 0 0; padding: 0; list-style: none; }
+.reading-list li { border-top: 1px solid var(--border); }
+.reading-open {
+    display: grid; gap: 4px; width: 100%; padding: 12px 4px; font: inherit; color: inherit; text-align: start;
+    background: none; border: 0; cursor: pointer; overflow-wrap: anywhere;
+}
+.reading-open:hover strong { text-decoration: underline; }
+.reading-open small, .reading-head span { font-size: 12px; color: var(--muted); }
+.reading-message { max-width: 60em; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.reading-user { border-inline-start: 4px solid var(--blue); }
+.reading-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.reading-text { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.55; }
+#reading h3 { margin: 14px 0 6px; overflow-wrap: anywhere; }
+#reading h3:focus { outline: none; }
+#reading :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

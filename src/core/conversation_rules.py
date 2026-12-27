@@ -60,7 +60,14 @@ LINK = "/admin?tab=conversations"
 KINDS = ("models", "agents")
 # The strictest is the last.
 PEOPLE_DELETE = ("yes", "list", "no")
-_RULE = ("workspace_id", "kind", "keep_days", "delete_days", "people_delete")
+_RULE = (
+    "workspace_id",
+    "kind",
+    "keep_days",
+    "delete_days",
+    "people_delete",
+    "unrecorded",
+)
 _LOCK = "SELECT pg_advisory_xact_lock{}(hashtextextended('nettrades conversation rules', 0))"
 
 
@@ -86,6 +93,7 @@ class Said:
     keep_days: int = 0
     delete_days: int = 0  # 0: never
     people_delete: str = "yes"
+    unrecorded: bool = False  # whether a chat may be kept nowhere
 
     @property
     def visible(self) -> Optional[int]:
@@ -112,6 +120,7 @@ def said(rules: Iterable[dict], workspace_id: Optional[str], kind: str) -> Said:
         max((r["keep_days"] or 0 for r in several), default=0),
         first("delete_days", 0),
         first("people_delete", "yes"),
+        first("unrecorded", False),
     )
 
 
@@ -130,14 +139,27 @@ class Rules:
     def _all(self, workspace_id: Optional[str], kind: str) -> list[Said]:
         return [said(v["rules"], workspace_id, kind) for v in self.versions]
 
-    def days(self, workspace_id: str, kind: str, hidden: bool) -> Optional[int]:
+    def days(
+        self, workspace_id: Optional[str], kind: str, hidden: bool
+    ) -> Optional[int]:
         """Days after the last message until a conversation may be removed;
         None: never. hidden: its person deleted it."""
         return _longest(
             s.hidden if hidden else s.visible for s in self._all(workspace_id, kind)
         )
 
-    def for_people(self, workspace_id: str, kind: str) -> dict:
+    def keep(self, workspace_id: str, kind: str) -> int:
+        """Days after the last message for which a conversation is kept also
+        when its person has the right to have it deleted (identity/erasure.py):
+        "may delete" and "delete after" don't count for that."""
+        return max(s.keep_days for s in self._all(workspace_id, kind))
+
+    def days_anywhere(self, kind: str) -> Optional[int]:
+        """The longest of all workspaces, for what belongs to none."""
+        everywhere = _named(*(v["rules"] for v in self.versions))
+        return _longest(self.days(w, kind, False) for w in everywhere)
+
+    def for_people(self, workspace_id: Optional[str], kind: str) -> dict:
         """What a person is told, and what they may do."""
         every = self._all(workspace_id, kind)
         return {
@@ -146,7 +168,13 @@ class Rules:
             "people_delete": max(
                 (s.people_delete for s in every), key=PEOPLE_DELETE.index
             ),
+            "unrecorded": self.unrecorded(workspace_id, kind),
         }
+
+    def unrecorded(self, workspace_id: Optional[str], kind: str) -> bool:
+        """Whether people may ask without a conversation that is kept. It
+        deletes nothing, so what was said last counts at once."""
+        return said(self.versions[-1]["rules"], workspace_id, kind).unrecorded
 
 
 def _named(*several: list[dict]) -> list[Optional[str]]:
@@ -205,6 +233,8 @@ def checked(rules: Any) -> list[dict]:
             and rule["people_delete"] not in PEOPLE_DELETE
         ):
             raise Invalid(f"people_delete is one of {', '.join(PEOPLE_DELETE)}")
+        if not isinstance(rule["unrecorded"], (bool, type(None))):
+            raise Invalid("unrecorded is true or false")
         place = (rule["workspace_id"], rule["kind"])
         if place in found:
             raise Invalid("there are two rules for the same conversations")
@@ -245,6 +275,23 @@ async def load(cur) -> Rules:
 async def current(pool) -> Rules:
     async with pool.connection() as conn, conn.cursor() as cur:
         return await load(cur)
+
+
+async def for_nodes(pool) -> dict:
+    """The rule for the chats that are saved on NODEs (#644), and whether
+    nothing may be removed there now. Raises when it can't be read.
+
+    A NODE doesn't know people or workspaces. So the rules of the whole
+    organisation count for it, and a hold that covers everybody."""
+    async with pool.connection() as conn, conn.cursor() as cur:
+        said_now = (await load(cur)).for_people(None, "models")
+        await cur.execute(
+            "SELECT EXISTS (SELECT 1 FROM nettrades_conversation_hold h"
+            f" WHERE {_ACTIVE} AND h.people = '{{}}' AND h.workspaces = '{{}}')"
+        )
+        found = await cur.fetchone()
+    held = next(iter(found.values())) if isinstance(found, dict) else found[0]
+    return said_now | {"delete_days": said_now["delete_days"] or 0, "hold": held}
 
 
 async def _record(cur, action: str, target: str, detail: dict, by: str) -> None:
@@ -315,17 +362,22 @@ async def change(pool, rules: Any, *, version: int, changed_by: str) -> None:
                 )
 
 
+PAST_HOLDS = 50  # how many that have ended are shown
+
 # What a hold covers. The days are those of UTC.
 _ACTIVE = "(h.ends_at IS NULL OR h.ends_at > now())"
-HELD = (
-    "EXISTS (SELECT 1 FROM nettrades_conversation_hold h"
+_HOLDS = (
+    " FROM nettrades_conversation_hold h"
     f" WHERE {_ACTIVE}"
     " AND (h.people = '{}' OR c.principal_id = ANY(h.people))"
     " AND (h.workspaces = '{}' OR c.workspace_id = ANY(h.workspaces))"
     " AND (h.first_day IS NULL OR c.changed_at >= h.first_day::timestamp AT TIME ZONE 'UTC')"
     " AND (h.last_day IS NULL OR c.created_at"
-    " < (h.last_day + 1)::timestamp AT TIME ZONE 'UTC'))"
+    " < (h.last_day + 1)::timestamp AT TIME ZONE 'UTC')"
 )
+# Both for a row c with principal_id, workspace_id, created_at and changed_at.
+HELD = f"EXISTS (SELECT 1{_HOLDS})"
+HOLDS_OF = f"ARRAY(SELECT h.name{_HOLDS} ORDER BY 1)"
 
 
 async def more_deleted(pool, rules: Any) -> dict:
@@ -410,6 +462,23 @@ def _line(value: Any, what: str, most: int) -> str:
     return text
 
 
+def checked_scope(people, workspaces, first_day, last_day) -> tuple[list, list]:
+    """The people and the workspaces, each once and in order."""
+    people, workspaces = sorted(set(people)), sorted(set(workspaces))
+    try:
+        for i in people:
+            tenancy._check_id(i, "prn", "people")
+        for i in workspaces:
+            tenancy._check_id(i, "wsp", "workspaces")
+    except tenancy.Invalid as e:
+        raise Invalid(str(e)) from None
+    if max(len(people), len(workspaces)) > MAX_COVERED:
+        raise Invalid(f"at most {MAX_COVERED} people or workspaces can be named")
+    if first_day and last_day and last_day < first_day:
+        raise Invalid("the last day is before the first one")
+    return people, workspaces
+
+
 async def hold(
     pool,
     *,
@@ -425,18 +494,7 @@ async def hold(
     """Keep what people, workspaces and the days have in common. It counts at
     once. everything: the caller means it when nothing is named."""
     name, reason = _line(name, "the name", 200), _line(reason, "the reason", 2000)
-    people, workspaces = sorted(set(people)), sorted(set(workspaces))
-    try:
-        for i in people:
-            tenancy._check_id(i, "prn", "people")
-        for i in workspaces:
-            tenancy._check_id(i, "wsp", "workspaces")
-    except tenancy.Invalid as e:
-        raise Invalid(str(e)) from None
-    if max(len(people), len(workspaces)) > MAX_COVERED:
-        raise Invalid(f"a hold names at most {MAX_COVERED} people or workspaces")
-    if first_day and last_day and last_day < first_day:
-        raise Invalid("the last day is before the first one")
+    people, workspaces = checked_scope(people, workspaces, first_day, last_day)
     if bool(people or workspaces or first_day or last_day) == everything:
         raise Invalid("say what is held: people, workspaces, days, or everything")
     hold_id = tenancy.new_id("hld")
@@ -473,14 +531,21 @@ async def hold(
     return hold_id
 
 
-async def end_hold(pool, hold_id: str, *, goes_on: bool, changed_by: str) -> None:
-    """End a hold, in GRACE_DAYS. goes_on: it doesn't end after all."""
+async def end_hold(
+    pool, hold_id: str, *, changed_by: str, reason: str = "", goes_on: bool = False
+) -> None:
+    """End a hold, in GRACE_DAYS, for a reason. goes_on: it doesn't end after
+    all."""
     if goes_on:
-        change, where = "ends_at = NULL, ended_by = NULL", "ends_at > now()"
-        args = ()
+        change = "ends_at = NULL, ended_by = NULL, end_reason = NULL"
+        where, args = "ends_at > now()", ()
     else:
-        change = "ends_at = now() + make_interval(days => %s), ended_by = %s"
-        where, args = "ends_at IS NULL", (GRACE_DAYS, changed_by)
+        reason = _line(reason, "the reason", 2000)
+        change = (
+            "ends_at = now() + make_interval(days => %s), ended_by = %s,"
+            " end_reason = %s"
+        )
+        where, args = "ends_at IS NULL", (GRACE_DAYS, changed_by, reason)
     async with pool.connection() as conn, conn.transaction():
         async with conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(_LOCK.format(""))
@@ -496,18 +561,28 @@ async def end_hold(pool, hold_id: str, *, goes_on: bool, changed_by: str) -> Non
             await _record(cur, action, hold_id, {"name": row["name"]}, changed_by)
 
 
-async def _holds(cur) -> list[dict]:
-    """Those that count, the last one first, with the names of what they hold."""
+async def any_hold(cur) -> bool:
+    await cur.execute(
+        f"SELECT 1 FROM nettrades_conversation_hold h WHERE {_ACTIVE} LIMIT 1"
+    )
+    return await cur.fetchone() is not None
+
+
+async def _holds(cur, *, past: bool = False) -> list[dict]:
+    """Those that count, the last one first, with the names of what they hold.
+    past: the last ones that have ended."""
+    which = f"{_ACTIVE} ORDER BY h.created_at DESC, h.hold_id"
+    if past:
+        which = f"NOT {_ACTIVE} ORDER BY h.ends_at DESC, h.hold_id LIMIT {PAST_HOLDS}"
     await cur.execute(
         "SELECT h.hold_id, h.name, h.reason, h.first_day, h.last_day, h.created_by,"
-        " h.created_at, h.ends_at, h.ended_by,"
+        " h.created_at, h.ends_at, h.ended_by, h.end_reason,"
         " ARRAY(SELECT coalesce(nullif(p.display_name, ''), p.principal_id)"
         " FROM nettrades_principal p WHERE p.principal_id = ANY(h.people)"
         " ORDER BY 1) AS people,"
         " ARRAY(SELECT w.name FROM nettrades_workspace w"
         " WHERE w.workspace_id = ANY(h.workspaces) ORDER BY 1) AS workspaces"
-        f" FROM nettrades_conversation_hold h WHERE {_ACTIVE}"
-        " ORDER BY h.created_at DESC, h.hold_id"
+        f" FROM nettrades_conversation_hold h WHERE {which}"
     )
     return await cur.fetchall()
 
@@ -518,6 +593,7 @@ async def overview(pool) -> dict:
         async with conn.cursor(row_factory=dict_row) as cur:
             rules = await load(cur)
             holds = await _holds(cur)
+            past = await _holds(cur, past=True)
             first, last = rules.versions[0], rules.versions[-1]
             named = [w for w in _named(first["rules"], last["rules"]) if w]
             await cur.execute(
@@ -547,4 +623,5 @@ async def overview(pool) -> dict:
         },
         "workspaces": names,
         "holds": holds,
+        "past_holds": past,
     }
