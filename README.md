@@ -868,16 +868,7 @@ An agent acts with the permissions of the person who asked it, never with more. 
 
 #### WireGuard
 
-There are two [WireGuard](docs/developer/wireguard.md) VPNs used in the NETTRADES platform:
-
-* 'Admin VPN' – for secure administrative SSH access.
-
-* 'Internal WireGuard'  – for encrypted connections between the Coordinator and NODEs or GPU workers in other networks.
-    
-| VPN | Port | Subnet |Purpose |Who Uses It |
-|--------|---------|--------------|--------------|--------------|
-| `Admin VPN` | 51821 | 10.10.10.0/24 | Secure SSH access for administrators| Secure SSH access for administrators|
-| `Internal WireGuard` | 51820 | 10.0.0.0/16 | Encryption between computers | The Coordinator, NODEs and GPU workers |
+[WireGuard](docs/developer/wireguard.md) is the encrypted way to the Coordinator over the internet, for the devices of administrators and for NODEs in other networks (UDP port 51821). An administrator adds and removes them on the page **Private network**, in the admin console or in the Launcher. On one local network it isn't needed.
 
 
 ### ❓ Troubleshooting

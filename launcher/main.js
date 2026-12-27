@@ -23,7 +23,7 @@
 //
 //     coordinator-host.js   a Coordinator on this computer: files, .env, Docker
 //     deploy.js             installing and changing it
-//     containers.js  backups.js  docker-models.js  vpn.js
+//     containers.js  backups.js  docker-models.js
 //     computer.js           what this computer has
 //
 //   A file answers the page with registerSafe('name', ...) from context.js,
@@ -44,7 +44,7 @@ const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
 for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'join-tokens',
-    'deploy', 'containers', 'backups', 'docker-models', 'vpn', 'computer']) require(`./main/${part}`);
+    'deploy', 'containers', 'backups', 'docker-models', 'computer']) require(`./main/${part}`);
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL
 

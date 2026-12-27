@@ -108,7 +108,7 @@ const REQUESTS = {
     saveEnrolmentToken: 'save-enrolment-token',
     forgetEnrolmentToken: 'forget-enrolment-token',
 
-    // A Coordinator on this computer (main/deploy.js, containers.js, backups.js, docker-models.js, vpn.js)
+    // A Coordinator on this computer (main/deploy.js, containers.js, backups.js, docker-models.js)
     deployLook: 'deploy-look',
     deployPlan: 'deploy-plan',
     deployGo: 'deploy-go',
@@ -128,9 +128,6 @@ const REQUESTS = {
     listModels: 'list-models',
     downloadModel: 'download-model',
     uploadModel: 'upload-model',
-    vpnPeers: 'vpn-peers',
-    vpnAddPeer: 'vpn-add-peer',
-    vpnRemovePeer: 'vpn-remove-peer',
 };
 
 // What the main process tells the page by itself. Each function takes one

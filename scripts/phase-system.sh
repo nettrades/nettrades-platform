@@ -922,11 +922,8 @@ fi
 # -----------------------------------------------------------------------------
 # 11. Install the WireGuard client management script
 # -----------------------------------------------------------------------------
-# /opt/nettrades/libexec holds the helpers the Launcher runs with sudo
-# (#191). They and every folder above them are owned by root and writable by
-# root only; the Launcher checks this before each run and never runs the
-# copy in the repository checkout. /usr/local/bin keeps a copy for the
-# command line.
+# For the command line. It and every folder above it are owned by root and
+# writable by root only (#191).
 if [[ -f "$SCRIPT_DIR/wireguard-manager.sh" ]]; then
     sudo install -d -o root -g root -m 0755 /opt/nettrades /opt/nettrades/libexec
     sudo install -o root -g root -m 0755 "$SCRIPT_DIR/wireguard-manager.sh" /opt/nettrades/libexec/wireguard-manager.sh
@@ -1182,11 +1179,8 @@ echo ""
 echo "============================================================"
 echo " WireGuard Admin VPN"
 echo "============================================================"
-echo "To generate a WireGuard client config, run:"
-echo " /usr/local/bin/wireguard-manager.sh add <client-name>"
-echo ""
-echo "Example: /usr/local/bin/wireguard-manager.sh add mylaptop"
-echo "This will create a client config in /root/wireguard-clients/"
+echo "When the Coordinator runs, an administrator adds devices on its page"
+echo "\"Private network\", in the admin console or in the Launcher."
 echo "============================================================"
 
 # -----------------------------------------------------------------------------
@@ -1209,11 +1203,6 @@ if [[ "$SSH_USER_KEY" != true ]]; then
     echo "     No user has an SSH key yet: add yours to ~/.ssh/authorized_keys to sign in from elsewhere."
 fi
 echo "  2. WireGuard admin VPN (port 51821) – for secure remote access and rescue"
-echo ""
-echo "The admin VPN is isolated from the internal WireGuard subnet (10.0.0.0/16)."
-echo ""
-echo "To generate a WireGuard client config, use:"
-echo "  /usr/local/bin/add-wireguard-user.sh <username>"
 echo ""
 echo "To lock down SSH to your static IP later:"
 echo "  ufw delete allow 22/tcp"

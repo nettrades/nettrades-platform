@@ -57,13 +57,13 @@ The installation makes all of them. `./scripts/nettrades-setup.sh coordinator --
 | `KEYCLOAK_ADMIN_PORT` | Port of Keycloak's own console, on this computer only | `8081` |
 | `LLAMA_ASR_HOST_PORT` | Port of the speech-to-text engine, on this computer only | `8083` |
 
-The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `docker-compose.yaml` doesn't pass them on yet, so add them to the `environment` of `langgraph-server`:
+The Coordinator takes these from the [WireGuard](wireguard.md) interface of the server by itself. To set others, add them to the `environment` of `langgraph-server`:
 
 | Name | What it does | Default |
 |---|---|---|
-| `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | `10.10.10.0/24` |
-| `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the first of the subnet |
-| `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | empty |
+| `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | the interface's network, or `10.10.10.0/24` |
+| `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the interface's, or the first of the subnet |
+| `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | the interface's key, and `DOMAIN` with its port |
 
 ## Modules
 

@@ -51,6 +51,7 @@ COPY launcher/connections-admin.css ./static/
 COPY launcher/mail-admin.js ./static/
 COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
+COPY launcher/wireguard-admin.js ./static/
 COPY launcher/backups-admin.js ./static/
 COPY launcher/conversations-admin.js ./static/
 COPY launcher/conversations-admin.css ./static/

@@ -33,6 +33,47 @@ Successful Response
 
 
 
+## GET /api/wireguard/owners
+
+Wireguard Owners
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /api/wireguard/peers.conf
 
 Wireguard Peers Conf
@@ -50,6 +91,47 @@ Successful Response
 
 
 string
+
+
+
+
+
+
+
+## GET /api/wireguard/screen
+
+Wireguard Screen
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 

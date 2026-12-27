@@ -475,6 +475,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/api/wireguard/users"),
             ("DELETE", "/api/wireguard/users/{peer_id}"),
             ("GET", "/api/wireguard/peers.conf"),
+            ("GET", "/api/wireguard/screen"),
+            ("GET", "/api/wireguard/owners"),
             ("GET", "/notifications"),
             ("GET", "/notifications/unread"),
             ("POST", "/notifications/read-all"),

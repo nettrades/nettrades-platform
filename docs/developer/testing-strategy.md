@@ -69,6 +69,7 @@ would sooner or later do so.
 | Unit and contract tests | Does each part do its job? | `src/core/tests`, `launcher/test`, `nettrades-node`, `nettrades-updater` | every pull request |
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
 | Tests of the tests | Would they notice a mistake? | `scripts/testing/` | by hand; on every pull request is the next step |
+| Private network | Do devices come, go and return after a restart, with real tunnels? | `scripts/testing/wireguard-tunnels.sh` | by hand, before a change of `wireguard-console.py` |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh` | a change on main, when a staging server is set up |
 | Evaluation | Is a new model or agent good enough? | `scripts/evals/` | before a model, prompt or agent is released |

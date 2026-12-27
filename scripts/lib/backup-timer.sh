@@ -15,7 +15,8 @@
 #       differently, and a user name that isn't a plain account name.
 #   nettrades_install_backup_timer <install dir> <user>
 #       writes the units of the nightly backup and of the administrator's pages
-#       (scripts/backup-console.py, #636, and scripts/model-console.py, #617) to
+#       (scripts/backup-console.py, #636, model-console.py, #617, and
+#       wireguard-console.py, #626) to
 #       /etc/systemd/system, only when
 #       they differ from what is there, reloads systemd only then, and enables and starts the
 #       timer. Running it twice changes nothing. Without systemd (no
@@ -34,7 +35,8 @@
 # =============================================================================
 
 NETTRADES_BACKUP_UNITS=(nettrades-backup.service nettrades-backup.timer nettrades-backup-console.service nettrades-backup-console.timer
-    nettrades-model-console.service nettrades-model-console.timer)
+    nettrades-model-console.service nettrades-model-console.timer
+    nettrades-wireguard-console.service nettrades-wireguard-console.timer)
 
 nettrades_render_backup_unit() {
     local template="$1" install_dir="$2" user="$3"
@@ -77,7 +79,7 @@ nettrades_install_backup_timer() {
     if [[ "$changed" == true ]]; then
         sudo systemctl daemon-reload || return 1
     fi
-    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer nettrades-model-console.timer || return 1
+    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer nettrades-model-console.timer nettrades-wireguard-console.timer || return 1
     echo "Nightly backups: nettrades-backup.timer runs backup.sh every night at 02:00 (systemctl list-timers nettrades-backup.timer)."
 }
 
@@ -111,7 +113,8 @@ nettrades_schedule_backups() {
     {
         [[ -n "$rest" ]] && printf '%s\n' "$rest"
         printf '0 2 * * * %s/scripts/backup.sh --auto --remote\n' "$install_dir"
-        # The administrator's pages. Without their words: cron would send a mail every minute.
+        # The administrator's pages, except the private network's: cron can't
+        # give wireguard-console.py the right to change the network. Without their words: cron would send a mail every minute.
         printf '* * * * * %s/scripts/backup-console.py >/dev/null 2>&1\n' "$install_dir"
         printf '* * * * * %s/scripts/model-console.py >/dev/null 2>&1\n' "$install_dir"
     } > "$table"

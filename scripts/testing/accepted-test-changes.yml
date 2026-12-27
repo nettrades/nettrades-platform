@@ -284,3 +284,8 @@ accepted:
       no service mounts a folder of the home directory any more (#636). The rule
       for such mounts stays, and
       test_the_backup_folder_belongs_to_the_installing_user takes its place
+  - test: launcher/test/privileged-helper.test.js
+    reason: >-
+      the Launcher runs no script as an administrator any more (#626), so there
+      is no folder to check. launcher/test/no-sudo.test.js is stricter: it starts
+      nothing as one
