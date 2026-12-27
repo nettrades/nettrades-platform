@@ -21,6 +21,9 @@
 #     2. scripts/status.sh: every subsystem PASS (one WARN allowed: disk);
 #     3. scripts/doctor.sh: every deployment check in verify-deployment.sh,
 #        with the fix for each failure printed.
+#   After a fresh install the acceptance tests use the Coordinator as people
+#   do (tests/acceptance/README.md). They change data, so they never run on a
+#   staging server. A test that couldn't run counts as a failure.
 #   Containers get NETTRADES_STAGING_WAIT seconds (default 600) to come up
 #   before the gate counts a failure.
 #
@@ -111,16 +114,31 @@ gate() {
     return "$rc"
 }
 
+# The acceptance tests, in a Python environment of their own.
+#   $1: a folder for it; $2: the installer's output, to look for secrets in it
+acceptance() {
+    local python="$1/venv/bin/python"
+    say "Acceptance tests"
+    python3 -m venv "$1/venv" && "$python" -m pip install --quiet pytest || return 1
+    # A runner has no public name, and installing again takes too long here
+    NETTRADES_ROOT="$PROJECT_ROOT" NETTRADES_INSTALL_LOG="$2" \
+        NETTRADES_ACCEPTANCE_STRICT=1 \
+        NETTRADES_ACCEPTANCE_MAY_SKIP=front-door.certificate,front-door.ports,data.install-again \
+        "$python" -m pytest "$PROJECT_ROOT/tests/acceptance" -q -p no:cacheprovider --changes-data
+}
+
 fresh() {
     say "Fresh install: nettrades-setup.sh coordinator --auto (model $NETTRADES_MODEL)"
-    local rc=0
-    bash "$SCRIPT_DIR/nettrades-setup.sh" coordinator --auto || rc=$?
+    local rc=0 work
+    work="$(mktemp -d)" || return 1
+    bash "$SCRIPT_DIR/nettrades-setup.sh" coordinator --auto 2>&1 | tee "$work/install.log"
+    rc=${PIPESTATUS[0]}
     if (( rc != 0 )); then
         echo "the installer exited $rc"
         diagnose
         return 1
     fi
-    if gate; then
+    if gate && acceptance "$work" "$work/install.log"; then
         say "Staging: deployed and healthy ($(git -C "$PROJECT_ROOT" rev-parse --short HEAD))"
         return 0
     fi
