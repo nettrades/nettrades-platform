@@ -320,6 +320,7 @@ class Turn:
     _word_key: bytes
     sources: Optional[list] = None
     memories: Optional[list] = None  # IDs of what the person had remembered
+    assistant: Optional[dict] = None  # its ID, version and name
     kept: Optional[bool] = None
     _began: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
@@ -345,6 +346,8 @@ class Turn:
             ]
         if self.memories is not None:
             said["memories"] = self.memories
+        if self.assistant is not None:
+            said["assistant"] = self.assistant
         for wait in (0.2, 1.0, None):
             try:
                 async with _mine(self.pool, self.principal_id) as cur:

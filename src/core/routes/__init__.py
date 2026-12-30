@@ -37,6 +37,7 @@ from .service_accounts import router as service_accounts_router
 from .service_desk import router as service_desk_router
 from .settings import router as settings_router
 from .sign_in import router as sign_in_router
+from .studio import router as studio_router
 from .threads import router as threads_router
 from .threads import runs_router
 from .updates import router as updates_router
@@ -51,6 +52,7 @@ __all__ = [
     "health_router",
     "metrics_router",
     "invoke_router",
+    "studio_router",
     "threads_router",
     "runs_router",
     "assistants_router",

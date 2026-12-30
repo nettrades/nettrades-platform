@@ -70,12 +70,13 @@ PREFIXES = (
     "hld",
     "acs",
     "mem",
+    "ast",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem)_[0-9A-HJKMNP-TV-Z]{26}$"
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem|ast)_[0-9A-HJKMNP-TV-Z]{26}$"
 )
 
 
@@ -113,12 +114,16 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{''.join(reversed(chars))}"
 
 
+def is_id(value: Any, prefix: str) -> bool:
+    return (
+        isinstance(value, str)
+        and _ID.fullmatch(value) is not None
+        and value.startswith(prefix + "_")
+    )
+
+
 def _check_id(value: Any, prefix: str, what: str) -> str:
-    if (
-        not isinstance(value, str)
-        or not _ID.match(value)
-        or not value.startswith(prefix + "_")
-    ):
+    if not is_id(value, prefix):
         raise Invalid(f"{what} is not a valid ID")
     return value
 

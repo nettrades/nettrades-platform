@@ -4,7 +4,8 @@
 #   The conversations of the person who is signed in (#643), for the chat
 #   (static/conversations.js). The Coordinator keeps them and decides whose
 #   they are; nothing of them is kept here. Likewise what the assistant
-#   remembers about the person (#282).
+#   remembers about the person (#282), and the assistants that people build
+#   (#288).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -18,6 +19,7 @@ router = APIRouter()
 
 _ONE = r"conversations/cnv_[0-9A-Z]{26}"
 _MEMORY = r"memories/mem_[0-9A-Z]{26}"
+_ASSISTANT = r"studio/assistants/ast_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"conversations(/search|/download)?"),
     ("POST", r"conversations(/upload)?"),
@@ -32,6 +34,12 @@ PASSED_ON = [
     ("DELETE", r"memories"),
     ("PUT", _MEMORY),
     ("DELETE", _MEMORY),
+    ("GET", r"studio/assistants"),
+    ("POST", r"studio/assistants"),
+    ("GET", rf"{_ASSISTANT}(/versions)?"),
+    ("PUT", rf"{_ASSISTANT}(/sharing)?"),
+    ("DELETE", _ASSISTANT),
+    ("POST", rf"{_ASSISTANT}/versions/\d{{1,9}}/restore"),
 ]
 # One conversation that a browser kept; the Coordinator has the same limit.
 MAX_BODY = 16 << 20

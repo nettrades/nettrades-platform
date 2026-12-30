@@ -172,6 +172,7 @@ nav:
       - Files: developer/files.md
       - Conversations: developer/conversations.md
       - What the assistant remembers: developer/memory.md
+      - Agent Studio: developer/agent-studio.md
       - How long conversations are kept: developer/conversation-rules.md
       - Reading Documents: developer/documents.md
       - Modules: developer/modules.md

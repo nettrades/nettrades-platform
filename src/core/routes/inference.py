@@ -17,7 +17,8 @@ ID of the request's record in nettrades_inference_request, and Server-Timing
 with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
 
-A question can ask for an answer from the documents of its workspace
+A question can be put to an assistant that somebody built (assistants.py), can
+ask for an answer from the documents of its workspace
 (grounding.py), can let the model have what the person wanted to be remembered
 (memories.py), and can belong to a conversation that is kept here
 (conversations.py).
@@ -32,6 +33,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
 import anthropic_messages
+import assistants
 import conversations
 import engine_errors
 import grounding
@@ -213,6 +215,7 @@ async def _answer(
             **({} if turn is None else {"conversation": turn.public()}),
             **({} if sources is None else {"sources": sources}),
             **({} if remembered is None else {"memories": remembered}),
+            **({} if assistant is None else {"assistant": assistant.public()}),
         }
 
     def timed() -> dict:
@@ -225,12 +228,34 @@ async def _answer(
             error = {**error, conversations.FIELD: about(None)}
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
 
-    asked, sources, remembered = body["messages"], None, None
-    missing = "the documents can't be searched right now", "documents_unavailable"
+    asked, sources, remembered, assistant = body["messages"], None, None, None
+    missing = "the assistant can't be used right now", "assistant_unavailable"
     try:
         names_engine = inference_api.wants_the_engine(body)
         wants_memory = memories.taken_from(body)
+        named_assistant = assistants.taken_from(body)
         documents = grounding.taken_from(body)
+        if named_assistant is not None:
+            if caller.kind != "principal" or not caller.workspace_id:
+                return refusal(
+                    engine_errors.error_body(
+                        "only a person who is signed in can ask an assistant",
+                        "invalid_request_error",
+                        "assistant_not_allowed",
+                    ),
+                    403,
+                )
+            assistant = await assistants.of(
+                pool, caller.principal_id, caller.workspace_id, named_assistant
+            )
+            assistant.put_into(body)
+            asked = body["messages"]
+            documents = documents or assistant.documents
+            record.model = body.get("model")
+            record.assistant_id = assistant.assistant_id
+            record.assistant_version = assistant.version
+            if turn is not None:
+                turn.assistant = assistant.public()
         if wants_memory:
             if caller.kind != "principal" or not caller.workspace_id:
                 return refusal(
@@ -242,6 +267,10 @@ async def _answer(
                     403,
                 )
         if documents is not None:
+            missing = (
+                "the documents can't be searched right now",
+                "documents_unavailable",
+            )
             # A key is for the models only: what it may read is its owner's to
             # say, and there is no way yet to say it.
             if caller.key_id is not None:
@@ -267,7 +296,19 @@ async def _answer(
             )
             if turn is not None:
                 turn.memories = remembered
-    except (grounding.Invalid, memories.Invalid, inference_api.BadRequest) as e:
+    except assistants.NotFound as e:
+        return refusal(
+            engine_errors.error_body(
+                str(e), "invalid_request_error", "assistant_not_found"
+            ),
+            404,
+        )
+    except (
+        assistants.Invalid,
+        grounding.Invalid,
+        memories.Invalid,
+        inference_api.BadRequest,
+    ) as e:
         return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
     except Exception:
         # Never an answer without what was asked for.

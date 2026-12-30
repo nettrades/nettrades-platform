@@ -244,6 +244,72 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
+      "Changed": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "instructions": {
+            "maxLength": 40000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "starters": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Starters",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "instructions",
+          "version"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
       "Choice": {
         "additionalProperties": false,
         "properties": {
@@ -291,6 +357,21 @@
           "name"
         ],
         "title": "FieldBody",
+        "type": "object"
+      },
+      "From": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "From",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -780,6 +861,24 @@
           "requests"
         ],
         "title": "SessionRating",
+        "type": "object"
+      },
+      "Shared": {
+        "additionalProperties": false,
+        "properties": {
+          "shared": {
+            "enum": [
+              "private",
+              "workspace"
+            ],
+            "title": "Shared",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shared"
+        ],
+        "title": "Shared",
         "type": "object"
       },
       "SharingBody": {
@@ -2235,6 +2334,75 @@
         "title": "_Create",
         "type": "object"
       },
+      "routes__studio__New": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "instructions": {
+            "maxLength": 40000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "shared": {
+            "default": "private",
+            "enum": [
+              "private",
+              "workspace"
+            ],
+            "title": "Shared",
+            "type": "string"
+          },
+          "starters": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Starters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "title": "New",
+        "type": "object"
+      },
       "routes__updates___Settings": {
         "additionalProperties": false,
         "description": "What is left out stays as it is; null is the default again.",
@@ -2859,6 +3027,7 @@
                 {
                   "enum": [
                     "application_key",
+                    "assistant",
                     "audit",
                     "backup",
                     "connection",
@@ -3127,6 +3296,7 @@
                 {
                   "enum": [
                     "application_key",
+                    "assistant",
                     "audit",
                     "backup",
                     "connection",
@@ -9903,6 +10073,390 @@
         "summary": "Change Setting",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/studio/assistants": {
+      "get": {
+        "description": "The person's own and the shared ones, the newest first. next goes into\nbefore for the next page.",
+        "operationId": "my_assistants_studio_assistants_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Assistants",
+        "tags": [
+          "studio"
+        ]
+      },
+      "post": {
+        "operationId": "build_an_assistant_studio_assistants_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__studio__New"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}": {
+      "delete": {
+        "description": "With all its versions. Its owner does it, or, when it is shared, an\nadministrator.",
+        "operationId": "delete_an_assistant_studio_assistants__assistant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete An Assistant",
+        "tags": [
+          "studio"
+        ]
+      },
+      "get": {
+        "description": "Everything in it, as it is now or was in a version. latest is the version\nof now.",
+        "operationId": "one_assistant_studio_assistants__assistant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Assistant",
+        "tags": [
+          "studio"
+        ]
+      },
+      "put": {
+        "description": "All of it, as a new version. 409 when version isn't the latest one.",
+        "operationId": "change_an_assistant_studio_assistants__assistant_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Changed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/sharing": {
+      "put": {
+        "operationId": "share_an_assistant_studio_assistants__assistant_id__sharing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Shared"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/versions": {
+      "get": {
+        "operationId": "versions_of_an_assistant_studio_assistants__assistant_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Versions Of An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/versions/{number}/restore": {
+      "post": {
+        "description": "What it was in that version, as a new one. body.version is the latest.",
+        "operationId": "go_back_to_a_version_studio_assistants__assistant_id__versions__number__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/From"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Go Back To A Version",
+        "tags": [
+          "studio"
         ]
       }
     },
