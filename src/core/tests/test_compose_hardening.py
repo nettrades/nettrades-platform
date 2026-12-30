@@ -85,10 +85,13 @@ def test_the_coordinator_has_no_way_to_docker(services):
     assert not any("docker.sock" in v or "docker-compose" in v for v in vols)
 
 
-def test_metrics_is_not_routed_through_traefik(services):
-    labels = services["langgraph-server"]["labels"]
-    rule = [l for l in labels if "routers.langgraph-api.rule" in l][0]
-    assert "!PathPrefix(`/api/metrics`)" in rule
+def _routes():
+    text = (REPO / "deploy/docker/traefik/routes.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["http"]["routers"]
+
+
+def test_metrics_is_not_routed_through_traefik():
+    assert "!PathPrefix(`/api/metrics`)" in _routes()["langgraph-api"]["rule"]
 
 
 def test_langgraph_only_exposes_metrics_without_a_key(services):
@@ -100,19 +103,22 @@ def test_langgraph_only_exposes_metrics_without_a_key(services):
     assert env == ["AUTH_PUBLIC_PATHS=/metrics"]
 
 
-def test_no_service_declares_a_label_twice(services):
-    """The last one would silently win, such as one of two middleware lists."""
-    for name, service in services.items():
-        keys = [label.split("=")[0] for label in service.get("labels") or []]
-        assert len(keys) == len(set(keys)), (name, keys)
-
-
-def test_traefik_uses_the_network_it_is_on(services):
-    """It is on "web" only, so for a service that is on "internal" too it has
-    to be told which of the two addresses it can reach."""
+def test_the_entrance_knows_its_routes_from_a_file(services):
+    """No service gives itself an address with a label, and no container can
+    speak to Docker."""
     traefik = services["traefik"]
     assert traefik["networks"] == ["web"]
-    assert "--providers.docker.network=web" in traefik["command"]
+    assert "--providers.file.directory=/etc/traefik/routes" in traefik["command"]
+    assert not [option for option in traefik["command"] if "providers.docker" in option]
+    for name, service in services.items():
+        assert not service.get("labels"), name
+        assert not any("docker.sock" in volume for volume in _vols(service)), name
+
+
+def test_only_these_have_an_address_outside():
+    """Administration and engines have a port on the server itself."""
+    leads_to = {route["service"] for route in _routes().values()}
+    assert leads_to == {"langgraph-api", "keycloak", "nettrades-ui"}
 
 
 def test_ui_requires_login_for_chat_by_default(services):
@@ -218,3 +224,80 @@ def test_pg_isready_checks_over_tcp():
     assert bad == [], "pg_isready must check over TCP (-h 127.0.0.1):\n" + "\n".join(
         bad
     )
+
+
+# ---- Who has a way to the internet ------------------------------------------------
+# Every service that has one, and what it needs it for. A new service stands on
+# networks without a way out, or it is added here with its reason.
+WAY_OUT = {
+    "traefik": "takes requests, and gets certificates for a public name",
+    "langgraph-server": "engines, business systems and mail, through egress.py",
+    "keycloak": "the organisation's own sign-in service",
+    "nettrades-ui": "takes requests from the browser",
+    "connector-gateway": "the business systems that an administrator connected",
+    "clamav": "the signatures of its scanner",
+    "llama-rpc-master": "the NODEs that calculate for it",
+    "alertmanager": "the places that an administrator chose for alerts",
+    "dynamo": "its models, and a port on this computer",
+    # Docker publishes a port only on a network that has a way out.
+    "llama-cpp": "a port on this computer",
+    "asr": "a port on this computer",
+    "llama-asr": "a port on this computer",
+    "prometheus": "a port on this computer",
+    "grafana": "a port on this computer",
+}
+
+
+def _networks(service):
+    return set(service.get("networks") or ["default"])
+
+
+def test_a_container_that_needs_no_internet_has_none(services):
+    networks = yaml.safe_load(COMPOSE.read_text())["networks"]
+    closed = {
+        name for name, network in networks.items() if (network or {}).get("internal")
+    }
+    assert closed == {"inside", "vault", "documents", "embeddings"}
+    way_out = {
+        name
+        for name, service in services.items()
+        if "network_mode" in service or _networks(service) - closed
+    }
+    assert way_out == set(WAY_OUT)
+    for name in ("postgres", "valkey", "infra-migrate"):
+        assert _networks(services[name]) == {"inside"}, name
+    assert {name for name, s in services.items() if "vault" in _networks(s)} == {
+        "openbao",
+        "openbao-unseal",
+        "langgraph-server",
+        "connector-gateway",
+    }
+
+
+def test_no_other_file_of_compose_gives_a_container_a_way_out():
+    gpu = yaml.safe_load((COMPOSE.parent / "docker-compose.gpu.yaml").read_text())
+    assert "networks" not in gpu
+    for name, service in gpu["services"].items():
+        assert not {"networks", "network_mode", "ports"} & set(service), name
+
+
+def test_whoever_needs_a_closed_service_can_reach_it(services):
+    """By its name in the settings, or because it waits for it."""
+    for name, service in services.items():
+        text = yaml.safe_dump({k: v for k, v in service.items() if k != "depends_on"})
+        needs = set(service.get("depends_on") or []) | {
+            other
+            for other in services
+            if re.search(rf"(//|@){re.escape(other)}:\d", text)
+        }
+        for other in needs - {name}:
+            assert _networks(service) & _networks(services[other]), (name, other)
+    scraped = yaml.safe_load((COMPOSE.parent / "prometheus.yml").read_text())
+    for job in scraped["scrape_configs"]:
+        for group in job.get("static_configs") or []:
+            for target in group["targets"]:
+                other = target.split(":")[0]
+                if other in services and other != "prometheus":
+                    assert _networks(services["prometheus"]) & _networks(
+                        services[other]
+                    ), other

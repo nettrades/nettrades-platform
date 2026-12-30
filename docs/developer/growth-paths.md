@@ -117,7 +117,7 @@ Today 1 works. 2 is designed. For 3 the interface is there, but not the folder, 
 
 What the updater does today is in [coordinator updates](coordinator-updates.md); what is left is in #11. With several servers, one after the other is updated while the others answer.
 
-**Recovery.** A backup every night can lose a day. With several servers the aim is 15 minutes (ADR-036), which needs the database's log to be saved all the time. The tools for this change hands: pgBackRest was [archived in April 2026 and taken up again in May](https://pigsty.io/docs/pgbackrest/news/). So the platform hides the tool behind its own commands, and a restore is tested every week.
+**Recovery.** A backup every night can lose a day. With several servers the aim is 15 minutes (ADR-036), which needs the database's log to be saved all the time. The tools for this change hands: pgBackRest was archived in April 2026 and taken up again in May; it [publishes releases again](https://pgbackrest.org/release.html). So the platform hides the tool behind its own commands, and a restore is tested every week.
 
 ## 8. The order of work
 

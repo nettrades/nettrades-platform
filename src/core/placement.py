@@ -95,6 +95,7 @@ from typing import Any, Callable, Iterable, Optional
 import httpx
 
 import cluster_engine
+import egress
 import engine_errors
 import engine_stats
 import inference_providers
@@ -802,6 +803,8 @@ _transport = None  # httpx transport for engine calls; None = the network
 _client: Optional[httpx.AsyncClient] = None
 _client_for: Optional[tuple] = None  # the event loop and transport it is for
 _nodes_models: Optional[frozenset[str]] = None  # what ask_nodes() found out
+ASK_OUTSIDE_SECONDS = 300
+_asked_outside_at = -ASK_OUTSIDE_SECONDS * 1.0
 
 
 def configure(*, transport=None) -> None:
@@ -898,16 +901,22 @@ def _names_in(answer: Any) -> frozenset[str]:
 async def ask_nodes() -> None:
     """Ask the NODEs' engine which models it serves. Without an answer, or
     when it lists no name that a request could use, what was known stays."""
-    global _nodes_models
+    global _nodes_models, _asked_outside_at
     base, key = local_endpoint()
     if os.environ.get("NETTRADES_LOCAL_MODELS", "").strip():
         return
     if nodes_refusal(operational_mode.cached_mode()):
         return
+    # An engine outside is asked seldom: each time leaves the organisation.
+    if operational_mode.destination_of_url(base) != operational_mode.LOCAL:
+        if time.monotonic() - _asked_outside_at < ASK_OUTSIDE_SECONDS:
+            return
+        _asked_outside_at = time.monotonic()
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
         async with asyncio.timeout(NODES_WITHIN_SECONDS):
-            response = await engine_client().get(base + "/models", headers=headers)
+            with egress.because("engine.models"):
+                response = await engine_client().get(base + "/models", headers=headers)
             names = _names_in(response.json()) if response.status_code == 200 else None
     except Exception as e:  # not up yet, or not a model list
         _logger.debug("the NODEs' models are not known: %s", type(e).__name__)
@@ -1102,11 +1111,10 @@ def engine_client() -> httpx.AsyncClient:
     global _client, _client_for
     wanted = (asyncio.get_running_loop(), _transport)
     if _client is None or _client.is_closed or _client_for != wanted:
-        _client = httpx.AsyncClient(
+        _client = egress.Client(
             transport=_transport,
             timeout=REQUEST_TIMEOUT,
             limits=LIMITS,
-            follow_redirects=False,
             cookies=http.cookiejar.CookieJar(
                 http.cookiejar.DefaultCookiePolicy(allowed_domains=[])
             ),
@@ -1270,8 +1278,15 @@ async def ask(
         place = queue().slot() if p.kind == "local" else contextlib.nullcontext()
         try:
             llm = _with(await chat_model(p), p.model, settings)
+            why = egress.because(
+                "inference",
+                data_class=state["data_class"],
+                by=state.get("principal_id") or "",
+                workspace_id=state.get("workspace_id"),
+            )
             async with place:
-                response = await llm.ainvoke(prompt)
+                with why:
+                    response = await llm.ainvoke(prompt)
         except Exception as e:
             failure = engine_errors.of_client(e)
             if failure is None:

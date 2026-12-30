@@ -69,6 +69,7 @@ would sooner or later do so.
 | Unit and contract tests | Does each part do its job? | `src/core/tests`, `launcher/test`, `nettrades-node`, `nettrades-updater` | every pull request |
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
 | Tests of the tests | Would they notice a mistake? | `scripts/testing/` | every pull request, and weekly (`test-health.yml`) |
+| Parts of the images | Does an image have a part with a known serious problem? | `scripts/testing/image_problems.py` | a pull request that changes an image, and weekly (`image-parts.yml`) |
 | Private network | Do devices come, go and return after a restart, with real tunnels? | `scripts/testing/wireguard-tunnels.sh` | by hand, before a change of `wireguard-console.py` |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh fresh` | the `staging` workflow, on a new computer |
@@ -104,7 +105,13 @@ from the files that define them. `tests/acceptance/surface.yml` says for each wh
 cover it, or why none does. A new part that isn't listed fails the unit tests, and the number of parts
 without a scenario may only go down.
 
-### 4. Feedback becomes evaluation cases
+### 4. No promise without a test
+
+`docs/governance/controls.yml` lists what the platform promises about security, each with the tests that
+prove it or with the issue that will build it. `scripts/docs/controls.py` makes the
+[security page](../governance/security.md) from it. When a named test is renamed or removed, the unit tests fail.
+
+### 5. Feedback becomes evaluation cases
 
 People rate answers on the Coordinator, and experts approve or correct them ([Questions to Experts](expert-review.md)).
 The tools below exist and are tested. What is missing between the two is the export, and the question about the whole
@@ -140,7 +147,7 @@ The session rating will be asked for rarely and never required. It stores the ve
 Compare a version with the one before it, not with a fixed number: people who answer
 aren't a fair sample of everyone.
 
-### 5. A release has to pass a gate
+### 6. A release has to pass a gate
 
 `scripts/evals/gate.py` compares the version in use with the candidate on the same cases, at least
 three attempts each. In safety, honesty, privacy and permissions, one failure where the version in use
@@ -152,7 +159,7 @@ new prompt, tool or agent, not only for a fine-tuned model.
 each time and says how many were right and how long they took. It shows that a model works on a
 processor or a graphics card, not how good it is.
 
-### 6. Weekly strengthening
+### 7. Weekly strengthening
 
 A plan, not yet scheduled. An agent that didn't write the code does this once a week and opens one pull request for each result:
 

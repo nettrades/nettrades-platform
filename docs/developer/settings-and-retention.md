@@ -28,7 +28,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 |---|---|---|---|
 | `retention.requests_days` | Requests to the models: who asked which model, when, how long it took. Never the question or the answer | 365 | 30–3650 |
 | `retention.signins_days` | Sign-ins and refused sign-ins, with the address | 365 | 30–3650 |
-| `retention.egress_days` | Questions to the connected [business systems](connector-architecture.md): who, when, how it went | 365 | 30–3650 |
+| `retention.egress_days` | What has [left the organisation](one-way-out.md) and questions to its [business systems](connector-architecture.md): who, when, how it went; and their sums by day | 365 | 30–3650 |
 | `retention.notifications_days` | Notifications | 90 | 1–3650 |
 | `retention.job_runs_days` | Runs of the background jobs | 30 | 7–365 |
 | `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |
@@ -42,6 +42,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
+| `wireguard.computers` | Whether NODEs and GPU workers have [a private network of their own](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers) | 0 (no) | 0–1 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
 

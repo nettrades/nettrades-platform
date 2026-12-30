@@ -34,8 +34,9 @@
 // =============================================================================
 'use strict';
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, protocol } = require('electron');
 const updater = require('./updater');
+const pageProtocol = require('./page-protocol');
 const { logInfo } = require('./main/context');
 const { createWindow } = require('./main/window');
 const { turnOffSpellChecker, startSpelling } = require('./main/spelling');
@@ -48,10 +49,13 @@ for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'n
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL
 
+pageProtocol.register(protocol); // only possible before the app is ready
+
 // Every session starts without it: the updater has one of its own.
 app.on('session-created', turnOffSpellChecker);
 
 app.whenReady().then(() => {
+    pageProtocol.serve(protocol);
     startSpelling();
     loadProxyUrlFromConfig();
     useSavedTheme();

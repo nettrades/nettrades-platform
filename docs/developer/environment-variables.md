@@ -23,6 +23,7 @@ What the installation reads from `deploy/docker/.env`, and what each name does. 
 | `WEB_BIND_IP` | The address of this computer on which the web address answers (ports 80 and 443). Set one when the computer has several and another program uses these ports on one of them | every address |
 | `ADMIN_EMAIL` | The first administrator's account, and the e-mail address for Let's Encrypt | asked for |
 | `NETTRADES_ID_HOST` | Host of the sign-in pages; set together with `DOMAIN` ([details](identity.md#the-address-of-the-sign-in-pages)) | `id.DOMAIN` |
+| `NETTRADES_MONITORING_ON_WEB` | `true` gives Grafana and Prometheus an address on the web ([details](monitoring.md)) | empty: only on the server itself |
 | `ENVIRONMENT` | `production` or `development`. In production, `DISABLE_AUTH=true` is refused and updating asks before it stops the services | `development` |
 
 ## Passwords and keys
@@ -64,6 +65,7 @@ The Coordinator takes these from the [WireGuard](wireguard.md) interface of the 
 | `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | the interface's network, or `10.10.10.0/24` |
 | `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the interface's, or the first of the subnet |
 | `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | the interface's key, and `DOMAIN` with its port |
+| `NETTRADES_WG_NODES_SUBNET` | The [network for NODEs and GPU workers](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers): a private IPv4 network, /16 to /30, apart from the one above | `10.100.0.0/16` |
 
 ## Modules
 

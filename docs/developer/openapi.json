@@ -486,6 +486,21 @@
             "title": "Name",
             "type": "string"
           },
+          "network": {
+            "anyOf": [
+              {
+                "enum": [
+                  "people",
+                  "computers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
+          },
           "node_key": {
             "anyOf": [
               {
@@ -2113,6 +2128,22 @@
     "/api/wireguard/peers.conf": {
       "get": {
         "operationId": "wireguard_peers_conf_api_wireguard_peers_conf_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "default": "people",
+              "enum": [
+                "people",
+                "computers"
+              ],
+              "title": "Network",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2123,6 +2154,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Wireguard Peers Conf",
@@ -4449,6 +4490,87 @@
         "summary": "Document State",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/egress": {
+      "get": {
+        "operationId": "read_egress_egress_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Egress",
+        "tags": [
+          "egress"
+        ]
+      }
+    },
+    "/egress/export": {
+      "get": {
+        "operationId": "export_egress_egress_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Egress",
+        "tags": [
+          "egress"
         ]
       }
     },

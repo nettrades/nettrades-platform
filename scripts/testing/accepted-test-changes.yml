@@ -29,8 +29,8 @@ accepted:
   - test: src/core/tests/test_compose_hardening.py::test_odoo_router_does_not_declare_middlewares_twice
     reason: &r1 >-
       the Odoo service and its address are gone (#269).
-      test_no_service_declares_a_label_twice checks the labels of every
-      service
+      test_the_entrance_knows_its_routes_from_a_file checks that no service
+      has labels
   - test: src/core/tests/test_dependabot_config.py::test_the_odoo_image_is_the_version_its_add_ons_are_written_for
     reason: &r2 >-
       no Odoo image is delivered any more (#269); test_no_odoo.py checks that
@@ -301,3 +301,10 @@ accepted:
     reason: *r26
   - test: src/core/tests/test_dynamo_model_download.py::test_another_engine_never_downloads
     reason: *r26
+  - test: src/core/tests/test_compose_hardening.py::test_no_service_declares_a_label_twice
+    reason: &r30 >-
+      the addresses are in traefik/routes.yml now, and no service has labels.
+      test_the_entrance_knows_its_routes_from_a_file checks that, and that
+      Traefik is on its one network and reads the file
+  - test: src/core/tests/test_compose_hardening.py::test_traefik_uses_the_network_it_is_on
+    reason: *r30

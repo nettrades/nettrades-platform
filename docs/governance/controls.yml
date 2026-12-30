@@ -1,0 +1,260 @@
+# What the platform promises about security, and the tests that prove it.
+#
+# scripts/docs/controls.py writes the tables of docs/governance/security.md from
+# this file; test_controls.py checks both. A promise that is "built" names at
+# least one test, and each named test has to exist. One that is "planned" names
+# its issue instead. Rename a test here when you rename it there.
+#
+#   owasp   the risks of the OWASP Top 10 for Agentic Applications (ASI01-ASI10)
+#           that the control is about. It is a map for a reader, not a claim
+#           that a risk is dealt with completely.
+#   tests   <file>::<test>, for Python, Go and JavaScript
+#
+# This file is public. It says what is true, not what is missing or how a control
+# could fail. A weakness is reported as SECURITY.md says.
+
+risks:
+  ASI01: Agent Goal Hijack
+  ASI02: Tool Misuse and Exploitation
+  ASI03: Identity and Privilege Abuse
+  ASI04: Agentic Supply Chain
+  ASI05: Unexpected Code Execution
+  ASI06: Memory and Context Poisoning
+  ASI07: Insecure Inter-Agent Communication
+  ASI08: Cascading Failures
+  ASI09: Human-Agent Trust Exploitation
+  ASI10: Rogue Agents
+
+areas:
+  - name: Who may do what
+    controls:
+      - id: people-sign-in
+        says: People sign in at one place, and a session ends when it is taken away there
+        owasp: [ASI03]
+        tests:
+          - src/core/tests/test_ui_sign_in.py::test_a_role_that_was_taken_away_is_gone_at_the_next_renewal
+          - src/core/tests/test_ui_sign_in.py::test_signing_out_ends_the_session_here_and_in_keycloak
+          - src/core/tests/test_identity_tokens.py::test_a_token_signed_by_another_key_is_refused
+      - id: roles-decide
+        says: A role decides what somebody may do, and each route says which roles it is for
+        owasp: [ASI03]
+        tests:
+          - src/core/tests/test_identity_access.py::test_roles_decide_what_a_signed_in_principal_may_do
+          - src/core/tests/test_identity_access.py::test_the_routes_that_accept_sign_in_are_exactly_these
+      - id: keys-for-programs
+        says: A key for a program has only its scopes, a quota and an end, and only its hash is stored
+        owasp: [ASI03]
+        tests:
+          - src/core/tests/test_application_keys.py::test_only_the_hash_is_stored_and_the_key_is_never_logged
+          - src/core/tests/test_application_keys.py::test_administration_answers_403_to_any_application_key
+          - src/core/tests/test_application_keys.py::test_disabling_the_owner_revokes_its_keys_at_once
+      - id: closed-by-default
+        says: Without a strong service key the Coordinator answers nobody
+        owasp: [ASI03]
+        tests:
+          - src/core/tests/test_service_auth.py::test_fails_closed_when_key_not_configured
+          - src/core/tests/test_service_auth.py::test_placeholder_or_short_keys_fail_closed_even_if_presented
+      - id: agents-act-as-a-person
+        says: An agent works with the rights of who asked, for that one run
+        owasp: [ASI02, ASI03]
+        tests:
+          - src/core/tests/test_agents.py::test_who_asks_is_known_for_one_run_only
+          - src/core/tests/test_agents.py::test_a_workspace_finds_only_what_it_may_ask
+
+  - name: Whose data it is
+    controls:
+      - id: workspaces-apart
+        says: The database itself keeps the workspaces apart
+        owasp: [ASI03, ASI06]
+        tests:
+          - src/core/tests/test_tenancy.py::test_a_workspace_session_sees_and_changes_only_its_own_rows
+          - src/core/tests/test_tenancy.py::test_without_a_workspace_the_scoped_role_sees_nothing
+          - src/core/tests/test_files.py::test_the_database_itself_keeps_workspaces_apart
+      - id: files-sealed
+        says: Uploaded files are encrypted, and a damaged one is never handed out
+        tests:
+          - src/core/tests/test_files.py::test_what_is_sealed_comes_back
+          - src/core/tests/test_files.py::test_a_damaged_object_is_never_handed_out
+      - id: conversations-are-personal
+        says: Conversations are for one person. Others read them only with a permission that ends, and each look is recorded
+        owasp: [ASI03]
+        tests:
+          - src/core/tests/test_conversation_access.py::test_without_an_access_nobody_reads
+          - src/core/tests/test_conversation_access.py::test_the_reader_sees_every_message_and_every_look_is_recorded
+          - src/core/tests/test_conversation_access.py::test_administrators_auditors_and_the_reader_are_told
+      - id: keeping-and-deleting
+        says: The organisation decides how long conversations are kept. A hold comes before every rule
+        tests:
+          - src/core/tests/test_conversation_rules.py::test_nothing_is_deleted_until_an_administrator_chooses
+          - src/core/tests/test_conversation_rules.py::test_a_hold_comes_before_every_rule_and_a_persons_delete
+      - id: erasure
+        says: The data of somebody who left can be deleted, and the report says what stays and why
+        tests:
+          - src/core/tests/test_erasure.py::test_what_the_platform_knows_about_a_person_is_deleted
+      - id: records-without-content
+        says: Records of requests have no question, no answer and no key in them
+        tests:
+          - src/core/tests/test_inference_api.py::test_no_prompt_answer_or_key_in_records_logs_or_answers
+
+  - name: Where requests may go
+    controls:
+      - id: operational-mode
+        says: One switch decides whether anything may leave the organisation. When it can't be read, nothing may
+        owasp: [ASI02]
+        tests:
+          - src/core/tests/test_operational_mode.py::test_each_mode_allows_exactly_its_destinations
+          - src/core/tests/test_operational_mode.py::test_an_unreadable_mode_is_sovereign
+      - id: no-silent-fallback
+        says: Another model never answers in silence
+        owasp: [ASI08, ASI09]
+        tests:
+          - src/core/tests/test_model_rules.py::test_another_model_is_refused_or_replaced_never_silently
+          - src/core/tests/test_model_rules.py::test_when_nothing_has_the_model_nothing_else_answers
+      - id: data-classes
+        says: A request goes only to engines that are allowed its class of data. An unknown class counts as the strictest
+        tests:
+          - src/core/tests/test_placement.py::test_old_unknown_or_missing_classes_are_the_most_restricted
+          - src/core/tests/test_placement.py::test_network_class_never_reaches_a_less_restricted_ceiling
+      - id: connected-systems
+        says: A connected system is asked only for what the administrator ticked, for the workspaces they chose
+        owasp: [ASI02, ASI07]
+        tests:
+          - src/core/tests/test_connections.py::test_only_what_is_ticked_and_only_for_its_workspaces
+          - src/core/tests/test_connections.py::test_the_gateway_checks_the_rules_too
+      - id: one-way-out
+        says: Every request that leaves the installation takes one way out, and is recorded
+        owasp: [ASI02, ASI10]
+        issue: 623
+
+  - name: What models and agents get to read and do
+    controls:
+      - id: outside-text-is-data
+        says: Text from documents and systems is marked as data, and a document can't end its own quotation
+        owasp: [ASI01, ASI06]
+        tests:
+          - src/core/tests/test_grounding.py::test_a_document_cannot_end_its_own_quotation
+          - src/core/tests/test_agents.py::test_a_text_in_the_data_stays_data
+      - id: known-attacks-are-refused
+        says: Known phrases of attacks are found in a request. This is a help and not a boundary, so nothing depends on it alone
+        owasp: [ASI01]
+        tests:
+          - src/core/tests/test_prompt_injection.py::test_known_phrases_still_detected
+          - src/core/tests/test_prompt_injection.py::test_ordinary_business_text_not_flagged
+      - id: documents-are-read-alone
+        says: Documents are opened by a service that has no way to anything else, with limits
+        owasp: [ASI05]
+        tests:
+          - src/core/tests/test_document_reader.py::test_the_reader_is_alone
+          - src/core/tests/test_document_reader.py::test_a_document_cannot_take_more_than_its_limits
+      - id: answers-name-their-sources
+        says: An answer from documents brings the passages it was given
+        owasp: [ASI09]
+        tests:
+          - src/core/tests/test_grounding.py::test_an_answer_brings_the_passages_it_was_given
+          - src/core/tests/test_grounding.py::test_without_a_passage_the_model_is_told_so
+      - id: people-check-answers
+        says: An expert can approve or correct an answer, and nobody answers their own question
+        owasp: [ASI09]
+        tests:
+          - src/core/tests/test_reviews.py::test_a_question_goes_to_an_expert_and_the_answer_comes_back
+          - src/core/tests/test_reviews.py::test_nobody_answers_their_own_question
+      - id: approvals
+        says: Before an agent changes something, a person sees exactly what, and no answer means no
+        owasp: [ASI01, ASI02, ASI09, ASI10]
+        issue: 293
+      - id: budgets-and-stop
+        says: An agent has a budget, and one switch stops all of them
+        owasp: [ASI08, ASI10]
+        issue: 293
+      - id: approved-tools
+        says: A tool from outside is approved with its description and its program, and asks again when they change
+        owasp: [ASI02, ASI04]
+        issue: 646
+      - id: code-in-a-sandbox
+        says: Code that an agent writes runs in a sandbox
+        owasp: [ASI05]
+        issue: 284
+
+  - name: Computers and networks
+    controls:
+      - id: nodes-prove-who-they-are
+        says: Each NODE signs what it sends with a key of its own, and a message counts once
+        owasp: [ASI03, ASI07]
+        tests:
+          - src/core/tests/test_node_enrolment.py::test_only_signed_heartbeats_are_accepted
+          - src/core/tests/test_node_enrolment.py::test_a_replayed_token_is_refused
+          - src/core/tests/test_node_enrolment.py::test_revoked_node_is_refused
+      - id: coordinator-proves-who-it-is
+        says: A NODE knows its Coordinator's certificate authority and sends nothing to anybody else
+        owasp: [ASI07]
+        tests:
+          - src/core/tests/test_node_tls.py::test_the_node_listener_accepts_tls_1_3_only
+          - nettrades-node/internal/coordlink/pin_test.go::TestEnrolNeverSendsTheTokenToAnImpostor
+      - id: organisation-rules-on-nodes
+        says: The organisation's rules come before a person's settings on its NODEs. Before they are known, the strictest count
+        owasp: [ASI10]
+        tests:
+          - nettrades-node/internal/policy/policy_test.go::TestStricterWinsOnAnEnrolledNode
+          - nettrades-node/internal/policy/policy_test.go::TestEnrolledBeforeTheFirstAnswerIsSovereignWithDefaults
+      - id: engine-in-a-sandbox
+        says: On Linux, the inference engine reads its models and not the home folder
+        owasp: [ASI05]
+        tests:
+          - nettrades-node/internal/sandbox/landlock_linux_test.go::TestTheEngineReadsItsModelsButNotTheHomeFolder
+          - nettrades-node/internal/sandbox/landlock_linux_test.go::TestTheEngineCannotWriteItsModelsOrRunOtherPrograms
+      - id: workers-behind-a-firewall
+        says: The ports of a GPU worker are open for its Coordinator only, or the worker doesn't start
+        owasp: [ASI07]
+        tests:
+          - nettrades-node/firewall_test.go::TestWorkerDoesNotStartWithoutTheFirewallRule
+          - nettrades-node/internal/rpcfw/rpcfw_test.go::TestRulesetAdmitsOnlyTheCoordinator
+      - id: services-say-where-they-listen
+        says: Each port that a service publishes names the address it listens on, and the Coordinator has no way to Docker
+        tests:
+          - src/core/tests/test_compose_hardening.py::test_every_published_port_names_a_host_address
+          - src/core/tests/test_compose_hardening.py::test_the_coordinator_has_no_way_to_docker
+      - id: launcher-page
+        says: The Launcher's window shows its own page only, and answers only that page
+        tests:
+          - launcher/test/window-guard.test.js::IPC is accepted only from the main frame of the app window on the app page
+          - launcher/test/window-guard.test.js::the window cannot navigate away, and every request of the page is checked
+
+  - name: Records and recovery
+    controls:
+      - id: changes-are-recorded
+        says: Every change of the administration is recorded with who made it, and a record that was changed later is named
+        owasp: [ASI10]
+        tests:
+          - src/core/tests/test_audit_chain.py::test_a_changed_a_removed_and_an_added_record_are_named
+          - src/core/tests/test_audit_chain.py::test_an_export_is_checked_without_the_coordinator
+      - id: backups-open-elsewhere
+        says: An encrypted backup opens on a new computer with the recovery kit
+        tests:
+          - src/core/tests/test_backup_restore.py::test_an_encrypted_backup_opens_on_a_new_computer_with_the_kit
+          - src/core/tests/test_recovery_kit.py::test_a_wrong_passphrase_is_refused_and_nothing_is_written
+      - id: only-a-reset-deletes
+        says: An installation, an update or a repair never deletes people's data
+        tests:
+          - src/core/tests/test_force_keeps_data.py::test_force_stops_the_services_and_keeps_the_volumes
+          - src/core/tests/test_force_keeps_data.py::test_a_variable_alone_deletes_nothing
+
+  - name: What the platform is made of
+    controls:
+      - id: pinned-parts
+        says: Images have a version and a digest, and each action of the build a commit
+        owasp: [ASI04]
+        tests:
+          - src/core/tests/test_container_images.py::test_the_image_has_a_version_and_a_digest
+          - src/core/tests/test_workflow_actions_pinned.py::test_every_action_is_pinned_to_a_commit_sha_with_its_version
+      - id: checked-downloads
+        says: A model is used only when its checksum is right
+        owasp: [ASI04]
+        tests:
+          - nettrades-node/internal/models/download_test.go::TestSHA256RequiredUnlessExplicitlyAllowed
+          - nettrades-node/internal/models/download_test.go::TestChecksumMismatchDeletesPart
+      - id: signed-updates
+        says: The Launcher installs an update only when its signature and its file are right
+        owasp: [ASI04]
+        tests:
+          - launcher/test/update-signature.test.js::an update is refused when the metadata signature does not verify
+          - launcher/test/update-signature.test.js::missing signature, missing key or a fetch error means no install

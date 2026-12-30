@@ -59,6 +59,17 @@ networks:
     external: true
   internal:
     driver: bridge
+  # For what needs nothing from the internet: the databases and the exporters
+  # stand on this one only. "internal: true": no way out, whatever
+  # the program in the container tries. Docker publishes no port for a container
+  # that is on such networks only.
+  inside:
+    driver: bridge
+    internal: true
+  # The key vault, its unsealing, and the two that read their keys from it.
+  vault:
+    driver: bridge
+    internal: true
   # Only the Coordinator and the document reader. "internal": no way out.
   documents:
     driver: bridge
@@ -99,12 +110,8 @@ services:
   traefik:
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     command:
-      - --providers.docker=true
-      - --providers.docker.endpoint=unix:///var/run/docker.sock
-      - --providers.docker.exposedbydefault=false
-      # Traefik is only on "web". Several services are on "internal" too, and
-      # without this Traefik may pick that address, which it cannot reach.
-      - --providers.docker.network=web
+      # Which service answers which address: traefik/routes.yml
+      - --providers.file.directory=/etc/traefik/routes
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       # Redirect all HTTP traffic to HTTPS
@@ -114,21 +121,34 @@ services:
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
       - --certificatesresolvers.letsencrypt.acme.email=${ADMIN_EMAIL}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      # Which names get a certificate of Let's Encrypt: traefik/routes.yml
       - --entrypoints.websecure.http.tls=true
-      - --entrypoints.websecure.http.tls.certresolver=letsencrypt
       - --accesslog
+      # The version is ours to choose: it asks nobody for a newer one
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
    #   - --api.insecure=true        #   REMOVE IN PRODUCTION
    #   - --log.level=DEBUG          #   REMOVE IN PRODUCTION
       - "--log.level=INFO"
+    environment:
+      # Used by traefik/routes.yml
+      - DOMAIN=${DOMAIN}
+      - ID_HOST=${NETTRADES_ID_HOST:-id.${DOMAIN}}
+      # Used by traefik/monitoring.yml: "true" gives Grafana and Prometheus an
+      # address on the web
+      - MONITORING_ON_WEB=${NETTRADES_MONITORING_ON_WEB:-}
     ports:
       # On every address of this computer, or on the one in WEB_BIND_IP.
       - "${WEB_BIND_IP:+${WEB_BIND_IP}:}80:80"
       - "${WEB_BIND_IP:+${WEB_BIND_IP}:}443:443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # The folder, not the file: an update puts a new file in its place
+      - ./traefik:/etc/traefik/routes:ro
       - ./traefik-data:/letsencrypt
     networks:
       - web
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     logging:
       driver: json-file
@@ -152,7 +172,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/01-create-databases.sh:/docker-entrypoint-initdb.d/01-create-databases.sh:ro
     networks:
-      - internal
+      - inside
     restart: unless-stopped
     healthcheck:
       # Over TCP: on first start the image runs a temporary server on the
@@ -179,7 +199,7 @@ services:
       # When PostgreSQL started; the alert for a restart needs it.
       - --collector.postmaster
     networks:
-      - internal
+      - inside
     restart: unless-stopped
     logging:
       driver: json-file
@@ -197,7 +217,7 @@ services:
     runtime: ${RUNTIME_VALKEY:-}
     restart: unless-stopped
     networks:
-      - internal
+      - inside
     volumes:
       - valkey_data:/data
     command: valkey-server --appendonly yes --save 900 1 --save 300 10
@@ -230,6 +250,8 @@ services:
     networks:
       - web
       - internal
+      - inside
+      - vault
       - documents
       - embeddings
     environment:
@@ -262,6 +284,13 @@ services:
       # The largest request of the inference API, in MB (32 without a value).
       - NETTRADES_MAX_CHAT_BODY_MB=${NETTRADES_MAX_CHAT_BODY_MB:-}
       - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
+      # The private networks (docs/developer/wireguard.md); empty: as the
+      # server's interface says.
+      - NETTRADES_WG_SUBNET=${NETTRADES_WG_SUBNET:-}
+      - NETTRADES_WG_SERVER_ADDRESS=${NETTRADES_WG_SERVER_ADDRESS:-}
+      - NETTRADES_WG_SERVER_PUBLIC_KEY=${NETTRADES_WG_SERVER_PUBLIC_KEY:-}
+      - NETTRADES_WG_ENDPOINT=${NETTRADES_WG_ENDPOINT:-}
+      - NETTRADES_WG_NODES_SUBNET=${NETTRADES_WG_NODES_SUBNET:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # LANGGRAPH_API_URL is used for URL generation (workaround for #7390)
       - LANGGRAPH_API_URL=https://${DOMAIN}/api
@@ -344,23 +373,6 @@ services:
       - ./secrets/provider:/run/provider:ro
       # What it shows the Connector Gateway (#267).
       - ./secrets/gateway-key:/run/gateway:ro
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      # Router rule for /api – strip prefix because FastAPI serves at root
-      - traefik.http.routers.langgraph-api.rule=PathPrefix(`/api`) && !PathPrefix(`/api/metrics`)
-      - traefik.http.routers.langgraph-api.priority=100
-      - traefik.http.routers.langgraph-api.service=langgraph-api@docker
-      - traefik.http.routers.langgraph-api.entrypoints=web,websecure
-      - traefik.http.routers.langgraph-api.tls=true
-      - traefik.http.services.langgraph-api.loadbalancer.server.port=8000
-      # stripPrefix is REQUIRED – FastAPI app expects /health, not /api/health
-      - traefik.http.middlewares.langgraph-strip.stripprefix.prefixes=/api
-      # Headers help LangGraph detect the proxy correctly
-      - traefik.http.middlewares.langgraph-headers.headers.customrequestheaders.X-Forwarded-Proto=https
-      - traefik.http.middlewares.langgraph-headers.headers.customrequestheaders.X-Forwarded-Host=${DOMAIN}
-      # Apply both middlewares: strip first, then headers
-      - traefik.http.routers.langgraph-api.middlewares=langgraph-strip,langgraph-headers
     healthcheck:
       # /ready: up AND its databases answer (issue #23); /health is liveness only.
       test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
@@ -406,7 +418,7 @@ services:
     command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra", "--roles"]
     restart: "no"
     networks:
-      - internal
+      - inside
     environment:
       - MIGRATIONS_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
       - MIGRATIONS_CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
@@ -490,6 +502,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     environment:
       - KC_DB=postgres
       - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
@@ -526,15 +539,6 @@ services:
         condition: service_healthy
       infra-migrate:
         condition: service_completed_successfully
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      - traefik.http.routers.keycloak.rule=Host(`${NETTRADES_ID_HOST:-id.${DOMAIN}}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
-      # Above the pages: without a domain name it has the same address as they.
-      - traefik.http.routers.keycloak.priority=110
-      - traefik.http.routers.keycloak.entrypoints=websecure
-      - traefik.http.routers.keycloak.tls=true
-      - traefik.http.services.keycloak.loadbalancer.server.port=8080
     security_opt:
       - no-new-privileges:true
     logging:
@@ -594,22 +598,10 @@ services:
     networks:
       - web
       - internal
+      - inside
     depends_on:
       - langgraph-server
       - valkey
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      - "traefik.http.routers.nettrades-ui.rule=Host(`${DOMAIN}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/reading`) || Path(`/developer`) || Path(`/documents`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))"
-      - traefik.http.routers.nettrades-ui.priority=100
-      - traefik.http.routers.nettrades-ui.entrypoints=websecure
-      - traefik.http.routers.nettrades-ui.tls=true
-      # The first page (app/first.py), and whatever no other rule takes
-      - traefik.http.routers.nettrades-first.rule=PathPrefix(`/`)
-      - traefik.http.routers.nettrades-first.priority=10
-      - traefik.http.routers.nettrades-first.entrypoints=websecure
-      - traefik.http.routers.nettrades-first.tls=true
-      - traefik.http.services.nettrades-ui.loadbalancer.server.port=8000
     security_opt:
       - no-new-privileges:true
     logging:
@@ -657,6 +649,7 @@ services:
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
       - internal
+      - vault
     environment:
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/connectors/openbao_token
@@ -823,6 +816,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     ports:
       - "127.0.0.1:8001:8000"  # debugging only; loopback
     volumes:
@@ -839,10 +833,6 @@ services:
       - "8000"
       - "--discovery-backend"
       - "file"
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.dynamo.rule=Host(`dynamo.${DOMAIN}`)
-      - traefik.http.services.dynamo.loadbalancer.server.port=8000
     depends_on:
       - postgres
       - valkey
@@ -976,6 +966,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
@@ -989,10 +980,6 @@ services:
       - '--web.config.file=/etc/prometheus/web.yml'
     environment:
       - PROMETHEUS_PASSWORD=${PROMETHEUS_PASSWORD}
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.prometheus.rule=Host(`prometheus.${DOMAIN}`)
-      - traefik.http.services.prometheus.loadbalancer.server.port=9090
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1060,10 +1047,6 @@ services:
       - GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED=true
       - GF_SECURITY_DISABLE_GRAVATAR=true
       - GF_SNAPSHOTS_EXTERNAL_ENABLED=false
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.grafana.rule=Host(`grafana.${DOMAIN}`)
-      - traefik.http.services.grafana.loadbalancer.server.port=3000
     depends_on:
       - prometheus
     security_opt:
@@ -1083,7 +1066,7 @@ services:
     container_name: node_exporter
     restart: unless-stopped
     networks:
-      - internal
+      - inside
     pid: host
     volumes:
       - /proc:/host/proc:ro
@@ -1210,35 +1193,24 @@ services:
         max-file: 3
 
   # =============================================================================
-  # 22. WIREGUARD - Internal VPN for Microservices
+  # 22. WIREGUARD - two networks, on the server itself and not in a container
   # =============================================================================
-  # This WireGuard instance provides secure communication between platform
-  # microservices. It uses a different port (51820) than the Admin VPN (51821)
-  # and a separate subnet (10.10.11.0/24) to avoid routing conflicts.
+  # Two interfaces, each with a key, a port and a subnet of its own, so that a
+  # computer never gets into the administrators' network:
+  #
+  #   wg0       51821/udp  10.10.10.0/24  the devices of the people who
+  #                                       administer the server. Made by
+  #                                       phase-system.sh.
+  #   wg-nodes  51820/udp  10.100.0.0/16  NODEs and GPU workers. There while the
+  #                                       setting wireguard.computers is on.
+  #
+  # scripts/wireguard-console.py makes and tends both once a minute, and gets the
+  # devices from the Coordinator (docs/developer/wireguard.md). In a container,
+  # WireGuard would need the right to change the server's network.
+  #
+  # Between the services in this file no tunnel is needed: they are on one
+  # computer, and the networks below say who can reach whom.
   # =============================================================================
-  # wireguard-internal:
-  #   image: linuxserver/wireguard
-  #   container_name: wireguard-internal
-  #   cap_add:
-  #     - NET_ADMIN
-  #   environment:
-  #     - PUID=1000
-  #     - PGID=1000
-  #     - TZ=UTC
-  #     - SERVERURL=${DOMAIN}
-  #     - SERVERPORT=${WG_INTERNAL_PORT:-51820}
-  #     - PEERS=1
-  #     - PEERDNS=8.8.8.8
-  #     - INTERNAL_SUBNET=${WG_INTERNAL_SUBNET:-10.0.0.0/16}
-  #   volumes:
-  #     - /etc/wireguard-internal:/config
-  #     - /lib/modules:/lib/modules:ro
-  #   ports:
-  #     - "${WG_INTERNAL_PORT:-51820}:${WG_INTERNAL_PORT:-51820}/udp"
-  #   sysctls:
-  #     - net.ipv4.conf.all.src_valid_mark=1
-  #     - net.ipv4.ip_forward=1
-  #   restart: unless-stopped
 
   # =========================================================================
   # OPENBAO — secret store for operator secrets (ADR-020)
@@ -1262,7 +1234,7 @@ services:
     container_name: openbao
     restart: unless-stopped
     networks:
-      - internal
+      - vault
     cap_add:
       - IPC_LOCK
     environment:
@@ -1325,7 +1297,7 @@ services:
     # installer. scripts/init-openbao.sh records HOST_UID/HOST_GID in .env.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
-      - internal
+      - vault
     environment:
       BAO_ADDR: http://openbao:8200
     volumes:

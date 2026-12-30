@@ -14,7 +14,7 @@ const windowGuard = require('../window-guard');
 const { isPermissionAllowed } = require('../permission-policy');
 const { isSafeExternalUrl } = require('../external-url');
 const { addContextMenu } = require('./spelling');
-const { PAGE_FILE, APP_PAGE_URL, setWindow, registerSafe, logError } = require('./context');
+const { APP_PAGE_URL, setWindow, registerSafe, logError } = require('./context');
 
 // Create the main window
 
@@ -32,6 +32,7 @@ function createWindow() {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            sandbox: true,
             preload: path.join(__dirname, '..', 'preload.js'),
         },
         // Linux window/taskbar icon. Windows and macOS take it from the
@@ -58,14 +59,13 @@ function createWindow() {
     //   cookieEncryption on        cookies on disk encrypted with the OS keys
     //   asar integrity, only asar  code is loaded only from app.asar, checked
     //                              against its hash (macOS and Windows)
-    //   grantFileProtocolExtraPrivileges stays ON (Electron's default) for
-    //                              now: with it off, this loadFile() of
-    //                              index.html from app.asar fails with
-    //                              ERR_FILE_NOT_FOUND. Turning it off first
-    //                              needs the page served from a custom
-    //                              app:// protocol instead of file://.
+    //   grantFileProtocolExtraPrivileges off
+    //                              a page from a file has no rights that a web
+    //                              page hasn't. Ours isn't one: it comes from
+    //                              app://launcher (page-protocol.js), because
+    //                              without this loadFile() can't read app.asar.
     // Check a build with: npx @electron/fuses read --app <path to binary>
-    window.loadFile(PAGE_FILE);
+    window.loadURL(APP_PAGE_URL);
 
     // The window only ever shows index.html. Refuse navigation, redirects
     // and <webview> to anything else; links go out through the window-open

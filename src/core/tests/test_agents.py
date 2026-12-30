@@ -164,7 +164,11 @@ def test_applicants_are_compared_without_their_names(infra, engine, world):
     # What came from the business system isn't kept with the conversation.
     assert set(after) & {"applicants", "job", "candidates", "rankings"} == set()
     noted = rows(infra, "SELECT purpose, initiated_by FROM nettrades_egress_audit")
-    assert set(noted) == {("jobs.search", "prn_ada"), ("applicants.search", "prn_ada")}
+    assert set(noted) == {
+        ("connection.test", "test"),
+        ("jobs.search", "prn_ada"),
+        ("applicants.search", "prn_ada"),
+    }
 
 
 @pytest.mark.parametrize("reply", ["0", "none of them", "999", "1 or 2"])
@@ -215,8 +219,8 @@ def test_only_what_the_person_wrote_is_looked_for(infra, engine, world, word):
     connect(infra)
     engine.topic, engine.one = "lead_gen", word
     turn(infra, AGENTS["lead_gen"])
-    asked = rows(infra, "SELECT count(*) FROM nettrades_egress_audit")
-    assert asked == [(1,)]
+    asked = rows(infra, "SELECT purpose FROM nettrades_egress_audit ORDER BY id")
+    assert asked == [("connection.test",), (LEADS,)]
 
 
 def test_the_most_promising_lead_comes_first(infra, engine, world):

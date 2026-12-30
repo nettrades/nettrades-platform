@@ -10,6 +10,8 @@ Grafana is at `http://localhost:3001` on the server itself. The name is `admin`,
 ssh -L 3001:localhost:3001 you@your-server
 ```
 
+To open Grafana and Prometheus in a browser from anywhere, set `NETTRADES_MONITORING_ON_WEB=true` in `deploy/docker/.env` and run `docker compose up -d traefik` in that folder. They are then at `https://grafana.DOMAIN` and `https://prometheus.DOMAIN`, each with its own password (`PROMETHEUS_PASSWORD` for the name `admin` in Prometheus). Both names have to lead to your server, so this needs a domain name. Leave it off if you don't need it.
+
 ## The dashboards
 
 They are in the folder **NETTRADES**, and each links to the others.

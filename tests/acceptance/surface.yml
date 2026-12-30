@@ -5,7 +5,7 @@
 # "untested: reason" is allowed. max_untested counts those and only goes down.
 # "Unit tests" as a reason means that nothing uses the part on an installed
 # platform yet.
-max_untested: 46
+max_untested: 43
 
 services:
   traefik: [front-door.https, front-door.certificate, front-door.ports]
@@ -37,9 +37,6 @@ routes:
   nettrades-ui: [front-door.pages-need-sign-in, person.sign-in]
   langgraph-api: [front-door.api-needs-a-key, inference.answer]
   keycloak: [person.sign-in]
-  grafana: "untested: see the grafana service"
-  prometheus: "untested: see the prometheus service"
-  dynamo: "untested: needs an NVIDIA GPU"
 
 api:
   /v1: [inference.answer, inference.streaming, inference.quota]
@@ -64,6 +61,7 @@ api:
   /conversation-access: "untested: unit tests"
   /conversation-rules: "untested: unit tests"
   /documents: [person.documents]
+  /egress: [outside.nothing-left]
   /files: [person.documents]
   /governance: "untested: unit tests"
   /inference: "untested: unit tests"
@@ -103,3 +101,4 @@ profiles:
 general:
   - host.secret-files
   - inference.bad-requests
+  - outside.no-way-out

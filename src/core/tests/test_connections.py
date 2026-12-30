@@ -185,12 +185,14 @@ def test_connect_ask_and_remove(infra, world, caplog):
     noted = rows(
         infra,
         "SELECT destination, port, initiated_by, failed, connection, purpose, result,"
-        " records, row_to_json(e)::text FROM nettrades_egress_audit e",
+        " records, row_to_json(e)::text FROM nettrades_egress_audit e ORDER BY id",
     )
+    # The trial of the credential contacts the system as well.
     assert [n[:8] for n in noted] == [
-        ("erp.example.org", 443, "prn_x", False, "erp", LEADS, "ok", 1)
+        ("erp.example.org", 443, "test", False, None, "connection.test", "ok", None),
+        ("erp.example.org", 443, "prn_x", False, "erp", LEADS, "ok", 1),
     ]
-    assert "office" not in noted[0][8].lower()
+    assert not any("office" in n[8].lower() or "READER00" in n[8] for n in noted)
 
     run(infra, lambda p: connections.remove(p, "erp", changed_by="test"))
     assert world.secrets() == [] and run(infra, connections.listed) == []
@@ -403,9 +405,8 @@ def test_the_gateway_or_openbao_is_away(infra, world, tmp_path):
     world.up = False
     with pytest.raises(connections.Unavailable, match="can't be reached"):
         ask(infra)
-    assert rows(infra, "SELECT result, failed FROM nettrades_egress_audit") == [
-        ("unavailable", True)
-    ]
+    noted = rows(infra, "SELECT result, failed FROM nettrades_egress_audit ORDER BY id")
+    assert noted == [("ok", False), ("unavailable", True)]
     world.up, world.bao.down = True, True
     with pytest.raises(connections.Unavailable):
         use(infra, enabled=False)

@@ -67,6 +67,13 @@ faults:
     replace: "        log_error \"Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command.\""
     tests: [tests/test_ask_engine.py]
 
+  - id: sums-of-what-left-grow-through-the-day
+    promise: what leaves the organisation later on a day is added to the sum of that day
+    file: src/core/egress.py
+    find: "requests = d.requests + excluded.requests"
+    replace: "requests = excluded.requests"
+    tests: [tests/test_egress.py]
+
   - id: a-changed-picture-does-not-stop-the-test-check
     promise: weakened tests are found also when the change has files that are not text
     file: scripts/testing/check_test_changes.py
@@ -87,3 +94,17 @@ faults:
     find: "budget = math.floor(ram_mib * RAM_FRACTION)"
     replace: "budget = ram_mib"
     tests: [tests/test_choose_model.py]
+
+  - id: a-name-on-the-internet-gets-its-certificate
+    promise: a Coordinator with a domain name gets a certificate from Let's Encrypt, also for the sign-in
+    file: deploy/docker/traefik/routes.yml
+    find: "      tls: # as for the sign-in\n        certResolver: '{{ if ne (env \"ID_HOST\") (env \"DOMAIN\") }}letsencrypt{{ end }}'"
+    replace: "      tls: {}"
+    tests: [tests/test_web_routes.py]
+
+  - id: a-damaged-backup-is-found-before-anything-changes
+    promise: a restore reads each part of a backup to its end before it changes the data that is there
+    file: scripts/lib/unpack-backup.py
+    find: "    while whole.read(1024 * 1024):\n        pass"
+    replace: "    return"
+    tests: [tests/test_unpack_backup.py]

@@ -55,6 +55,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import egress
 import inference_providers
 import jobs
 import notifications
@@ -156,8 +157,11 @@ class Store(inference_providers.OpenBaoCredentialStore):
 class Gateway:
     def __init__(self, url: str, key_file: str, *, transport=None):
         self._key_file = Path(key_file) if key_file else None
-        self._client = httpx.AsyncClient(
-            base_url=url, transport=transport, timeout=TIMEOUT, follow_redirects=False
+        self._client = egress.Client(
+            installation=True,
+            base_url=url,
+            transport=transport,
+            timeout=TIMEOUT,
         )
 
     async def close(self) -> None:
@@ -390,13 +394,36 @@ async def _allowed_place(pool, place: str) -> None:
         )
 
 
-async def _tried(store: Store, gateway: Gateway, access: dict) -> dict:
+def to_system(
+    pool, there: dict, purpose: str, by: str, workspace_id: Optional[str] = None
+):
+    """Around each question to the gateway that makes it contact a system
+    (egress.leaving). ``there`` is a connection: its name, endpoint and place."""
+    u = urlsplit(there["endpoint"])
+    why = egress.Reason(
+        purpose, by=by, workspace_id=workspace_id, own=there["place"] == "own"
+    )
+    return egress.leaving(
+        pool,
+        u.hostname or "",
+        u.port or 443,
+        u.scheme,
+        why,
+        connection=there["name"],
+    )
+
+
+async def _tried(
+    pool, store: Store, gateway: Gateway, access: dict, place: str, by: str
+) -> dict:
     """What the system answers with this credential, before anything that is in
     use changes. Raises Refused with the reason."""
     name = _CHECK + secrets.token_hex(12)
+    there = {"name": "", "endpoint": access["endpoint"], "place": place}
     await store.put(name, "access", access)
     try:
-        return await gateway.test(name)
+        async with to_system(pool, there, "connection.test", by):
+            return await gateway.test(name)
     except _Failed as e:
         raise Refused(str(e)) from None
     finally:
@@ -435,7 +462,7 @@ async def add(pool, spec: Any, *, changed_by: str) -> dict:
     if there["n"] >= MAX_CONNECTIONS:
         raise Refused(f"there are {MAX_CONNECTIONS} connections already")
     await _allowed_place(pool, spec["place"])
-    found = await _tried(store, gateway, access)
+    found = await _tried(pool, store, gateway, access, spec["place"], changed_by)
     await store.put(name, "access", access, new=True)
     try:
         async with pool.connection() as conn, conn.transaction():
@@ -506,7 +533,7 @@ async def renew(pool, name: str, spec: Any, *, changed_by: str) -> dict:
     if access["kind"] != old["kind"]:
         raise Invalid("a connection keeps its kind; add another one instead")
     await _allowed_place(pool, old["place"])
-    found = await _tried(store, gateway, access)
+    found = await _tried(pool, store, gateway, access, old["place"], changed_by)
     await store.put(name, "access", access)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -546,7 +573,8 @@ async def test(pool, name: str) -> dict:
     await _allowed_place(pool, old["place"])
     await _put_rules(store, name, old)
     try:
-        found, error = await gateway.test(name), ""
+        async with to_system(pool, old, "connection.test", "system"):
+            found, error = await gateway.test(name), ""
     except _Failed as e:
         found, error = None, str(e)
     async with pool.connection() as conn, conn.transaction():
@@ -583,28 +611,6 @@ async def test(pool, name: str) -> dict:
 # -----------------------------------------------------------------------------
 # Asking
 # -----------------------------------------------------------------------------
-async def _note(
-    pool,
-    connection: dict,
-    capability: str,
-    *,
-    workspace_id: Optional[str],
-    asked_by: str,
-    result: str,
-    records: Optional[int],
-    ms: int,
-) -> None:
-    u = urlsplit(connection["endpoint"])
-    async with pool.connection() as conn:
-        await conn.execute(
-            "INSERT INTO nettrades_egress_audit (destination, port, protocol,"
-            " initiated_by, failed, workspace_id, connection, purpose, result, records,"
-            " duration_ms) VALUES (%s, %s, 'https', %s, %s, %s, %s, %s, %s, %s, %s)",
-            ((u.hostname or "")[:255], u.port or 443, asked_by[:255], result != "ok")
-            + (workspace_id, connection["name"], capability, result, records, ms),
-        )
-
-
 async def _fitting(
     pool, capability: str, workspace_id: Optional[str]
 ) -> tuple[list[dict], bool]:
@@ -670,29 +676,22 @@ async def ask(
 
     async def one(connection: dict) -> dict:
         async with turns:
-            began, result, rows = time.monotonic(), "failed", None
             named = {"connection": connection["name"], "title": connection["title"]}
-            try:
-                answer = await gateway.call(connection["name"], capability, arguments)
-                rows, result = answer["rows"], "ok"
-                return named | {"rows": rows, "more": bool(answer["more"])}
-            except _Failed as e:
-                result = e.kind
-                return named | {"kind": e.kind, "message": str(e)}
-            except Unavailable:
-                result = "unavailable"
-                raise
-            finally:
-                await _note(
-                    pool,
-                    connection,
-                    capability,
-                    workspace_id=workspace_id,
-                    asked_by=asked_by,
-                    result=result,
-                    records=None if rows is None else len(rows),
-                    ms=round((time.monotonic() - began) * 1000),
-                )
+            async with to_system(
+                pool, connection, capability, asked_by, workspace_id
+            ) as left:
+                try:
+                    answer = await gateway.call(
+                        connection["name"], capability, arguments
+                    )
+                except _Failed as e:
+                    left.result = e.kind
+                    return named | {"kind": e.kind, "message": str(e)}
+                except Unavailable:
+                    left.result = "unavailable"
+                    raise
+                left.records = len(answer["rows"])
+                return named | {"rows": answer["rows"], "more": bool(answer["more"])}
 
     said = await asyncio.gather(*(one(c) for c in fitting), return_exceptions=True)
     for s in said:

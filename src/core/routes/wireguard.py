@@ -10,13 +10,18 @@ nettrades_infra by wireguard_peers.py and managed here.
   POST   /api/wireguard/users        add a peer (admin or operator)
   DELETE /api/wireguard/users/{id}   revoke a peer (admin or operator)
   GET    /api/wireguard/peers.conf   the [Peer] sections, for whoever applies
-                                     them by hand (admin or operator)
+                                     them by hand; ?network=computers for the
+                                     second network (admin or operator)
   GET    /api/wireguard/screen       the administrator's page (#626): the peers
                                      with their last contact, how the interface
                                      on the server is; ?q= looks for a name or
                                      an address (readers)
   GET    /api/wireguard/owners       who a new peer can be for: people and
                                      NODEs, by ?q= (admin or operator)
+
+There are two networks: "people" for the devices of those who administer the
+server, and "computers" for NODEs and GPU workers, while the setting
+wireguard.computers is on.
 
 scripts/wireguard-console.py on the server applies the peers within a minute;
 it doesn't come this way (server_console.py).
@@ -31,7 +36,7 @@ sends only the public key.
 """
 
 import logging
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
@@ -64,6 +69,7 @@ def _server_info(report: Optional[dict]) -> dict:
     """The interface's public settings. A wrong NETTRADES_WG_* setting is
     the operator's to fix, so it answers 500 with the reason."""
     try:
+        wireguard_peers.computers_info(report)
         return wireguard_peers.server_info(report)
     except wireguard_peers.Invalid as e:
         logger.error("WireGuard settings: %s", e)
@@ -81,6 +87,8 @@ class PeerRequest(BaseModel):
     principal_id: Optional[str] = None
     node_key: Optional[str] = None
     allowed_ips: Optional[List[str]] = Field(default=None, min_length=1, max_length=16)
+    # None: a NODE goes into the network for computers when there is one.
+    network: Optional[Literal["people", "computers"]] = None
 
 
 @router.get("/status")
@@ -107,7 +115,8 @@ async def wireguard_create_user(
     request: Request,
     caller: identity_access.Caller = Depends(_operator),
 ):
-    info = _server_info(await wireguard_peers.last_report(_pool(request)))
+    report = await wireguard_peers.last_report(_pool(request))
+    _server_info(report)
     try:
         row = await wireguard_peers.add_peer(
             _pool(request),
@@ -116,6 +125,7 @@ async def wireguard_create_user(
             principal_id=req.principal_id,
             node_key=req.node_key,
             allowed_ips=req.allowed_ips,
+            network=req.network,
             changed_by=caller.changed_by,
         )
     except (wireguard_peers.Invalid, tenancy.Invalid) as e:
@@ -125,6 +135,7 @@ async def wireguard_create_user(
     except wireguard_peers.Conflict as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
     # The peer and what the device needs to set up its own side.
+    info = wireguard_peers.info_of(row["address"], report)
     return {**wireguard_peers.public(row), "server": info}
 
 
@@ -144,9 +155,13 @@ async def wireguard_revoke_user(
 
 
 @router.get("/peers.conf", response_class=PlainTextResponse)
-async def wireguard_peers_conf(request: Request, caller=Depends(_operator)):
+async def wireguard_peers_conf(
+    request: Request,
+    network: Literal["people", "computers"] = "people",
+    caller=Depends(_operator),
+):
     return PlainTextResponse(
-        await wireguard_peers.render_peers(_pool(request)),
+        await wireguard_peers.render_peers(_pool(request), network),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -162,7 +177,13 @@ async def wireguard_screen(
     allowed = caller.kind != "principal" or identity_access.has_role(
         caller.roles, ("admin", "operator")
     )
-    return {**await wireguard_peers.screen(pool, q), "may_change": allowed}
+    return {
+        **await wireguard_peers.screen(pool, q),
+        "may_change": allowed,
+        # The network for computers is a setting: PUT /settings/wireguard.computers
+        "may_switch": caller.kind != "principal"
+        or identity_access.has_role(caller.roles, ("admin",)),
+    }
 
 
 @router.get("/owners")

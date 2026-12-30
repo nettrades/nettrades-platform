@@ -120,6 +120,14 @@ cd ~/nettrades-platform
 ./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz
 ```
 
+Before it changes anything, the restore unpacks the backup and reads every part of it to the end. It stops, says why, and changes nothing when:
+
+- a part is damaged or missing its end;
+- there is something in it that `backup.sh` doesn't write, such as a link in place of a file;
+- the data needs more space than the disk has. A backup is unpacked in the folder for temporary files: name one on a bigger disk with `TMPDIR=/path`.
+
+A volume of a service that this version doesn't have any more stays in the backup file, and the restore names it.
+
 On a new computer, add the recovery kit, so OpenBao unseals and the NODEs
 stay enrolled:
 

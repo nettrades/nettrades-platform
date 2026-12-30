@@ -37,6 +37,8 @@ from urllib.parse import urlparse
 import httpx
 import jwt
 
+import egress
+
 # Algorithms accepted, and the key type each one needs.
 _ALGORITHMS = {"RS256": ("RSA", None), "ES256": ("EC", "P-256")}
 
@@ -119,8 +121,10 @@ class TokenVerifier:
         """Replace the cached keys with the current JWKS document. Keys that
         are not usable signing keys for an accepted algorithm are dropped."""
         try:
-            async with httpx.AsyncClient(
-                transport=self._transport, timeout=self._timeout, follow_redirects=False
+            async with egress.Client(
+                installation=True,
+                transport=self._transport,
+                timeout=self._timeout,
             ) as client:
                 resp = await client.get(self.jwks_url)
                 resp.raise_for_status()

@@ -27,6 +27,13 @@
 #   Every change writes one row to nettrades_wireguard_change in the same
 #   transaction.
 #
+#   THE NETWORK FOR COMPUTERS. NODEs and GPU workers can have a network of their
+#   own, apart from the devices of the people who administer the server. It is a
+#   second interface there (wg-nodes), and only there while the setting
+#   wireguard.computers is on. A peer belongs to it by its address, which is in
+#   NETTRADES_WG_NODES_SUBNET (default 10.100.0.0/16). Off, these peers keep
+#   their addresses and can't connect; on again, they connect as before.
+#
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
@@ -45,12 +52,17 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import server_orders
+import settings
 import tenancy
 from identity import people
 
 _logger = logging.getLogger(__name__)
 
 DEFAULT_SUBNET = "10.10.10.0/24"
+COMPUTERS_SUBNET = "10.100.0.0/16"
+COMPUTERS_PORT = 51820  # as in scripts/wireguard-console.py
+COMPUTERS_ON = "wireguard.computers"  # the setting
+NETWORKS = ("people", "computers")
 MAX_ALLOWED_IPS = 16
 _LOCK = "nettrades_wireguard_peer.address"
 # A WireGuard key: 32 bytes in base64. The last character before "=" can
@@ -94,13 +106,26 @@ def subnet(report: Optional[dict] = None) -> ipaddress.IPv4Network:
     if not raw and _interface(report).get("address"):
         said = "the network of the interface on the server"
         raw = str(ipaddress.ip_interface(_interface(report)["address"]).network)
-    raw = raw or DEFAULT_SUBNET
+    return _network(raw or DEFAULT_SUBNET, said)
+
+
+def _network(raw: str, said: str) -> ipaddress.IPv4Network:
     try:
         net = ipaddress.ip_network(raw, strict=True)
     except ValueError:
         raise Invalid(f"{said} is not a network: {raw!r}") from None
     if net.version != 4 or not 16 <= net.prefixlen <= 30 or not net.is_private:
         raise Invalid(f"{said} must be a private IPv4 network, /16 to /30")
+    return net
+
+
+def computers_subnet(report: Optional[dict] = None) -> ipaddress.IPv4Network:
+    """The network for computers. The server has its first address."""
+    said = "NETTRADES_WG_NODES_SUBNET"
+    net = _network(os.environ.get(said, "").strip() or COMPUTERS_SUBNET, said)
+    people = subnet(report)
+    if net.overlaps(people):
+        raise Invalid(f"{said} overlaps the network of the people's devices, {people}")
     return net
 
 
@@ -220,9 +245,12 @@ async def add_peer(
     principal_id: Optional[str] = None,
     node_key: Optional[str] = None,
     allowed_ips: Any = None,
+    network: Optional[str] = None,
     changed_by: str,
 ) -> dict:
-    """Add a peer for one principal or one NODE, with the next free address."""
+    """Add a peer for one principal or one NODE, with the next free address.
+    network: "people" or "computers"; None: a NODE goes into the network for
+    computers when there is one, everybody else into the people's."""
     name = _name(name)
     public_key = _public_key(public_key)
     if (principal_id is None) == (node_key is None):
@@ -248,14 +276,33 @@ async def add_peer(
                     active = await cur.fetchall()
                     await cur.execute("SELECT report FROM nettrades_wireguard_server")
                     report = (await cur.fetchone())["report"]
-                    net = subnet(report)
-                    server = server_address(net, report)
+                    on = await settings.value_on(conn, COMPUTERS_ON) == 1
+                    if network is None:
+                        network = NETWORKS[on and node_key is not None]
+                    if network not in NETWORKS:
+                        raise Invalid(f"network is one of {', '.join(NETWORKS)}")
+                    net, server = subnet(report), None
+                    if network == "computers":
+                        if not on:
+                            raise Conflict("the network for computers is switched off")
+                        if not _interface(_second(report)):
+                            raise Conflict(
+                                "the server is still making the network for"
+                                " computers: try again in a minute"
+                            )
+                        other, net = net, computers_subnet(report)
+                        server = net.network_address + 1
+                    else:
+                        other = computers_subnet(report) if on else None
+                        server = server_address(net, report)
                     by_hand = await _by_hand(cur, report)
                     used = {ipaddress.ip_address(r["a"]) for r in active}
                     used |= _hosts(by_hand, net)
                     address = free_address(net, server, used)
                     ips = _allowed_ips(allowed_ips, address)
                     taken = [n for r in active for n in r["ips"]]
+                    if other:
+                        taken.append(str(other))
                     check_no_overlap(ips, [*taken, *by_hand], server)
                     await cur.execute(
                         "INSERT INTO nettrades_wireguard_peer (peer_id, principal_id,"
@@ -337,15 +384,19 @@ async def revoke_peer(pool, peer_id: str, *, changed_by: str) -> dict:
     return row
 
 
-async def render_peers(pool) -> str:
-    """The [Peer] sections of every peer that is not revoked, for the
-    interface's configuration. Names are left out: they are labels for
+async def render_peers(pool, network: str = "people") -> str:
+    """The [Peer] sections of every peer of a network that is not revoked, for
+    the interface's configuration. Names are left out: they are labels for
     people, not for the interface."""
+    computers = computers_subnet(await last_report(pool))
     lines = [
         "# NETTRADES WireGuard peers, from nettrades_infra.",
         "# Generated: do not edit; add and revoke peers through the Coordinator.",
     ]
     for p in await list_peers(pool):
+        inside = ipaddress.ip_address(p["address"]) in computers
+        if inside != (network == "computers"):
+            continue
         lines += [
             "",
             f"# {p['peer_id']}",
@@ -377,10 +428,45 @@ def server_info(report: Optional[dict] = None) -> dict:
     }
 
 
+def computers_info(report: Optional[dict] = None) -> dict:
+    """The same for the network for computers. The server makes its key, so
+    there is none before its first visit."""
+    net = computers_subnet(report)
+    host = urlsplit(f"//{server_info(report)['endpoint'] or ''}").hostname
+    if host and ":" in host:
+        host = f"[{host}]"
+    return {
+        "subnet": str(net),
+        "server_address": str(net.network_address + 1),
+        "server_public_key": _interface(_second(report)).get("public_key"),
+        "endpoint": f"{host}:{COMPUTERS_PORT}" if host else None,
+    }
+
+
+def info_of(address: str, report: Optional[dict]) -> dict:
+    """What the peer with this address needs, of the network that it is in."""
+    if ipaddress.ip_address(address) in computers_subnet(report):
+        return computers_info(report)
+    return server_info(report)
+
+
 # -----------------------------------------------------------------------------
 # The server (scripts/wireguard-console.py)
 # -----------------------------------------------------------------------------
+def _second(report: Optional[dict]) -> dict:
+    """The part of the report about the network for computers. A server's
+    program from before it was there says nothing about it."""
+    return (report or {}).get("computers") or {}
+
+
+def _peers(report: Optional[dict]) -> list[dict]:
+    """The devices on both interfaces."""
+    return [*(report or {}).get("peers", []), *_second(report).get("peers", [])]
+
+
 def _is_report(report: dict) -> bool:
+    if report.get("computers") and not _is_report(report["computers"]):
+        return False
     there = report["interface"]
     if there is not None:
         if there["address"] is not None:
@@ -413,7 +499,7 @@ async def last_report(pool) -> Optional[dict]:
 
 async def _by_hand(cur, report: Optional[dict]) -> list[str]:
     """The networks of the devices that somebody added on the server itself."""
-    there = {p["key"]: p["allowed"] for p in (report or {}).get("peers", [])}
+    there = {p["key"]: p["allowed"] for p in _peers(report)}
     await cur.execute(
         "SELECT public_key FROM nettrades_wireguard_peer WHERE public_key = ANY(%s)",
         (list(there),),
@@ -435,7 +521,8 @@ def _hosts(networks: list[str], net: ipaddress.IPv4Network) -> set:
 
 async def exchange(pool, report: dict) -> dict:
     """Keeps the server's report. Returns the peers that belong to the interface,
-    and those of its peers that were revoked."""
+    and those of its peers that were revoked. computers: the same for the second
+    interface with its address, or None when there should be none."""
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
@@ -443,20 +530,37 @@ async def exchange(pool, report: dict) -> dict:
             " SET report = %s, reported_at = clock_timestamp()",
             (Jsonb(report),),
         )
+        on = await settings.value_on(conn, COMPUTERS_ON) == 1
+        try:
+            second = computers_subnet(report)
+        except Invalid as e:
+            # The page says so too. The people's network goes on.
+            _logger.error("WireGuard settings: %s", e)
+            second, on = None, False
         await cur.execute(
-            "SELECT public_key AS key, allowed_ips::text[] AS allowed"
-            " FROM nettrades_wireguard_peer WHERE revoked_at IS NULL"
+            "SELECT public_key AS key, allowed_ips::text[] AS allowed,"
+            " coalesce(address <<= %s::inet, false) AS second"
+            " FROM nettrades_wireguard_peer WHERE revoked_at IS NULL",
+            (second and str(second),),
         )
-        peers = await cur.fetchall()
+        peers: dict[bool, list] = {False: [], True: []}
+        for row in await cur.fetchall():
+            peers[row.pop("second")].append(row)
         await cur.execute(
             "SELECT public_key FROM nettrades_wireguard_peer"
             " WHERE revoked_at IS NOT NULL AND public_key = ANY(%s)",
-            ([p["key"] for p in report["peers"]],),
+            ([p["key"] for p in _peers(report)],),
         )
-        return {
-            "peers": peers,
-            "remove": [row["public_key"] for row in await cur.fetchall()],
+        revoked = [row["public_key"] for row in await cur.fetchall()]
+    answer: dict = {"peers": peers[False], "remove": revoked, "computers": None}
+    if on and second:
+        address = f"{second.network_address + 1}/{second.prefixlen}"
+        answer["computers"] = {
+            "address": address,
+            "peers": peers[True],
+            "remove": revoked,
         }
+    return answer
 
 
 # -----------------------------------------------------------------------------
@@ -477,17 +581,18 @@ SELECT p.peer_id, p.name, p.public_key, host(p.address) AS address, p.created_at
 
 
 async def screen(pool, q: str = "") -> dict:
-    """The peers, the newest first, and how each is on the interface: "waits"
-    for the server's next visit, "on" it, or "refused" there. seen: when the
-    server heard from it."""
+    """The peers, the newest first, and how each is on its interface: "waits"
+    for the server's next visit, "on" it, "refused" there, or "off", when the
+    network for computers is. seen: when the server heard from it."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
+        on = await settings.value_on(conn, COMPUTERS_ON) == 1
         await cur.execute("SELECT * FROM nettrades_wireguard_server")
         server = await cur.fetchone()
         await cur.execute(_SCREEN, {"q": q.strip().lower()[:200], "shown": SHOWN})
         rows = await cur.fetchall()
         report, at = server["report"], server["reported_at"]
-        there = {p["key"]: p["seen"] for p in (report or {}).get("peers", [])}
+        there = {p["key"]: p["seen"] for p in _peers(report)}
         await cur.execute(
             "SELECT count(*) FILTER (WHERE revoked_at IS NULL) AS on_it,"
             " count(*) FILTER (WHERE revoked_at IS NOT NULL) AS leaving"
@@ -495,15 +600,28 @@ async def screen(pool, q: str = "") -> dict:
             (list(there),),
         )
         counted = await cur.fetchone()
-    refused = set((report or {}).get("refused", []))
+        info, second = server_info(report), computers_info(report)
+        await cur.execute(
+            "SELECT count(*) AS n FROM nettrades_wireguard_peer"
+            " WHERE revoked_at IS NULL AND address <<= %s::inet",
+            (second["subnet"],),
+        )
+        computers = (await cur.fetchone())["n"]
+    refused = {*(report or {}).get("refused", []), *_second(report).get("refused", [])}
     peers = []
     for row in rows:
         key, seen = row["public_key"], there.get(row["public_key"])
+        inside = ipaddress.ip_address(row["address"]) in ipaddress.ip_network(
+            second["subnet"]
+        )
         state = "refused" if key in refused else "on" if key in there else "waits"
+        if inside and not on:
+            state = "off"
         peers.append(
             {
                 **{k: v for k, v in row.items() if k != "many"},
                 "created_at": row["created_at"].isoformat(),
+                "network": NETWORKS[inside],
                 "state": state,
                 "seen": seen
                 and dt.datetime.fromtimestamp(seen, dt.timezone.utc).isoformat(),
@@ -515,7 +633,14 @@ async def screen(pool, q: str = "") -> dict:
         "silent": at is not None and now - at > SILENT_AFTER,
         "why": report and report["why"],
         "running": bool(_interface(report)),
-        **server_info(report),
+        **info,
+        "computers": {
+            "on": on,
+            "why": _second(report).get("why"),
+            "running": bool(_interface(_second(report))),
+            "count": computers,
+            **second,
+        },
         "peers": peers,
         "count": rows[0]["many"] if rows else 0,
         # Revoked, and still there until the server's next visit.

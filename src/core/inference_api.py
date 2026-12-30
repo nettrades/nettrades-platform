@@ -82,6 +82,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 import httpx
 
+import egress
 import inference_providers
 import placement
 import router_metrics
@@ -577,8 +578,15 @@ class Exchange:
             )
             if self.record.route_us is None:
                 self.record.route_us = int((time.perf_counter() - self._since) * 1e6)
+            record = self.record
             try:
-                response = await client.send(request, stream=True)
+                with egress.because(
+                    "inference",
+                    data_class=record.data_class,
+                    by=record.principal_id or record.key_id or "",
+                    workspace_id=record.workspace_id,
+                ):
+                    response = await client.send(request, stream=True)
             except httpx.HTTPError as e:
                 raise broken(e) from None
             stack.push_async_callback(response.aclose)

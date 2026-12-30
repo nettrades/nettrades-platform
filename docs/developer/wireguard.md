@@ -11,6 +11,8 @@ workers outside your building. On one local network it isn't needed.
 | Settings on the server | `/etc/wireguard/admin/wg0.conf` (only root reads it) |
 | Devices and NODEs | in the Coordinator's database |
 
+NODEs and GPU workers can have [a network of their own](#a-network-of-their-own-for-nodes-and-gpu-workers). It is off at first.
+
 Phase 0 of the installation makes the interface and opens the port. In front of a
 router or a cloud firewall, let UDP 51821 through to the server.
 
@@ -63,11 +65,55 @@ The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg
 
 A NODE refuses a file that sends all its traffic through the connection.
 
+## A network of their own for NODEs and GPU workers
+
+An administrator switches it on under **Private network** (setting `wireguard.computers`). The server
+makes it within a minute. From then on a NODE that is added comes into it, and not into the
+network of the people who administer the server.
+
+| | People's devices | NODEs and GPU workers |
+|---|---|---|
+| Interface on the server | `wg0` | `wg-nodes` |
+| UDP port | 51821 | 51820 |
+| Network | `10.10.10.0/24` | `10.100.0.0/16`, or `NETTRADES_WG_NODES_SUBNET` |
+| Passwords over SSH | yes | no |
+| At first | on | off |
+
+- **For a computer that hasn't joined yet**, choose the person who looks after it and tick **It is a NODE or a GPU worker**.
+- **NODEs from before** stay in the network where they are. Remove one and add it again to move it.
+- **Switched off**, the interface goes, and its computers can't connect. They keep their addresses and connect again when it is switched on, without new settings.
+- **Choose another subnet before the first computer is added.** It must not overlap the first network.
+
+### When to switch it on
+
+| Where the computers are | |
+|---|---|
+| On the Coordinator's own server | Not needed. The services are on one computer, and Docker's networks say who can reach whom. |
+| In a network of your own | Usually not needed. A NODE's messages to the Coordinator are encrypted already. |
+| In a network that others use too | Switch it on when GPU workers share a model: what they exchange with the Coordinator isn't encrypted otherwise. |
+| Over the internet | Switch it on. A GPU worker is reached only over a private network. |
+
+### What it costs
+
+Measured between two network namespaces on one computer, a virtual machine, so without a cable in between and with more
+overhead than on a server:
+
+| | Plain | WireGuard |
+|---|---|---|
+| 200 bytes there and back | 0.08 ms | 0.29 ms |
+| 200 bytes there, 20 KB back | 0.08 ms | 0.59 ms |
+| 20 KB there and back | 0.08 ms | 0.86 ms |
+| Most data in a second | 23 Gbit | 0.5 Gbit |
+
+A question to a NODE takes seconds, so nobody notices half a millisecond. A model that is split over several workers
+exchanges data for each word: at 65 tokens a second, 0.8 ms are about 5 %. Loading a large model onto a worker over the
+network takes the longest. A server with a fast processor does several Gbit a second; measure yours with `iperf3`.
+
 ## How it works
 
 The Coordinator runs in a container that can't change the server's network.
 `scripts/wireguard-console.py` runs on the server, seconds after its start and then once a minute
-(`nettrades-wireguard-console.timer`). It tells the Coordinator which devices `wg0` has
+(`nettrades-wireguard-console.timer`). It tells the Coordinator which devices `wg0` and `wg-nodes` have
 and gets the list of those that belong there. Then it changes only what is different.
 
 - It runs as the deploy user, with the one right to change the network. systemd hands it
@@ -83,7 +129,7 @@ To see what the server reports, run `sudo ./scripts/wireguard-console.py --show`
 
 `scripts/testing/wireguard-tunnels.sh` tries it with real tunnels, in a container that is gone
 afterwards: one of two devices is removed while the other stays connected, and the server
-restarts.
+restarts. It also switches the network for computers on, off and on again.
 
 The network can be another one: put `Address = 10.20.0.1/16` into `wg0.conf` before the
 first device is added, and start the server again. The Coordinator then gives addresses of

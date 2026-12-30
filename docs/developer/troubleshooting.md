@@ -180,8 +180,9 @@ docker compose exec langgraph-server curl -s http://dynamo:8000/v1/models 2>&1 |
 docker compose ps traefik
 docker compose logs traefik --tail=100
 
-# 20. Check Traefik configuration (labels)
-docker inspect $(docker compose ps -q traefik) --format='{{json .Config.Labels}}' | jq . 2>/dev/null || echo "jq not available"
+# 20. Which service answers which address, and mistakes in that file
+cat traefik/routes.yml
+docker compose logs traefik | grep -i "ERR"
 
 # 21. Check if Traefik is listening on ports 80 and 443
 netstat -tulpn | grep -E ":(80|443)" || ss -tulpn | grep -E ":(80|443)"
@@ -304,7 +305,7 @@ docker compose restart langgraph-server
 
 #### 4. Traefik Routing Issues
 
-**Error:** Requests to /api/health return 404 or 503.
+**Error:** Requests to /api/health return 404 (no rule fits) or 502 (the service doesn't answer).
 
 **Solution:**
 
@@ -313,8 +314,8 @@ docker compose restart langgraph-server
 # Check Traefik logs for routing errors
 docker compose logs traefik | grep -i "langgraph-api"
 
-# Verify router configuration
-docker inspect langgraph-server --format='{{json .Config.Labels}}' | jq | grep "entrypoints"
+# The rules: a file, which Traefik reads again when it changes
+cat traefik/routes.yml
 
 # Test route directly
 curl -v -H "Host: nettrades.ai" http://localhost/api/health
