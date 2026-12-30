@@ -59,6 +59,11 @@ app.whenReady().then(async () => {
     const box = "document.getElementById('session-rating')";
     const open = async (where = '/chat') => {
         const p = await visit(`${site.base}${where}`);
+        // A conversation of its own, once the page knows who can answer.
+        if (!where.startsWith('/admin')) {
+            await p.until('the models', "document.getElementById('model-select').options.length > 0 && document.getElementById('status-text').textContent === 'Online'");
+            await p.js("document.getElementById('new-chat').click(); 0;");
+        }
         const button = (text) => `[...${box}.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(text)})`;
         const talk = async (times) => {
             for (let i = 0; i < times; i += 1) {
@@ -72,7 +77,6 @@ app.whenReady().then(async () => {
     const about = (what) => sent.filter(([, where]) => where === what);
 
     const p = await open();
-    await p.until('the models', "document.getElementById('model-select').options.length > 0");
     await p.talk(2);
     checks.notAfterTwoAnswers = about('session/ask').length === 0 && await p.js(`${box}.hidden`);
     await p.talk(1);
@@ -80,7 +84,8 @@ app.whenReady().then(async () => {
     checks.whatItSays = await p.js(`${box}.textContent === 'How is this session going?BadFineGoodDon’t ask me✕'`);
     checks.theBoxKeepsTheFocus = await p.js("document.activeElement === document.getElementById('message-input') || document.activeElement === document.body");
     if (process.env.SHOTS) {
-        await p.js('new Promise((r) => setTimeout(r, 600))');
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        await p.win.webContents.capturePage(); // the first one can be older than the page
         fs.writeFileSync(path.join(process.env.SHOTS, 'session-rating.png'), (await p.win.webContents.capturePage()).toPNG());
     }
     // It belongs to its conversation, and waits there.

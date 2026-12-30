@@ -5421,6 +5421,189 @@ Validation Error
 
 
 
+## GET /ratings/session
+
+Session Choice
+
+Whether this person wants to be asked, and how often people are asked: at
+most once in ask_days days, 0 for never.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /ratings/session
+
+Choose Session
+
+Turns the question about sessions on or off for this person.
+
+
+
+
+### Request Body
+
+[SessionChoice](#sessionchoice)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /ratings/session/ask
+
+Ask About The Session
+
+Whether to ask this person now how the session went. It says yes at most
+once in the days that the administrator set.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /ratings/sessions
+
+Rated Sessions
+
+How sessions went, for each model and version of the platform, in one
+workspace or in all. "said" is null for fewer than 5 people.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| days | integer | False |  |
+| workspace_id |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /ratings/sessions
+
+Rate Session
+
+How the session with these answers went, after the Coordinator said that
+the person may be asked.
+
+
+
+
+### Request Body
+
+[SessionRating](#sessionrating)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /ready
 
 Readiness Check
@@ -7936,6 +8119,25 @@ null: as a wider rule says.
 |-------|------|-------------|
 | service | string |  |
 | what | string |  |
+
+
+## SessionChoice
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| wanted | boolean |  |
+
+
+## SessionRating
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rating | string |  |
+| requests | array |  |
 
 
 ## SharingBody
