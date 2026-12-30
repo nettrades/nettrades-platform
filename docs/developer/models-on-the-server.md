@@ -72,8 +72,3 @@ files.
 | `GET /model-store` | The models on the server, the catalogue, the download, and what the last order did | admin, operator or auditor |
 | `POST /model-store/orders` | An order for the server's next visit: `{"what": "search", "words": "<up to 100 characters>"}`, `{"what": "files", "model": "<owner/name>"}`, `{"what": "get", "model": "<id in the catalogue>"}` or `"<owner/name/file.gguf>"`, `{"what": "delete", "model": "<file>"}`, or `pause`, `go_on`, `cancel`. `202`; `409` with the reason when it can't be done now | admin |
 | `DELETE /model-store/orders` | Take back an order that the server hasn't come for | admin |
-
-## Not built yet
-
-NODEs that get their models from this folder
-([#617](https://github.com/nettrades/nettrades-platform/issues/617)).
