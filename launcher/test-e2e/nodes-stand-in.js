@@ -13,6 +13,7 @@ module.exports = function nodesStandIn(mark = '') {
     let now = {
         api_formats: { chat_completions: true, responses: false, messages: false }, mode_lapse_seconds: 900, model_source: 'catalogue',
         agent_tools: false,
+        agent_changes: false,
         own_models: { choice: 'listed', models: [{ name: `Our own ${mark}`, sha256: 'a'.repeat(64) }] },
         changed_by: 'Ada', changed_at: '2026-12-26T10:00:00Z',
     };

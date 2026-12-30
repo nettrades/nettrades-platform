@@ -69,6 +69,7 @@
             said.push(own.models.length ? 'A model that is not chosen here stops within a minute, also in the middle of an answer. Its file stays on the computer.'
                 : 'No model is chosen, so no computer answers with a model of its own any more.');
         }
+        if (before.agent_changes && !after.agent_changes) said.push('Models can\'t change files on these computers any more.');
         if (before.agent_tools && !after.agent_tools) said.push('Models stop looking into folders on these computers.');
         const off = FORMATS.filter(([key]) => before.api_formats[key] && !after.api_formats[key]).map(([, name]) => name);
         if (off.length) said.push(`Programs that use ${off.join(' or ')} on these computers get no answer any more.`);
@@ -135,12 +136,16 @@
 
             // ── The rest ──
             const minutes = h('input', { type: 'number', name: 'lapse', min: 1, max: 1440, required: true, value: Math.max(1, Math.round(saved.mode_lapse_seconds / 60)) });
+            // A model that may not look into folders can't change files in them.
+            const changes = h('input', { type: 'checkbox', name: 'agent_changes', checked: saved.agent_changes, disabled: !saved.agent_tools });
+            const looks = h('input', { type: 'checkbox', name: 'agent_tools', checked: saved.agent_tools, change: () => { changes.disabled = !looks.checked; if (!looks.checked) changes.checked = false; } });
             const wanted = () => ({
                 api_formats: Object.fromEntries(FORMATS.map(([key]) => [key, form.querySelector(`input[name=${key}]`).checked])),
                 mode_lapse_seconds: minutes.value === minutes.defaultValue ? saved.mode_lapse_seconds : Number(minutes.value) * 60,
                 model_source: chosen('model_source'),
                 own_models: { choice: chosen('own_models'), models: chosen('own_models') === 'any' ? [] : models.filter((m) => ticked.has(m.sha256)) },
-                agent_tools: form.querySelector('input[name=agent_tools]').checked,
+                agent_tools: looks.checked,
+                agent_changes: looks.checked && changes.checked,
             });
             const asking = h('div', {});
             const keep = button('Save', () => form.requestSubmit(), 'primary');
@@ -157,7 +162,7 @@
                 const body = wanted();
                 const wrong = wrongWith(body.own_models);
                 if (wrong) return say(wrong, true);
-                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models', 'agent_tools'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
+                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models', 'agent_tools', 'agent_changes'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
                 if (same) return say('Nothing is different.');
                 const means = consequences(saved, body);
                 if (!means.length) return send(body);
@@ -172,8 +177,10 @@
                 choice('own_models', 'Models that people may run', CHOICES, saved.own_models.choice, drawModels), pick,
                 choice('model_source', 'Where the computers get models', SOURCES, saved.model_source),
                 h('fieldset', { name: 'folders' }, h('legend', {}, 'People\'s files'),
-                    h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: 'agent_tools', checked: saved.agent_tools }),
-                        h('span', {}, 'A model may look into folders', h('small', {}, 'People can choose folders on their computer that a model there may list, read and search. It changes nothing, and nothing leaves the computer.')))),
+                    h('label', { class: 'nodes-tick' }, looks,
+                        h('span', {}, 'A model may look into folders', h('small', {}, 'People can choose folders on their computer that a model there may list, read and search. Nothing leaves the computer.'))),
+                    h('label', { class: 'nodes-tick' }, changes,
+                        h('span', {}, 'It may also change files, and asks first', h('small', {}, 'People can allow this for a folder. The Launcher then shows them each change to a text file, and it is made only when they say yes.')))),
                 h('fieldset', { name: 'formats' }, h('legend', {}, 'Formats in which programs may ask'),
                     h('p', { class: 'nodes-hint' }, 'The computer\'s own models answer. Nothing is sent to OpenAI or Anthropic.'),
                     FORMATS.map(([key, name]) => h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: key, checked: saved.api_formats[key] }), h('span', {}, name)))),

@@ -6,7 +6,7 @@ const { consequences, offered, wrongWith } = require('../nodes-admin');
 
 const [A, B] = ['a'.repeat(64), 'b'.repeat(64)];
 const policy = (choice, models = [], formats = {}) => ({
-    api_formats: { chat_completions: true, responses: true, messages: false, ...formats }, mode_lapse_seconds: 900, model_source: 'catalogue', own_models: { choice, models }, agent_tools: false,
+    api_formats: { chat_completions: true, responses: true, messages: false, ...formats }, mode_lapse_seconds: 900, model_source: 'catalogue', own_models: { choice, models }, agent_tools: false, agent_changes: false,
 });
 
 test('each file is offered once, by the name that the administrator gave it', () => {
@@ -30,5 +30,8 @@ test('what takes something away from people is said before it is saved', () => {
     const looking = { ...policy('any'), agent_tools: true };
     assert.deepStrictEqual(consequences(policy('any'), looking), []);
     assert.deepStrictEqual(consequences(looking, policy('any')), ['Models stop looking into folders on these computers.']);
+    const changing = { ...looking, agent_changes: true };
+    assert.deepStrictEqual(consequences(looking, changing), []);
+    assert.deepStrictEqual(consequences(changing, looking), ['Models can\'t change files on these computers any more.']);
     assert.deepStrictEqual(consequences(policy('any'), policy('any', [], { responses: false })), ['Programs that use OpenAI Responses on these computers get no answer any more.']);
 });

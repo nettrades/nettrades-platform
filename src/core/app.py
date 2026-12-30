@@ -1335,9 +1335,10 @@ async def put_operational_mode(
 # =============================================================================
 #   GET /node-policy   {api_formats: {chat_completions, responses, messages},
 #                       mode_lapse_seconds, model_source, own_models,
-#                       agent_tools, changed_by, changed_at}
+#                       agent_tools, agent_changes, changed_by, changed_at}
 #   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds,
-#                       model_source, own_models, agent_tools}
+#                       model_source, own_models, agent_tools,
+#                       agent_changes}
 #                      model_source (#310): internet, catalogue or cache,
 #                      where the NODEs may get models.
 #                      own_models (#616): which models people may run there,
@@ -1345,7 +1346,10 @@ async def put_operational_mode(
 #                      sha256}]}. Left out, it stays as it is.
 #                      agent_tools (#645): whether a model on a NODE may
 #                      look into the folders that the person there chose.
-#                      Left out, it stays as it is.
+#                      agent_changes (#645): whether it may also propose
+#                      changes to files there, which the person allows one
+#                      by one. Left out, both stay as they are; 422 for
+#                      changes without looking.
 #                      Stores the policy and a change record in one
 #                      transaction; 503 if it could not be saved.
 # The NODEs receive it with each heartbeat answer and apply "stricter wins"
@@ -1377,6 +1381,7 @@ class _NodePolicyRequest(BaseModel):
     model_source: Literal["internet", "catalogue", "cache"]
     own_models: Optional[_OwnModels] = None
     agent_tools: Optional[bool] = None
+    agent_changes: Optional[bool] = None
 
 
 def _node_policy_body(p: dict) -> dict:
@@ -1387,6 +1392,7 @@ def _node_policy_body(p: dict) -> dict:
         "model_source": p["model_source"],
         "own_models": p["own_models"],
         "agent_tools": p["agent_tools"],
+        "agent_changes": p["agent_changes"],
         "changed_by": p.get("changed_by", ""),
         "changed_at": at.isoformat() if at else None,
     }

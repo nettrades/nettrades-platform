@@ -1305,6 +1305,17 @@
       "_NodePolicyRequest": {
         "additionalProperties": false,
         "properties": {
+          "agent_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Changes"
+          },
           "agent_tools": {
             "anyOf": [
               {

@@ -24,6 +24,10 @@
 #     agent_tools         whether a model on a NODE may list, read and search
 #                         the folders of the computer that the person there
 #                         chose (#645). No at first.
+#     agent_changes       whether it may also propose changes to text files
+#                         there; each one is made only after the person
+#                         said yes to it (#645). No at first, and never
+#                         without agent_tools.
 #
 #   With it goes the rule for the chats that people save on their NODEs
 #   (#644). It is no part of this policy: it comes from the rules for
@@ -71,8 +75,9 @@ _KEYS = {
     "model_source",
     "own_models",
     "agent_tools",
+    "agent_changes",
 }
-_CAN_BE_LEFT_OUT = {"own_models", "agent_tools"}
+_CAN_BE_LEFT_OUT = {"own_models", "agent_tools", "agent_changes"}
 
 # What NODEs do with chats while the rule can't be read: a person's delete
 # takes a chat off the list, and nothing is removed.
@@ -106,6 +111,7 @@ def strictest() -> dict:
         "model_source": MODEL_SOURCES[-1],
         "own_models": {"choice": "listed", "models": []},
         "agent_tools": False,
+        "agent_changes": False,
     }
 
 
@@ -142,11 +148,12 @@ def _own_models(rule: Any) -> dict:
 def validate(policy: Any) -> dict:
     """The policy, checked: exactly the known formats, each a bool, a lapse
     time in range and one of the model sources. The rule for people's own
-    models and agent_tools may be left out. Raises ValueError otherwise."""
+    models, agent_tools and agent_changes may be left out. Raises ValueError
+    otherwise."""
     if not isinstance(policy, dict) or set(policy) | _CAN_BE_LEFT_OUT != _KEYS:
         raise ValueError(
             "policy needs exactly api_formats, mode_lapse_seconds and"
-            " model_source, and may have own_models and agent_tools"
+            " model_source, and may have own_models, agent_tools and agent_changes"
         )
     formats = policy["api_formats"]
     if not isinstance(formats, dict) or set(formats) != set(FORMATS):
@@ -172,10 +179,11 @@ def validate(policy: Any) -> dict:
     }
     if policy.get("own_models") is not None:
         checked["own_models"] = _own_models(policy["own_models"])
-    if policy.get("agent_tools") is not None:
-        if not isinstance(policy["agent_tools"], bool):
-            raise ValueError("agent_tools is true or false")
-        checked["agent_tools"] = policy["agent_tools"]
+    for key in ("agent_tools", "agent_changes"):
+        if policy.get(key) is not None:
+            if not isinstance(policy[key], bool):
+                raise ValueError(f"{key} is true or false")
+            checked[key] = policy[key]
     return checked
 
 
@@ -186,6 +194,7 @@ def _from_row(row: dict) -> dict:
         "model_source": row["model_source"],
         "own_models": row["own_models"],
         "agent_tools": row["agent_tools"],
+        "agent_changes": row["agent_changes"],
         "changed_by": row.get("changed_by", ""),
         "changed_at": row.get("changed_at"),
     }
@@ -193,7 +202,7 @@ def _from_row(row: dict) -> dict:
 
 _SELECT = (
     "SELECT chat_completions, responses, messages, mode_lapse_seconds,"
-    " model_source, own_models, agent_tools, changed_by, changed_at"
+    " model_source, own_models, agent_tools, agent_changes, changed_by, changed_at"
     " FROM nettrades_node_policy WHERE id = 1"
 )
 
@@ -215,6 +224,7 @@ async def read(pool) -> dict:
             "model_source": MODEL_SOURCE_DEFAULT,
             "own_models": ANY_MODEL,
             "agent_tools": False,
+            "agent_changes": False,
             "changed_by": "",
             "changed_at": None,
         }
@@ -269,6 +279,7 @@ async def _policy_for_nodes() -> dict:
         "model_source": source if source in MODEL_SOURCES else MODEL_SOURCES[-1],
         "own_models": own,
         "agent_tools": p["agent_tools"],
+        "agent_changes": p["agent_tools"] and p["agent_changes"],
     }
 
 
@@ -276,8 +287,9 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
     """Store a new policy and its change record in one transaction.
 
     Raises ValueError for a bad policy and psycopg.Error if it could not be
-    saved; in both cases the previous policy stays in force. own_models and
-    agent_tools stay as they are when they are left out.
+    saved; in both cases the previous policy stays in force. own_models,
+    agent_tools and agent_changes stay as they are when they are left out;
+    without agent_tools there are no changes either.
     """
     new = validate(policy)
     f = new["api_formats"]
@@ -288,11 +300,19 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                 prev = await cur.fetchone()
                 new.setdefault("own_models", prev["own_models"] if prev else ANY_MODEL)
                 new.setdefault("agent_tools", prev["agent_tools"] if prev else False)
+                if new.get("agent_changes") and not new["agent_tools"]:
+                    raise ValueError(
+                        "a model that may not look into folders can't change files"
+                    )
+                new.setdefault(
+                    "agent_changes",
+                    bool(prev and prev["agent_changes"] and new["agent_tools"]),
+                )
                 await cur.execute(
                     "INSERT INTO nettrades_node_policy (id, chat_completions, responses,"
                     " messages, mode_lapse_seconds, model_source, own_models,"
-                    " agent_tools, changed_by, changed_at)"
-                    " VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, now())"
+                    " agent_tools, agent_changes, changed_by, changed_at)"
+                    " VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
                     " ON CONFLICT (id) DO UPDATE SET"
                     " chat_completions = EXCLUDED.chat_completions,"
                     " responses = EXCLUDED.responses, messages = EXCLUDED.messages,"
@@ -300,9 +320,11 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                     " model_source = EXCLUDED.model_source,"
                     " own_models = EXCLUDED.own_models,"
                     " agent_tools = EXCLUDED.agent_tools,"
+                    " agent_changes = EXCLUDED.agent_changes,"
                     " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at"
                     " RETURNING chat_completions, responses, messages, mode_lapse_seconds,"
-                    " model_source, own_models, agent_tools, changed_by, changed_at",
+                    " model_source, own_models, agent_tools, agent_changes,"
+                    " changed_by, changed_at",
                     (
                         f["chat_completions"],
                         f["responses"],
@@ -311,6 +333,7 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                         new["model_source"],
                         json.dumps(new["own_models"]),
                         new["agent_tools"],
+                        new["agent_changes"],
                         changed_by,
                     ),
                 )
