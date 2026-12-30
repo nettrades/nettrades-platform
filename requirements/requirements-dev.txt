@@ -55,7 +55,7 @@ pytest>=9.2.0,<10.0.0
 ruff>=0.4.0,<1.0.0
 requests-mock>=1.12.1,<2.0.0
 # For the tests of nettrades-reader/ (the version of its requirements.txt)
-pypdfium2==5.16.0
+pypdfium2==5.16.1
 
 pre-commit>=4.7.0,<5.0.0
 
