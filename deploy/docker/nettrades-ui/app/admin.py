@@ -51,7 +51,8 @@ templates = Jinja2Templates(
 
 ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
 
-ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
+OWN_SPEECH = "http://asr:9000"  # the service of docker-compose.yaml
+ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", OWN_SPEECH)
 LANGGRAPH_STUDIO_URL = os.getenv("LANGGRAPH_STUDIO_URL", "")
 LANGGRAPH_URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
 LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
@@ -117,6 +118,8 @@ async def admin_index(request: Request, user=Depends(require_console)):
             "is_admin": user["is_admin"],
             "sees_people": bool(PEOPLE_ROLES & set(user["roles"])),
             "asr_service_url": ASR_SERVICE_URL,
+            # Another service has a model of its own.
+            "own_speech": ASR_SERVICE_URL == OWN_SPEECH,
             "studio_url": (
                 LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
             ),
@@ -477,10 +480,10 @@ async def get_routing(user=Depends(require_console)):
 # -----------------------------------------------------------------------------
 @router.post("/api/voice/test")
 async def test_voice(user=Depends(require_admin)):
-    url = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
+    url = os.getenv("ASR_SERVICE_URL", OWN_SPEECH)
     # Nothing listens there while the module is off (#589).
     modules = os.getenv("NETTRADES_MODULES")
-    if url == "http://asr:9000" and modules is not None:
+    if url == OWN_SPEECH and modules is not None:
         if "speech" not in modules.split(","):
             return {
                 "ok": False,
@@ -491,7 +494,8 @@ async def test_voice(user=Depends(require_admin)):
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(f"{url}/health")
         if r.status_code == 200:
-            return {"ok": True, "message": f"ASR service reachable: {r.text[:120]}"}
+            model = str(r.json().get("model") or "one that it doesn't name")[:120]
+            return {"ok": True, "message": f"It answers. Its model: {model}"}
         return {"ok": False, "message": f"ASR HTTP {r.status_code}"}
     except Exception:
         return {"ok": False, "message": _log_failure("ASR health check")}

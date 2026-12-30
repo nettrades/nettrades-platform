@@ -1,0 +1,70 @@
+[
+  {
+    "id": "audar-asr",
+    "name": "Audar ASR V1 Flash",
+    "maker": "Audar AI (Singapore)",
+    "licence": "AudarAI Open License v1.0",
+    "languages": "Arabic and English",
+    "about": "The one that is there at first. Its strength is Arabic, also mixed with English.",
+    "repo": "audarai/Audar-ASR-V1-Flash",
+    "commits": {
+      "huggingface": "54274d39245beba38f30048128e231d4176bd91d"
+    },
+    "model": {
+      "filename": "Audar-ASR-V1-Flash-Q8_0.gguf",
+      "bytes": 639442784,
+      "sha256": "1b01c707fcf162ef8e844a89f0833bd0d005933342e0c37fa8da164497a9fb38"
+    },
+    "projector": {
+      "filename": "mmproj-Audar-ASR-V1-Flash.gguf",
+      "bytes": 378575424,
+      "sha256": "73f06fc82a009b4a9d6c825782a3676cb553402b3a5ecc27ae77a92caa6b7fa9"
+    }
+  },
+  {
+    "id": "qwen3-asr-0.6b",
+    "name": "Qwen3 ASR 0.6B",
+    "maker": "Alibaba (China)",
+    "licence": "Apache-2.0",
+    "languages": "30 languages, among them English, Chinese, Arabic, German, French, Spanish, Portuguese, Italian, Russian, Hindi, Turkish, Japanese and Korean",
+    "about": "Many languages with little memory.",
+    "repo": "ggml-org/Qwen3-ASR-0.6B-GGUF",
+    "commits": {
+      "huggingface": "b98bf4381df3b400b929dcaff0dc83b6dafe221b",
+      "modelscope": "e91f54aac13fec518ea926331b1fb660f19b5031"
+    },
+    "model": {
+      "filename": "Qwen3-ASR-0.6B-Q8_0.gguf",
+      "bytes": 804749536,
+      "sha256": "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d"
+    },
+    "projector": {
+      "filename": "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+      "bytes": 214392544,
+      "sha256": "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
+    }
+  },
+  {
+    "id": "qwen3-asr-1.7b",
+    "name": "Qwen3 ASR 1.7B",
+    "maker": "Alibaba (China)",
+    "licence": "Apache-2.0",
+    "languages": "30 languages, the same as the small one",
+    "about": "Fewer mistakes than the small one. Slower, and better with a graphics card.",
+    "repo": "ggml-org/Qwen3-ASR-1.7B-GGUF",
+    "commits": {
+      "huggingface": "3b2c29585c2180452ccb14d3b6b58127f352400d",
+      "modelscope": "c805fd550277559eeecac313c16f1724c6152122"
+    },
+    "model": {
+      "filename": "Qwen3-ASR-1.7B-Q8_0.gguf",
+      "bytes": 2165035232,
+      "sha256": "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d"
+    },
+    "projector": {
+      "filename": "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+      "bytes": 355709376,
+      "sha256": "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883"
+    }
+  }
+]

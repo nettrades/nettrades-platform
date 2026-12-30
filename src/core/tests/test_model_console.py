@@ -11,6 +11,7 @@ instead of a container, except in the last test. Tested here:
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -48,6 +49,34 @@ MODEL = {
 }
 
 
+SOUND = bytes(range(255, -1, -1)) * 4096  # the projector of a speech model
+
+
+def speech_model(name, **commits):
+    def file(kind, content):
+        digest = hashlib.sha256(content).hexdigest()
+        return {"filename": f"{kind}.gguf", "bytes": len(content), "sha256": digest}
+
+    return {
+        "id": name,
+        "name": name.title(),
+        "maker": "Example",
+        "licence": "Apache-2.0",
+        "languages": "English",
+        "about": "",
+        "repo": f"example/{name}",
+        "commits": commits,
+        "model": file("model", WEIGHTS),
+        "projector": file("projector", SOUND),
+    }
+
+
+SPEECH = [
+    speech_model("old", huggingface="c" * 40),
+    speech_model("new", huggingface="d" * 40, modelscope="e" * 40),
+]
+
+
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
         at = self.server.at
@@ -55,7 +84,8 @@ class Site(BaseHTTPRequestHandler):
         at.asked.append((self.path.split("/")[1], start))
         if self.path.split("/")[1] in at.down:
             return self.send_error(503)
-        whole = at.sends if at.sends is not None else WEIGHTS
+        whole = SOUND if self.path.endswith("projector.gguf") else WEIGHTS
+        whole = at.sends if at.sends is not None else whole
         start = start if at.ranges else 0
         self.send_response(206 if start else 200)
         if start:
@@ -110,6 +140,22 @@ class Server:
         self.models.mkdir(parents=True)
         self.catalogue = self.root / "launcher" / "model-catalog.json"
         self.catalogue.write_text(json.dumps([MODEL]))
+        docker = self.root / "deploy/docker"
+        (docker / "speech-models.json").write_text(json.dumps(SPEECH))
+        real = REPO / "deploy/docker/catalogue.json"
+        (docker / "catalogue.json").write_text(real.read_text())
+        self.env = docker / ".env"
+        self.env.write_text("COMPOSE_PROFILES=models,speech\n")
+        self.installer = self.root / "scripts/nettrades-setup.sh"
+        self.installer.write_text("")
+        # What Docker is asked for, with the speech model that .env has then.
+        self.docker, self.broken = folder / "docker.log", folder / "broken"
+        (self.root / "scripts/compose.sh").write_text(
+            f"""model=$(sed -n 's/^ASR_MODEL_FILE=//p' "{self.env}")
+echo "$model: $*" >> "{self.docker}"
+[ ! -f "{self.broken}" ] || [ "$model" != new/model.gguf ]
+"""
+        )
         self.away = False
         self.restart()
 
@@ -118,9 +164,16 @@ class Server:
         path = REPO / "scripts" / "model-console.py"
         spec = importlib.util.spec_from_file_location("model_console_script", path)
         m = self.program = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
+        sys.path.insert(0, str(path.parent))
+        try:
+            spec.loader.exec_module(m)
+        finally:
+            sys.path.remove(str(path.parent))
+            del sys.modules["modules"]  # the next one gets one of its own
+        m.ROOT = m.modules.ROOT = self.root
+        m.modules.FILES = self.root / "deploy/docker"
         m.MODELS, m.CATALOGUE = self.models, self.catalogue
-        m.ENV_FILE = self.root / "deploy/docker/.env"
+        m.BUSY_SECONDS = 0.05
         m.STATE = self.home / ".nettrades" / "model-console"
         base = f"http://127.0.0.1:{self.site.port}"
         end = "/{repo}/{commit}/{filename}"
@@ -236,7 +289,7 @@ def test_an_order_that_comes_too_late(server, what):
     """The model became complete between the order and the visit."""
     m = server.program
     m._keep("download.json", {"model": "small"})
-    work = m.Download(MODEL)
+    work = m.Download(*m.files_of("small"))
     work.start()
     work.join()
     assert m.do({"id": "1", "what": what}, work)["code"] == "complete"
@@ -360,7 +413,7 @@ def test_a_model_is_deleted_with_all_its_files(server):
     for n in (1, 2):
         (server.models / f"big-0000{n}-of-00002.gguf").write_bytes(b"x")
     (server.models / "other.gguf").write_bytes(b"x")
-    server.program.ENV_FILE.write_text("MODEL_FILE='other.gguf'\n")
+    server.env.write_text("MODEL_FILE='other.gguf'\n")
     server.come()
     assert server.there["other.gguf"]["used_by"] == ["engine"]
     server.order("delete", "big-00001-of-00002.gguf")
@@ -379,12 +432,123 @@ def test_a_model_is_deleted_with_all_its_files(server):
     ],
 )
 def test_the_server_looks_at_the_order_too(server, order):
-    env = server.program.ENV_FILE
+    env = server.env
     env.write_text("MODEL_FILE=other.gguf\n")
     (server.models / "other.gguf").write_bytes(b"x")
     result = server.program.do({"id": "1", **order}, None)
     assert result["ok"] is False
     assert env.exists() and (server.models / "other.gguf").exists()
+
+
+# ── The model of the speech service (#779) ─────────────────────────────────
+def chosen(server):
+    text = server.env.read_text()
+    return [x.split("=")[1] for x in text.splitlines() if x.startswith("ASR_")]
+
+
+def test_another_speech_model(server, site):
+    said = server.look()["report"]["speech"]
+    assert (said["on"], said["model"]) == (True, "old")
+    assert [m["here"] for m in said["models"]] == [False, False]
+    site.down.add("huggingface")
+    server.order("speech", "new")
+    seen = server.come()
+    assert seen["result"]["ok"] and seen["report"]["download"] is None
+    assert (server.models / "new/model.gguf").read_bytes() == WEIGHTS
+    assert (server.models / "new/projector.gguf").read_bytes() == SOUND
+    assert chosen(server) == ["new/model.gguf", "new/projector.gguf"]
+    assert server.env.read_text().startswith("COMPOSE_PROFILES=models,speech\n")
+    # Once, when both files were here, and nothing but the speech service.
+    (asked,) = server.docker.read_text().splitlines()
+    assert asked.startswith("new/model.gguf: up --detach --wait ")
+    assert asked.endswith(" --no-deps --no-build --pull never llama-asr")
+    said = seen["report"]["speech"]
+    assert said["model"] == "new" and said["models"][1]["here"]
+    assert server.there["new/model.gguf"]["used_by"] == ["speech"]
+    assert server.there["new/projector.gguf"]["used_by"] == ["speech"]
+    # What is here isn't downloaded again.
+    server.env.write_text("COMPOSE_PROFILES=models,speech\n")
+    server.come()
+    site.asked.clear()
+    server.order("speech", "new")
+    server.come()
+    assert site.asked == [] and chosen(server)[0] == "new/model.gguf"
+
+
+def test_the_present_speech_model_stays_until_the_new_one_works(server, site):
+    site.down |= {"huggingface", "modelscope"}
+    server.order("speech", "new")
+    assert server.come()["report"]["download"]["code"] == "away"
+    assert chosen(server) == [] and not server.docker.exists()
+    # It comes, and the speech service doesn't work with it.
+    site.down.clear()
+    server.broken.touch()
+    server.order("go_on")
+    going = server.come()["report"]["download"]
+    assert (going["state"], going["code"]) == ("failed", "speech_fails")
+    assert going["bytes"] == going["size"] == len(WEIGHTS) + len(SOUND)
+    assert set(chosen(server)) == {""}  # the one of docker-compose.yaml
+    before, after = server.docker.read_text().splitlines()
+    assert before.startswith("new/model.gguf: up") and after.startswith(": up")
+    # Tried again, after somebody made room for it.
+    server.broken.unlink()
+    server.order("go_on")
+    assert server.come()["report"]["speech"]["model"] == "new"
+
+
+def test_an_installation_goes_first(server, site):
+    server.order("speech", "new")
+    with open(server.installer) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        seen, ask = [], server.program.ask
+
+        def looks(said):
+            if (said["download"] or {}).get("state") == "starts" and not seen:
+                seen.append((chosen(server), server.docker.exists()))
+                fcntl.flock(lock, fcntl.LOCK_UN)  # the installation is over
+            return ask(said)
+
+        server.program.ask = looks
+        server.come()
+    assert seen == [([], False)]
+    assert chosen(server)[0] == "new/model.gguf" and server.docker.exists()
+
+
+def test_a_speech_model_after_a_restart_of_the_server(server, site):
+    """Both files are here, and the server went off before the service started."""
+    server.program._keep("download.json", {"model": "new"})
+    (server.models / "new").mkdir()
+    (server.models / "new/model.gguf").write_bytes(WEIGHTS)
+    (server.models / "new/projector.gguf").write_bytes(SOUND)
+    server.restart()
+    server.come()
+    assert site.asked == [] and chosen(server)[0] == "new/model.gguf"
+
+
+def test_speech_while_the_module_is_off(server):
+    """An order from before it was turned off: chosen, and nothing starts."""
+    server.env.write_text("COMPOSE_PROFILES=models\n")
+    server.program._keep("download.json", {"model": "new"})
+    server.come()
+    assert chosen(server)[0] == "new/model.gguf" and not server.docker.exists()
+
+
+def test_a_file_of_ones_own_isnt_taken_for_a_speech_model(server, site):
+    (server.models / "new").mkdir()
+    mine = server.models / "new/projector.gguf"
+    mine.write_bytes(b"mine")
+    server.order("speech", "new")
+    assert server.come()["result"]["code"] == "name_taken"
+    # Also one that is as large as the right one.
+    mine.write_bytes(b"x" * len(SOUND))
+    server.order("speech", "new")
+    assert server.come()["report"]["download"]["code"] == "name_taken"
+    assert mine.read_bytes()[:1] == b"x" and chosen(server) == []
+    server.order("cancel")
+    assert server.come()["report"]["download"] is None
+    assert not server.program.do({"id": "1", "what": "speech", "model": "../x"}, None)[
+        "ok"
+    ]
 
 
 def test_never_sent_on_to_an_address_without_encryption(server):
@@ -401,8 +565,15 @@ def test_the_whole_way(tmp_path, infra):
     for folder in ("scripts", "launcher"):
         (root / folder).mkdir(parents=True)
     home.mkdir()
+    (root / "deploy/docker").mkdir(parents=True)
     script = root / "scripts" / "model-console.py"
-    script.write_text((REPO / "scripts/model-console.py").read_text())
+    for name in (
+        "scripts/model-console.py",
+        "scripts/modules.py",
+        "deploy/docker/catalogue.json",
+        "deploy/docker/speech-models.json",
+    ):
+        (root / name).write_text((REPO / name).read_text())
     real = (REPO / "launcher/model-catalog.json").read_text()
     (root / "launcher/model-catalog.json").write_text(real)
     (root / "scripts/compose.sh").write_text(

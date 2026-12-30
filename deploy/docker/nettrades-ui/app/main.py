@@ -14,7 +14,7 @@
 #   - The agents, through the Coordinator's /runs
 #   - Pictures as part of a message, for models that can see (base64 data URLs)
 #   - Client-side PDF text extraction + server-side fallback
-#   - Voice-to-text via a local ASR microservice (FunASR SenseVoice)
+#   - Voice-to-text via a local ASR microservice
 #   - Light / dark theme (client-side, persisted)
 #   - Signing in through the Coordinator's Keycloak (signin.py)
 #   - Admin console at /admin, for administrators, operators and auditors
@@ -73,7 +73,6 @@ SESSION_SECRET = resolve_session_secret(
 UI_API_KEY = os.getenv("UI_API_KEY", "")
 
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
-ASR_MODEL = os.getenv("ASR_MODEL", "sensevoice-q8")
 # Which modules are on (deploy/docker/catalogue.json); without a word, all
 _MODULES = os.getenv("NETTRADES_MODULES")
 SPEECH = _MODULES is None or "speech" in _MODULES.split(",")
@@ -518,7 +517,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
     """
     Proxy an audio blob to the local ASR microservice.
 
-    The ASR service (FunASR SenseVoice by default) accepts a multipart
+    The ASR service accepts a multipart
     upload and returns {"text": "..."}.
     """
     if not SPEECH or not ASR_SERVICE_URL:

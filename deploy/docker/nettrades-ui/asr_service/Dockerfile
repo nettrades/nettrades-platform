@@ -1,8 +1,8 @@
 # =============================================================================
 # FILE: deploy/docker/nettrades-ui/asr_service/Dockerfile
 # =============================================================================
-# Thin proxy that forwards audio to an existing llama-server running the
-# Audar-ASR-V1-Flash model. Includes ffmpeg so the proxy can transcode the
+# Thin proxy that forwards audio to the llama-server of the speech model
+# (llama-asr). Includes ffmpeg so the proxy can transcode the
 # browser's webm/opus output to 16 kHz mono PCM WAV, which is what
 # llama.cpp's mtmd audio decoder accepts.
 # =============================================================================

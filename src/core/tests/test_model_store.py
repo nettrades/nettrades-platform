@@ -19,6 +19,7 @@ from test_application_keys import SERVICE, execute, infra, rows, run, sign_in
 coordinator = keys.coordinator
 __all__ = ["infra"]  # the fixture
 OFFERED = {"id": "small", "name": "Small", "file": "small.gguf", "bytes": 5}
+SPEECH = {"on": True, "model": "old", "models": [{"id": "old"}, {"id": "new"}]}
 GOING = {"model": "small", "name": "Small", "state": "runs", "bytes": 1, "size": 5}
 
 
@@ -28,6 +29,7 @@ def there(file, *used_by):
 
 def come(dsn, **changed):
     said = {"models": [], "catalogue": [OFFERED], "download": None, "result": None}
+    said["speech"] = SPEECH
     raw = model_store.read_report(json.dumps(said | changed).encode())
     return run(dsn, lambda p: model_store.exchange(p, raw))["order"]
 
@@ -69,6 +71,43 @@ def test_from_the_order_to_the_model(console):
     assert order(console, "pause").status_code == 202
     come(dsn, models=[there("small.gguf")])
     assert "already" in refused(console, "get", "small")
+
+
+def test_another_speech_model(console):
+    _, dsn, _ = console
+    assert "already" in refused(console, "speech", "old")
+    assert order(console, "speech", "small").status_code == 422
+    assert order(console, "speech").status_code == 422
+    assert order(console, "speech", "new").status_code == 202
+    given = come(dsn)
+    assert (given["what"], given["model"]) == ("speech", "new")
+    done = {"id": given["id"], "ok": True}
+    starts = GOING | {"model": "new", "state": "starts"}
+    come(dsn, result=done, download=starts)
+    assert "one model" in refused(console, "speech", "new")
+    for what in ("pause", "cancel", "go_on"):
+        assert "starts with them" in refused(console, what)
+    come(dsn, speech=SPEECH | {"on": False})
+    assert "turned off" in refused(console, "speech", "new")
+    # It didn't work with it: the administrators hear so.
+    come(dsn, download=starts | {"state": "failed", "code": "speech_fails"})
+    told = rows(
+        dsn, "SELECT title FROM nettrades_notification WHERE kind = 'job_failed'"
+    )
+    assert [r[0] for r in told] == [
+        "The speech service didn't start with the new model"
+    ]
+
+
+def test_a_report_from_before_an_update(console):
+    """The page waits for the next one."""
+    client, dsn, admin = console
+    execute(dsn, "UPDATE nettrades_model_store SET report = report - 'speech'")
+    seen = client.get("/model-store", headers=admin)
+    assert seen.status_code == 200 and seen.json()["server"] is False
+    assert "hasn't come yet" in refused(console, "get", "small")
+    come(dsn)
+    assert client.get("/model-store", headers=admin).json()["server"] is True
 
 
 def test_a_model_in_use_stays(console):
@@ -165,6 +204,8 @@ def test_a_failed_download_is_told_once(console):
         b'{"models": []}',
         b'{"models": [{"file": 1, "used_by": []}], "catalogue": [], "download": null}',
         b'{"models": [], "catalogue": [], "download": null, "result": {}}',
+        b'{"models": [], "catalogue": [], "download": null}',
+        b'{"models": [], "catalogue": [], "download": null, "speech": {"on": 1}}',
         b" " * (server_orders.MAX_REPORT + 1),
     ],
 )

@@ -43,6 +43,21 @@ test('--site modelscope puts ModelScope first; an unknown site is refused', () =
     assert.match(bad.stdout + bad.stderr, /Unknown site/);
 });
 
+test('a speech model has two files, each with its own pinned SHA-256, from the sites that have it', () => {
+    const models = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'deploy', 'docker', 'speech-models.json'), 'utf8'));
+    for (const m of models) {
+        const r = run(['--model', m.id, '--print-sources']);
+        assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+        const at = { huggingface: 'https://huggingface.co', modelscope: 'https://www.modelscope.cn/models' };
+        const wanted = [m.model, m.projector].flatMap((f) => Object.keys(at).filter((s) => m.commits[s])
+            .map((s) => `${at[s]}/${m.repo}/resolve/${m.commits[s]}/${f.filename} ${f.sha256}`));
+        assert.deepStrictEqual(r.stdout.trim().split('\n'), wanted);
+    }
+    const other = run(['--model', models[0].id, '--format', 'hf', '--print-sources']);
+    assert.strictEqual(other.status, 1);
+    assert.match(other.stdout, /only --format gguf/);
+});
+
 test('a name that is not in the table is refused, an empty one too', () => {
     for (const name of ['', ' ', 'no-such-model', 'qwen3.5', 'google/gemma-4-12B-it', '|']) {
         const r = run(['--model', name, '--print-sources']);

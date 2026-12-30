@@ -14,7 +14,7 @@ A Coordinator has a core that always runs, and parts that you choose. You can ch
 |---|---|---|---|---|
 | `models` | An engine that answers on this computer | Other [AI servers](ai-router.md) answer | on | the size of the model and 1–2 GB |
 | `documents` | Finds [documents](documents.md) by their meaning | They are found by their words | on | 0.2 GB |
-| `speech` | Speech to text in the chat | The chat has no microphone | on | 1 GB |
+| `speech` | Speech to text in the chat, with a [model that you choose](models-on-the-server.md#the-speech-model) | The chat has no microphone | on | 1 GB |
 | `monitoring` | Prometheus, Grafana and alerts | No graphs and no alerts; the usage screen still works | on | 0.4 GB |
 | `cluster` | [One model on several computers](rpc-clusters.md) | Each model has to fit on one computer | on | almost none |
 | `scanner` | ClamAV checks [uploads](files.md) for malware | They aren't checked | off | 1–2 GB |

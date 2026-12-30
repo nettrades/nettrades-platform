@@ -68,7 +68,8 @@ async def order(
     caller: identity_access.Caller = Depends(_admin),
 ):
     """An order for the server's next visit, within a minute. get needs the id of
-    a model of the catalogue, delete a file on the server."""
+    a model of the catalogue, delete a file on the server, speech the id of a
+    speech model."""
     work = model_store.ask(
         infra_pool(request), body.what, model=body.model, changed_by=caller.changed_by
     )

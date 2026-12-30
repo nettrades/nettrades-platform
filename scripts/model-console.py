@@ -12,6 +12,8 @@
 #     go_on    go on with it
 #     cancel   stop it, and remove what is there of it
 #     delete   remove a model from this server
+#     speech   use this speech model: get its two files if they aren't here, set
+#              them in .env, and start the speech service with them (#779)
 #
 #   WHY THIS WAY. The Coordinator runs in a container that can only read the
 #   models, and it has no way to the server. So this program comes to it, as the
@@ -23,6 +25,10 @@
 #   when the checksum is right. It goes on where it was after a pause, a lost
 #   connection or a restart of the server. Nothing is downloaded that an
 #   administrator didn't ask for.
+#
+#   THE SPEECH SERVICE goes on with its present model until the new files are here
+#   and checked. If it doesn't work with the new one, it gets the old one back.
+#   An installation or another change of .env goes first.
 #
 #   A FILE COPIED INTO THE FOLDER BY HAND is found by itself, and its SHA-256 is
 #   worked out while there is nothing else to do.
@@ -51,8 +57,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import modules  # beside this program
+
 ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = ROOT / "deploy" / "docker" / ".env"
 MODELS = ROOT / "deploy" / "docker" / "dynamo-data" / "models"
 CATALOGUE = ROOT / "launcher" / "model-catalog.json"
 STATE = Path(os.environ.get("HOME", "/")) / ".nettrades" / "model-console"
@@ -73,6 +80,8 @@ SILENT_SECONDS = 60  # a site that sends nothing for so long is left
 TRIES = 5  # rounds over the sites that bring nothing, one after another
 CHUNK = 1024 * 1024
 KEEP_FREE = 5 * 1024**3  # the disk also holds the databases
+SPEECH_SECONDS = 300  # until the speech service answers with its new model
+BUSY_SECONDS = 5  # between two looks whether an installation is over
 
 
 def now():
@@ -116,6 +125,26 @@ def catalogue():
     return {m["id"]: m for m in json.loads(CATALOGUE.read_text(encoding="utf-8"))}
 
 
+def files_of(name):
+    """The files of a model, by its id, each as Download takes it. A speech
+    model has two. [] when nobody knows it."""
+    if name in (known := catalogue()):
+        return [{**known[name], "file": known[name]["filename"]}]
+    model = modules.speech_models().get(name)
+    if model is None:
+        return []
+    wanted = zip(("model", "projector"), modules.speech_settings(model).values())
+    return [
+        {
+            **model,
+            **model[kind],
+            "file": file,
+            "approx_size_bytes": model[kind]["bytes"],
+        }
+        for kind, file in wanted
+    ]
+
+
 def there():
     """The models in the folder: {name of the first file: all its files}."""
     found = {}
@@ -155,20 +184,12 @@ def remember(file, digest):
 
 def used_by(file):
     """The engines of this server that load the file at their start."""
-    found = re.search(r"^MODEL_FILE=(.*)$", _env(), re.M)
     uses = []
-    if found and found[1].strip().strip("'\"") == file:
+    if modules.read_env("MODEL_FILE") == file:
         uses.append("engine")
-    if file.startswith("audar-asr/"):
+    if file in modules.speech_now().values():
         uses.append("speech")
     return uses
-
-
-def _env():
-    try:
-        return ENV_FILE.read_text()
-    except OSError:
-        return ""
 
 
 # -----------------------------------------------------------------------------
@@ -259,9 +280,9 @@ class Download(Work):
             raise Failed("full")
 
     def work(self):
-        target = MODELS / self.model["filename"]
+        target = MODELS / self.model["file"]
         if target.exists():
-            raise Failed("name_taken", self.model["filename"])
+            raise Failed("name_taken", self.model["file"])
         self.part.parent.mkdir(exist_ok=True)
         digest = hashlib.sha256()
         if self.have:
@@ -271,6 +292,8 @@ class Download(Work):
         while self.have < self.size:
             before = self.have
             for site, address in SITES:
+                if site not in self.model["commits"]:
+                    continue
                 self.room()
                 url = address.format(**self.model, commit=self.model["commits"][site])
                 try:
@@ -288,12 +311,13 @@ class Download(Work):
         if self.have != self.size or digest.hexdigest() != self.model["sha256"]:
             self.part.unlink()
             raise Failed("not_the_same")
+        target.parent.mkdir(exist_ok=True)
         try:
             os.link(self.part, target)  # never over a file that came meanwhile
         except FileExistsError:
-            raise Failed("name_taken", self.model["filename"]) from None
+            raise Failed("name_taken", self.model["file"]) from None
         self.part.unlink()
-        remember(self.model["filename"], self.model["sha256"])
+        remember(self.model["file"], self.model["sha256"])
         self.done = True
 
     def fetch(self, url, digest):
@@ -319,6 +343,60 @@ class Download(Work):
         return digest
 
 
+class Speech(Work):
+    """The speech service starts with another model, whose files are here."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.model, self.done = modules.speech_models()[name], False
+
+    def alone(self):
+        """The locks of the installer and of modules.py, when both are free."""
+        held = []
+        for file in (
+            ROOT / "scripts" / "nettrades-setup.sh",
+            modules.folder() / ".modules.lock",
+        ):
+            # The installer locks its own file, which nothing may write to.
+            lock = open(file, "r" if file.suffix == ".sh" else "a")
+            held.append(lock)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                for lock in held:
+                    lock.close()
+                return None
+        return held
+
+    def work(self):
+        while (held := self.alone()) is None:
+            if self.leave.wait(BUSY_SECONDS):
+                raise Stopped
+        try:
+            before = {key: modules.read_env(key) or "" for key in modules.speech_now()}
+            if not self.starts(modules.speech_settings(self.model)):
+                self.starts(before)
+                raise Failed("speech_fails")
+            self.done = True
+        finally:
+            for lock in held:
+                lock.close()
+
+    def starts(self, settings):
+        """Whether the speech service answers with these files. While the module
+        is off they are only set."""
+        modules.write_env(settings)
+        if "speech" not in modules.on():
+            return True
+        wait = ("--wait", f"--wait-timeout={SPEECH_SECONDS}")
+        only = ("--no-deps", "--no-build", "--pull", "never")
+        done = modules.compose("up", "--detach", *wait, *only, "llama-asr", quiet=True)
+        if done.returncode:  # for the server's log
+            last = done.stderr.strip().splitlines()[-1:] or ["no reason given"]
+            print(f"model-console: llama-asr: {last[0][:300]}", file=sys.stderr)
+        return done.returncode == 0
+
+
 # -----------------------------------------------------------------------------
 # The orders
 # -----------------------------------------------------------------------------
@@ -338,9 +416,21 @@ def do(order, work):
             if (MODELS / known["filename"]).exists():
                 raise Failed("name_taken", known["filename"])
             _keep("download.json", {"model": model})
+        elif what == "speech":
+            if model not in modules.speech_models():
+                raise Failed("unknown_model")
+            if now_on:
+                raise Failed("busy")
+            for part in files_of(model):
+                file = MODELS / part["file"]
+                if file.exists() and file.stat().st_size != part["bytes"]:
+                    raise Failed("name_taken", part["file"])
+            _keep("download.json", {"model": model})
         elif what in ("pause", "go_on", "cancel"):
             if not now_on:
                 raise Failed("no_download")
+            if isinstance(work, Speech):
+                raise Failed("complete")
             if isinstance(work, Download):
                 work.end()
                 if work.done:  # it became complete in the meantime
@@ -372,9 +462,17 @@ def next_work():
     """The download that isn't complete, or a file without a checksum."""
     going = _kept("download.json", None)
     if going and not going.get("paused") and not going.get("code"):
-        model = catalogue().get(going["model"])
-        if model:
-            return Download(model)
+        files = files_of(going["model"])
+        for part in files:
+            if not (MODELS / part["file"]).exists():
+                return Download(part)
+            known = checksum(part["file"])
+            if known is None and part["file"] not in unreadable:
+                return Checksum(part["file"])
+            if known != part["sha256"]:
+                return Download(part)  # says that the name is taken
+        if files:
+            return Speech(going["model"])
         _keep("download.json", {**going, "code": "unknown_model"})
     for files in there().values():
         for file in files:
@@ -396,7 +494,8 @@ def ended(work):
         now_on = {"model": work.model["id"], "code": code, "detail": detail}
         _keep("download.json", now_on)
     elif work.done:
-        _keep("download.json", None)
+        if isinstance(work, Speech) or work.model["id"] in catalogue():
+            _keep("download.json", None)
         shutil.rmtree(MODELS / COMING, ignore_errors=True)
 
 
@@ -407,20 +506,49 @@ def download(work):
     going = _kept("download.json", None)
     if not going:
         return None
-    model = catalogue().get(going["model"], {})
-    runs = isinstance(work, Download)
-    part = MODELS / COMING / f"{model.get('sha256')}.part"
-    have = work.have if runs else part.stat().st_size if part.exists() else 0
+    files = files_of(going["model"])
+    runs, have = isinstance(work, Download), 0
+    for one in files:
+        part = MODELS / COMING / f"{one['sha256']}.part"
+        if runs and work.model["file"] == one["file"]:
+            have += work.have
+        elif (MODELS / one["file"]).exists():
+            have += one["approx_size_bytes"]
+        elif part.exists():
+            have += part.stat().st_size
+    size = sum(one["approx_size_bytes"] for one in files) or None
     failed = going.get("code")
+    # All of a speech model is here: its service starts with it.
+    state = "starts" if isinstance(work, Speech) else "runs"
     return {
         "model": going["model"],
-        "name": model.get("name", going["model"]),
+        "name": files[0]["name"] if files else going["model"],
         "bytes": have,
-        "size": model.get("approx_size_bytes"),
-        "state": "failed" if failed else "paused" if going.get("paused") else "runs",
+        "size": size,
+        "state": "failed" if failed else "paused" if going.get("paused") else state,
         "code": failed,
         "detail": going.get("detail", ""),
         "speed": work.speed() if runs else None,
+    }
+
+
+def speech():
+    """The speech models, and which one is chosen."""
+    now_on = modules.speech_model()
+    offered = ("id", "name", "maker", "licence", "languages", "about")
+    return {
+        "on": "speech" in modules.on(),
+        # None: files that somebody put there and set in .env.
+        "model": now_on and now_on["id"],
+        "file": modules.speech_now()["ASR_MODEL_FILE"],
+        "models": [
+            {
+                **{k: m[k] for k in offered},
+                "bytes": m["model"]["bytes"] + m["projector"]["bytes"],
+                "here": all((MODELS / p["file"]).exists() for p in files_of(m["id"])),
+            }
+            for m in modules.speech_models().values()
+        ],
     }
 
 
@@ -454,6 +582,7 @@ def report(work=None, result=None):
         ],
         "folder": str(MODELS),
         "free_bytes": shutil.disk_usage(MODELS).free,
+        "speech": speech(),
         "download": download(work),
         "result": result,
     }
