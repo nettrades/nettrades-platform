@@ -49,7 +49,7 @@ func TestOnlyTheOrganisationsModelsRun(t *testing.T) {
 		_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"catalogue","own_models":{"choice":"fixed","models":[{"name":"The Good One","sha256":"`+sumOf("good")+`"}]}}}`)
 	}))
 	defer coordinator.Close()
-	chat := func(ask func(method, path, body string) (int, string), model string) (int, string) {
+	chat := func(ask func(method, path, body string, key ...string) (int, string), model string) (int, string) {
 		return ask("POST", "/v1/chat/completions", `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
 	}
 

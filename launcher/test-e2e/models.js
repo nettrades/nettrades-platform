@@ -16,6 +16,7 @@
 //     - a full drive: the buttons say so before anybody waits for a download;
 //     - the welcome: it can be hidden while the download goes on, and the
 //       chat starts when the model is here;
+//     - a pause, for an hour, and its end (#173);
 //     - "Connect apps": the address, a key and the model's name.
 //   Prints a JSON summary and exits 1 on any failure.
 //
@@ -225,6 +226,26 @@ async function anOrganisationsRule() {
     win.destroy();
 }
 
+async function aPause() {
+    const { js, until, press, shows, calls, show, win } = await start({ NT_TEST_FILES: JSON.stringify([GEMMA]) });
+    await show('home');
+    await press('.tiles', 'Pause NETTRADES…');
+    await until('the question', "document.activeElement.getAttribute('aria-label') === 'Pause NETTRADES'");
+    const picture = async (name) => { if (process.env.SHOTS) { win.showInactive(); await wait(300); require('fs').writeFileSync(`${process.env.SHOTS}/${name}.png`, (await win.webContents.capturePage()).toPNG()); } };
+    await picture('pause-ask');
+    checks.nothingBeforeTheChoice = same(await calls('nodePolicySet'), []);
+    await press('.dialog', 'For 1 hour');
+    await shows('.hero h2', 'Paused until ');
+    const [[{ paused_until: end }]] = await calls('nodePolicySet');
+    checks.anHour = Math.abs(new Date(end) - Date.now() - 3600000) < 60000;
+    checks.notTwice = await js("!buttonIn('.tiles', 'Pause NETTRADES…')");
+    await picture('paused');
+    await press('.hero', 'Continue now');
+    await shows('.hero h2', 'Your AI is ready');
+    checks.goesOn = same((await calls('nodePolicySet')).pop(), [{ paused_until: null }]);
+    win.destroy();
+}
+
 async function otherPrograms() {
     const { js, until, press, shows, calls, show, click, win } = await start({ NT_TEST_FILES: JSON.stringify([GEMMA]) });
     await show('connect');
@@ -261,6 +282,7 @@ app.whenReady().then(async () => {
     await aSmallComputer();
     await aFullDrive();
     await anOrganisationsRule();
+    await aPause();
     await otherPrograms();
     checks.noCspViolation = violations.flat().length === 0;
     finish(checks, { violations: violations.flat() });

@@ -80,7 +80,10 @@ type Store struct {
 	PDF func(ctx context.Context, file []byte) ([]Part, error)
 	// Meaning finds passages by what they mean too; nil: by their words only.
 	Meaning Meaning
-	wake    chan struct{}
+	// Paused: nothing is learned now, because the person wants the computer for
+	// something else (#173). nil: never. Set before Learn begins.
+	Paused func() bool
+	wake   chan struct{}
 
 	mu      sync.Mutex
 	words   map[string]*words      // of each document that was searched

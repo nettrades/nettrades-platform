@@ -410,12 +410,34 @@ change.
   seconds to end. A GPU that was full already when the model was loaded is left
   out. This isn't done with `--llama-arg`, where the operator chose how full
   the GPU gets, nor on a GPU worker.
+- **after the computer slept,** when the model doesn't write one word within 30
+  seconds, because some drivers lose what was on the GPU. Requests wait
+  meanwhile. It is seen by the time between two looks, on every system.
 
 The next request loads the model again, with the memory check above, and with
 as many layers on the GPU as fit then. A request without `model` gets the one
 that was stopped. A request that comes while a model is being stopped waits.
-`/health` says why no model runs: `model_stopped` is `not_used` or
-`memory_needed`. When a request came is in no log and no answer.
+`/health` says why no model runs: `model_stopped` is `not_used`,
+`memory_needed`, `paused` or `after_sleep`. When a request came is in no log and no answer.
+
+### Pause (#173)
+
+`paused_until` in `PUT /v1/policy` is a time (RFC 3339), `"resumed"` for a pause
+that only the person ends, or null to go on. `/health` says it too. It is kept
+when the NODE starts again, and no organisation can forbid it.
+
+- The model is stopped within five seconds. Answers that are being written get
+  15 seconds to end.
+- Programs with an application key get 503, the end of the pause and
+  `Retry-After`: they would start the model again.
+- The person's own question in the Launcher is answered. The model starts for
+  it, and stops a minute after the answer.
+- Each heartbeat says `draining`, so the Coordinator sends no new work. The
+  first one after the pause doesn't. It doesn't say why.
+- A GPU worker keeps the memory that a running cluster has on it (`rpc-server`).
+- [Reading documents by meaning](node-agent.md#documents-by-meaning) in the
+  background waits. Questions about documents work.
+- Downloads go on; they have a pause of their own.
 
 ### The computer stays awake (#173)
 

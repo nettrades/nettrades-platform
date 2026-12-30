@@ -1,6 +1,6 @@
 # Application keys
 
-For people there is a [guide](../user/api-keys.md). The panels are in `launcher/keys-admin.js`: somebody's own keys on the web page `/keys`, and every key with the service accounts in the admin console and the Launcher.
+For people there is a [guide](../user/api-keys.md). The panels are in `launcher/keys-admin.js`: somebody's own keys on the web page `/keys` and in the Launcher under **Connect apps** (as the person who is signed in, never with the service key), and every key with the service accounts in the admin console and the Launcher.
 
 Scripts, services and other applications call the Coordinator's public routes with an **application key** of their own (ADR-044, #179). A key belongs to one owner and one workspace, holds only the scopes it needs, and can be revoked at any time.
 

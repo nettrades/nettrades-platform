@@ -8,10 +8,13 @@
 //   Keys (#178): each program gets its own. It can chat and list the models,
 //   and look into the allowed folders (#645) only when that is ticked; it can
 //   be revoked. A new key is shown once and not kept here.
+//
+//   Somebody who is signed in to their organisation makes keys for its models
+//   too (#369): the panel of the web page /keys (KeysAdmin.mine).
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, views, head, action, ask, reason, copyButton, timeAgo, askFirst, showToast, switchTab, modelStore, PolicyView */
+/* global h, fill, views, head, action, ask, reason, copyButton, timeAgo, askFirst, showToast, switchTab, modelStore, PolicyView, KeysAdmin, callCoordinator */
 
 const connectCard = (id, title, about, ...inside) => h('section', { class: 'card', id, 'aria-label': title }, h('h3', {}, title), h('p', { class: 'muted' }, about), inside);
 
@@ -24,7 +27,7 @@ const connectLine = (what, value, missing = '') => {
 
 views.connect = () => h('div', { class: 'stack connect' },
     head('Connect apps', 'A program that works with ChatGPT or Claude can use the models on this computer instead: a code editor, a notes program or your own script. Nothing is sent to OpenAI or Anthropic. It asks for three things.'),
-    addressCard(), keysCard(), namesCard(), formatsCard());
+    addressCard(), keysCard(), namesCard(), formatsCard(), organisationCard());
 
 function addressCard() {
     const lines = h('div', {});
@@ -50,6 +53,25 @@ function namesCard() {
     const off = modelStore.watch(() => { if (card.isConnected) draw(); else if (card.dataset.shown) off(); });
     queueMicrotask(() => { card.dataset.shown = 'yes'; modelStore.refreshModels(); });
     draw();
+    return card;
+}
+
+// ─── The organisation's models ───────────────────────────────────────────────
+
+function organisationCard() {
+    const inside = h('div', { id: 'my-keys' }, 'Looking…');
+    const title = 'Models of your organisation';
+    const card = connectCard('my-keys-section', title, 'Bigger models than this computer can run, and the same ones for everybody. A program needs another address and another key for them.', inside);
+    ask('signInState').then((s) => {
+        if (!s.success) { fill(inside, h('p', { class: 'bad-text' }, `This can't be shown: ${reason(s)}`)); return; }
+        if (!s.person) {
+            fill(inside, h('div', { class: 'buttons' }, h('span', {}, 'You need to be signed in to your organisation for it.'), action('Sign in', () => switchTab('settings'), '', { id: 'my-keys-sign-in' })));
+            return;
+        }
+        const panel = KeysAdmin.mine({ call: callCoordinator });
+        fill(inside, h('p', {}, `You are signed in to ${s.organisation} as ${s.person.name}.`), panel);
+        panel.refresh();
+    });
     return card;
 }
 

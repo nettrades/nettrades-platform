@@ -185,3 +185,20 @@ test("the organisation's rule for chats, in words", () => {
     assert.match(said({ hold: true, delete_days: 1 }), /^No chat is removed at present\./);
     for (const unknown of [null, {}, rule({ people_delete: 'sometimes' })]) assert.match(chatRule(unknown), /isn't known now/);
 });
+
+test('a pause: for how long, and what is said about it', () => {
+    const { PAUSES, pauseUntil, pauseText } = require('../policy-view');
+    const now = new Date(2026, 11, 31, 22, 30);
+    assert.strictEqual(pauseUntil('hour', now), new Date(2026, 11, 31, 23, 30).toISOString());
+    assert.strictEqual(pauseUntil('tomorrow', now), new Date(2027, 0, 1, 6).toISOString());
+    assert.strictEqual(pauseUntil(null, now), null);
+    for (const [which] of PAUSES) {
+        assert.strictEqual(validBody({ paused_until: pauseUntil(which, now) }), true, which);
+        assert.match(pauseText(pauseUntil(which, now), now), /^until /, which);
+    }
+    assert.match(pauseText(pauseUntil('tomorrow', now), now), /^until \S+, .*6/);
+    assert.strictEqual(pauseText('resumed', now), 'until you continue');
+    for (const none of ['', undefined, null, 'soon', now.toISOString()]) assert.strictEqual(pauseText(none, now), '', String(none));
+    assert.strictEqual(validBody({ paused_until: null }), true);
+    for (const bad of ['tomorrow', 60, true, '2026-12-31', '2026-99-99T00:00:00Z']) assert.strictEqual(validBody({ paused_until: bad }), false, String(bad));
+});

@@ -596,7 +596,9 @@ func runDaemon(ctx context.Context, o options) error {
 			link.Run(runCtx)
 		})
 	}
+	paused := func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" }
 	if tools != nil {
+		tools.Documents.Paused = paused
 		background.Go(func() { tools.Documents.Learn(runCtx, logf) })
 	}
 	// Conversations whose time has come are removed: now, every hour, and
@@ -622,7 +624,9 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			return time.Duration(minutes) * time.Minute
 		},
-		Logf: logf,
+		Paused: paused,
+		Check:  eng.Try,
+		Logf:   logf,
 	}
 	// Only where this program chose how much memory stays free: with
 	// --llama-arg a model may fill the GPU, and on a GPU worker rpc-server does.
@@ -687,7 +691,10 @@ func runDaemon(ctx context.Context, o options) error {
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used or memory_needed
+				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
+			}
+			if pol != nil {
+				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
 			}
 			m["keeps_awake"] = keeper.Holds()
 			// The Coordinator link (#181): enrolled or not, and the last
