@@ -121,6 +121,7 @@ nav:
       - Job Matching: user/job-matching.md
       - Ask Someone: user/ask-someone.md
       - Answers from your documents: user/documents.md
+      - What the assistant remembers: user/memory.md
       - People and Roles: user/people-and-roles.md
       - API Keys: user/api-keys.md
       - Fairness of AI Models: user/fairness.md
@@ -167,6 +168,7 @@ nav:
       - Usage: developer/usage.md
       - Files: developer/files.md
       - Conversations: developer/conversations.md
+      - What the assistant remembers: developer/memory.md
       - How long conversations are kept: developer/conversation-rules.md
       - Reading Documents: developer/documents.md
       - Modules: developer/modules.md

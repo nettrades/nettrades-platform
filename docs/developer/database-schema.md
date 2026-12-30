@@ -36,7 +36,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_egress_day`, `nettrades_egress_counted` | The same added up by day, target, purpose and data class, never by person; and up to which moment they are counted (#623) | Shipped (0053) |
 | `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
-| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010), which models people may run (#616, 0046); a record per change | Shipped (0005, 0010, 0046) |
+| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010), which models people may run (#616, 0046), whether a model may look into chosen folders (#645, 0057) and propose changes to files there (#645, 0058), which programs with tools people may add (#646, 0059); a record per change | Shipped (0005, 0010, 0046, 0057, 0058, 0059) |
 | `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |
 | `nettrades_inference_provider_change` | One record per provider change | Shipped (0006) |
 | `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
@@ -78,6 +78,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_usage_day`, `nettrades_usage_counted` | [Usage](usage.md): requests and tokens added up by day, workspace, model, engine and outcome, never by person; and up to which moment they are counted (#272) | Shipped (0036) |
 | `nettrades_update`, `nettrades_update_change` | [Updates of the Coordinator](coordinator-updates.md#in-the-administration): what the updater said last and what the administrator chose (one row), and a record per choice and per update (#602) | Shipped (0039) |
 | `nettrades_conversation`, `nettrades_message`, `nettrades_conversation_change` | [Conversations](conversations.md) of people with models and agents: title and texts encrypted, the words they are found by hashed, in 32 partitions by person; a record per deletion, download and upload, never what was in them (#643) | Shipped (0040) |
+| `nettrades_memory`, `nettrades_memory_choice` | [What the assistant remembers](memory.md) about a person in one workspace: the texts encrypted, in 32 partitions by person; and who turned it on. Whether a workspace allows it is `nettrades_workspace.memory_allowed` (#282) | Shipped (0056) |
 | `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041, 0044) |
 | `nettrades_conversation_access` | [Who may read other people's conversations](conversation-rules.md#reading-other-peoples-conversations): one person, why, whose and until when (#622) | Shipped (0042) |
 | `nettrades_erasure` | [Requests to delete a person's data](conversation-rules.md#deleting-a-persons-data): who, when, how many are gone, and whether something is still kept | Shipped (0043) |

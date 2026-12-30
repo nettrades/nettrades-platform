@@ -6,7 +6,7 @@ const { consequences, offered, wrongWith } = require('../nodes-admin');
 
 const [A, B] = ['a'.repeat(64), 'b'.repeat(64)];
 const policy = (choice, models = [], formats = {}) => ({
-    api_formats: { chat_completions: true, responses: true, messages: false, ...formats }, mode_lapse_seconds: 900, model_source: 'catalogue', own_models: { choice, models },
+    api_formats: { chat_completions: true, responses: true, messages: false, ...formats }, mode_lapse_seconds: 900, model_source: 'catalogue', own_models: { choice, models }, agent_tools: false, agent_changes: false, agent_servers: [],
 });
 
 test('each file is offered once, by the name that the administrator gave it', () => {
@@ -27,5 +27,14 @@ test('what takes something away from people is said before it is saved', () => {
     assert.deepStrictEqual(consequences(policy('listed', one), policy('listed', one)), []);
     assert.match(consequences(policy('any'), policy('listed', one))[0], /not chosen here stops/);
     assert.match(consequences(policy('any'), policy('listed'))[0], /no computer answers with a model of its own/);
+    const looking = { ...policy('any'), agent_tools: true };
+    assert.deepStrictEqual(consequences(policy('any'), looking), []);
+    assert.deepStrictEqual(consequences(looking, policy('any')), ['Models stop looking into folders on these computers.']);
+    const changing = { ...looking, agent_changes: true };
+    assert.deepStrictEqual(consequences(looking, changing), []);
+    assert.deepStrictEqual(consequences(changing, looking), ['Models can\'t change files on these computers any more.']);
+    const using = { ...looking, agent_servers: [{ command: 'npx', args: ['-y', 'my notes@1'] }] };
+    assert.deepStrictEqual(consequences(looking, using), []);
+    assert.deepStrictEqual(consequences(using, { ...using, agent_servers: [{ command: 'npx', args: ['-y', 'my notes@2'] }] }), ['Models can\'t use “npx -y "my notes@1"” any more. A program that runs is stopped within a minute.']);
     assert.deepStrictEqual(consequences(policy('any'), policy('any', [], { responses: false })), ['Programs that use OpenAI Responses on these computers get no answer any more.']);
 });

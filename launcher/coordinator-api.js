@@ -106,6 +106,7 @@ const PASSED_ON = Object.freeze([
     ['POST', 'workspaces'],
     ['PUT', `workspaces/${WORKSPACE}`],
     ['POST', `workspaces/${WORKSPACE}/(archive|restore)`],
+    ['PUT', `workspaces/${WORKSPACE}/memory`],
     ['GET', `workspaces/${WORKSPACE}/(members|candidates)`],
     ['PUT', `workspaces/${WORKSPACE}/members/${PERSON}`],
     ['DELETE', `workspaces/${WORKSPACE}/members/${PERSON}`],

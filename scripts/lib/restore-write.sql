@@ -7,7 +7,8 @@
 --
 --   - Conversations that people deleted are deleted again. The rules, the holds
 --     and who may read others' conversations are those of before the restore,
---     so what a hold covers stays, and the record of it is complete.
+--     so what a hold covers stays, and the record of it is complete. What
+--     somebody wanted to be forgotten is forgotten again.
 --   - Who was closed, and what was revoked or removed, stays so. A NODE keeps
 --     the key that it has now.
 --   - Data that were deleted because their person asked for it are deleted again:
@@ -85,6 +86,11 @@ BEGIN
             OR (r.target = c.principal_id AND c.created_at <= r.changed_at
                 AND r.detail->'places' @> jsonb_build_array(jsonb_build_array(c.workspace_id, c.agents))));
     GET DIAGNOSTICS number = ROW_COUNT; what := 'conversations deleted again'; RETURN NEXT;
+    DELETE FROM nettrades_memory m USING record r
+     WHERE r.action = 'forget' AND m.principal_id = r.changed_by
+       AND m.workspace_id = r.detail->>'workspace_id'
+       AND (m.memory_id = r.target OR (r.target = m.principal_id AND m.created_at <= r.changed_at));
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'memories deleted again'; RETURN NEXT;
 
     -- A NODE that joined again has another key.
     UPDATE nettrades_node_credential n SET public_key = r.public_key, endpoint = r.endpoint,

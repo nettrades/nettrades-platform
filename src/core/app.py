@@ -158,6 +158,7 @@ from routes import (
     key_files_router,
     knowledge_router,
     mail_router,
+    memories_router,
     metrics_router,
     model_rules_router,
     model_store_router,
@@ -694,6 +695,8 @@ app.include_router(files_router)
 app.include_router(documents_router)
 # People's own conversations (#643): each route declares require_principal.
 app.include_router(conversations_router)
+# What the assistant remembers about a person (#282): likewise.
+app.include_router(memories_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).
@@ -1332,14 +1335,25 @@ async def put_operational_mode(
 # =============================================================================
 #   GET /node-policy   {api_formats: {chat_completions, responses, messages},
 #                       mode_lapse_seconds, model_source, own_models,
+#                       agent_tools, agent_changes, agent_servers,
 #                       changed_by, changed_at}
 #   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds,
-#                       model_source, own_models}
+#                       model_source, own_models, agent_tools,
+#                       agent_changes, agent_servers}
 #                      model_source (#310): internet, catalogue or cache,
 #                      where the NODEs may get models.
 #                      own_models (#616): which models people may run there,
 #                      {choice: any, listed or fixed, models: [{name,
 #                      sha256}]}. Left out, it stays as it is.
+#                      agent_tools (#645): whether a model on a NODE may
+#                      look into the folders that the person there chose.
+#                      agent_changes (#645): whether it may also propose
+#                      changes to files there, which the person allows one
+#                      by one. Left out, both stay as they are; 422 for
+#                      changes without looking.
+#                      agent_servers (#646): the programs with tools that
+#                      people may add there: [{command, args: [...]}], each
+#                      exactly. Left out, it stays as it is.
 #                      Stores the policy and a change record in one
 #                      transaction; 503 if it could not be saved.
 # The NODEs receive it with each heartbeat answer and apply "stricter wins"
@@ -1364,12 +1378,23 @@ class _OwnModels(BaseModel):
     models: List[_OwnModel] = Field(max_length=node_policy.OWN_MODELS_MAX)
 
 
+class _AgentServer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    command: str = Field(min_length=1, max_length=4096)
+    args: List[str] = Field(max_length=node_policy.AGENT_SERVER_ARGS_MAX)
+
+
 class _NodePolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     api_formats: _APIFormats
     mode_lapse_seconds: int = Field(ge=node_policy.LAPSE_MIN, le=node_policy.LAPSE_MAX)
     model_source: Literal["internet", "catalogue", "cache"]
     own_models: Optional[_OwnModels] = None
+    agent_tools: Optional[bool] = None
+    agent_changes: Optional[bool] = None
+    agent_servers: Optional[List[_AgentServer]] = Field(
+        default=None, max_length=node_policy.AGENT_SERVERS_MAX
+    )
 
 
 def _node_policy_body(p: dict) -> dict:
@@ -1379,6 +1404,9 @@ def _node_policy_body(p: dict) -> dict:
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": p["model_source"],
         "own_models": p["own_models"],
+        "agent_tools": p["agent_tools"],
+        "agent_changes": p["agent_changes"],
+        "agent_servers": p["agent_servers"],
         "changed_by": p.get("changed_by", ""),
         "changed_at": at.isoformat() if at else None,
     }

@@ -33,7 +33,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations, Experts, Markdown, SessionRating, Sources */
+/* global h, Conversations, Experts, Markdown, Memory, SessionRating, Sources */
 'use strict';
 
 const state = {
@@ -203,6 +203,7 @@ function buildMessage(m, index) {
         m.reasoning && h('details', { class: 'reasoning' }, h('summary', {}, 'Reasoning'), m.reasoning),
         content,
         m.sources && m.content && Sources.list(m.sources, m.workspace),
+        m.memories && m.content && Memory.used(m.memories, currentOne()?.workspace || el.workspaceSelect.value),
         m.attachments?.length > 0 && h('div', { class: 'message-meta' },
             m.attachments.map((a) => h('span', {}, '📎 ' + a.name))),
         m.note && h('div', { class: 'note' }, m.note, ' ',
@@ -217,6 +218,7 @@ function buildMessage(m, index) {
             m.versions?.length > 1 && versionsOf(m, action),
             action('Copy', '📋', () => copyText(m.content)),
             m.role === 'assistant' && action('Regenerate', '↻', () => regenerate(index)),
+            m.role === 'user' && m.content && Memory.isOn() && action('Remember this', '🧠', () => Memory.open({ text: m.content, conversation: isKept(currentOne()) && currentOne().id })),
             canAsk && m.role === 'user' && action('Ask an expert', '🙋', () => askExpert(index)),
             m.role === 'user' && action('Edit', '✎', () => editMessage(index))));
     drawn.set(m, element);
@@ -470,16 +472,18 @@ async function loadWorkspaces() {
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);
-    if (all.length < 2) return;
+    if (all.length < 2) { await Memory.load(all[0]?.[0]); return; }
     el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
     el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
     if (el.workspaceSelect.selectedIndex < 0) el.workspaceSelect.selectedIndex = 0;
     el.workspaceSelect.hidden = false;
+    await Memory.load(el.workspaceSelect.value);
 }
 
 el.workspaceSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
     loadModels();
+    Memory.load(el.workspaceSelect.value);
     // A conversation stays in the workspace it was begun in.
     if (state.onCoordinator && currentOne()?.workspace) newChat();
     else showKept();
@@ -619,6 +623,8 @@ async function answer() {
     const stored = state.onCoordinator && !conv.unrecorded;
     if (stored) Object.assign(question, Conversations.question(messages));
     else question.messages = toSend(messages);
+    // Not in a chat without a record, and the agents don't take it.
+    if (stored && !question.agents && Memory.isOn()) question.memory = true;
     // What stands in this place already gets another version beside it.
     const isAnother = !question.messages.length || Boolean(conv.edited);
     conv.edited = false;
@@ -723,6 +729,7 @@ function add(piece, m) {
     if (piece.error) throw new Error(piece.error.message);
     if (piece.nettrades?.conversation) numbered(piece.nettrades.conversation, m);
     if (piece.nettrades?.sources) m.sources = piece.nettrades.sources;
+    if (piece.nettrades?.memories) m.memories = piece.nettrades.memories;
     const choice = piece.choices?.[0];
     const delta = choice?.delta || {};
     if (delta.content) m.content += delta.content;

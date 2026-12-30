@@ -229,6 +229,7 @@ PASSED_ON = [
     ("POST", r"workspaces"),
     ("PUT", rf"workspaces/{_WORKSPACE}"),
     ("POST", rf"workspaces/{_WORKSPACE}/(archive|restore)"),
+    ("PUT", rf"workspaces/{_WORKSPACE}/memory"),
     ("GET", rf"workspaces/{_WORKSPACE}/(members|candidates)"),
     ("PUT", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),
     ("DELETE", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),

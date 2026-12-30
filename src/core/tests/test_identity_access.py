@@ -313,6 +313,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/workspaces"),
             ("PUT", "/workspaces/{workspace_id}"),
             ("POST", "/workspaces/{workspace_id}/{action}"),
+            ("PUT", "/workspaces/{workspace_id}/memory"),
             ("GET", "/workspaces/{workspace_id}/members"),
             ("GET", "/workspaces/{workspace_id}/candidates"),
             ("PUT", "/workspaces/{workspace_id}/members/{principal_id}"),
@@ -351,6 +352,15 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/conversations/{conversation_id}/download"),
             ("GET", "/conversations/{conversation_id}/messages/{number}"),
             ("PUT", "/conversations/{conversation_id}/messages/{number}/marks"),
+            # What is remembered about a person (#282).
+            ("GET", "/memories"),
+            ("POST", "/memories"),
+            ("DELETE", "/memories"),
+            ("PUT", "/memories/choice"),
+            ("GET", "/memories/download"),
+            ("POST", "/memories/upload"),
+            ("PUT", "/memories/{memory_id}"),
+            ("DELETE", "/memories/{memory_id}"),
             # How long conversations are kept, and holds (#622).
             ("GET", "/conversation-rules"),
             ("PUT", "/conversation-rules"),
