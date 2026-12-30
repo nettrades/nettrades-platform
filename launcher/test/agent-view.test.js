@@ -1,0 +1,90 @@
+// =============================================================================
+// FILE: launcher/test/agent-view.test.js
+// PURPOSE:
+//   A chat that may look into the person's folders (#645): the request that
+//   goes to the NODE, its events as a chat answer (agent-view.js with
+//   chat-stream.js, over a real connection), and the words for the person.
+//   test-e2e/chat-files.js looks at the screen.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const { NodeClient } = require('../node-daemon');
+const { finish } = require('../chat-view');
+const { stepText, endText, callText, chunkOf } = require('../agent-view');
+
+const call = (name, args, status = 'completed') => ({ type: 'response.output_item.done', output_index: 0, item: { type: 'mcp_call', name, arguments: JSON.stringify(args), status, output: 'SECRET TEXT OF THE FILE' } });
+const text = (delta) => ({ type: 'response.output_text.delta', output_index: 1, delta });
+const message = { type: 'response.output_item.added', item: { type: 'message' } };
+
+/** Asks a NODE that answers with these events. */
+async function ask(events, { cut = false } = {}) {
+    const seen = [];
+    const server = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+            seen.push({ url: req.url, body: JSON.parse(body) });
+            res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            for (const e of events) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+            if (cut) res.socket.destroy(); else res.end();
+        });
+    });
+    await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+    const steps = [];
+    let shown = '';
+    try {
+        const client = new NodeClient(`127.0.0.1:${server.address().port}`, 'a'.repeat(64), { chatTimeoutMs: 3000 });
+        const r = await client.agentStream({ model: 'm.gguf', messages: [{ role: 'user', content: 'Hi' }], temperature: 0.2 }, { onStep: (s) => steps.push(s), onText: (t) => { shown += t; } });
+        return { r, steps, shown, asked: seen[0] };
+    } finally {
+        server.closeAllConnections();
+        await new Promise((r) => { server.close(r); });
+    }
+}
+
+test('the request, the steps and the answer', async () => {
+    const { r, steps, shown, asked } = await ask([
+        { type: 'response.created', response: {} }, { type: 'response.reasoning_text.delta', delta: 'Hm.' }, message, text('Let me look.'),
+        call('search_files', { text: 'budget' }), call('read_file', { path: 'work/none.txt' }, 'failed'), message, text('It is '), text('10.'),
+        { type: 'response.completed', response: { status: 'completed' } }]);
+    assert.strictEqual(asked.url, '/v1/responses');
+    assert.deepStrictEqual(asked.body, { model: 'm.gguf', temperature: 0.2, input: [{ role: 'user', content: 'Hi' }], tools: [{ type: 'mcp', server_label: 'nettrades' }], stream: true });
+    assert.deepStrictEqual([r.success, r.content, r.reasoning, r.finishReason], [true, 'Let me look.\n\nIt is 10.', 'Hm.', 'stop']);
+    assert.strictEqual(shown, r.content);
+    assert.deepStrictEqual(steps, [{ tool: 'search_files', path: '', text: 'budget', ok: true }, { tool: 'read_file', path: 'work/none.txt', text: '', ok: false }]);
+    assert.ok(!JSON.stringify([r, steps]).includes('SECRET'), 'what a file says stays in the main process');
+});
+
+test('a run that ended early says why', async () => {
+    for (const [reason, words] of [['max_tool_calls', /as many things/], ['max_time', /ten minutes/], ['max_context', /more than this model can hold/], ['max_output_tokens', /cut off here/]]) {
+        const { r } = await ask([message, text('Some.'), { type: 'response.incomplete', response: { incomplete_details: { reason } } }]);
+        assert.match(finish({ content: '', reasoning: '' }, r).note, words, reason);
+        const { r: none } = await ask([{ type: 'response.incomplete', response: { incomplete_details: { reason } } }]);
+        assert.ok(finish({ content: '', reasoning: '' }, none).note, reason);
+    }
+});
+
+test('an error, and a connection that breaks', async () => {
+    const { r } = await ask([{ type: 'response.failed', response: { error: { message: 'no folder is chosen any more' } } }]);
+    assert.deepStrictEqual([r.success, r.error], [false, 'no folder is chosen any more']);
+    assert.strictEqual((await ask([message, text('Some')], { cut: true })).r.success, false);
+    assert.strictEqual((await ask([message, text('Some')])).r.success, false, 'an answer without an end broke off');
+});
+
+test('in words', () => {
+    const step = (tool, more) => stepText({ tool, path: '', text: '', ok: true, ...more });
+    assert.strictEqual(step('list_files', { path: '.' }), '📁 Looked at your folders');
+    assert.strictEqual(step('list_files', { path: '/work/' }), '📁 Looked into work');
+    assert.strictEqual(step('read_file', { path: 'work/a.txt' }), '📄 Read work/a.txt');
+    assert.strictEqual(step('read_file', { path: 'work/a.txt', ok: false }), '📄 Read work/a.txt: not possible');
+    assert.strictEqual(step('search_files', { text: 'x', path: 'work' }), '🔎 Searched for “x” in work');
+    assert.strictEqual(endText('stop'), '');
+    assert.strictEqual(callText({ caller: 'launcher', tool: 'read_file', decision: 'allowed' }), 'the chat read a file');
+    assert.strictEqual(callText({ caller: 'a1', tool: 'search_files', decision: 'refused: x' }), 'another program searched (not allowed)');
+    const odd = chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', name: 5, arguments: 'x'.repeat(9), status: 'failed' } });
+    assert.deepStrictEqual(odd.step, { tool: '', path: '', text: '', ok: false });
+});

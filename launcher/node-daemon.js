@@ -29,6 +29,7 @@ const os = require('os');
 const fs = require('fs');
 const http = require('http');
 const { readChat, STREAM_IDLE_MS, STREAM_MAX_BYTES } = require('./chat-stream');
+const { requestOf } = require('./agent-view');
 const childProcess = require('child_process');
 
 const DEFAULT_ADDR = '127.0.0.1:47800';
@@ -223,11 +224,11 @@ function request(addr, method, urlPath, { token, body, timeoutMs = SHORT_TIMEOUT
  * token is sent only in the Authorization header and never appears in the
  * result.
  */
-function chatStream(addr, token, body, { httpImpl = http, firstMs = CHAT_TIMEOUT_MS, ...more } = {}) {
+function chatStream(addr, token, body, { httpImpl = http, firstMs = CHAT_TIMEOUT_MS, path = '/v1/chat/completions', ...more } = {}) {
     let target;
     try { target = parseAddr(addr); } catch (e) { return Promise.resolve({ success: false, error: e.message, content: '' }); }
     return readChat({
-        ...more, firstMs, body, impl: httpImpl, to: { host: target.host, port: target.port, path: '/v1/chat/completions' },
+        ...more, firstMs, body, impl: httpImpl, to: { host: target.host, port: target.port, path },
         headers: token ? { Authorization: 'Bearer ' + token } : {}, who: 'the model on this computer',
     });
 }
@@ -280,6 +281,15 @@ class NodeClient {
     chatStream(body, opts = {}) {
         return chatStream(this.addr, this.token, body, { firstMs: this.chatTimeoutMs, httpImpl: this.httpImpl || http, ...opts });
     }
+    // The same chat, which may look into the folders that the person chose
+    // (#645). Between two steps the model reads what was found, without a
+    // word, so a silence may last as long as the first one.
+    agentStream(body, opts = {}) {
+        return this.chatStream(requestOf(body), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
+    }
+    agentState() { return this._r('GET', '/v1/agent'); }
+    agentFolders(folders) { return this._r('PUT', '/v1/agent', { folders }); }
+    agentCalls() { return this._r('GET', '/v1/agent/calls'); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {

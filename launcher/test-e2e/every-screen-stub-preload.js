@@ -53,6 +53,9 @@ const service = (name, more) => ({ name: `docker-${name}-1`, service: name, imag
 const token = (id, state, more) => ({ id, role: 'rpc_worker', created_by: 'ada', created_at: ago(3), expires_at: ago(-21), state, ...more });
 
 const ANSWERS = {
+    nodeAgentGet: yes({ data: { available: full, why: full ? '' : 'your organisation hasn\'t allowed the assistant to look into folders of this computer', folders: full ? [{ name: 'reports', path: '/home/ada/Documents/a folder with a long name/reports' }] : [] } }),
+    nodeAgentCalls: yes({ data: { calls: [] } }),
+    nodeAgentAdd: yes({ cancelled: true, data: { available: true, why: '', folders: [] } }), nodeAgentRemove: yes({ data: { available: true, why: '', folders: [] } }),
     getPlatform: { platform: 'linux', arch: 'x64', version: '1.4.0', isPackaged: true, proxyUrl: 'http://localhost' },
     computerState: { gpus: [gpu], error: null, memory_mb: 65536 },
     viewLevelGet: yes({ level: 'advanced' }), viewLevelSet: yes(), themeGet: yes({ theme: 'system' }), themeSet: yes(),

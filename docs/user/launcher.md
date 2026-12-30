@@ -32,6 +32,22 @@ They are saved on this computer only, encrypted, so that you can go on later.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
 
+## Ask about your own files
+
+A model can look things up in folders that you choose, and answer from them: "What did we plan to spend on training?"
+
+1. Open **Chat** and choose a model. The switch is there for models that can do this, such as Qwen3.5.
+2. Turn on **Look in my files**. The first time, choose one or more folders.
+3. Ask. Above the answer you see what the model searched for and read.
+
+It can list, read and search text files, and nothing else: it can't change, move or send anything, and nothing leaves your computer. It doesn't read PDF or Word files yet. Files whose name begins with a dot, and links, are left out. Your whole home folder can't be chosen; choose a folder in it.
+
+A small model can miss something or read it wrong. The answer says which file it used, so you can look yourself.
+
+Under **Settings, Privacy** you add or remove folders, and see what was looked at in the last 90 days. In an organisation, its administrator has to allow this first.
+
+It isn't possible while NETTRADES runs as a service of the whole computer on Windows.
+
 ## The memory of your computer
 
 A model takes a lot of memory while it is loaded. It gives it back by itself:

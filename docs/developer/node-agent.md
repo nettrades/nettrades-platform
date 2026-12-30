@@ -86,6 +86,15 @@ A program needs an [application key](node-architecture.md#api) with the scopes `
 
 The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. Another one is refused with 400.
 
+## In the Launcher
+
+"Look in my files" above the chat (`page/chat-files.js`) sends `files: true` with the question, and the main process then asks at `/v1/responses` instead of `/v1/chat/completions`. It is off at each start of the Launcher, and hidden for a model that isn't made for tools.
+
+- The page never names a folder. A new one comes from the operating system's own window (`main/node-agent.js`).
+- `agent-view.js` turns the events into a chat answer. The page gets which tool was used and on what, and not what a file said.
+- Settings, Privacy has the folders and the record.
+- What was looked at isn't saved with the chat; the answer itself is.
+
 ## Still to come
 
-The screen in the Launcher, the switch on the Coordinator, approvals and tools that change something (#645), MCP servers on the computer (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).
+The switch on the Coordinator, approvals and tools that change something (#645), MCP servers on the computer (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).

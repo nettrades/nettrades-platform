@@ -7,7 +7,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global askFirst, h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, majorButtons, restartForUpdate, openDeployStep, forgetDownloadPrefs,
-   DownloadSites, ModeSwitch, PolicyView, SellingView */
+   ChatFiles, DownloadSites, ModeSwitch, PolicyView, SellingView */
 /* exported operationalMode */
 
 /** One of a few, as buttons beside each other: [value, words]. does(value) returns what went wrong, or nothing. */
@@ -225,10 +225,27 @@ function chatTime(r, again) {
 views.privacy = page('Privacy', 'Where your questions and files may go. Nothing leaves this computer unless you choose it here.', async (again) => {
     const v = SellingView.viewOf(await ask('nodeSellingEligibility'));
     return [operationalMode('computer'), h('h3', {}, 'Your chats'), rows(chatTime(await ask('nodePolicyGet'), again)),
+        h('h3', {}, 'Folders that a model may look into'), await folderRows(again),
         h('section', { class: 'card', id: 'node-selling-section' }, h('div', { class: 'card-head' }, h('h3', {}, 'Selling spare computing'), chip(v.title, v.state === 'yes' ? 'good' : '')),
             h('p', { class: 'muted' }, v.detail), v.reasons.length > 0 && h('ul', { class: 'plain' }, v.reasons.map((text) => h('li', {}, text))),
             h('p', { class: 'muted' }, 'Selling is off, and nobody can turn it on yet. It comes with the marketplace.'))];
 });
+
+/** The folders of the assistant (#645), and what it did there. */
+async function folderRows(again) {
+    const r = await ask('nodeAgentGet');
+    if (!r.success) return h('p', { class: 'bad-text' }, `They can't be shown now: ${reason(r)}`);
+    const { available, why, folders } = r.data;
+    const changed = async (a) => {
+        if (!a.success) showToast(`Not changed: ${reason(a)}`, 'error', 9000);
+        await again();
+    };
+    return rows(
+        setting('In the chat', available ? 'Turn on “Look in my files” above a chat. The model can then list, read and search the text files in these folders. It can\'t change anything, and nothing leaves this computer. Files whose name begins with a dot, and links, are left out.' : `Not possible now: ${why}.`,
+            available && action('Add a folder…', async () => changed(await ask('nodeAgentAdd')), '', { id: 'agent-add' })),
+        folders.map((f) => setting(f.name, f.path, action('Remove', async () => changed(await ask('nodeAgentRemove', f.path)), '', { 'aria-label': `Remove ${f.path}` }))),
+        h('div', { class: 'row' }, ChatFiles.record()));
+}
 
 // ─── The Coordinator's address ───────────────────────────────────────────────
 

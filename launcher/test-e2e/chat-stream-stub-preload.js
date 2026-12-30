@@ -18,7 +18,7 @@
 //     - chatInvoke answers for the Coordinator's agents;
 //     - nodeChatStream and coordinatorChatStream send 'chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
-//       piece { r } is thinking. Nothing goes out by itself: the test calls
+//       piece { r } is thinking, { step } what the model looked at (#645). Nothing goes out by itself: the test calls
 //       __chatSend(k) for the next k pieces and __chatEnd() to finish the
 //       answer, so it can look at the page at any point of an answer;
 //     - chatStop ends the stream, which then resolves as stopped with
@@ -45,9 +45,23 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = emp
 const THINKING = { 'known.gguf': 'on' };
 const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
-    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id] })) });
+    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf' })) });
 api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+// The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
+const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
+const agent = { available: true, why: '', folders: [] };
+const agentNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(agent)), ...more });
+api.nodeAgentGet = () => agentNow();
+api.nodeAgentAdd = () => {
+    record('nodeAgentAdd', []);
+    if (!toChoose.length) return agentNow({ cancelled: true });
+    const path = toChoose.shift();
+    agent.folders.push({ name: path.split('/').pop(), path });
+    return agentNow();
+};
+api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folders = agent.folders.filter((f) => f.path !== path); return agentNow(); };
+api.nodeAgentCalls = () => Promise.resolve({ success: true, data: { calls: [{ at: '2026-12-30T10:00:00Z', caller: 'launcher', tool: 'read_file', decision: 'allowed' }, { at: '2026-12-30T09:00:00Z', caller: '0123456789abcdef', tool: 'search_files', decision: 'refused: x' }] } });
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); if ('chat_delete_days' in body) policy.chats.delete_days = body.chat_delete_days; else Object.assign(policy, body); return Promise.resolve({ success: true, data: policy }); };
 // Which languages are checked, and a word that the person added (#411).
@@ -112,12 +126,14 @@ stored('nodeConversationsDelete', () => {
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
+contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));
 contextBridge.exposeInMainWorld('__chatRefuse', (answer) => { refusal = answer; });
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());
 contextBridge.exposeInMainWorld('__chatSend', (count) => {
     for (const p of open.pieces.splice(0, count)) {
+        if (p.step) { for (const cb of listeners) cb({ id: open.id, step: p.step }); continue; }
         const text = typeof p === 'string' ? p : '';
         const reasoning = typeof p === 'string' ? '' : p.r;
         open.sent += text;

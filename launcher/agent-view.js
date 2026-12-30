@@ -1,0 +1,83 @@
+// =============================================================================
+// FILE: launcher/agent-view.js
+// PURPOSE:
+//   The assistant that looks into the person's folders (#645, ADR-050), in
+//   words and in the form that the chat reads.
+//
+//   The loop and its rules are in the NODE's daemon, which answers as OpenAI's
+//   Responses API does. chunkOf() turns one event of it into a piece of a chat
+//   answer, which chat-stream.js reads already; a call that was made comes as
+//   a step. stepText() says what was done, endText() why a run ended early.
+//
+//   index.html loads it as a plain script (AgentView); the main process and
+//   the tests load it through module.exports.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+(function (root) {
+    'use strict';
+
+    const LABEL = 'nettrades'; // the NODE's own tools (internal/agent)
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const word = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+
+    /** The request for a chat with the tools: { model, messages, ... } as the Responses API has it. */
+    function requestOf({ messages, ...rest }) {
+        return { ...rest, input: messages, tools: [{ type: 'mcp', server_label: LABEL }] };
+    }
+
+    /** What a call was: the page gets this, and not what the files said. */
+    function stepOf(item) {
+        let a = null;
+        try { a = JSON.parse(item.arguments); } catch (_) { /* the model wrote something else */ }
+        a = isObj(a) ? a : {};
+        return { tool: word(item.name), path: word(a.path), text: word(a.text), ok: item.status === 'completed' };
+    }
+
+    /** An event of a run as a piece of a chat answer, or null when it says nothing. */
+    function chunkOf(e) {
+        const text = (delta) => ({ choices: [{ delta }] });
+        switch (e.type) {
+            case 'response.output_text.delta': return text({ content: e.delta });
+            case 'response.reasoning_text.delta': return text({ reasoning_content: e.delta });
+            case 'response.output_item.added': return isObj(e.item) && e.item.type === 'message' ? { paragraph: true } : null;
+            case 'response.output_item.done': return isObj(e.item) && e.item.type === 'mcp_call' ? { step: stepOf(e.item) } : null;
+            case 'response.failed': return { error: (e.response && e.response.error) || 'the assistant stopped with an error' };
+            case 'response.completed': return { end: 'stop' };
+            case 'response.incomplete': {
+                const why = e.response && e.response.incomplete_details && e.response.incomplete_details.reason;
+                return { end: why === 'max_output_tokens' ? 'length' : word(why) || 'length' };
+            }
+            default: return null;
+        }
+    }
+
+    /** What was done, for the person. */
+    function stepText({ tool, path, text, ok }) {
+        const place = path.replace(/^[/\\]+|[/\\]+$/g, '');
+        const what = {
+            list_files: place && place !== '.' ? `📁 Looked into ${place}` : '📁 Looked at your folders',
+            read_file: `📄 Read ${place}`,
+            search_files: `🔎 Searched for “${text}”${place && place !== '.' ? ` in ${place}` : ''}`,
+        }[tool] || `🔧 ${tool}`;
+        return ok ? what : `${what}: not possible`;
+    }
+
+    /** Why a run ended before its answer was complete, or ''. */
+    const endText = (why) => ({
+        max_tool_calls: 'It stopped here: it had looked at as many things as one question may. Ask for one part of it.',
+        max_time: 'It stopped here: ten minutes is the longest that one question may take. Ask for one part of it.',
+        max_context: 'It stopped here: what it read is more than this model can hold. Ask about fewer files, or start a new chat.',
+    }[why] || '');
+
+    const WHO = (caller) => (caller === 'launcher' ? 'the chat' : 'another program');
+    /** A line of the record. */
+    function callText(c) {
+        const what = { list_files: 'looked into a folder', read_file: 'read a file', search_files: 'searched' }[c.tool] || c.tool;
+        return `${WHO(c.caller)} ${what}${c.decision === 'allowed' ? '' : ' (not allowed)'}`;
+    }
+
+    const api = { LABEL, requestOf, chunkOf, stepText, endText, callText };
+    root.AgentView = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

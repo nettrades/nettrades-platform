@@ -66,6 +66,12 @@
 .message .message-thinking { margin-bottom: 8px; font-size: 13px; color: var(--muted); }
 .message .message-thinking summary { cursor: pointer; }
 .message .message-thinking-text { max-height: 240px; margin-top: 6px; padding-inline-start: 12px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-inline-start: 2px solid var(--border); }
+/* What the model looked at in the person's folders. */
+.message .message-steps { margin: 0 0 8px; padding: 0; font-size: 13px; color: var(--muted); list-style: none; overflow-wrap: anywhere; }
+.message .message-steps li { padding: 2px 0; }
+.chat-files { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.chat-files .btn-plain { max-width: 220px; padding: 0 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-files[hidden] { display: none; }
 
 .welcome-message { max-width: 500px; margin: auto; padding: 24px; text-align: center; color: var(--muted); }
 .welcome-message h3 { margin-bottom: 8px; font-size: 22px; color: var(--text); }
