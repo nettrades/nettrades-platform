@@ -13,7 +13,8 @@
 #   as something is left:
 #
 #     at once   conversations and questions to experts that nothing keeps;
-#               ratings, notifications, roles, workspaces, work as an expert;
+#               ratings, notifications, memories, roles, workspaces, work as
+#               an expert;
 #               the sign-in account
 #     later     conversations that a rule keeps for a time, or a hold, as soon
 #               as nothing keeps them any more
@@ -70,6 +71,10 @@ _DELETE = {
         " OR notification_id IN (SELECT notification_id FROM nettrades_notification"
         " WHERE principal_id = %(who)s)",
         "DELETE FROM nettrades_notification WHERE principal_id = %(who)s",
+    ),
+    "memories": (
+        "DELETE FROM nettrades_memory WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_memory_choice WHERE principal_id = %(who)s",
     ),
     "roles": (
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",

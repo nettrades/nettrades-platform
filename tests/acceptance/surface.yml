@@ -5,7 +5,7 @@
 # "untested: reason" is allowed. max_untested counts those and only goes down.
 # "Unit tests" as a reason means that nothing uses the part on an installed
 # platform yet.
-max_untested: 43
+max_untested: 42
 
 services:
   traefik: [front-door.https, front-door.certificate, front-door.ports]
@@ -72,6 +72,7 @@ api:
   /model-store: [host.models]
   /model-rules: "untested: unit tests"
   /notifications: "untested: unit tests"
+  /memories: [person.memory]
   /ratings: "untested: unit tests"
   /recovery-kit: "untested: unit tests"
   /review-fields: "untested: unit tests"
@@ -86,7 +87,7 @@ api:
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
   /usage: "untested: unit tests"
-  /workspaces: "untested: unit tests"
+  /workspaces: [person.memory]
 
 profiles:
   coordinator: [host.services, host.firewall, host.checkout-clean, data.install-again]

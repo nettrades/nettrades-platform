@@ -244,6 +244,20 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
+      "Choice": {
+        "additionalProperties": false,
+        "properties": {
+          "wanted": {
+            "title": "Wanted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "wanted"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "End": {
         "additionalProperties": false,
         "properties": {
@@ -445,19 +459,6 @@
           "what"
         ],
         "title": "ModelOrder",
-        "type": "object"
-      },
-      "New": {
-        "additionalProperties": false,
-        "properties": {
-          "title": {
-            "default": "New conversation",
-            "maxLength": 1000,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "title": "New",
         "type": "object"
       },
       "PeerRequest": {
@@ -782,6 +783,21 @@
         "title": "SharingBody",
         "type": "object"
       },
+      "Text": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Text",
+        "type": "object"
+      },
       "TrainingBody": {
         "properties": {
           "consent": {
@@ -802,6 +818,21 @@
           }
         },
         "title": "TrainingBody",
+        "type": "object"
+      },
+      "Upload": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "Upload",
         "type": "object"
       },
       "ValidationError": {
@@ -1239,6 +1270,20 @@
           "role"
         ],
         "title": "_Invitation",
+        "type": "object"
+      },
+      "_Memory": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ],
+        "title": "_Memory",
         "type": "object"
       },
       "_Name": {
@@ -1987,6 +2032,19 @@
         "title": "Change",
         "type": "object"
       },
+      "routes__conversations__New": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "default": "New conversation",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "New",
+        "type": "object"
+      },
       "routes__jobs___Settings": {
         "additionalProperties": false,
         "properties": {
@@ -2013,6 +2071,33 @@
           "every_seconds"
         ],
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__memories__New": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "New",
         "type": "object"
       },
       "routes__service_accounts___Create": {
@@ -3927,7 +4012,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/New"
+                "$ref": "#/components/schemas/routes__conversations__New"
               }
             }
           },
@@ -6739,6 +6824,275 @@
         "summary": "Send Test Message",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/memories": {
+      "delete": {
+        "description": "Delete everything that is remembered in this workspace. all=true, so\nthat nobody does it by leaving something out.",
+        "operationId": "forget_everything_memories_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": true,
+            "schema": {
+              "title": "All",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Everything",
+        "tags": [
+          "memories"
+        ]
+      },
+      "get": {
+        "description": "allowed: by the organisation; wanted: by the person; on: both.",
+        "operationId": "my_memory_memories_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Memory",
+        "tags": [
+          "memories"
+        ]
+      },
+      "post": {
+        "description": "Remember one thing. memory_id is null when it was there already.",
+        "operationId": "remember_memories_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__memories__New"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remember",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/memories/choice": {
+      "put": {
+        "description": "Off: nothing is used or added, and what is there stays until the person\ndeletes it.",
+        "operationId": "turn_my_memory_on_or_off_memories_choice_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn My Memory On Or Off",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/memories/download": {
+      "get": {
+        "operationId": "download_my_memory_memories_download_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Download My Memory",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/memories/upload": {
+      "post": {
+        "description": "Remember what another assistant gave out: a text with one thing on each\nline, or its JSON. The answer says how many were added, how many were there\nalready, how many are too long, and how many found no room.",
+        "operationId": "upload_a_memory_memories_upload_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload A Memory",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/memories/{memory_id}": {
+      "delete": {
+        "operationId": "forget_one_memories__memory_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget One",
+        "tags": [
+          "memories"
+        ]
+      },
+      "put": {
+        "operationId": "change_a_memory_memories__memory_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Text"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change A Memory",
+        "tags": [
+          "memories"
         ]
       }
     },
@@ -10122,6 +10476,57 @@
           }
         },
         "summary": "Set Member",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/workspaces/{workspace_id}/memory": {
+      "put": {
+        "description": "Whether the people of a workspace may have a memory there (#282). Each\nof them still turns their own on.",
+        "operationId": "allow_memory_workspaces__workspace_id__memory_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Memory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Memory",
         "tags": [
           "identity"
         ]

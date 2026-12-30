@@ -116,6 +116,12 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
     )
     r = setup.client.post("/ratings/session/ask", headers=who)
     assert r.json()["ask"] and "nettrades_session_ask" in where(setup, pid)
+    execute(setup.dsn, "UPDATE nettrades_workspace SET memory_allowed = true")
+    r = setup.client.put("/memories/choice", headers=who, json={"wanted": True})
+    assert r.status_code == 204, r.text
+    r = setup.client.post("/memories", headers=who, json={"text": "I like tea"})
+    assert r.status_code == 201, r.text
+    assert "nettrades_memory_choice" in where(setup, pid)
     reviews.reviewer("mia")
     waits = reviews.asked(headers=expert)  # and is asked herself
     assert reviews.state(waits) == ("asked", pid)

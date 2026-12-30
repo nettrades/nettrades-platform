@@ -171,6 +171,41 @@ def test_an_answer_comes_from_a_document_and_names_it(target, person):
     assert name not in [d["name"] for d in left]
 
 
+@pytest.mark.scenario("person.memory")
+def test_what_a_person_wants_to_be_remembered_and_forgotten(target, person):
+    me = _ask(target, person, "GET", "/ui/documents/identity/me").json()
+    workspace = next(iter(me["workspaces"]))
+    here = {"X-NETTRADES-Workspace": workspace}
+
+    def memory(method, path="", body=None):
+        path = f"/ui/conversations/memories{path}"
+        return _ask(target, person, method, path, body, headers=here)
+
+    def allow(allowed):
+        path = f"/api/coordinator/workspaces/{workspace}/memory"
+        said = _ask(target, person, "PUT", path, {"allowed": allowed})
+        assert said.status == 200, said.text[:300]
+
+    before = memory("GET").json()
+    if not before["on"]:
+        refused = memory("POST", body={"text": "Not yet"})
+        assert refused.status == 403, refused.text[:300]
+    allow(True)
+    try:
+        assert memory("PUT", "/choice", {"wanted": True}).status == 204
+        note = f"The acceptance test wrote {uuid.uuid4().hex}"
+        made = memory("POST", body={"text": note})
+        assert made.status == 201, made.text[:300]
+        assert note in memory("GET").text
+        assert note in memory("GET", "/download").text
+        one = f"/{made.json()['memory_id']}"
+        assert memory("DELETE", one).status == 204
+        assert note not in memory("GET").text
+    finally:
+        memory("PUT", "/choice", {"wanted": before["wanted"]})
+        allow(before["allowed"])
+
+
 @pytest.mark.scenario("person.key")
 def test_a_person_makes_a_key_and_ends_it(target, person):
     keys = "/ui/keys/application-keys"

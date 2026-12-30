@@ -158,6 +158,7 @@ from routes import (
     key_files_router,
     knowledge_router,
     mail_router,
+    memories_router,
     metrics_router,
     model_rules_router,
     model_store_router,
@@ -694,6 +695,8 @@ app.include_router(files_router)
 app.include_router(documents_router)
 # People's own conversations (#643): each route declares require_principal.
 app.include_router(conversations_router)
+# What the assistant remembers about a person (#282): likewise.
+app.include_router(memories_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).
