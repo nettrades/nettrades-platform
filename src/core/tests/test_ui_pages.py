@@ -146,6 +146,34 @@ def test_every_answer_limits_what_a_page_may_do(answers):
         ), name
 
 
+def test_the_pages_can_be_installed_like_an_app(answers):
+    # On a phone or a computer (#290). A browser takes the name, the icons and
+    # the first page from the manifest. What isn't there makes it refuse.
+    assert rules(answers["chat"][1])["manifest-src"] == ["'self'"]
+    static = UI / "static"
+    manifest = json.loads((static / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone" and manifest["scope"] == "/"
+    sizes = set()
+    for icon in manifest["icons"]:
+        data = (static / icon["src"].removeprefix("/static/")).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        real = "x".join(str(int.from_bytes(data[i : i + 4])) for i in (16, 20))
+        assert real == icon["sizes"], icon["src"]
+        sizes.add((real, icon.get("purpose", "any")))
+    assert {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= sizes
+    # It opens pages that are there, and that ask to sign in when needed.
+    paths = [manifest["start_url"], *(s["url"] for s in manifest["shortcuts"])]
+    for status, _, _ in get(*((path, ADMIN) for path in paths)):
+        assert status == 200
+    for page in PAGES:
+        files = _Page(page.read_text(encoding="utf-8")).files
+        assert "/static/manifest.json" in files, page.name
+        assert "/static/icon-180.png" in files, page.name  # iPhones and iPads
+    # Nothing is kept on the phone: no program of ours runs in the background.
+    for script in SCRIPTS + SHARED:
+        assert "serviceWorker" not in script.read_text(encoding="utf-8"), script.name
+
+
 def test_nothing_personal_is_kept_and_scripts_are_never_out_of_date(answers):
     for name in ("chat", "sign-in", "admin", "api"):
         assert answers[name][1]["cache-control"] == "no-store", name
@@ -276,6 +304,8 @@ def test_the_image_shares_files_with_the_launcher():
     assert [p.name for p in SHARED] == [
         "dom.js",
         "markdown.js",
+        "confirm-person.js",
+        "confirm-person.css",
         "mode-switch.js",
         "mode-switch.css",
         "model-rule.js",

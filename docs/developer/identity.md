@@ -141,6 +141,32 @@ Change records name the principal ID (`changed_by`), or `service` for the servic
 
 Every administration route answers **403** to an application key (`ntk_c_...`), whether the key is valid or not. Application keys work only on the public routes (see [Application keys](application-keys.md)).
 
+## Steps that need a recent sign-in
+
+A session lasts for hours, and a computer can be left alone. So the most sensitive steps also need a sign-in of the last 15 minutes (ADR-034, decision 8; #571):
+
+- every change of accounts, roles, passwords, invitations and service accounts
+- making and stopping application keys
+- connections to business systems, the mail server and its sender, adding or removing an inference provider
+- enrolment tokens for NODEs, removing a NODE, letting a WireGuard device in or out
+- letting somebody read other people's conversations
+
+Whoever signed in longer ago is asked to **confirm that it's them**. The sign-in page opens in a window of its own and asks for the password, and for the second factor if they have one. After that the same step goes on: nothing is typed twice. Looking at things never needs it.
+
+How long is the setting `signin.recent_minutes`, from 5 minutes to 8 hours. Changing it needs a recent sign-in too.
+
+How it works:
+
+1. A route declares it: `require_principal("admin", recent=True)`. The list is in `test_recent_sign_in.py`, so none is lost by accident.
+2. Keycloak puts the time of the sign-in into the access token (`auth_time`). The Coordinator compares it with the setting. It doesn't ask Keycloak.
+3. Too long ago, or not known: 401 with the challenge of [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), `error="insufficient_user_authentication"` and `max_age`. An ordinary 401 means that the sign-in has ended.
+4. The page shows the question (`launcher/confirm-person.js`, for the web pages and the Launcher). The sign-in asks Keycloak with `prompt=login`. Only the same person counts. The web session gets a new number and the old one ends; the Launcher's session goes on with new tokens.
+5. The same request is sent once more.
+
+A program of your own that acts for a person does the same: at this challenge, it sends them to sign in with `prompt=login` and repeats the request. The service key has no time of a sign-in. It keeps working, for programs and for recovery.
+
+**With your organisation's own identity provider behind Keycloak:** Keycloak passes the question on, and that provider decides what it asks. Check that it asks for the password again when `prompt=login` arrives.
+
 ## Service accounts
 
 A script, a service or another application is a **service account**, not a person. It can't sign in, and it holds no role. It uses the public API with an [application key](application-keys.md), in the workspaces it is a member of.

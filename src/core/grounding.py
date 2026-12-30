@@ -184,4 +184,5 @@ def beside(answer: bytes, about: dict) -> bytes:
     """An answer that isn't streamed, with what there is to say about it."""
     whole = json.loads(answer)
     whole[FIELD] = about
-    return json.dumps(whole, ensure_ascii=False).encode()
+    # Escaped: a model can stop in the middle of an emoji.
+    return json.dumps(whole).encode()

@@ -211,6 +211,27 @@ class Session {
         return this._renewing;
     }
 
+    /**
+     * The same person signs in again, before a step that needs a recent
+     * sign-in (#571). This session goes on with the new tokens; whoever holds
+     * it needs no other one. Until then, and when it fails, it stays as it is.
+     */
+    async again({ open, signal, waitMs }) {
+        const { person } = this;
+        const next = await signIn({ fetch: this.fetch, web: this.base.replace(/\/api$/, ''), open, signal, waitMs, now: this.now, askAgain: true, hint: person && person.email });
+        if (this._renewing) await this._renewing.catch(() => {});
+        if (this._over || !person || next.person.id !== person.id) {
+            await next.signOut();
+            throw this._over ? new SignInError('you are signed out', true) : new SignInError(`that is the account of ${next.person.name}. Sign in with your own`);
+        }
+        const before = new Session({ fetch: this.fetch, place: this.place, refresh: this._refresh });
+        // Keycloak goes on with the same session where the browser still had it.
+        const another = claimsOf(this._access).sid !== claimsOf(next._access).sid;
+        for (const part of ['person', '_refresh', '_access', '_until']) this[part] = next[part];
+        this.keep(this._refresh, this.person);
+        if (another) await before.signOut();
+    }
+
     /** Ends it here at once, and at Keycloak if that can be reached: whether it could. */
     async signOut() {
         this._over = true;
@@ -231,9 +252,10 @@ class Session {
 /**
  * Signs somebody in. open(url) shows the page in the browser; signal ends the
  * wait; askAgain: Keycloak asks for the password also when the browser is
- * still signed in there; onPlace(place): what discover() found. Resolves with a Session; throws a SignInError.
+ * still signed in there, and hint is the e-mail address that is filled in;
+ * onPlace(place): what discover() found. Resolves with a Session; throws a SignInError.
  */
-async function signIn({ fetch, web, open, signal, askAgain = false, waitMs, keep = () => {}, onPlace = () => {}, ended, now }) {
+async function signIn({ fetch, web, open, signal, askAgain = false, hint, waitMs, keep = () => {}, onPlace = () => {}, ended, now }) {
     const place = await discover(fetch, web);
     onPlace(place);
     const [state, nonce, verifier] = [random(), random(), random()];
@@ -245,7 +267,7 @@ async function signIn({ fetch, web, open, signal, askAgain = false, waitMs, keep
         const url = new URL(place.authorize);
         for (const [k, v] of Object.entries({
             response_type: 'code', client_id: CLIENT, redirect_uri: port.redirect, scope: SCOPE, state, nonce,
-            code_challenge: sha256(verifier), code_challenge_method: 'S256', ...(askAgain && { prompt: 'login' }),
+            code_challenge: sha256(verifier), code_challenge_method: 'S256', ...(askAgain && { prompt: 'login' }), ...(hint && { login_hint: hint }),
         })) url.searchParams.set(k, v);
         await open(url.href);
         const code = await port.code;

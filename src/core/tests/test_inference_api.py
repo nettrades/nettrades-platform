@@ -158,6 +158,7 @@ def token(sub):
         "typ": "Bearer",
         "sid": "s1",
         "iat": now,
+        "auth_time": now,
         "exp": now + 300,
         "email": f"{sub}@example.org",
         "email_verified": True,
@@ -851,6 +852,31 @@ def test_an_engine_that_refuses_the_question_is_asked_without_it(scripted):
 # -----------------------------------------------------------------------------
 ASKS = {"nettrades": {"answered_by": True}}
 HERE = {"model": "qwen3-0.6b", "where": "own_computers"}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "said, recorded",
+    [("qwen3-0.6b", "qwen3-0.6b"), (None, None), ("", None), ("a" * 201, None)]
+    + [("two\nlines", None), ("half \ud83d", None), (["x"], None)],
+)
+def test_the_record_names_the_model_that_nobody_chose(scripted, stream, said, recorded):
+    """The web chat leaves the model to the rules, and without a rule to the
+    engine: only its answer says which one it has."""
+    client, key, dsn, answer, seen = scripted
+    piece = {**word("a"), "model": said}
+    answer["to"] = lambda body: (
+        httpx.Response(200, content=pieces(piece, word("b")))
+        if stream
+        else httpx.Response(200, content=json.dumps(piece).encode())
+    )
+    body = {"messages": [{"role": "user", "content": PROMPT}], "stream": stream}
+    r = chat(client, key, body={**body, **ASKS})
+    assert r.status_code == 200 and "model" not in seen[-1]
+    told = json.loads(r.text.split("\n\n")[0].removeprefix("data: "))["nettrades"]
+    assert told["answered_by"] == {**HERE, "model": recorded}
+    asked = "SELECT model, served_model FROM nettrades_inference_request"
+    assert rows(dsn, asked) == [(None, recorded)]
 
 
 def test_a_caller_can_ask_who_answers(scripted):

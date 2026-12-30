@@ -1,5 +1,5 @@
 # The Connector Gateway (nettrades-connectors/). Pinned, because it holds the
 # credentials of business systems; Dependabot proposes new versions.
-fastapi==0.168.4
+fastapi==0.169.0
 uvicorn==0.58.0
 httpx==0.29.0

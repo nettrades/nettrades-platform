@@ -72,6 +72,7 @@ _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
+_SIGNING_IN = "Signing in"
 _API = "The description of the API"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
@@ -226,6 +227,18 @@ SETTINGS = {
             hint="At most once in this time. Nobody has to answer, and everybody"
             " can turn it off for themselves. You see numbers from 5 people on,"
             " never who said what.",
+        ),
+        Setting(
+            "signin.recent_minutes",
+            _SIGNING_IN,
+            "How long after signing in a person can take the most sensitive steps:"
+            " accounts, passwords, keys and adding computers. After that they"
+            " confirm first that it's them.",
+            "minutes",
+            default=15,
+            low=5,
+            high=480,
+            hint="Changing this setting needs a recent sign-in too.",
         ),
         Setting(
             "keys.people_may_make",

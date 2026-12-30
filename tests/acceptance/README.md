@@ -53,9 +53,9 @@ The summary has one line for each result that isn't "passed". It begins with
 not "passed".
 
 With `--changes-data` the first administrator signs in, which uses up the first
-password. The new one is in `~/.nettrades-acceptance-password`, readable for you
-only. The restore test is about the data that it writes itself, but it brings the
-whole system back to the moment of its backup.
+password. The tests make the next one from it, so they can run again. The restore
+test is about the data that it writes itself, but it brings the whole system back
+to the moment of its backup.
 
 ### When a download is blocked
 
@@ -65,6 +65,12 @@ Some sandboxes don't allow Docker Hub or Hugging Face. Then:
 - List every stand-in in your report. A result that depends on one is a result
   about the stand-in. `scripts/make-test-gguf.py` makes a tiny model for loading
   and streaming; it says nothing about the quality of answers.
+
+The use cases are in `test_use_cases.py`: two people work together, and each test
+looks at what the *other* one sees. They cover asking an expert and finding the
+answer again, workspaces that are kept apart, settings and rules for models,
+numbers without content, rules for keeping conversations, and somebody who leaves.
+`persons.py` has the signing in and the requests of the pages for them.
 
 ## 3. What to look for by hand
 

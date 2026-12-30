@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, ask, drawFrame, applyViewLevel, switchTab, offerWelcome, watchDownloads, showToast, restartForUpdate, versionLabel, modelStore, ViewLevel, TRACKS, EVENTS */
+/* global ConfirmPerson, state, ask, drawFrame, applyViewLevel, switchTab, offerWelcome, watchDownloads, showToast, restartForUpdate, versionLabel, modelStore, ViewLevel, TRACKS, EVENTS */
 
 /** A waiting update, once in a day at most and until this Launcher is closed. */
 let updateTold = false;
@@ -51,6 +51,7 @@ async function watchRouting() {
     window.api.onUpdateStatus(tellUpdate);
     window.api.onUpdateStatus(tellMajor);
     window.api.onSignIn(({ ended }) => { if (ended) showToast(`Your organisation: ${ended}`, 'warning', 10_000, ['Sign in', () => switchTab('settings')]); });
+    window.api.onConfirmPerson(async () => ask('confirmPersonEnd', await ConfirmPerson.ask({ begin: () => ask('confirmPersonBegin'), cancel: () => ask('signInCancel') })));
     tellUpdate(await ask('getUpdateStatus'));
     setInterval(watchRouting, ROUTING_LOOK_MS);
 }());

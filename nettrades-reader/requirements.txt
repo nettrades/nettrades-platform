@@ -2,4 +2,4 @@
 # anybody may have made; Dependabot proposes new versions.
 starlette==1.11.2
 uvicorn==0.58.0
-pypdfium2==5.16.0
+pypdfium2==5.16.1
