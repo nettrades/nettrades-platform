@@ -2,7 +2,7 @@
 
 **Prepared:** 2026-12-08  
 **Review update:** 2026-12-08  
-**Scope:** Complete [WORKFLOW.md](WORKFLOW.md), its deployment-verification
+**Scope:** Complete [WORKFLOW.md](../../WORKFLOW.md), its deployment-verification
 requirement, and related GitHub Actions branch triggers.
 **Change scope:** Review and recommendations only. `WORKFLOW.md`, CI, and
 product code remain unchanged.
@@ -28,7 +28,7 @@ is updated.
 ### High — Issue placeholders make the shell examples invalid
 
 At issue claim, branch check, and unassignment,
-[WORKFLOW.md](WORKFLOW.md) uses `<number>` inside shell snippets. In shell,
+[WORKFLOW.md](../../WORKFLOW.md) uses `<number>` inside shell snippets. In shell,
 `<` is input redirection; it is not placeholder syntax. These commands do not
 claim or inspect the intended issue.
 
@@ -49,7 +49,7 @@ This is a suggested replacement, not a change already applied to
 ### High — Fixed deployment count is neither stable nor appropriate per change
 
 The workflow requires `PASS: 32 FAIL: 0` for every change. The
-[verification script](../../scripts/verify-deployment.sh) exercises a running
+[verification script](../../../../scripts/verify-deployment.sh) exercises a running
 legacy Docker/Odoo stack, including Odoo databases, installed modules, and
 Odoo health. Its summary is dynamic (`PASS`, `WARN`, and `FAIL` counts); it
 does not guarantee exactly 32 checks. This is not a universal gate for docs,
@@ -86,12 +86,12 @@ proposed test matrix and traceability example.
 ### High — Contributor branch policy conflicts with the active PR/CI target
 
 The CI comments say all PRs target `dev-deployment1`, while
-[ci-cd.yml](../../.github/workflows/ci-cd.yml) actually filters PRs to `main`.
+[ci-cd.yml](../../../../.github/workflows/ci-cd.yml) actually filters PRs to `main`.
 The contributor workflow tells developers to rebase on `dev-deployment1` but
 does not state the PR base. The repository default branch is `main`, and the
 currently open PR #35 targets `main`, confirming the active PR path differs
 from the contributor instructions and CI comments. The separate
-[tests.yml](../../.github/workflows/tests.yml) runs on PRs to any branch, so
+[tests.yml](../../../../.github/workflows/tests.yml) runs on PRs to any branch, so
 development PRs receive that test workflow but not the lint/security/image
 workflow. This is an inconsistent gate, not a clearly documented exception.
 The current PR and default branch are evidence of repository behavior, not

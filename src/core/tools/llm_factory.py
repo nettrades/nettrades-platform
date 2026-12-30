@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 
 from langchain_core.language_models import BaseChatModel
 
+import egress
 import operational_mode
 
 _logger = logging.getLogger(__name__)
@@ -187,6 +188,7 @@ class LLMFactory:
                 timeout=config.get("request_timeout", 600),
                 max_retries=config.get("max_retries", 3),
                 output_version="v0",
+                http_async_client=egress.Client(),
             )
         except ImportError:
             _logger.error("langchain-openai not installed")

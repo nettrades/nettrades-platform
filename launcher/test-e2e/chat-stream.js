@@ -31,11 +31,9 @@
 'use strict';
 const path = require('node:path');
 const { clipboard } = require('electron');
-const { app, open, finish, ROOT, PAGE } = require('./screen');
+const { app, open, finish, ROOT, PAGE_URL } = require('./screen');
 const { isPermissionAllowed } = require(path.join(ROOT, 'permission-policy.js'));
-const { appPageUrl } = require(path.join(ROOT, 'window-guard.js'));
 
-const PAGE_URL = appPageUrl(PAGE);
 const PIECES = ['Hello', ', this ', 'is <b>not bold</b>', ' and ', 'more', ' text.'];
 // The third answer comes from a reasoning model: thinking, then the answer.
 const THINK = [{ r: 'Let me ' }, { r: 'think <i>hard</i>.' }, { r: ' Done.' }, 'Forty', '-two.'];

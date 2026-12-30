@@ -28,12 +28,14 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, protocol } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const PAGE = path.join(ROOT, 'index.html');
+const pageProtocol = require('../page-protocol');
+
+const { PAGE_URL } = pageProtocol;
 const PATIENCE_MS = 20_000; // how long until() waits for something that should take well under a second
 const LIMIT_MS = 90_000; // for a whole test, which takes a few seconds
 
@@ -43,6 +45,10 @@ const preload = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
 process.env.NT_API_NAMES = JSON.stringify([...new Set([...preload.matchAll(/^\s{4}(\w+)\s*:/gm)].map((m) => m[1]))]);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The page comes from its own address, as in main.js.
+pageProtocol.register(protocol);
+app.whenReady().then(() => pageProtocol.serve(protocol));
 
 // Any error fails the test: a page that does not load, a script that throws,
 // and anything that never ends.
@@ -84,7 +90,7 @@ async function look(webPreferences, prepare, load) {
  */
 async function open(preloadFile, { prepare = () => {}, args = [] } = {}) {
     const page = await look({ preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false, additionalArguments: args },
-        prepare, (win) => win.loadFile(PAGE));
+        prepare, (win) => win.loadURL(PAGE_URL));
     // The page asks the main process a few things first, and then opens the
     // screen it starts on: the chat, or Home when all screens are shown.
     await page.until('its first screen', "document.querySelector('.tab-content.active')?.children.length");
@@ -105,4 +111,4 @@ function finish(checks, more = {}) {
     app.exit(ok ? 0 : 1);
 }
 
-module.exports = { app, open, visit, finish, wait, ROOT, PAGE };
+module.exports = { app, open, visit, finish, wait, ROOT, PAGE_URL };

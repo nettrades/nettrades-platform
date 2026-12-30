@@ -14,20 +14,19 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { appPageUrl } = require('../window-guard');
+const { PAGE_URL: APP } = require('../page-protocol');
 const { ALLOWED_PERMISSIONS, isPermissionAllowed } = require('../permission-policy');
 
-const APP = appPageUrl('/opt/NETTRADES Launcher/resources/app.asar/index.html');
 const ROOT = path.join(__dirname, '..');
 
 test('clipboard writes from the app page are allowed', () => {
-    assert.ok(isPermissionAllowed('clipboard-sanitized-write', APP, APP, 'linux'));
-    assert.ok(isPermissionAllowed('clipboard-sanitized-write', APP + '#tokens', APP, 'linux'));
+    assert.ok(isPermissionAllowed('clipboard-sanitized-write', APP, APP));
+    assert.ok(isPermissionAllowed('clipboard-sanitized-write', APP + '#tokens', APP));
 });
 
 test('clipboard writes from any other page are refused', () => {
     for (const u of ['https://example.com/', 'file:///tmp/evil.html', 'about:blank', '', null, undefined]) {
-        assert.ok(!isPermissionAllowed('clipboard-sanitized-write', u, APP, 'linux'), String(u));
+        assert.ok(!isPermissionAllowed('clipboard-sanitized-write', u, APP), String(u));
     }
 });
 
@@ -38,7 +37,7 @@ test('every other permission is refused, even from the app page', () => {
         'idle-detection', 'display-capture', 'storage-access', 'top-level-storage-access', 'fileSystem',
         '', null, undefined,
     ]) {
-        assert.ok(!isPermissionAllowed(p, APP, APP, 'linux'), String(p));
+        assert.ok(!isPermissionAllowed(p, APP, APP), String(p));
     }
 });
 
@@ -69,10 +68,9 @@ test('package.json sets the Electron fuses', () => {
         enableNodeCliInspectArguments: false,
         enableEmbeddedAsarIntegrityValidation: true,
         onlyLoadAppFromAsar: true,
-        // Stays on (Electron's default) until the page is served from a custom
-        // app:// protocol: with it off, loadFile() cannot read index.html from
-        // app.asar (ERR_FILE_NOT_FOUND, seen in a packaged build).
-        grantFileProtocolExtraPrivileges: true,
+        // The page has an address of its own (page-protocol.js), so a page from
+        // a file needs no rights that a web page hasn't.
+        grantFileProtocolExtraPrivileges: false,
     });
     // onlyLoadAppFromAsar needs the app packed into app.asar.
     assert.notStrictEqual(pkg.build.asar, false);

@@ -17,8 +17,11 @@ import asyncio
 import re
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pytest
+
+import egress
 
 REPO = Path(__file__).resolve().parents[3]
 CORE = REPO / "src" / "core"
@@ -57,8 +60,8 @@ def test_the_vision_agent_makes_no_http_call_for_an_image(monkeypatch):
             calls.append((a, k))
             raise AssertionError("the vision agent opened an HTTP session")
 
-    aiohttp = pytest.importorskip("aiohttp")
-    monkeypatch.setattr(aiohttp, "ClientSession", _NoNetwork)
+    monkeypatch.setattr(egress, "Client", _NoNetwork)
+    monkeypatch.setattr(httpx, "AsyncClient", _NoNetwork)
 
     # Every option at its default, as create_vision_agent() builds it,
     # except the two that record results for training, which are not what

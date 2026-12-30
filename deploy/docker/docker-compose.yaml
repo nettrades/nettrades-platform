@@ -59,6 +59,17 @@ networks:
     external: true
   internal:
     driver: bridge
+  # For what needs nothing from the internet: the databases and the exporters
+  # stand on this one only. "internal: true": no way out, whatever
+  # the program in the container tries. Docker publishes no port for a container
+  # that is on such networks only.
+  inside:
+    driver: bridge
+    internal: true
+  # The key vault, its unsealing, and the two that read their keys from it.
+  vault:
+    driver: bridge
+    internal: true
   # Only the Coordinator and the document reader. "internal": no way out.
   documents:
     driver: bridge
@@ -152,7 +163,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/01-create-databases.sh:/docker-entrypoint-initdb.d/01-create-databases.sh:ro
     networks:
-      - internal
+      - inside
     restart: unless-stopped
     healthcheck:
       # Over TCP: on first start the image runs a temporary server on the
@@ -179,7 +190,7 @@ services:
       # When PostgreSQL started; the alert for a restart needs it.
       - --collector.postmaster
     networks:
-      - internal
+      - inside
     restart: unless-stopped
     logging:
       driver: json-file
@@ -197,7 +208,7 @@ services:
     runtime: ${RUNTIME_VALKEY:-}
     restart: unless-stopped
     networks:
-      - internal
+      - inside
     volumes:
       - valkey_data:/data
     command: valkey-server --appendonly yes --save 900 1 --save 300 10
@@ -230,6 +241,8 @@ services:
     networks:
       - web
       - internal
+      - inside
+      - vault
       - documents
       - embeddings
     environment:
@@ -406,7 +419,7 @@ services:
     command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra", "--roles"]
     restart: "no"
     networks:
-      - internal
+      - inside
     environment:
       - MIGRATIONS_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
       - MIGRATIONS_CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
@@ -490,6 +503,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     environment:
       - KC_DB=postgres
       - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
@@ -594,6 +608,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     depends_on:
       - langgraph-server
       - valkey
@@ -657,6 +672,7 @@ services:
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
       - internal
+      - vault
     environment:
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/connectors/openbao_token
@@ -823,6 +839,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     ports:
       - "127.0.0.1:8001:8000"  # debugging only; loopback
     volumes:
@@ -967,6 +984,7 @@ services:
     networks:
       - web
       - internal
+      - inside
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
@@ -1074,7 +1092,7 @@ services:
     container_name: node_exporter
     restart: unless-stopped
     networks:
-      - internal
+      - inside
     pid: host
     volumes:
       - /proc:/host/proc:ro
@@ -1253,7 +1271,7 @@ services:
     container_name: openbao
     restart: unless-stopped
     networks:
-      - internal
+      - vault
     cap_add:
       - IPC_LOCK
     environment:
@@ -1316,7 +1334,7 @@ services:
     # installer. scripts/init-openbao.sh records HOST_UID/HOST_GID in .env.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
-      - internal
+      - vault
     environment:
       BAO_ADDR: http://openbao:8200
     volumes:

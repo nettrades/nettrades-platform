@@ -56,7 +56,6 @@ itsdangerous>=2.2.0,<3.0.0
 # -----------------------------------------------------------------------------
 # HTTP Clients (for external API calls)
 # -----------------------------------------------------------------------------
-aiohttp>=3.14.5,<4.0.0
 httpx>=0.29.0,<1.0.0
 # Keycloak access tokens are checked offline against the realm's keys (#261).
 # [crypto] brings the cryptography package, which the code uses too.

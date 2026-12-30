@@ -178,7 +178,7 @@ async def connect(pool, spec: Any, *, changed_by: str) -> dict:
             f"place must be one of {', '.join(connections.PLACES)}"
         )
     await connections._allowed_place(pool, place)
-    await connections._tried(store, gateway, access)
+    await connections._tried(pool, store, gateway, access, place, changed_by)
     await store.put(NAME, "access", access)
     await store.put(NAME, "rules", sender)
     at = urlsplit(access["endpoint"])
@@ -324,14 +324,11 @@ def _mail_id(notification_id: str, principal_id: str) -> str:
     return f"{notification_id}.{who[:24]}"
 
 
-async def _note(pool, row: dict, purpose: str, by: str, result: str, n: int) -> None:
-    async with pool.connection() as conn:
-        await conn.execute(
-            "INSERT INTO nettrades_egress_audit (destination, port, protocol,"
-            " initiated_by, failed, connection, purpose, result, records)"
-            " VALUES (%s, %s, 'smtp', %s, %s, %s, %s, %s, %s)",
-            (row["host"], row["port"], by, result != "ok", NAME, purpose, result, n),
-        )
+def _leaving(pool, row: dict, purpose: str, by: str):
+    """Around what goes to the mail server."""
+    endpoint = f"smtp://{row['host']}:{row['port']}"
+    there = {"name": NAME, "endpoint": endpoint, "place": row["place"]}
+    return connections.to_system(pool, there, purpose, by)
 
 
 async def _how_it_is(pool, error: str) -> None:
@@ -361,16 +358,19 @@ async def test(pool, principal_id: Optional[str], *, changed_by: str) -> dict:
     mail_id = _mail_id(tenancy.new_id("ntf"), principal_id)
     mail = _mail(mail_id, to, "A test message from NETTRADES", None)
     error = ""
-    try:
-        said = (await gateway.send(NAME, [mail])).get(mail_id)
-        if said != "sent":
-            error = {
-                "refused": f"the mail server doesn't take mails for {to}",
-                "later": "the mail server asks to try again later",
-            }.get(said, "the connection broke; look whether the message has come")
-    except connections._Failed as e:
-        error = str(e)
-    await _note(pool, row, "mail.test", changed_by, "failed" if error else "ok", 1)
+    async with _leaving(pool, row, "mail.test", changed_by) as left:
+        left.records = 1
+        try:
+            said = (await gateway.send(NAME, [mail])).get(mail_id)
+            if said != "sent":
+                error = {
+                    "refused": f"the mail server doesn't take mails for {to}",
+                    "later": "the mail server asks to try again later",
+                }.get(said, "the connection broke; look whether the message has come")
+        except connections._Failed as e:
+            error = str(e)
+        if error:
+            left.result = "failed"
     await _how_it_is(pool, error)
     return {"to": to, "error": error}
 
@@ -498,19 +498,21 @@ async def _send(work: jobs.Work) -> None:
             for mail_id, p in mine.items()
         ]
         error = ""
-        try:
-            became = await gateway.send(NAME, mails)
-        except connections.NoAnswer as e:
-            became, error = {}, str(e)
-        except (connections.Unavailable, connections._Failed) as e:
-            became, error = dict.fromkeys(mine, "later"), str(e)
+        async with _leaving(pool, row, JOB, "system") as left:
+            left.records = len(mails)
+            try:
+                became = await gateway.send(NAME, mails)
+            except connections.NoAnswer as e:
+                became, error = {}, str(e)
+            except (connections.Unavailable, connections._Failed) as e:
+                became, error = dict.fromkeys(mine, "later"), str(e)
+            if error:
+                left.result = "failed"
         became = {
             p["principal_id"]: became.get(mail_id, "unknown")
             for mail_id, p in mine.items()
         }
         await _settle(pool, notification_id, became)
-        result = "failed" if error else "ok"
-        await _note(pool, row, JOB, "system", result, len(mails))
         await _how_it_is(pool, error)
         if error:
             raise jobs.JobFailed(error)
