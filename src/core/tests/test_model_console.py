@@ -6,7 +6,9 @@ instead of a container, except in the last test. Tested here:
   - a model gets its name only when it is whole and its checksum is right;
   - a download goes on where it was: after a pause, a lost connection, a restart;
   - the second site is asked when the first one fails;
-  - a file that somebody put there is found, checked, and never written over.
+  - a file that somebody put there is found, checked, and never written over;
+  - a search finds models outside the catalogue, and one of them is downloaded
+    at its commit, with the checksum that the site says.
 """
 
 from __future__ import annotations
@@ -80,6 +82,8 @@ SPEECH = [
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
         at = self.server.at
+        if self.path.startswith("/api/"):
+            return self.says(at)
         start = int((self.headers.get("Range") or "bytes=0-")[6:-1])
         at.asked.append((self.path.split("/")[1], start))
         if self.path.split("/")[1] in at.down:
@@ -107,6 +111,18 @@ class Site(BaseHTTPRequestHandler):
             pass  # nobody listens any more
         self.close_connection = True
 
+    def says(self, at):
+        """The part of Hugging Face that answers questions."""
+        at.questions.append(self.path)
+        status, answer = at.answers.get(self.path.split("?")[0], (404, {}))
+        body = json.dumps(answer).encode()
+        self.send_response(status)
+        if status == 307:
+            self.send_header("Location", f"http://127.0.0.1:{at.port}/api/models")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *_):
         pass
 
@@ -116,6 +132,8 @@ def site():
     web = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     web.at = SimpleNamespace(
         asked=[],
+        questions=[],
+        answers={},
         down=set(),
         sends=None,
         ranges=True,
@@ -179,6 +197,7 @@ echo "$model: $*" >> "{self.docker}"
         end = "/{repo}/{commit}/{filename}"
         m.SITES = tuple((s, f"{base}/{s}{end}") for s, _ in m.SITES)
         m.VISIT_SECONDS, m.TRIES, m.KEEP_FREE = 0.05, 1, 0
+        m.API, m.STAY_SECONDS, m.STAY_VISIT_SECONDS = f"{base}/api/models", 0, 0.05
         m.ask = self.ask
 
     def ask(self, said):
@@ -196,11 +215,9 @@ echo "$model: $*" >> "{self.docker}"
             sys.argv = before
         return self.look()
 
-    def order(self, what, model=None):
-        run(
-            self.dsn,
-            lambda p: model_store.ask(p, what, model=model, changed_by="ada"),
-        )
+    def order(self, what, model=None, words=None):
+        more = {"model": model, "words": words, "changed_by": "ada"}
+        run(self.dsn, lambda p: model_store.ask(p, what, **more))
 
     def look(self):
         return run(self.dsn, model_store.overview)
@@ -429,6 +446,10 @@ def test_a_model_is_deleted_with_all_its_files(server):
         {"what": "delete", "model": "other.gguf"},  # the engine's
         {"what": "get", "model": "https://elsewhere.example/x.gguf"},
         {"what": "run", "model": None},
+        {"what": "files", "model": "../../etc"},
+        {"what": "get", "model": "../x/y.gguf"},
+        {"what": "search", "words": ""},
+        {"what": "search"},
     ],
 )
 def test_the_server_looks_at_the_order_too(server, order):
@@ -438,6 +459,141 @@ def test_the_server_looks_at_the_order_too(server, order):
     result = server.program.do({"id": "1", **order}, None)
     assert result["ok"] is False
     assert env.exists() and (server.models / "other.gguf").exists()
+
+
+REPO_NAME = "example/Other-GGUF"
+OTHER = f"{REPO_NAME}/Other-Q4_K_M.gguf"
+OPEN = {"gated": False, "private": False, "tags": ["gguf", "license:mit"]}
+
+
+def held(name, size=len(WEIGHTS), sha=SHA):
+    return {"type": "file", "path": name, "lfs": {"oid": sha, "size": size}}
+
+
+@pytest.fixture
+def hub(site):
+    """What Hugging Face says about one repository."""
+    about = f"/api/models/{REPO_NAME}"
+    site.answers = {
+        "/api/models": (200, [{"id": REPO_NAME, "downloads": 12, **OPEN}]),
+        about: (200, {"sha": "c" * 40, **OPEN}),
+        f"{about}/tree/{'c' * 40}": (200, [held("Other-Q4_K_M.gguf")]),
+    }
+    return site
+
+
+def test_a_model_is_found_and_downloaded(server, hub):
+    listed = hub.answers["/api/models"][1]
+    listed += [
+        {"id": "example/Asks", **OPEN, "gated": "manual"},
+        {"id": "example/Silent", "tags": []},
+        {"id": "example/Own", **OPEN, "private": True},
+        {"id": "../../etc", **OPEN},
+    ]
+    server.order("search", words="  other   model & more ")
+    seen = server.come()["result"]
+    assert seen["ok"] and seen["words"] == "other model & more"
+    assert seen["found"] == [{"repo": REPO_NAME, "downloads": 12, "licence": "mit"}]
+    assert "search=other+model+%26+more&filter=gguf" in hub.questions[0]
+    hub.answers[f"/api/models/{REPO_NAME}/tree/{'c' * 40}"][1].extend(
+        [
+            held("Other-Q2_K.gguf", 5, "d" * 64),
+            held("Other-Q8_0-00001-of-00002.gguf"),
+            held("mmproj-Other-F16.gguf"),
+            held("sub/Other-Q3_K.gguf"),
+            held("bad.gguf", sha="x"),
+            {"type": "file", "path": "README.md"},
+        ]
+    )
+    server.order("files", REPO_NAME)
+    seen = server.come()["result"]
+    assert [f["file"] for f in seen["files"]] == [
+        "Other-Q2_K.gguf",
+        "Other-Q4_K_M.gguf",
+    ]
+    assert (seen["commit"], seen["licence"]) == ("c" * 40, "mit")
+    assert hub.asked == []  # looking downloads nothing
+    server.order("get", OTHER)
+    seen = server.come()
+    assert seen["result"]["ok"] and seen["report"]["download"] is None
+    assert (server.models / "Other-Q4_K_M.gguf").read_bytes() == WEIGHTS
+    assert server.there["Other-Q4_K_M.gguf"]["sha256"] == SHA
+    assert hub.asked == [("huggingface", 0)]
+
+
+def test_a_found_model_goes_on_as_the_file_that_was_chosen(server, hub):
+    """The repository changes in the meantime: it stays the same file."""
+    hub.holds = True
+    visits(server, lambda going: server.order("pause"))
+    server.order("get", OTHER)
+    now = server.come()["report"]["download"]
+    assert (now["state"], now["name"]) == ("paused", "Other-Q4_K_M")
+    assert 0 < now["bytes"] < now["size"] == len(WEIGHTS)
+    hub.holds, hub.answers = False, {}
+    server.restart()
+    hub.down = {"huggingface"}
+    server.order("go_on")
+    assert server.come()["report"]["download"]["code"] == "away"
+    # The other site has no commit of it, so it isn't asked.
+    assert {s for s, _ in hub.asked} == {"huggingface"}
+    hub.down = set()
+    server.order("go_on")
+    assert server.come()["report"]["download"] is None
+    assert hub.asked[-1] == ("huggingface", now["bytes"])
+    assert (server.models / "Other-Q4_K_M.gguf").read_bytes() == WEIGHTS
+
+
+@pytest.mark.parametrize("answer", ["another", "gone", "account", "sent on", "off"])
+def test_a_found_model_that_cannot_be_had(server, hub, answer):
+    about, code = f"/api/models/{REPO_NAME}", "no_search"
+    if answer == "another":  # what comes isn't what the site said
+        hub.sends, code = WEIGHTS[:-1] + b"!", "not_the_same"
+    elif answer == "gone":
+        hub.answers[f"{about}/tree/{'c' * 40}"], code = (200, []), "unknown_model"
+    elif answer == "account":
+        hub.answers[about] = (200, {"sha": "c" * 40, **OPEN, "gated": "auto"})
+        code = "needs_account"
+    elif answer == "sent on":
+        hub.answers[about] = (307, {})
+    else:
+        hub.answers = {}
+    server.order("get", OTHER)
+    seen = server.come()
+    said = seen["report"]["download"] or seen["result"]
+    assert said["code"] == code
+    assert server.there == {}
+    assert hub.asked == ([("huggingface", 0)] if answer == "another" else [])
+
+
+def test_an_answer_of_the_search_has_a_limit(server, hub):
+    server.program.MAX_ANSWER = 10
+    server.order("search", words="other")
+    seen = server.come()["result"]
+    assert (seen["ok"], seen["code"]) == (False, "no_search")
+
+
+def test_after_a_search_the_next_order_is_done_at_once(server, hub):
+    """Somebody reads the answer and goes on: the program is still there."""
+    m = server.program
+    m.STAY_SECONDS = 30
+    ask, seen = server.ask, []
+
+    def asks(said):
+        result = said["result"]
+        if result:
+            seen.append(result["what"])
+        if result and result["what"] == "files":
+            m.STAY_SECONDS, m.VISIT_SECONDS = 0, 0.05
+            m.time = SimpleNamespace(monotonic=lambda: 1e12, sleep=lambda _: None)
+        answer = ask(said)
+        if result and result["what"] == "search":
+            server.order("files", REPO_NAME)
+        return answer
+
+    m.ask = asks
+    server.order("search", words="other")
+    server.come()
+    assert seen == ["search", "files"]
 
 
 # ── The model of the speech service (#779) ─────────────────────────────────

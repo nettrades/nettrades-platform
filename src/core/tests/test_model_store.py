@@ -140,6 +140,18 @@ def test_a_model_in_use_stays(console):
         {"what": "pause", "model": "small"},
         {"what": "get", "model": "small", "site": "x"},
         {"model": "small"},
+        {"what": "get", "model": "example/small.gguf"},
+        {"what": "get", "model": "example/../small.gguf"},
+        {"what": "get", "model": "example/Small/part/small.gguf"},
+        {"what": "get", "model": "small", "words": "small"},
+        {"what": "files"},
+        {"what": "files", "model": "https://elsewhere.example/x"},
+        {"what": "files", "model": "small"},
+        {"what": "search"},
+        {"what": "search", "words": "  "},
+        {"what": "search", "words": "x" * 101},
+        {"what": "search", "words": "a\0b"},
+        {"what": "search", "words": "small", "model": "small"},
     ],
 )
 def test_what_is_no_order(console, body):
@@ -183,6 +195,38 @@ def test_who_may_see_who_may_change_and_what_is_recorded(console):
         "SELECT action, target FROM nettrades_audit WHERE domain = 'model' ORDER BY id",
     )
     assert [tuple(r) for r in said] == [("get", "small"), ("take_back", "get")]
+
+
+def test_a_search_and_a_model_that_it_found(console):
+    client, dsn, admin = console
+    body = {"what": "search", "words": " small   model "}
+    r = client.post("/model-store/orders", headers=admin, json=body)
+    assert r.status_code == 202, r.text
+    assert r.json()["asked"]["words"] == "small model"
+    given = come(dsn)
+    assert (given["what"], given["words"]) == ("search", "small model")
+    found = [{"repo": "example/Small", "downloads": 1, "licence": "mit"}]
+    come(dsn, result=given | {"ok": True, "found": found})
+    seen = client.get("/model-store", headers=admin).json()
+    assert seen["result"]["found"] == found
+    # Looking goes on during a download; another download doesn't.
+    come(dsn, download=GOING)
+    assert order(console, "files", "example/Small").status_code == 202
+    given = come(dsn, download=GOING)
+    come(dsn, result=given | {"ok": True, "files": []}, download=GOING)
+    assert "one model" in refused(console, "get", "example/Small/new.gguf")
+    come(dsn, models=[there("small.gguf")])
+    assert "this file name" in refused(console, "get", "example/Small/small.gguf")
+    assert order(console, "get", "example/Small/new.gguf").status_code == 202
+    said = rows(
+        dsn,
+        "SELECT action, target FROM nettrades_audit WHERE domain = 'model' ORDER BY id",
+    )
+    assert [tuple(r) for r in said] == [
+        ("search", "small model"),
+        ("files", "example/Small"),
+        ("get", "example/Small/new.gguf"),
+    ]
 
 
 def test_a_failed_download_is_told_once(console):

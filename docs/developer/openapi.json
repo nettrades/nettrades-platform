@@ -453,6 +453,18 @@
             "maxLength": 20,
             "title": "What",
             "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
           }
         },
         "required": [
@@ -7483,7 +7495,7 @@
         ]
       },
       "post": {
-        "description": "An order for the server's next visit, within a minute. get needs the id of\na model of the catalogue, delete a file on the server, speech the id of a\nspeech model.",
+        "description": "An order for the server's next visit, within a minute. search needs words,\nfiles a repository (owner/name), get the id of a model of the catalogue or a\nfile of a repository (owner/name/file.gguf), delete a file on the server,\nspeech the id of a speech model.",
         "operationId": "order_model_store_orders_post",
         "requestBody": {
           "content": {
