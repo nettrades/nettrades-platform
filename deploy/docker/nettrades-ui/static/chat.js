@@ -23,6 +23,7 @@
 //     sources      the passages of documents it was given (sources.js), and
 //     workspace    the workspace they are in. This browser keeps where they
 //                  are from, not what they say
+//     assistant    the one that was asked: { id, version, name } (assistants.js)
 //     review       the ID of a question to an expert about it (#238)
 //     request      the Coordinator's ID of an answer, to say whether it helped
 //     rating, reason  what the person said about it
@@ -33,7 +34,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations, Experts, Markdown, Memory, SessionRating, Sources */
+/* global h, Assistants, Conversations, Experts, Markdown, Memory, SessionRating, Sources */
 'use strict';
 
 const state = {
@@ -152,6 +153,10 @@ function saveText(text, name, type) {
 // -----------------------------------------------------------------------------
 function renderMessages() {
     SessionRating.show(state.currentId);
+    Assistants.show(assistantOf(currentOne()), {
+        leave() { currentOne().assistant = null; saveConversations(); renderMessages(); el.messageInput.focus(); },
+        ask: usePrompt,
+    });
     const busy = writing.has(state.currentId);
     el.sendBtn.classList.toggle('stop', busy);
     el.sendBtn.textContent = busy ? '■' : '➤';
@@ -199,7 +204,7 @@ function buildMessage(m, index) {
     }
     const about = [m.model, m.tokens && `${m.tokens} tokens`, m.seconds && `${m.seconds.toFixed(1)} s`];
     const element = h('div', { class: 'message ' + m.role },
-        h('div', { class: 'role' }, m.role === 'user' ? 'You' : 'Assistant'),
+        h('div', { class: 'role' }, m.role === 'user' ? 'You' : m.assistant ? `🧩 ${m.assistant.name}` : 'Assistant'),
         m.reasoning && h('details', { class: 'reasoning' }, h('summary', {}, 'Reasoning'), m.reasoning),
         content,
         m.sources && m.content && Sources.list(m.sources, m.workspace),
@@ -472,18 +477,22 @@ async function loadWorkspaces() {
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);
-    if (all.length < 2) { await Memory.load(all[0]?.[0]); return; }
+    const load = (id) => Promise.all([Memory.load(id), Assistants.load(id)]);
+    if (all.length < 2) { await load(all[0]?.[0]); return; }
     el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
     el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
     if (el.workspaceSelect.selectedIndex < 0) el.workspaceSelect.selectedIndex = 0;
     el.workspaceSelect.hidden = false;
-    await Memory.load(el.workspaceSelect.value);
+    await load(el.workspaceSelect.value);
 }
 
 el.workspaceSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
     loadModels();
     Memory.load(el.workspaceSelect.value);
+    Assistants.load(el.workspaceSelect.value);
+    // An assistant is there in its own workspace only.
+    if (!state.messages.length && currentOne()?.assistant) { currentOne().assistant = null; renderMessages(); }
     // A conversation stays in the workspace it was begun in.
     if (state.onCoordinator && currentOne()?.workspace) newChat();
     else showKept();
@@ -532,14 +541,28 @@ async function loadModels() {
 el.modelSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-model', el.modelSelect.value);
     showDocumentsButton();
+    // The agents answer by themselves, without an assistant.
+    const conv = currentOne();
+    if (el.modelSelect.value === 'agents' && assistantOf(conv)) { conv.assistant = null; renderMessages(); }
 });
 
 /** What the menu says, as part of a question. */
-function chosen() {
+function chosen(assistant) {
     const { value } = el.modelSelect;
-    if (value === 'agents') return { agents: true };
-    return { ...(value && { model: value.slice('model:'.length) }), ...(fromDocuments() && { documents: true }) };
+    if (value === 'agents' && !assistant) return { agents: true };
+    return { ...(value.startsWith('model:') && { model: value.slice('model:'.length) }), ...(fromDocuments() && { documents: true }), ...(assistant && { assistant: assistant.id }) };
 }
+
+/** The assistant that a conversation is with: what the person chose, or else the one that answered last. */
+const assistantOf = (conv) => (conv?.assistant === undefined ? conv?.messages.findLast((m) => m.role === 'assistant')?.assistant : conv.assistant);
+
+document.getElementById('assistants-open').addEventListener('click', () => Assistants.open({ use(assistant) {
+    if (el.modelSelect.value === 'agents') { el.modelSelect.value = ''; showDocumentsButton(); }
+    newChat();
+    currentOne().assistant = assistant;
+    renderMessages();
+    closeSidebar();
+} }));
 
 /** The chat is only for people who are signed in, and nobody is. */
 function askToLogIn() {
@@ -619,7 +642,8 @@ window.addEventListener('pageshow', () => { leaving = false; });
 async function answer() {
     const { messages } = state;
     const conv = currentOne();
-    const question = { system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
+    conv.assistant = assistantOf(conv) || null; // an answer that fails doesn't end it
+    const question = { system_prompt: systemPromptInput.value.trim() || undefined, ...chosen(conv.assistant) };
     const stored = state.onCoordinator && !conv.unrecorded;
     if (stored) Object.assign(question, Conversations.question(messages));
     else question.messages = toSend(messages);
@@ -655,7 +679,7 @@ async function answer() {
         m.seconds = (performance.now() - start) / 1000;
         if (!m.content) m.note ||= 'The model gave no answer.';
         // The rule has changed since the menu was made.
-        if (question.model && question.model !== 'auto' && m.model && m.model !== question.model) loadModels();
+        if (question.model && !question.assistant && question.model !== 'auto' && m.model && m.model !== question.model) loadModels();
     } catch (e) {
         const why = leaving ? 'this page was closed' : e instanceof TypeError ? 'the connection was lost' : e.message;
         if (e.name === 'AbortError') m.note = 'Stopped';
@@ -699,6 +723,7 @@ async function whyNot(r, m) {
         loadModels();
         return "this model isn't offered any more. The menu at the top has the ones you can choose from";
     }
+    if (error?.code === 'assistant_not_found') return 'this assistant was deleted, or isn\'t shared with you any more. Press ✕ beside its name to go on without it';
     // An RPC cluster that is away for a moment says itself why, and when to ask again.
     if (error?.type === 'no_placement' && error.code !== 'cluster_recovering') return `nothing can answer right now (${error.message}). If it stays like this, your administrator can help`;
     return error?.message || (typeof detail === 'string' && detail) || `HTTP ${r.status}`;
@@ -730,6 +755,7 @@ function add(piece, m) {
     if (piece.nettrades?.conversation) numbered(piece.nettrades.conversation, m);
     if (piece.nettrades?.sources) m.sources = piece.nettrades.sources;
     if (piece.nettrades?.memories) m.memories = piece.nettrades.memories;
+    if (piece.nettrades?.assistant) m.assistant = piece.nettrades.assistant;
     const choice = piece.choices?.[0];
     const delta = choice?.delta || {};
     if (delta.content) m.content += delta.content;

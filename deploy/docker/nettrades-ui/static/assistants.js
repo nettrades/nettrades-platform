@@ -1,0 +1,239 @@
+// =============================================================================
+// FILE: deploy/docker/nettrades-ui/static/assistants.js
+// PURPOSE:
+//   Agent Studio in the chat (#288): the assistants that people build without
+//   code. The Coordinator keeps them (src/core/assistants.py), for one
+//   workspace.
+//
+//     Assistants.load(workspace)          whether there are any to show, for
+//                                         somebody who is signed in
+//     Assistants.open({ use })            the dialog: one's own and the shared
+//                                         ones, to use, build, change, share, go
+//                                         back to an earlier version of, or
+//                                         delete. use(assistant) begins a chat
+//     Assistants.show(assistant, { leave, ask })   which one the conversation on
+//                                         the screen is with, above the field for
+//                                         the question, and the questions to begin
+//                                         with in an empty chat
+//
+//   Texts are set as text (dom.js), never read as HTML.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global h, Conversations */
+
+(function (root) {
+    'use strict';
+
+    const MOST_STARTERS = 6; // as the Coordinator has it
+    const entry = document.getElementById('assistants-open');
+    const asked = document.getElementById('assistant-asked');
+    const empty = document.getElementById('empty-state');
+    const [heading, about, chips] = ['h2', 'p', '.chips'].map((x) => empty.querySelector(x));
+    const usual = [heading.textContent, about.textContent, [...chips.children]];
+    let here; // the workspace
+    let loads = 0;
+    let isShown = false; // instead of what an empty chat usually says
+
+    const call = (method, path = '', body) => Conversations.call(method, path, body, here, 'studio/assistants');
+    const button = (text, click, look = '', more = {}) => h('button', { type: 'button', class: look, click, ...more }, text);
+    const day = (at) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+    async function load(workspace) {
+        here = workspace;
+        const mine = ++loads;
+        let there = false;
+        try { await call('GET', '?limit=1'); there = true; } catch { /* the chat works without them */ }
+        if (mine === loads) entry.hidden = !there;
+    }
+
+    // -------------------------------------------------------------------------
+    // In the chat
+    // -------------------------------------------------------------------------
+    function show(one, { leave, ask }) {
+        asked.hidden = !one;
+        asked.replaceChildren(...(one ? [h('span', {}, `🧩 ${one.name}`), button('✕', leave, '', { title: 'Go on without this assistant', 'aria-label': `Go on without ${one.name}` })] : []));
+        if (!one && !isShown) return;
+        isShown = Boolean(one);
+        heading.textContent = one ? one.name : usual[0];
+        about.textContent = one ? one.about || 'Ask your first question.' : usual[1];
+        chips.replaceChildren(...(one ? (one.starters || []).map((s) => button(s, () => ask(s), 'chip')) : usual[2]));
+    }
+
+    // -------------------------------------------------------------------------
+    // The dialog
+    // -------------------------------------------------------------------------
+    function open({ use }) {
+        document.querySelector('.assistants-dialog')?.remove();
+        const title = h('h2', { id: 'assistants-title' });
+        const body = h('div', {});
+        const status = h('p', { role: 'status', class: 'assistants-status' });
+        const buttons = h('div', { class: 'chat-dialog-buttons' });
+        const say = (what, bad = false) => { status.textContent = what; status.classList.toggle('failed', bad); };
+        /** Does something. False, and why, when it can't be done. */
+        const act = async (what) => {
+            try { return (await what()) ?? true; } catch (e) { say(`Not done: ${e.message}.`, true); return false; }
+        };
+
+        // ─── The list ───
+        const mayDelete = (a) => a.mine || Boolean(document.body.dataset.admin);
+        function row(a) {
+            const shared = a.shared === 'workspace';
+            const who = a.mine ? (shared ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${a.owner_name || 'somebody who left'}`;
+            return h('li', {},
+                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [who, a.model && `answers with ${a.model}`].filter(Boolean).join(' · '))),
+                h('div', { class: 'assistants-do' },
+                    button('Use', () => { dialog.close(); use({ id: a.assistant_id, name: a.name, about: a.about, starters: a.starters }); }, 'main', { 'aria-label': `Use ${a.name}` }),
+                    a.mine && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
+                    a.mine && button(shared ? 'Stop sharing' : 'Share', async () => {
+                        if (!shared && !await Conversations.sure(`Share “${a.name}”? Everybody in this workspace can then use it and read its instructions.`, 'Share')) return;
+                        if (await act(() => call('PUT', `/${a.assistant_id}/sharing`, { shared: shared ? 'private' : 'workspace' }))) list(shared ? 'Only you see it now.' : 'Everybody in this workspace can use it now.');
+                    }, '', { 'aria-label': `${shared ? 'Stop sharing' : 'Share'} ${a.name}` }),
+                    mayDelete(a) && button('Delete', async () => {
+                        if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
+                        if (await act(() => call('DELETE', `/${a.assistant_id}`))) list('Deleted.');
+                    }, '', { 'aria-label': `Delete ${a.name}` })));
+        }
+
+        async function list(done = '') {
+            title.textContent = 'Assistants';
+            const rows = h('ul', { class: 'assistants-list' });
+            const more = button('Show more', () => next());
+            let before = '';
+            async function next() {
+                const found = await act(() => call('GET', `?limit=50${before}`));
+                if (!found) return;
+                rows.append(...found.assistants.map(row));
+                before = `&before=${found.next}`;
+                more.hidden = !found.next;
+                if (!rows.children.length) rows.append(h('li', { class: 'assistants-none' }, 'There are none in this workspace yet.'));
+            }
+            more.hidden = true;
+            body.replaceChildren(h('p', {}, 'An assistant knows from the start what you want: how to answer, with which model, and from which documents. Build one for work that comes again.'), rows, more);
+            buttons.replaceChildren(button('Close', () => dialog.close()), button('Build an assistant', () => edit(), 'main'));
+            say(done);
+            await next();
+        }
+
+        // ─── One of them ───
+        const field = (label, input, hint) => h('label', {}, h('span', {}, label), hint && h('small', {}, hint), input);
+
+        /** Which documents it answers from: none, all, or some of them. */
+        function documentsField(now) {
+            const named = new Set(now?.file_ids || []);
+            const seen = new Set();
+            const choice = h('select', { change: () => show() },
+                [['none', 'None'], ['all', 'All documents of this workspace'], ['some', 'Only these documents']].map(([value, text]) => h('option', { value }, text)));
+            choice.value = !now ? 'none' : now.file_ids ? 'some' : 'all';
+            const boxes = h('div', { class: 'assistants-documents' });
+            const more = button('Show more', () => next());
+            let before = null;
+            const tick = (id, name) => {
+                const box = h('input', { type: 'checkbox', change: () => (box.checked ? named.add(id) : named.delete(id)) });
+                box.checked = named.has(id);
+                return h('label', {}, box, name);
+            };
+            async function next() {
+                const url = `/ui/documents/documents?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`;
+                const found = await act(async () => {
+                    const r = await fetch(url, { headers: here ? { 'X-NETTRADES-Workspace': here } : {} });
+                    if (!r.ok) throw new Error(`the documents can't be read (HTTP ${r.status})`);
+                    return r.json();
+                });
+                if (!found) return;
+                boxes.append(...found.documents.map((d) => tick(d.file_id, d.name)));
+                found.documents.forEach((d) => seen.add(d.file_id));
+                before = found.next;
+                more.hidden = !before;
+                // So that the person can take it out.
+                if (!before) boxes.append(...[...named].filter((n) => !seen.has(n)).map((n) => tick(n, 'A document that was deleted')));
+                if (!boxes.children.length) boxes.append(h('p', {}, 'There are no documents in this workspace yet. Add some under 📚 Documents.'));
+            }
+            const some = h('div', {}, boxes, more);
+            function show() {
+                some.hidden = choice.value !== 'some';
+                if (!some.hidden && !boxes.children.length) next();
+            }
+            show();
+            return {
+                element: h('div', {}, field('Answers from documents', choice, 'Each answer then names the passages it comes from. Whoever asks gets only what they may read themselves.'), some),
+                value: () => ({ none: null, all: {}, some: { file_ids: [...named] } })[choice.value],
+                isEmpty: () => choice.value === 'some' && !named.size,
+                limit: now?.limit,
+            };
+        }
+
+        function modelField(now) {
+            // The menu of the chat has what the administrator offers.
+            const offered = [...document.querySelectorAll('#model-select option')].filter((o) => o.value.startsWith('model:')).map((o) => o.value.slice('model:'.length));
+            if (now && !offered.includes(now)) offered.push(now);
+            const select = h('select', {}, h('option', { value: '' }, 'The one that is chosen in the chat'), offered.map((id) => h('option', { value: id }, id)));
+            select.value = now || '';
+            return select;
+        }
+
+        /** Its earlier versions, read when somebody opens them. */
+        function versionsOf(a) {
+            const rows = h('ul', { class: 'assistants-list' });
+            const part = h('details', { toggle: async () => {
+                if (!part.open || rows.children.length) return;
+                const found = await act(() => call('GET', `/${a.assistant_id}/versions`));
+                if (!found) return;
+                rows.replaceChildren(...found.versions.map((v) => h('li', {},
+                    h('span', {}, `Version ${v.version}, ${day(v.made_at)}`),
+                    v.version === a.latest ? h('small', {}, 'in use') : button('Go back to this', async () => {
+                        const done = await act(() => call('POST', `/${a.assistant_id}/versions/${v.version}/restore`, { version: a.latest }));
+                        if (done) edit(a.assistant_id, `It is as it was in version ${v.version} again. That is version ${done.version}.`);
+                    }, '', { 'aria-label': `Go back to version ${v.version}` }))));
+            } }, h('summary', {}, 'Earlier versions'), rows);
+            return part;
+        }
+
+        async function edit(id, done = '') {
+            const a = id ? await act(() => call('GET', `/${id}`)) : {};
+            if (!a) return;
+            title.textContent = id ? `Change “${a.name}”` : 'Build an assistant';
+            const name = h('input', { type: 'text', maxlength: 80, required: true, value: a.name || '', placeholder: 'For example: Letter writer' });
+            const line = h('input', { type: 'text', maxlength: 300, value: a.about || '' });
+            const instructions = h('textarea', { rows: 8, maxlength: 20000, required: true, placeholder: 'For example: You write letters for our customer service. Be friendly and brief. Ask for the order number if it is missing.' });
+            instructions.value = a.instructions || '';
+            const starters = h('textarea', { rows: 3 });
+            starters.value = (a.starters || []).join('\n');
+            const model = modelField(a.model);
+            const documents = documentsField(a.documents);
+            const save = h('button', { type: 'submit', class: 'main', form: 'assistants-form' }, 'Save');
+            const form = h('form', { id: 'assistants-form', submit: async (e) => {
+                e.preventDefault();
+                const questions = starters.value.split('\n').map((s) => s.trim()).filter(Boolean);
+                if (questions.length > MOST_STARTERS) { say(`There can be ${MOST_STARTERS} questions to begin with.`, true); return; }
+                if (documents.isEmpty()) { say('Choose at least one document, or “None”.', true); return; }
+                const wanted = documents.value();
+                const definition = {
+                    name: name.value, about: line.value, instructions: instructions.value, starters: questions, model: model.value || null,
+                    documents: wanted && { ...wanted, ...(documents.limit && { limit: documents.limit }) },
+                };
+                save.disabled = true;
+                const saved = await act(() => (id ? call('PUT', `/${id}`, { ...definition, version: a.latest }) : call('POST', '', definition)));
+                save.disabled = false;
+                if (saved) list(id ? `Saved as version ${saved.version}.` : 'It is built. Only you see it until you share it.');
+            } },
+            field('Name', name),
+            field('What it is for', line, 'One sentence, for whoever sees it in the list.'),
+            field('Instructions', instructions, 'What it should do, how it should answer, and what it must not do. Write it as you would to a new colleague. No passwords: whoever can use it can read this.'),
+            field('Questions to begin with', starters, `Up to ${MOST_STARTERS}, one on each line.`),
+            field('Model', model),
+            documents.element);
+            body.replaceChildren(form, id ? versionsOf(a) : '');
+            buttons.replaceChildren(button('Back', () => list()), save);
+            say(done);
+            name.focus();
+        }
+
+        const dialog = h('dialog', { class: 'chat-dialog assistants-dialog', 'aria-labelledby': 'assistants-title', close: () => dialog.remove() }, title, body, status, buttons);
+        document.body.append(dialog);
+        dialog.showModal();
+        list();
+    }
+
+    root.Assistants = Object.freeze({ load, open, show });
+}(window));

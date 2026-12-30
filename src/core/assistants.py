@@ -271,6 +271,9 @@ async def page(
         seal = _Seal(keys[r.pop("key_id")], r["assistant_id"], r["version"])
         r |= seal.open("card", r.pop("card"))
         r["mine"] = r["owner"] == principal_id
+    names = await tenancy.names_of(pool, {r["owner"] for r in found})
+    for r in found:
+        r["owner_name"] = names.get(r["owner"], "")
     return found, found[-1]["assistant_id"] if len(rows) > limit else None
 
 
