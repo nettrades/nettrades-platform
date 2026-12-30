@@ -56,13 +56,15 @@ type partMeta struct {
 	// URL continues the download after a restart. An address with a query is
 	// not written down: the query can carry a token. Such a download can be
 	// started again, and then continues.
-	URL   string `json:"url,omitempty"`
-	Total int64  `json:"total_bytes"` // -1 when the server did not say
-	Safe  int64  `json:"safe_bytes"`
+	URL string `json:"url,omitempty"`
+	// Coordinator: the model was asked for from there only.
+	Coordinator bool  `json:"coordinator,omitempty"`
+	Total       int64 `json:"total_bytes"` // -1 when the server did not say
+	Safe        int64 `json:"safe_bytes"`
 }
 
 func (m partMeta) request(filename string) Request {
-	return Request{URL: m.URL, Filename: filename, SHA256: m.SHA256}
+	return Request{URL: m.URL, Filename: filename, SHA256: m.SHA256, Coordinator: m.Coordinator}
 }
 
 // readMeta reads the description of name's unfinished file.
@@ -109,7 +111,7 @@ type partFile struct {
 // with rehash before it writes. Otherwise the file starts empty.
 func openPart(root *os.Root, req Request, sync func(*os.File) error) (*partFile, error) {
 	p := &partFile{root: root, name: req.Filename, digest: sha256.New(), sync: sync,
-		meta: partMeta{Version: 1, SHA256: req.SHA256, URL: plainURL(req.URL), Total: -1}}
+		meta: partMeta{Version: 1, SHA256: req.SHA256, URL: plainURL(req.URL), Coordinator: req.Coordinator, Total: -1}}
 	have := int64(0)
 	if m, ok := readMeta(root, p.name); ok && req.SHA256 != "" && m.SHA256 == req.SHA256 {
 		if fi, err := root.Lstat(p.name + partSuffix); err == nil && fi.Mode().IsRegular() {

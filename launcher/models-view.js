@@ -369,9 +369,10 @@
         ]);
         // The site the person prefers is behind "Download"; any other one is here.
         function sites() {
-            if (here() || !store.state.mayDownload || e.allowed === false || store.progressOf(e.filename).is !== 'none') return [];
+            if (here() || !may() || store.progressOf(e.filename).is !== 'none') return [];
             return e.sources.map((s) => button(`Download from ${label(s.id)}`, 'btn-secondary', () => store.download(ModelsStore.itemOf(e), s.id)));
         }
+        const may = () => (store.state.mayDownload || !!e.atCoordinator) && e.allowed !== false;
         const here = () => !!e.downloaded || (store.state.models || []).some((m) => m.id === e.filename);
         const get = downloadPart(store, does, li, ModelsStore.itemOf(first), size(), () => e.suit);
         li.draw = (entry) => {
@@ -381,8 +382,8 @@
             li.classList.toggle('model-best', e.id === store.state.recommended);
             put(parts.about, e.about);
             facts(parts, e.suit, [e.maker]);
-            get(here(), { may: store.state.mayDownload && e.allowed !== false, toggle: more.toggle });
-            more.redraw(here(), store.state.mayDownload, store.progressOf(e.filename).is === 'none', e.message, e.suit);
+            get(here(), { may: may(), toggle: more.toggle });
+            more.redraw(here(), may(), store.progressOf(e.filename).is === 'none', e.message, e.suit);
         };
         return li;
     }

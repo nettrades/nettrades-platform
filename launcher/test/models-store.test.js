@@ -263,3 +263,15 @@ test('lists that cannot be read keep what was known, with the reason', async () 
     assert.strictEqual(store.state.models.length, 1);
     assert.strictEqual(store.state.entries.length, 1);
 });
+
+test('a model that the Coordinator has comes from there first, then from a site', async () => {
+    const entry = { ...ENTRY, atCoordinator: true, sources: [{ id: 'coordinator' }, ...ENTRY.sources] };
+    const { store, node, tick, asked } = setup({ catalogue: { entries: [entry], modelSource: 'cache', coordinatorError: 'Not all can be shown.' } });
+    await store.refresh();
+    assert.match(store.state.sourceText, /Not all can be shown\.$/);
+    await store.download(itemOf(entry));
+    assert.deepStrictEqual(asked('nodeCatalogDownload'), [[ENTRY.id, 'coordinator']]);
+    Object.assign(node.job, { state: 'failed', error: 'the Coordinator went away' });
+    await tick();
+    assert.strictEqual(store.progressOf(ENTRY.filename).next, HF, 'offered, not done by itself');
+});

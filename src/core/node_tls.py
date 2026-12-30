@@ -8,7 +8,7 @@
 #   the public certificate the reverse proxy gets from Let's Encrypt (that
 #   one gets a new key at every renewal, so it cannot be pinned). The
 #   authority signs one server certificate for the addresses NODEs connect
-#   to. NODE traffic (enrolment and signed heartbeats) is served on its own
+#   to. NODE traffic (enrolment, signed heartbeats and models) is served on its own
 #   TLS listener with that certificate (start_node_listener()).
 #
 #   An enrolment token is handed out as a join token,
@@ -84,7 +84,13 @@ SERVER_DAYS = 397
 
 # Routes served on the NODE listener. Everything else answers 404 there, so
 # the administrator API is never reachable on the address NODEs use.
-NODE_PATHS = ("/nodes/enrol", "/nodes/heartbeat", "/health")
+NODE_PATHS = (
+    "/nodes/enrol",
+    "/nodes/heartbeat",
+    "/nodes/models",
+    "/nodes/models/file",
+    "/health",
+)
 # Set in the request scope's state by the NODE listener.
 SCOPE_FLAG = "nettrades_node_tls"
 # Default port of the NODE listener.

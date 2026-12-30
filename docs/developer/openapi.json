@@ -1215,6 +1215,33 @@
         "title": "_Name",
         "type": "object"
       },
+      "_NodeModelFileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "title": "_NodeModelFileRequest",
+        "type": "object"
+      },
+      "_NodeModelsRequest": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "_NodeModelsRequest",
+        "type": "object"
+      },
       "_NodePolicyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -7265,6 +7292,111 @@
           }
         },
         "summary": "Node Heartbeat"
+      }
+    },
+    "/nodes/models": {
+      "post": {
+        "description": "The models that this NODE can get from the Coordinator.",
+        "operationId": "node_model_list_nodes_models_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_NodeModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Model List"
+      }
+    },
+    "/nodes/models/file": {
+      "post": {
+        "description": "A model, from the byte `start` on.",
+        "operationId": "node_model_file_nodes_models_file_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_NodeModelFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Model File"
       }
     },
     "/nodes/{node_id}/health": {

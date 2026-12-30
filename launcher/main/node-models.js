@@ -17,10 +17,11 @@ const hfSearch = require('../hf-search');
 const downloadSites = require('../download-sites');
 const modelCatalog = require('../model-catalog');
 const modelSource = require('../model-source');
+const coordinatorModels = require('../coordinator-models');
 const { getWindow, registerSafe, logInfo, logError } = require('./context');
 const { changeConfig } = require('./config');
 const { daemonRunning, startNodeDaemon, nodeCall, withNodeError, nodeErrorMessage, trackNodeDownload } = require('./node');
-const { modelSourceGate, modelSearchEnabled, SEARCH_OFF, thisComputer, freeDisk, nodeAdmissionOverride } = require('./node-rules');
+const { coordinatorOffers, modelSourceGate, modelSearchEnabled, SEARCH_OFF, thisComputer, freeDisk, nodeAdmissionOverride } = require('./node-rules');
 
 const validDownloadId = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
 
@@ -50,10 +51,13 @@ registerSafe('node-download-resume', async (_, id) => {
     if (!validDownloadId(id)) return BAD_DOWNLOAD_ID;
     const known = withNodeError(await nodeCall((c) => c.downloadStatus(id)));
     if (!known.success) return known;
-    const ours = !!modelCatalog.byFile(known.data.filename, known.data.sha256);
-    if (!ours && !modelSearchEnabled()) return SEARCH_OFF;
-    const refused = await modelSourceGate(ours ? 'catalogue' : 'internet');
-    if (refused) return refused;
+    // One that comes from the Coordinator only (#617) asks no site.
+    if (!known.data.coordinator_only) {
+        const ours = !!modelCatalog.byFile(known.data.filename, known.data.sha256);
+        if (!ours && !modelSearchEnabled()) return SEARCH_OFF;
+        const refused = await modelSourceGate(ours ? 'catalogue' : 'internet');
+        if (refused) return refused;
+    }
     const r = await nodeCall((c) => c.downloadResume(id));
     trackNodeDownload(r);
     return withNodeError(r);
@@ -172,6 +176,19 @@ registerSafe('node-unload-model', async () => {
     return r;
 });
 
+// A model that the Coordinator offers now, under the file name that our
+// catalogue has for it, so it is the same model afterwards.
+async function fromCoordinator(id) {
+    const { offers, error } = await coordinatorOffers();
+    const ours = typeof id === 'string' ? modelCatalog.byId(id) : null;
+    const offer = coordinatorModels.offerOf(offers, id, ours);
+    if (!offer) return { success: false, error: error || 'Your Coordinator doesn\'t have this model any more.' };
+    const r = await nodeCall((c) => c.coordinatorDownload(ours ? ours.filename : offer.filename, offer.sha256));
+    trackNodeDownload(r);
+    if (r.success) logInfo(`[node] download ${r.data && r.data.id} started: ${offer.filename} from the Coordinator`);
+    return withNodeError(r);
+}
+
 // Model catalogue → Node download. The renderer sends only a catalogue id;
 // the URL, file name and SHA-256 come from model-catalog.js. The daemon does
 // the download (https only, no private targets, .part + rename, SHA-256
@@ -196,9 +213,15 @@ registerSafe('node-catalog', async () => {
         const source = modelSource.inForce(policy);
         const own = modelSource.ownModels(policy);
         const computer = await thisComputer();
-        const best = firstRun.recommend({ catalog: modelCatalog.CATALOG.filter((e) => own.allows(e.sha256)), ...computer, freeDiskBytes: await freeDisk() });
+        const { offers, error: coordinatorError } = await coordinatorOffers();
+        const cacheOnly = source === 'cache';
+        const entries = coordinatorModels.join(base, offers, cacheOnly);
+        const available = new Set(entries.filter((e) => own.allows(e.sha256) && (!cacheOnly || e.atCoordinator)).map((e) => e.id));
+        const best = firstRun.recommend({ catalog: modelCatalog.CATALOG.filter((e) => available.has(e.id)), ...computer, freeDiskBytes: await freeDisk() });
         return { success: true, dockerOnly, searchEnabled: modelSearchEnabled(),
-            entries: base.map((e) => ({ ...e, ...byId.get(e.id), allowed: own.allows(e.sha256), suit: modelFit.suit(modelCatalog.byId(e.id), computer) })),
+            entries: entries.map((e) => ({ ...e, ...byId.get(e.id), allowed: own.allows(e.sha256),
+                suit: modelFit.suit(modelCatalog.byId(e.id) || modelFit.asEntry({ filename: e.filename, size_bytes: e.approx_size_bytes }), computer) })),
+            coordinatorError,
             recommended: best.entry && best.fits ? best.entry.id : null,
             modelSource: source, modelSourceText: modelSource.describe(source), ownModelsText: own.text };
     } catch (e) {
@@ -210,6 +233,7 @@ registerSafe('node-catalog', async () => {
 });
 
 registerSafe('node-catalog-download', async (_, id, sourceId) => {
+    if (sourceId === downloadSites.COORDINATOR) return fromCoordinator(id);
     const entry = typeof id === 'string' ? modelCatalog.byId(id) : null;
     if (!entry) return { success: false, error: 'unknown catalogue model' };
     const source = modelCatalog.sourceOf(id, sourceId);

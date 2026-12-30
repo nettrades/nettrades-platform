@@ -568,9 +568,23 @@ func runDaemon(ctx context.Context, o options) error {
 		pol = nil
 	}
 	polForCheck.Store(pol)
+	// Without a policy that can be read, an enrolled NODE gets nothing from
+	// the internet.
+	dl.Internet = func() bool {
+		if pol == nil {
+			return !enrolled.Load()
+		}
+		return pol.Effective(time.Now()).ModelSource != policy.SourceCache
+	}
 	enrolled.Store(link != nil || linkErr != "")
 	background.Go(func() { own.enforce(runCtx, eng, logf) })
 	if link != nil {
+		// Models come from the Coordinator first (#617).
+		if shelf, err := coordlink.NewModels(link.Enrolment, link.Key); err == nil {
+			dl.Coordinator = shelf
+		} else {
+			logf("WARNING: models can't come from the Coordinator: %v", err)
+		}
 		link.Policy = pol
 		organisation = link.Enrolment.Organisation()
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)

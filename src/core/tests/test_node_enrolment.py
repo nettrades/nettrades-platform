@@ -367,10 +367,8 @@ def _as_deployed(app):
     node_side = node_tls.node_listener_app(app)
 
     async def dispatch(scope, receive, send):
-        if scope.get("type") == "http" and scope.get("path") in (
-            "/nodes/enrol",
-            "/nodes/heartbeat",
-        ):
+        own = {*node_tls.NODE_PATHS} - {"/health"}
+        if scope.get("type") == "http" and scope.get("path") in own:
             await node_side(scope, receive, send)
         else:
             await app(scope, receive, send)
@@ -389,11 +387,11 @@ def _enrol(c, pub, hostname="gpu-a"):
     return r.json()
 
 
-def _signed_post(c, priv, node_key, payload, **sign):
+def _signed_post(c, priv, node_key, payload, path="/nodes/heartbeat", **sign):
     body = json.dumps(payload).encode()
     tok = ne.sign_heartbeat(priv, node_key, body, **sign)
     return c.post(
-        "/nodes/heartbeat",
+        path,
         content=body,
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
     )

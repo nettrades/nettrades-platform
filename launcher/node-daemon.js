@@ -263,6 +263,9 @@ class NodeClient {
         if (allowUnverified) body.allow_unverified = true;
         return this._r('POST', '/v1/models/download', body);
     }
+    // The models that the Coordinator has for this computer (#617).
+    coordinatorModels() { return this._r('GET', '/v1/models/coordinator'); }
+    coordinatorDownload(filename, sha256) { return this._r('POST', '/v1/models/download', { coordinator: true, filename, sha256 }); }
     downloadStatus(id) { return this._r('GET', '/v1/models/download/' + encodeURIComponent(id)); }
     // Every download the daemon knows, also those that were interrupted, and
     // the free space on the drive with the models: { downloads, free_bytes }.

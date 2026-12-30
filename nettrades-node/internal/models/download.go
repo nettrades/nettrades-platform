@@ -11,6 +11,10 @@
 //     List     every download of this run, and the unfinished ones an
 //              earlier run left behind (Recover)
 //
+//   An enrolled NODE asks its Coordinator first (#617, ADR-048 decision 5) and
+//   gets the file from the internet only when the Coordinator doesn't have it
+//   and the organisation allows the internet (source.go).
+//
 //   transfer.go moves the bytes (retries, continuing with an HTTP range);
 //   partfile.go keeps them on disk until the file is complete.
 //
@@ -96,6 +100,9 @@ var (
 	ErrNotResumable   = errors.New("this download can't be continued; start it again")
 	ErrNotPausable    = errors.New("a file without a checksum can't be paused: what has arrived could not be checked later")
 
+	// ErrNoCoordinator: this NODE has none, or the link to it doesn't work.
+	ErrNoCoordinator = errors.New("this NODE isn't connected to a Coordinator")
+
 	errForbidden = errors.New("refusing to connect to")
 	errRedirects = errors.New("too many redirects")
 	errNotHTTPS  = errors.New("redirect to non-https refused")
@@ -112,11 +119,12 @@ type Job struct {
 	State      State  `json:"state"`
 	Phase      Phase  `json:"phase,omitempty"` // only while running
 	Downloaded int64  `json:"downloaded_bytes"`
-	Total      int64  `json:"total_bytes"`      // -1 when the server did not say
-	Speed      int64  `json:"bytes_per_second"` // over the last seconds; 0 when nothing arrives
-	Resumable  bool   `json:"resumable"`        // Resume continues it, now or after a restart
-	From       string `json:"from,omitempty"`   // the site's host name
-	SHA256     string `json:"sha256,omitempty"` // the pinned digest, "" for an unverified download
+	Total      int64  `json:"total_bytes"`                // -1 when the server did not say
+	Speed      int64  `json:"bytes_per_second"`           // over the last seconds; 0 when nothing arrives
+	Resumable  bool   `json:"resumable"`                  // Resume continues it, now or after a restart
+	From       string `json:"from,omitempty"`             // the site's host name, or FromCoordinator
+	Only       bool   `json:"coordinator_only,omitempty"` // no site is asked for it
+	SHA256     string `json:"sha256,omitempty"`           // the pinned digest, "" for an unverified download
 	Error      string `json:"error,omitempty"`
 }
 
@@ -142,6 +150,11 @@ type Downloader struct {
 	// FreeBytes reports the free space of the drive a directory is on. An
 	// error means "not known", and the download goes ahead.
 	FreeBytes func(dir string) (int64, error)
+	// Coordinator is where an enrolled NODE asks first; nil on a NODE alone.
+	Coordinator Coordinator
+	// Internet reports whether models may come from the internet now. nil:
+	// they may.
+	Internet func() bool
 
 	timing timing               // transfer.go
 	sync   func(*os.File) error // puts a file on the disk; a test can make it slow
@@ -248,27 +261,38 @@ type Request struct {
 	Filename        string `json:"filename"`
 	SHA256          string `json:"sha256"`
 	AllowUnverified bool   `json:"allow_unverified"`
+	// Coordinator: only from the Coordinator, by its SHA-256. No URL then.
+	Coordinator bool `json:"coordinator,omitempty"`
 }
 
-// check validates a request and returns it in its normal form.
-func (r Request) check() (Request, *url.URL, error) {
-	u, err := url.Parse(r.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return r, nil, errors.New("url must be an https URL without credentials")
+// check validates a request and returns it in its normal form, with the name
+// of the place that it comes from.
+func (r Request) check() (Request, string, error) {
+	from := FromCoordinator
+	if r.Coordinator {
+		if r.URL != "" || r.SHA256 == "" {
+			return r, "", errors.New("a model from the Coordinator is asked for by its sha256, without a url")
+		}
+	} else {
+		u, err := url.Parse(r.URL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return r, "", errors.New("url must be an https URL without credentials")
+		}
+		from = u.Hostname()
 	}
 	if !engine.ValidModelName(r.Filename) {
-		return r, nil, errors.New("filename must be a plain *.gguf name (letters, digits, . _ -)")
+		return r, "", errors.New("filename must be a plain *.gguf name (letters, digits, . _ -)")
 	}
 	r.SHA256 = strings.ToLower(strings.TrimSpace(r.SHA256))
 	switch {
 	case r.SHA256 != "":
 		if b, err := hex.DecodeString(r.SHA256); err != nil || len(b) != 32 {
-			return r, nil, errors.New("sha256 must be 64 hex characters")
+			return r, "", errors.New("sha256 must be 64 hex characters")
 		}
 	case !r.AllowUnverified:
-		return r, nil, errors.New("sha256 is required (set allow_unverified only after the user has accepted an unverified download)")
+		return r, "", errors.New("sha256 is required (set allow_unverified only after the user has accepted an unverified download)")
 	}
-	return r, u, nil
+	return r, from, nil
 }
 
 // open returns the models directory, and makes it when it isn't there yet.
@@ -290,9 +314,12 @@ func exists(root *os.Root, name string) bool {
 // until ctx ends. When part of the same file (by its SHA-256) is already
 // here, from any site, the download continues from there.
 func (d *Downloader) Start(ctx context.Context, req Request) (Job, error) {
-	req, u, err := req.check()
+	req, from, err := req.check()
 	if err != nil {
 		return Job{}, err
+	}
+	if req.Coordinator && d.Coordinator == nil {
+		return Job{}, ErrNoCoordinator
 	}
 	root, err := d.open()
 	if err != nil {
@@ -316,7 +343,7 @@ func (d *Downloader) Start(ctx context.Context, req Request) (Job, error) {
 	}
 	d.seq++
 	j := &job{seq: d.seq, req: req, Job: Job{ID: newID(), Filename: req.Filename, Total: -1,
-		From: u.Hostname(), SHA256: req.SHA256}}
+		From: from, Only: req.Coordinator, SHA256: req.SHA256}}
 	if m, ok := readMeta(root, req.Filename); ok && m.SHA256 == req.SHA256 {
 		j.Downloaded, j.Total = m.Safe, m.Total // shown from the first moment
 	}
@@ -527,10 +554,10 @@ func (d *Downloader) Recover() {
 			j.Downloaded = fi.Size()
 		}
 		if m, ok := readMeta(root, name); ok {
-			if req, u, err := m.request(name).check(); err == nil && req.SHA256 != "" {
+			if req, from, err := m.request(name).check(); err == nil && req.SHA256 != "" {
 				j.req = req
 				j.State, j.Error, j.Resumable = StatePaused, "", true
-				j.From, j.SHA256, j.Total = u.Hostname(), req.SHA256, m.Total
+				j.From, j.Only, j.SHA256, j.Total = from, req.Coordinator, req.SHA256, m.Total
 				j.Downloaded = min(j.Downloaded, m.Safe)
 			}
 		}

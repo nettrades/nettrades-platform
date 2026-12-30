@@ -4933,6 +4933,106 @@ Validation Error
 
 
 
+## POST /nodes/models
+
+Node Model List
+
+The models that this NODE can get from the Coordinator.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_NodeModelsRequest](#_nodemodelsrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/models/file
+
+Node Model File
+
+A model, from the byte `start` on.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_NodeModelFileRequest](#_nodemodelfilerequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /nodes/{node_id}/health
 
 Get Node Health
@@ -8136,6 +8236,22 @@ null: as a wider rule says.
 | Field | Type | Description |
 |-------|------|-------------|
 | name | string |  |
+
+
+## _NodeModelFileRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| sha256 | string |  |
+| start | integer |  |
+
+
+## _NodeModelsRequest
+
+
+
 
 
 ## _NodePolicyRequest
