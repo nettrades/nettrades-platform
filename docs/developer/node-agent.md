@@ -147,8 +147,10 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - `page/questions.js` shows a change that waits. It leaves the keyboard where it is, and a yes works only after a second. `text-changes.js` makes the lines, and writes out letters that a screen doesn't show. Somebody who is looking at another program gets a message from the operating system.
 - `agent-view.js` turns the events into a chat answer. The page gets which tool was used and on what, and not what a file said.
 - Settings, Privacy has the folders and the record.
+- Settings, Programs with tools (`page/programs.js`) adds and approves [other programs](#programs-with-tools-mcp). `tool-programs.js` reads a pasted command or `mcpServers` block. Before a program runs for the first time, and again after a change, a window of the operating system shows its file and arguments (`main/node-programs.js`), so the page can't start one by itself. A command that doesn't fit in that window can't be allowed there.
+- "Use my programs" above the chat sends their names with the question. The page gets which tool was used, and neither what was sent nor what came back.
 - What was looked at isn't saved with the chat; the answer itself is.
 
 ## Still to come
 
-The page for programs with tools in the Launcher and the Coordinator's list of them (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).

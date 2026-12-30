@@ -2,10 +2,12 @@
 // FILE: launcher/page/questions.js
 // PURPOSE:
 //   A change that the assistant wants to make to a file waits here for the
-//   person's yes or no (#645, ADR-050 decision 3).
+//   person's yes or no (#645, ADR-050 decision 3), and so does a call of a
+//   tool of a program that the person added (#646).
 //
 //   It shows which file it is, where that is, and every line that goes or
-//   comes, all from the NODE and never in the model's words. It doesn't take
+//   comes; or the program, the tool and everything that is sent to it. All of
+//   it comes from the NODE, and says which words are the program's own. It doesn't take
 //   the keyboard away from what the person is writing, and the button that
 //   allows it works only after a moment, so nobody says yes by accident.
 //   Each yes counts for the one change that is shown. No answer is a no.
@@ -36,13 +38,24 @@ const Questions = (() => {
                 p.lines.map((line) => MARK[p.kind] + TextChanges.reveal(line)).join('\n')))));
     }
 
+    const file = (q, who) => [h('h2', {}, `${who} wants to ${q.new ? 'make a file' : 'change a file'}`),
+        h('p', {}, h('strong', { class: 'mono' }, TextChanges.revealName(q.path)), h('br', {}), h('span', { class: 'muted mono' }, TextChanges.revealName(q.place))),
+        q.runs && h('p', { class: 'warn-text' }, 'Opening a file of this kind can run it as a program. Allow it only when you know what it does.'),
+        difference(q)];
+
+    /** A call of a program's tool: everything that is sent to it, letter for letter. */
+    const tool = (q, who) => [h('h2', {}, `${who} wants to use “${TextChanges.revealName(q.use.title || q.use.tool)}” of ${q.use.server}`),
+        q.use.description && h('p', { class: 'muted tool-says' }, `The program says about it: ${TextChanges.reveal(q.use.description)}`),
+        /^\{\s*\}$/.test(q.use.arguments) ? h('p', {}, 'Nothing is sent with it.') : [h('p', {}, 'This is sent to it:'),
+            h('pre', { class: 'change mono', tabindex: '0', role: 'group', 'aria-label': 'What is sent' }, q.use.arguments.split('\n').map(TextChanges.reveal).join('\n'))]];
+
     async function decide(q, allow) {
         shown = '';
         waiting = waiting.filter((other) => other.id !== q.id);
         draw();
         const r = await ask('nodeQuestionAnswer', q.id, allow);
         if (r.success) return;
-        showToast(r.status === 404 ? 'That question wasn\'t waiting any more, so nothing was changed.' : `Your answer didn't arrive: ${reason(r)}. Without an answer nothing is changed.`, 'warning', 9000);
+        showToast(r.status === 404 ? 'That question wasn\'t waiting any more, so nothing was done.' : `Your answer didn't arrive: ${reason(r)}. Without an answer nothing is done.`, 'warning', 9000);
     }
 
     function draw() {
@@ -53,15 +66,12 @@ const Questions = (() => {
         if (q.id === shown) return;
         shown = q.id;
         const who = q.program ? `“${TextChanges.revealName(q.program)}”, a program on this computer,` : 'The model';
-        const yes = h('button', { type: 'button', class: 'btn btn-primary', id: 'question-yes', disabled: '', click: () => decide(q, true) }, 'Allow this change');
+        const yes = h('button', { type: 'button', class: 'btn btn-primary', id: 'question-yes', disabled: '', click: () => decide(q, true) }, q.kind === 'tool' ? 'Allow this once' : 'Allow this change');
         setTimeout(() => { yes.disabled = false; }, READ_MS);
         fill(box,
-            h('h2', {}, `${who} wants to ${q.new ? 'make a file' : 'change a file'}`),
-            h('p', {}, h('strong', { class: 'mono' }, TextChanges.revealName(q.path)), h('br', {}), h('span', { class: 'muted mono' }, TextChanges.revealName(q.place))),
-            q.runs && h('p', { class: 'warn-text' }, 'Opening a file of this kind can run it as a program. Allow it only when you know what it does.'),
-            difference(q),
+            q.kind === 'tool' ? tool(q, who) : file(q, who),
             h('div', { class: 'buttons' }, h('button', { type: 'button', class: 'btn', id: 'question-no', click: () => decide(q, false) }, 'Don\'t allow'), yes,
-                h('span', { class: 'muted' }, `Without an answer by ${new Date(q.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, nothing is changed.`)),
+                h('span', { class: 'muted' }, `Without an answer by ${new Date(q.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, nothing is ${q.kind === 'tool' ? 'done' : 'changed'}.`)),
             more);
     }
 
