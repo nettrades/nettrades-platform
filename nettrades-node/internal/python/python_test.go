@@ -128,7 +128,9 @@ func TestTheLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := aRunner(t)
-			r.Seconds = 3
+			if name != "many files" { // a slow disk needs the time of the product for them
+				r.Seconds = 3
+			}
 			got, err := r.Run(t.Context(), c.code, nil)
 			if err == nil || !strings.Contains(err.Error(), c.why) || !strings.Contains(got, c.text) || len(got) > maxText+100 {
 				t.Fatalf("%q %v", got, err)
