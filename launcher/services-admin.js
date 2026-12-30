@@ -185,7 +185,7 @@
             seen = id;
             show();
             clearTimeout(waiting);
-            if (data.asked || !data.server || data.services.some((s) => s.health === 'starting')) lookAgain();
+            if (data.asked || !data.server || data.services.some((s) => stateHere(s)[0] === 'Starting')) lookAgain();
         }
 
         async function load() {
