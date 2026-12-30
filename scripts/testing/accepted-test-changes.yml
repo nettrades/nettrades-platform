@@ -308,3 +308,15 @@ accepted:
       Traefik is on its one network and reads the file
   - test: src/core/tests/test_compose_hardening.py::test_traefik_uses_the_network_it_is_on
     reason: *r30
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_container_action_rejects_malicious_service
+    reason: &r31 >-
+      the web interface runs no command any more (#778).
+      test_this_app_neither_runs_services_nor_changes_settings,
+      test_no_part_of_this_app_can_run_a_program and test_its_image_has_no_docker
+      are stricter. What the server's program does with an order is in
+      test_service_console.py: test_it_looks_again_before_it_does_anything and
+      test_an_order_is_done_once
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_container_action_uses_argument_lists
+    reason: *r31
+  - test: src/core/tests/test_admin_and_registration_validation.py::test_container_action_rejects_unknown_action
+    reason: *r31

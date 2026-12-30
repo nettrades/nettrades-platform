@@ -6,27 +6,10 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, views, head, chip, action, empty, problem, ask, reason, askFirst, showToast, openDialog, closeDialog, openDeployStep, copyButton */
+/* global ServicesAdmin, h, fill, views, head, chip, action, empty, problem, ask, reason, askFirst, showToast, openDialog, closeDialog, openDeployStep, copyButton */
 
-// What each service (deploy/docker/docker-compose.yaml) is for. One that
-// isn't here is shown with its own name.
-const SERVICES = {
-    traefik: ['Entrance', 'takes every request from the network, encrypted'], 'nettrades-ui': ['Web interface', 'the pages that people see'],
-    'langgraph-server': ['AI Router', 'answers questions and runs the agents'], keycloak: ['Sign-in', 'accounts and passwords'], postgres: ['Database', 'everything that is kept'],
-    valkey: ['Short-term memory', 'what is needed for a moment'], openbao: ['Safe', 'passwords and keys'], 'openbao-unseal': ['Safe, opening', 'opens it after a restart'],
-    'infra-migrate': ['Database changes', 'runs once at each update'], 'connector-gateway': ['Business systems', 'asks them for the AI'], 'document-reader': ['Document reader', 'reads PDF and office files'],
-    embedder: ['Document search', 'finds documents by their meaning'], clamav: ['Malware scanner', 'checks uploads'], 'llama-cpp': ['Models', 'runs the model on this computer'],
-    'llama-rpc-master': ['Cluster', 'one model on several computers'], dynamo: ['Data centre engine', 'for servers with large graphics cards'], asr: ['Speech to text', 'takes dictation'], 'llama-asr': ['Speech model', 'understands speech'],
-    prometheus: ['Measurements', 'collects numbers'], grafana: ['Charts', 'shows the numbers'], alertmanager: ['Alarms', 'tells administrators'], node_exporter: ['Computer numbers', 'memory, disk and load'], 'postgres-exporter': ['Database numbers', 'load and size'],
-};
-
-/** How a service is: [word, kind, order]. The lowest order is shown first. */
-function serviceState({ state, health, code }) {
-    if (state === 'running') return { unhealthy: ['Does not answer', 'bad', 0], starting: ['Starting', 'warn', 1] }[health] || ['Running', 'good', 3];
-    if (state === 'restarting') return ['Fails and starts again', 'bad', 0];
-    if (state === 'exited' && code === 0) return ['Finished', '', 4];
-    return state === 'exited' ? [`Stopped (code ${code})`, 'bad', 0] : [state === 'paused' ? 'Paused' : 'Not started', 'warn', 2];
-}
+// The names and the states are those of the Coordinator's admin console.
+const { SERVICES, serviceState } = ServicesAdmin;
 
 views.containers = function () {
     const list = h('div', { id: 'services' }, h('p', { class: 'muted' }, 'Looking…'));

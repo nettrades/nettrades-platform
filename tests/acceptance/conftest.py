@@ -19,6 +19,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import persons
 import pytest
 from target import ROOT, Target
 
@@ -71,6 +72,18 @@ def target() -> Target:
             returncode=2,
         )
     return t
+
+
+@pytest.fixture(scope="session")
+def person(target):
+    """A browser in which the first administrator is signed in."""
+    return persons.first_administrator(target)
+
+
+@pytest.fixture(scope="session")
+def colleague(target, person):
+    """Somebody whom the first administrator invited: a member, no more."""
+    return persons.invite(target, person, ("Grace", "Example"))
 
 
 @pytest.hookimpl(hookwrapper=True)

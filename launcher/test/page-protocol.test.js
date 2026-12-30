@@ -35,3 +35,13 @@ test('nothing else is given out', async () => {
     }
     assert.strictEqual((await ask(PAGE_URL, 'POST')).status, 404);
 });
+
+test('every picture that a screen shows is given out', async () => {
+    const pictures = new Set();
+    for (const file of [...named(html)].filter((f) => f.endsWith('.js'))) {
+        const code = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+        for (const [, picture] of code.matchAll(/\bsrc: '([\w./-]+)'/g)) pictures.add(picture);
+    }
+    assert.ok(pictures.has('mark.svg'), 'the logo');
+    for (const picture of pictures) assert.strictEqual((await ask(`app://launcher/${picture}`)).status, 200, picture);
+});

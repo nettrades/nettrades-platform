@@ -102,7 +102,7 @@ def test_what_is_in_valkey_opens_nothing_without_the_cookie(ui):
         assert (await s.get(number))["access_token"] == "access-1"
         # The same content under another number can't be read.
         other = "x" * len(number)
-        valkey.kept[ui.sessions._place(other)] = valkey.kept[place]
+        valkey.kept[ui.sessions.place_of(other)] = valkey.kept[place]
         with pytest.raises(ui.sessions.Ended):
             await s.get(other)
 
@@ -349,6 +349,65 @@ def test_an_identity_that_belongs_to_another_question_is_refused(site, wrong):
     site.world.claims = wrong
     assert come_back(site, b).status_code == 403
     assert site.valkey.kept == {}
+
+
+def confirm(site, browser):
+    r = browser.get("/auth/again")
+    assert r.status_code == 303
+    site.world.question = parse_qs(urlsplit(r.headers["location"]).query)
+    return come_back(site, browser)
+
+
+def test_signing_in_again_replaces_the_session(site):
+    # For a step that needs a recent sign-in (#571).
+    b = site.browser()
+    begin(site, b)
+    first = come_back(site, b)
+    (old,) = [k for k in site.valkey.kept if not k.endswith(":renewing")]
+    before = b.cookies.get(site.cookie)
+    assert "data-again" not in first.text
+
+    r = confirm(site, b)
+    # Keycloak asks for the password, however fresh its own session is.
+    assert site.world.question["prompt"] == ["login"]
+    assert r.status_code == 200 and "data-again" in r.text
+    assert "You can close this window" in r.text and "refresh" not in r.text
+    assert "samesite=strict" in r.headers["set-cookie"].lower()
+    # The old number opens nothing any more, and the new one does.
+    (now,) = [k for k in site.valkey.kept if not k.endswith(":renewing")]
+    assert now != old and b.cookies.get(site.cookie) != before
+    assert b.get("/who").json()["user"]["id"] == "prn_1"
+    thief = site.browser()
+    thief.cookies.set(site.cookie, before)
+    assert thief.get("/who").json() == {"token": ""}
+
+
+def test_only_the_same_person_can_confirm(site):
+    b = site.browser()
+    begin(site, b)
+    come_back(site, b)
+    kept = dict(site.valkey.kept)
+    site.world.me = (200, {**ME, "principal_id": "prn_2"})
+    r = confirm(site, b)
+    assert r.status_code == 403 and "That is another account" in r.text
+    assert 'href="/auth/again"' in r.text and "data-again" not in r.text
+    # Nothing has changed: the first person is still signed in.
+    assert site.valkey.kept == kept
+    assert b.get("/who").json()["user"]["id"] == "prn_1"
+
+
+def test_a_confirmation_that_ends_without_one_can_begin_again(site):
+    b = site.browser()
+    begin(site, b)
+    come_back(site, b)
+    r = b.get("/auth/again")
+    site.world.question = parse_qs(urlsplit(r.headers["location"]).query)
+    r = come_back(site, b, code="", error="access_denied")
+    assert r.status_code == 400 and 'href="/auth/again"' in r.text
+    assert b.get("/who").json()["user"]["id"] == "prn_1"
+    # Nobody is signed in: the ordinary way.
+    r = site.browser().get("/auth/again")
+    assert (r.status_code, r.headers["location"]) == (303, "/auth/login")
 
 
 def test_a_person_without_an_invitation_is_told_so(site):

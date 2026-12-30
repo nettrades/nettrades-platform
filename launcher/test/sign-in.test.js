@@ -50,8 +50,9 @@ async function world(fn, change = {}) {
         '/realms/nettrades/revoke': (form) => { w.revoked.push(form.get('token')); w.refresh.delete(form.get('token')); return {}; },
         '/api/identity/me': (_form, req) => {
             if (req.headers.authorization !== `Bearer ${w.access}`) return [401, {}];
-            return w.known ? { principal_id: 'prn_1', display_name: 'Ada', email: 'ada@example.org', roles: w.roles } : [403, {}];
+            return w.known ? { principal_id: 'prn_1', display_name: 'Ada', email: 'ada@example.org', roles: w.roles, ...w.who } : [403, {}];
         },
+        '/api/keys': (form) => (w.recent ? JSON.parse([...form.keys()][0]) : [401, { detail: "Confirm that it's you" }, { 'WWW-Authenticate': 'Bearer error="insufficient_user_authentication", max_age="900"' }]),
         '/api/nodes': (_form, req) => (req.headers.authorization === `Bearer ${w.access}` ? { nodes: [] } : [401, {}]),
     };
     const server = http.createServer((req, res) => {
@@ -61,8 +62,8 @@ async function world(fn, change = {}) {
             const at = new URL(req.url, w.web).pathname;
             w.asked.push(at);
             const answer = answers[at] ? answers[at](new URLSearchParams(body), req) : [404, {}];
-            const [status, data] = Array.isArray(answer) ? answer : [200, answer];
-            res.writeHead(status, { 'Content-Type': 'application/json' });
+            const [status, data, more] = Array.isArray(answer) ? answer : [200, answer];
+            res.writeHead(status, { 'Content-Type': 'application/json', ...more });
             res.end(JSON.stringify(data));
         });
     });
@@ -214,6 +215,48 @@ test('signing out revokes the token, and the next time the password is asked for
         await assert.rejects(s.token(), /signed out/);
         await enter(w, undefined, { askAgain: true });
         assert.strictEqual(w.question.get('prompt'), 'login');
+    });
+});
+
+test('a person confirms that it is them: the same session goes on with new tokens', async () => {
+    await world(async (w) => {
+        const s = await enter(w);
+        const browser = (more) => ({ open: (url) => { w.question = new URL(url).searchParams; back(w, more); } });
+        // Not confirmed: the session stays as it was.
+        await assert.rejects(s.again(browser({ code: null, error: 'access_denied' })), /cancelled in the browser/);
+        assert.strictEqual(await s.token(), 'access-1');
+
+        const { person } = s;
+        await s.again(browser());
+        assert.deepStrictEqual([w.question.get('prompt'), w.question.get('login_hint')], ['login', 'ada@example.org']);
+        assert.strictEqual(await s.token(), 'access-2');
+        assert.deepStrictEqual(w.kept.at(-1), ['refresh-2', person], 'the next start needs the new one');
+        assert.deepStrictEqual([w.revoked, w.over], [[], []]);
+
+        // Somebody else, who is known here too, is not this person.
+        w.who = { principal_id: 'prn_2', display_name: 'Bo' };
+        await assert.rejects(s.again(browser()), /that is the account of Bo/);
+        assert.deepStrictEqual([s.person.name, await s.token(), w.kept.length], ['Ada', 'access-2', 2]);
+        assert.deepStrictEqual(w.revoked, ['refresh-3']);
+    });
+});
+
+test('a step that needs a recent sign-in asks once and is sent again as it was', async () => {
+    await world(async (w) => {
+        const session = await enter(w);
+        let asked = 0;
+        const deps = { fetch, baseUrl: session.base, session };
+        const confirm = async () => { asked += 1; w.recent = true; return true; };
+        const no = await call({ ...deps, confirm: async () => false }, 'POST', '/keys', { name: 'laptop' });
+        assert.deepStrictEqual([no.ok, no.status, no.error], [false, 401, "Confirm that it's you"]);
+        assert.strictEqual(w.count, 1, 'a new token would not help');
+        const yes = await call({ ...deps, confirm }, 'POST', '/keys', { name: 'laptop' });
+        assert.deepStrictEqual([yes.ok, yes.data, asked], [true, { name: 'laptop' }, 1]);
+        // It is not asked a second time when that didn't help.
+        const never = async () => { asked += 1; return true; };
+        w.recent = false;
+        assert.strictEqual((await call({ ...deps, confirm: never }, 'POST', '/keys', {})).status, 401);
+        assert.strictEqual(asked, 2);
     });
 });
 

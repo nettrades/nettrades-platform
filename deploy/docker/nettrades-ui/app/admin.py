@@ -3,7 +3,7 @@
 # =============================================================================
 # PURPOSE:
 #   Admin console router. Serves the multi-tab admin UI (Operational mode,
-#   AI models, Backup, Containers, LangGraph Studio, Voice, Nodes, Cluster,
+#   AI models, Backup, Services, LangGraph Studio, Voice, Nodes, Cluster,
 #   Routing) and the JSON API behind it.
 #
 # AUTH:
@@ -14,12 +14,15 @@
 #   sign-in.
 #
 # VOICE:
-#   The admin can configure the ASR service URL and model, test the connection,
-#   and see which model is loaded. The chat UI uses the same service through
-#   /ui/voice/transcribe in main.py.
+#   The page names the speech service, and its test says whether it answers and
+#   with which model. ASR_SERVICE_URL in deploy/docker/.env sets another one. The
+#   chat UI uses the same service through /ui/voice/transcribe in main.py.
+#
+# THE SERVER:
+#   This app runs no command and changes no file of the server. What an
+#   administrator asks for there goes to the Coordinator, and a program on the
+#   server comes for it (services: scripts/service-console.py, #778).
 # =============================================================================
-import asyncio
-import json
 import logging
 import os
 import re
@@ -38,10 +41,6 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 from . import coordinator
-from .admin_validation import (
-    validate_action,
-    validate_service,
-)
 from .headers import web_origin
 from .signin import ADMIN_ROLES, CONSOLE_ROLES, PEOPLE_ROLES
 
@@ -51,7 +50,6 @@ templates = Jinja2Templates(
 )
 
 ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
-ENV_FILE = os.getenv("NETTRADES_ENV_FILE", "/app/deploy/docker/.env")
 
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
 LANGGRAPH_STUDIO_URL = os.getenv("LANGGRAPH_STUDIO_URL", "")
@@ -137,8 +135,17 @@ class ModeChange(BaseModel):
     previous_mode: Literal["sovereign", "hybrid", "cloud"]
 
 
-def _refused(code: int) -> HTTPException:
-    """What the Coordinator said about this person: the page shows it."""
+def _refused(code: int, answer=None) -> HTTPException:
+    """What the Coordinator said about this person: the page shows it. answer:
+    its whole answer, for a step that can need a recent sign-in (RFC 9470); the
+    page then asks the person to confirm that it's them (sign-in-again.js)."""
+    challenge = answer.headers.get("www-authenticate", "") if answer else ""
+    if code == 401 and "insufficient_user_authentication" in challenge:
+        return HTTPException(
+            status_code=401,
+            detail=coordinator.said(answer) or "Please sign in again",
+            headers={"WWW-Authenticate": challenge},
+        )
     if code == 401:
         return HTTPException(status_code=401, detail="Please sign in again")
     return HTTPException(status_code=403, detail="Your role does not allow this")
@@ -282,6 +289,9 @@ PASSED_ON = [
     ("GET", r"model-store"),
     ("POST", r"model-store/orders"),
     ("DELETE", r"model-store/orders"),
+    ("GET", r"service-desk"),
+    ("POST", r"service-desk/orders"),
+    ("DELETE", r"service-desk/orders"),
     ("GET", r"api/wireguard/(screen|owners)"),
     ("POST", r"api/wireguard/users"),
     ("DELETE", r"api/wireguard/users/wgp_[0-9A-Z]{26}"),
@@ -368,114 +378,12 @@ async def ask_the_coordinator(
             detail=_log_failure("Asking the Coordinator"),
         ) from None
     if r.status_code in (401, 403):
-        raise _refused(r.status_code)
+        raise _refused(r.status_code, r)
     if request.method != "GET" and r.is_success and not path.startswith("inference/"):
         logger.warning("%s %s by %r", request.method, path, user["name"])
     # "Done, nothing to say" (204) has no content, but the page reads JSON.
     code = 200 if r.status_code == 204 else r.status_code
     return JSONResponse(answer, status_code=code)
-
-
-# -----------------------------------------------------------------------------
-# Container Management
-# -----------------------------------------------------------------------------
-@router.get("/api/containers")
-async def list_containers(user=Depends(require_admin)):
-    """Run `docker ps` and return the parsed list."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "docker",
-            "ps",
-            "-a",
-            "--format",
-            "{{json .}}",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out, err = await proc.communicate()
-        if proc.returncode != 0:
-            return {"containers": [], "error": err.decode("utf-8", "replace")}
-        lines = [ln for ln in out.decode("utf-8", "replace").splitlines() if ln.strip()]
-        containers = []
-        for ln in lines:
-            try:
-                c = json.loads(ln)
-            except json.JSONDecodeError:
-                continue
-
-            # Docker names look like /docker-nettrades-ui-1
-            name = c.get("Names", "").lstrip("/")
-            # Extract service name (remove project prefix and replica suffix)
-            parts = name.split("-")
-            service = parts[-2] if len(parts) > 2 and parts[-1].isdigit() else name
-
-            containers.append(
-                {
-                    "name": name,
-                    "service": service,
-                    "state": c.get("State") or "?",
-                    "status": c.get("Status") or "",
-                    "health": c.get("Health") or "",
-                }
-            )
-        return {"containers": containers, "error": None}
-    except Exception:
-        return {"containers": [], "error": _log_failure("Listing containers")}
-
-
-@router.post("/api/containers/{action}/{service}")
-async def container_action(action: str, service: str, user=Depends(require_admin)):
-    """Start, stop, or restart a specific container."""
-    try:
-        validate_action(action)
-        validate_service(service)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    try:
-        # 1. Find the actual container name using the compose service label.
-        #    Argument list, no shell: `service` cannot break out of the command.
-        proc = await asyncio.create_subprocess_exec(
-            "docker",
-            "ps",
-            "-a",
-            "--filter",
-            f"label=com.docker.compose.service={service}",
-            "--format",
-            "{{.Names}}",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out, err = await proc.communicate()
-        container_name = (
-            out.decode("utf-8", "replace").strip().splitlines()[0]
-            if out.strip()
-            else ""
-        )
-
-        if not container_name:
-            return {
-                "success": False,
-                "error": f"Container for service '{service}' not found.",
-            }
-
-        # 2. Perform the action on that container.
-        proc = await asyncio.create_subprocess_exec(
-            "docker",
-            action,
-            container_name,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out, err = await proc.communicate()
-
-        if proc.returncode != 0:
-            return {"success": False, "error": err.decode("utf-8", "replace")}
-
-        return {"success": True, "output": out.decode("utf-8", "replace")}
-
-    except Exception:
-        return {"success": False, "error": _log_failure(f"docker {action} {service}")}
 
 
 # -----------------------------------------------------------------------------
@@ -565,43 +473,6 @@ async def get_routing(user=Depends(require_console)):
 # -----------------------------------------------------------------------------
 # Voice / ASR
 # -----------------------------------------------------------------------------
-class VoiceConfig(BaseModel):
-    service_url: str
-    model: str
-
-
-@router.get("/api/voice/config")
-async def get_voice_config(user=Depends(require_admin)):
-    return {
-        "service_url": os.getenv("ASR_SERVICE_URL", "http://asr:9000"),
-        "model": os.getenv("ASR_MODEL", "audar-asr"),
-    }
-
-
-@router.post("/api/voice/config")
-async def save_voice_config(cfg: VoiceConfig, user=Depends(require_admin)):
-    # Persist to .env so the value survives container restarts.
-    lines = []
-    if os.path.exists(ENV_FILE):
-        with open(ENV_FILE, "r") as f:
-            lines = f.readlines()
-    found_url, found_model = False, False
-    for i, line in enumerate(lines):
-        if line.startswith("ASR_SERVICE_URL="):
-            lines[i] = f"ASR_SERVICE_URL='{cfg.service_url}'\n"
-            found_url = True
-        if line.startswith("ASR_MODEL="):
-            lines[i] = f"ASR_MODEL='{cfg.model}'\n"
-            found_model = True
-    if not found_url:
-        lines.append(f"ASR_SERVICE_URL='{cfg.service_url}'\n")
-    if not found_model:
-        lines.append(f"ASR_MODEL='{cfg.model}'\n")
-    with open(ENV_FILE, "w") as f:
-        f.writelines(lines)
-    return {"success": True}
-
-
 @router.post("/api/voice/test")
 async def test_voice(user=Depends(require_admin)):
     url = os.getenv("ASR_SERVICE_URL", "http://asr:9000")

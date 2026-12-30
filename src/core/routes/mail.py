@@ -27,6 +27,8 @@ router = APIRouter(prefix="/mail", tags=["connections"])
 
 _reader = identity_access.require_principal("admin", "operator", "auditor")
 _admin = identity_access.require_principal("admin")
+# The mail server has a password, and mail goes out in the sender's name (#571).
+_confirmed = identity_access.require_principal("admin", recent=True)
 _SERVER = {"host", "port", "security", "username", "password", "ca", "place"}
 _SENDER = {"sender", "sender_name", "enabled"}
 
@@ -56,7 +58,7 @@ async def read_server(
 
 @router.put("/server")
 async def enter_server(
-    request: Request, caller: identity_access.Caller = Depends(_admin)
+    request: Request, caller: identity_access.Caller = Depends(_confirmed)
 ):
     spec = await body_with_secret(request, _SERVER | _SENDER)
     return await _done(
@@ -66,7 +68,7 @@ async def enter_server(
 
 @router.delete("/server", status_code=204)
 async def forget_server(
-    request: Request, caller: identity_access.Caller = Depends(_admin)
+    request: Request, caller: identity_access.Caller = Depends(_confirmed)
 ):
     await _done(mail.remove(infra_pool(request), changed_by=caller.changed_by))
 
@@ -75,7 +77,7 @@ async def forget_server(
 async def change_sender(
     body: _Sender,
     request: Request,
-    caller: identity_access.Caller = Depends(_admin),
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     return await _done(
         mail.change(

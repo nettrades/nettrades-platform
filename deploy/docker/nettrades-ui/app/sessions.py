@@ -51,7 +51,8 @@ class Ended(Exception):
     """The person has to sign in again."""
 
 
-def _place(number: str) -> str:
+def place_of(number: str) -> str:
+    """Where Valkey keeps a session. It opens nothing without the number."""
     return PREFIX + hashlib.sha256(b"place " + number.encode()).hexdigest()
 
 
@@ -80,7 +81,7 @@ class Sessions:
             raise Ended
         nonce = os.urandom(12)
         sealed = _cipher(number).encrypt(nonce, json.dumps(session).encode(), None)
-        await self._ask(self._valkey.set(_place(number), nonce + sealed, ex=left))
+        await self._ask(self._valkey.set(place_of(number), nonce + sealed, ex=left))
 
     async def begin(self, session: dict) -> str:
         """Keep a new session; returns the number for the cookie."""
@@ -89,7 +90,7 @@ class Sessions:
         return number
 
     async def _load(self, number: str) -> dict:
-        raw = await self._ask(self._valkey.get(_place(number)))
+        raw = await self._ask(self._valkey.get(place_of(number)))
         if not raw:
             raise Ended
         try:
@@ -108,7 +109,7 @@ class Sessions:
             return session
         if session["access_ends"] - time.time() > RENEW_BEFORE:
             return session
-        lock = _place(number) + ":renewing"
+        lock = place_of(number) + ":renewing"
         mine = secrets.token_hex(8)
         for _ in range(LOCK_SECONDS * 5):
             if await self._ask(self._valkey.set(lock, mine, nx=True, ex=LOCK_SECONDS)):
@@ -138,7 +139,7 @@ class Sessions:
         try:
             fresh = await self._renew(session)
         except Ended:
-            await self._ask(self._valkey.delete(_place(number)))
+            await self._ask(self._valkey.delete(place_of(number)))
             raise
         except Unavailable:
             if session["access_ends"] > time.time() + 5:
@@ -153,8 +154,15 @@ class Sessions:
             session = await self._load(number)
         except Ended:
             return None
-        await self._ask(self._valkey.delete(_place(number)))
+        await self._ask(self._valkey.delete(place_of(number)))
         return session
+
+    async def replace(self, place: str, session: dict) -> str:
+        """Keep a new session and end the one that is at place: after signing
+        in again. Returns the number for the cookie."""
+        number = await self.begin(session)
+        await self._ask(self._valkey.delete(place))
+        return number
 
 
 class MemoryValkey:
