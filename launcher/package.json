@@ -46,6 +46,7 @@
     "test:chat-box": "electron test-e2e/chat-box.js",
     "test:saved-chats": "electron test-e2e/saved-chats.js",
     "test:chat-rules": "electron test-e2e/chat-rules.js",
+    "test:my-keys": "electron test-e2e/my-keys.js",
     "test:major-version": "electron test-e2e/major-version.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",
@@ -62,7 +63,6 @@
     "test:web-services": "electron test-e2e/web-services.js",
     "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
-    "test:my-keys": "electron test-e2e/my-keys.js",
     "test:web-install": "electron test-e2e/web-install.js",
     "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
