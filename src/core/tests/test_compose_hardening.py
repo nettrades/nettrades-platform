@@ -251,15 +251,21 @@ def test_a_container_that_needs_no_internet_has_none(services):
     closed = {
         name for name, network in networks.items() if (network or {}).get("internal")
     }
-    assert closed == {"inside", "documents", "embeddings"}
+    assert closed == {"inside", "vault", "documents", "embeddings"}
     way_out = {
         name
         for name, service in services.items()
         if "network_mode" in service or _networks(service) - closed
     }
     assert way_out == set(WAY_OUT)
-    for name in ("postgres", "valkey", "openbao", "openbao-unseal", "infra-migrate"):
+    for name in ("postgres", "valkey", "infra-migrate"):
         assert _networks(services[name]) == {"inside"}, name
+    assert {name for name, s in services.items() if "vault" in _networks(s)} == {
+        "openbao",
+        "openbao-unseal",
+        "langgraph-server",
+        "connector-gateway",
+    }
 
 
 def test_no_other_file_of_compose_gives_a_container_a_way_out():

@@ -59,11 +59,15 @@ networks:
     external: true
   internal:
     driver: bridge
-  # For what needs nothing from the internet: the databases, the key vault and
-  # the exporters stand on this one only. "internal: true": no way out, whatever
+  # For what needs nothing from the internet: the databases and the exporters
+  # stand on this one only. "internal: true": no way out, whatever
   # the program in the container tries. Docker publishes no port for a container
   # that is on such networks only.
   inside:
+    driver: bridge
+    internal: true
+  # The key vault, its unsealing, and the two that read their keys from it.
+  vault:
     driver: bridge
     internal: true
   # Only the Coordinator and the document reader. "internal": no way out.
@@ -238,6 +242,7 @@ services:
       - web
       - internal
       - inside
+      - vault
       - documents
       - embeddings
     environment:
@@ -667,7 +672,7 @@ services:
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
       - internal
-      - inside
+      - vault
     environment:
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/connectors/openbao_token
@@ -1266,7 +1271,7 @@ services:
     container_name: openbao
     restart: unless-stopped
     networks:
-      - inside
+      - vault
     cap_add:
       - IPC_LOCK
     environment:
@@ -1329,7 +1334,7 @@ services:
     # installer. scripts/init-openbao.sh records HOST_UID/HOST_GID in .env.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
-      - inside
+      - vault
     environment:
       BAO_ADDR: http://openbao:8200
     volumes:

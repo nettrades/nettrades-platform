@@ -42,7 +42,7 @@ What goes out through another program, such as a question to the connector gatew
 
 ## Containers
 
-A container that needs nothing from the internet stands only on Compose networks with `internal: true`, which have no way out, whatever the program in it tries: PostgreSQL, Valkey, OpenBao, the exporters, the migrations, the document reader and the engine for vectors. `test_compose_hardening.py` has the list of all others with the reason of each, and fails for a new service that isn't on it.
+A container that needs nothing from the internet stands only on Compose networks with `internal: true`, which have no way out, whatever the program in it tries: PostgreSQL, Valkey, OpenBao, the exporters, the migrations, the document reader and the engine for vectors. OpenBao, the reader and the engine for vectors each have a network of their own, with only the services that need them. `test_compose_hardening.py` has the list of all others with the reason of each, and fails for a new service that isn't on it.
 
 Docker publishes no port of a container that is on such networks only. So the engines and the monitoring, which have a port on `127.0.0.1` of the server, still have a way out.
 

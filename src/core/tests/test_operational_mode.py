@@ -231,8 +231,8 @@ def test_a_pin_the_mode_no_longer_allows_is_dropped(monkeypatch, mode, pinned, k
 
 def _bridge_route(monkeypatch, mode):
     """Run bridge_route() in ``mode`` and return the state and every URL it
-    tried to reach, through httpx or aiohttp (the hardware query is faked)."""
-    import aiohttp
+    tried to reach, through the one way out or httpx (the hardware query is faked)."""
+    import egress
     import httpx
 
     urls = []
@@ -271,7 +271,7 @@ def _bridge_route(monkeypatch, mode):
     monkeypatch.setattr(supervisor.operational_mode, "refresh", refresh)
     monkeypatch.setattr(supervisor, "record_routing_event", lambda *a: None)
     monkeypatch.setattr(httpx, "AsyncClient", Recorder)
-    monkeypatch.setattr(aiohttp, "ClientSession", Recorder)
+    monkeypatch.setattr(egress, "Client", Recorder)
     state = asyncio.run(supervisor.bridge_route({"intent": "general", "messages": []}))
     return state, urls
 
