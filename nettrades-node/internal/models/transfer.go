@@ -72,9 +72,15 @@ func discard(format string, a ...any) error { return &finalError{fmt.Errorf(form
 type laterError struct {
 	status string
 	after  time.Duration
+	queued bool // the Coordinator serves many computers now: our turn comes
 }
 
-func (e *laterError) Error() string { return "the site answered " + e.status }
+func (e *laterError) Error() string {
+	if e.queued {
+		return "the Coordinator says " + e.status
+	}
+	return "the site answered " + e.status
+}
 
 var errStalled = errors.New("nothing arrived for a while")
 
@@ -121,12 +127,15 @@ func (d *Downloader) fetch(ctx context.Context, j *job) (kept bool, err error) {
 		if got > 0 {
 			tries = 0
 		}
-		if tries++; tries >= d.timing.maxTries {
+		var later *laterError
+		if queued := errors.As(err, &later) && later.queued; !queued {
+			tries++
+		}
+		if tries >= d.timing.maxTries {
 			return false, fmt.Errorf("%w (tried %d times)", err, tries)
 		}
-		wait := d.timing.backoff[min(tries, len(d.timing.backoff))-1]
-		var later *laterError
-		if errors.As(err, &later) && later.after > wait {
+		wait := d.timing.backoff[min(max(tries, 1), len(d.timing.backoff))-1]
+		if later != nil && later.after > wait {
 			wait = min(later.after, d.timing.maxWait)
 		}
 		d.note(j, func(x *Job) { x.Phase, x.Error = PhaseWaiting, err.Error() })
@@ -152,14 +161,10 @@ func (d *Downloader) fetch(ctx context.Context, j *job) (kept bool, err error) {
 func (d *Downloader) attempt(ctx context.Context, j *job, dr Request, p *partFile) (got int64, err error) {
 	actx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	req, err := http.NewRequestWithContext(actx, http.MethodGet, dr.URL, nil)
-	if err != nil {
-		return 0, final("%w", err)
+	resp, from, err := d.ask(actx, dr, p.size)
+	if from != "" {
+		d.note(j, func(x *Job) { x.From = from })
 	}
-	if p.size > 0 {
-		req.Header.Set("Range", "bytes="+strconv.FormatInt(p.size, 10)+"-")
-	}
-	resp, err := d.Client.Do(req)
 	if err != nil {
 		var cert *tls.CertificateVerificationError
 		if errors.Is(err, errForbidden) || errors.Is(err, errRedirects) || errors.Is(err, errNotHTTPS) || errors.As(err, &cert) {
@@ -205,7 +210,11 @@ func (d *Downloader) attempt(ctx context.Context, j *job, dr Request, p *partFil
 		return 0, errors.New("the site has a shorter file than expected")
 	case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests,
 		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return 0, &laterError{resp.Status, retryAfter(resp.Header.Get("Retry-After"))}
+		after := retryAfter(resp.Header.Get("Retry-After"))
+		if from == FromCoordinator && resp.StatusCode == http.StatusServiceUnavailable && after > 0 {
+			return 0, &laterError{"that many computers are getting models now", after, true}
+		}
+		return 0, &laterError{resp.Status, after, false}
 	default:
 		return 0, final("server answered %s", resp.Status)
 	}

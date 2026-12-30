@@ -30,6 +30,7 @@ Organisations can decide to keep everything local or decide which types of reque
 - **💰 Distributed GPU Marketplace** – Companies and freelancers can share idle GPUs to run inference and fine-tuning, earning tokens
 - **📊 Self-Improving AI (the expert loop)** – experts review AI answers ("Ask Someone", "Good Answer"); their corrections fine-tune your organisation's own models, and a new version goes live only after passing an evaluation gate (ADR-039; prototype today, rebuilt on the Coordinator in M3–M4)
 - **📚 [Answers from your documents](user/documents.md)** – with the passages they come from, on your own computers
+- **🧠 [A memory that you control](user/memory.md)** – the assistant remembers what you tell it to, only for you, and you can change or delete it
 - **🙋 [Ask Someone](user/ask-someone.md)** – a colleague who knows the subject checks an answer of the AI or answers instead; paid outside experts through the HUB come later
 - **⚖️ Fairness & Bias Detection** – each AI model is checked for treating people alike, with made-up questions that differ only in the person; an administrator decides about the result ([more](user/fairness.md))
 - **🔒 Secure & Sovereign** – WireGuard VPN, gVisor isolation, and full on-premise deployment options

@@ -99,7 +99,7 @@
                 state.mayDownload = allows('catalogue');
                 state.maySearch = allows('internet');
                 state.searchEnabled = r.searchEnabled !== false;
-                state.sourceText = [r.ownModelsText, !state.maySearch && r.modelSourceText].filter(Boolean).join(' ');
+                state.sourceText = [r.ownModelsText, !state.maySearch && r.modelSourceText, r.coordinatorError].filter(Boolean).join(' ');
                 state.dockerOnly = r.dockerOnly || [];
             }
             changed();
@@ -151,7 +151,8 @@
          * Downloads a model.
          *   item   { filename, name, entry, repo, sites }: entry is its id in
          *          our catalogue; a model found by the search has a repo instead
-         *   site   where from; without one, the site the person prefers
+         *   site   where from; without one, the Coordinator when it has the
+         *          model, or the site the person prefers
          */
         async function download(item, site) {
             const old = attempts.get(item.filename);
@@ -161,7 +162,8 @@
             const a = { item, tried, starting: true, error: '', next: null };
             attempts.set(item.filename, a);
             changed();
-            await from(a, site || (await prefs()).preferred);
+            const { COORDINATOR } = DownloadSites;
+            await from(a, site || (item.sites.includes(COORDINATOR) ? COORDINATOR : (await prefs()).preferred));
         }
 
         async function from(a, site) {
