@@ -463,8 +463,11 @@ class _Browser:
                 return r.text, seen
             seen.append(sorted(fill))
             answers = [a for a in answers if a is not fill]
-            to = html.unescape(form.group(1))
+            to = str(r.url.join(html.unescape(form.group(1))))
             data = {k: v() if callable(v) else v for k, v in fill.items()}
+            if "accept" in data:  # that page has a hidden field too
+                hidden = r'name="session_code" value="([^"]+)"'
+                data["session_code"] = re.search(hidden, r.text)[1]
             r = self.http.post(to, data=data, headers=self._cookies())
         raise AssertionError(f"too many pages: {seen}")
 

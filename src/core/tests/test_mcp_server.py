@@ -197,7 +197,7 @@ def test_the_library_uses_every_tool(server, version, monkeypatch):
     assert found.structured_content == {"passages": [passage]}
     assert json.loads(found.content[0].text) == [passage]
     assert not answer.is_error and answer.content[0].text == api.ANSWER
-    said = {"answer": api.ANSWER, "model": "qwen3-0.6b", "complete": True}
+    said = {"answer": api.ANSWER, "model": "local-default", "complete": True}
     assert answer.structured_content == said
     assert [m["content"] for m in seen[0]["messages"]] == ["Be brief.", QUESTION]
 

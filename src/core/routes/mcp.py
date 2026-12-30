@@ -208,7 +208,8 @@ class _Work:
             body["messages"].insert(
                 0, {"role": "system", "content": given["instructions"]}
             )
-        body["model"] = given.get("model") or placement.AUTO
+        if given.get("model"):
+            body["model"] = given["model"]
         beside = body[conversations.FIELD] = {"answered_by": True}
         if "max_tokens" in given:
             body["max_tokens"] = given["max_tokens"]
