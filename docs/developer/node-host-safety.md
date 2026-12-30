@@ -175,10 +175,10 @@ An idle computer may go to sleep:
 
 A sleeping NODE can't serve. The rule:
 
-- **While a request is running, the NODE keeps the system awake, so the request isn't cut off.** It never keeps the screen on.
-  - Linux: a logind inhibitor `what=sleep:idle`, `mode=block`, held while a request is running or queued.
+- **While a request is running or a model is being downloaded, the NODE keeps the system awake, so the work isn't cut off.** It never keeps the screen on. The person can turn this off.
+  - Linux: a logind inhibitor `what=sleep`, `mode=block`. Not `idle`, because some desktops then keep the screen on too. Where logind refuses it, the NODE says so once in its log, and the computer sleeps as its owner configured.
   - Windows: `PowerCreateRequest` + `PowerSetRequest(PowerRequestSystemRequired)`, never `PowerRequestDisplayRequired`.
-  - macOS: an IOKit assertion `PreventUserIdleSystemSleep`.
+  - macOS: an IOKit assertion `PreventUserIdleSystemSleep`, held by `caffeinate -i`.
 - **With no work, the inhibitor is released**, and the computer sleeps as its owner configured.
 - **Never on battery.**
 - **"Keep awake during quiet hours"** keeps the computer awake in quiet hours even with no work, so it can be given work. It is off by default, because it uses electricity.
@@ -203,6 +203,7 @@ Every setting below is on the Coordinator's settings screen and on the Launcher'
 | When this computer is in use | share the GPU | share the GPU / free GPU memory |
 | Working hours (time zone, days, hours, holidays) | none: Windows active hours, else Mon–Fri 08:00–18:00 | Coordinator: organisation and groups. Launcher: this computer. |
 | Dedicated (always available) | off | on / off; Coordinator: per group |
+| Stay awake while it works (section 8) | on | on / off; never on battery |
 | Keep awake during quiet hours | off | on / off |
 | GPU power cap when Shared | off | off / percentage |
 | Temperature limit | 85 °C | 60–85 °C (never above the vendor limit) |
@@ -297,7 +298,8 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172. **Built.**
 2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete. #173.
    - **Built:** memory protection, and "unload the model after no requests" ([how](node-architecture.md#a-model-gives-its-memory-back-173)). After memory protection stopped a model, the next request loads it again at once, with as many layers on the GPU as fit beside the other program. The NODE doesn't know yet whether the computer is idle.
-   - **Not built yet:** the modes and their signals, the temperature limit, Pause, "free GPU memory", sleep, and the status line.
+   - **Built:** the computer stays awake while the NODE works (section 8, [how](node-architecture.md#the-computer-stays-awake-173)).
+   - **Not built yet:** the modes and their signals, the temperature limit, Pause, "free GPU memory", "keep awake during quiet hours", the check of the engine after waking up, and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

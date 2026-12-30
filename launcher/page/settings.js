@@ -152,7 +152,7 @@ views.updates = page('Updates', 'New versions come in the background. You are as
 
 // ─── Models ──────────────────────────────────────────────────────────────────
 
-views['model-settings'] = page('Models', 'Where models come from, which may start, and how long they stay loaded.', async () => {
+views['model-settings'] = page('Models', 'Where models come from, which may start, and what the computer does while they work.', async () => {
     const [sites, search, size, policy] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet'), ask('nodePolicyGet')]);
     let prefs = DownloadSites.normalisePrefs(sites.success ? sites : null);
     const save = async (change) => {
@@ -168,7 +168,7 @@ views['model-settings'] = page('Models', 'Where models come from, which may star
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
             toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
-        unloadLine(policy))];
+        unloadLine(policy), awakeLine(policy))];
 });
 
 /** How long a model stays loaded without a question (#173). */
@@ -178,6 +178,15 @@ function unloadLine(r) {
     if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
     return setting(name, 'So long after the last question. The computer has its memory back then, and your next question starts the model again. When a game or another program needs the memory of the graphics card, the model stops within about ten seconds.',
         choice(name, v.times, v.minutes, async (minutes) => wrongOf(await ask('nodePolicySet', { unload_after_minutes: minutes }))));
+}
+
+/** Whether the computer stays awake while the NODE works (#173). */
+function awakeLine(r) {
+    const v = PolicyView.awakeView(r);
+    const name = 'Stay awake while it works';
+    if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    return setting(name, 'The computer doesn\'t go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. After that, and always on battery, it sleeps as you set it.',
+        toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { stay_awake: on })), { id: 'stay-awake' }));
 }
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────

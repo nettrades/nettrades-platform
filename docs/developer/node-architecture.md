@@ -412,6 +412,15 @@ that was stopped. A request that comes while a model is being stopped waits.
 `/health` says why no model runs: `model_stopped` is `not_used` or
 `memory_needed`. When a request came is in no log and no answer.
 
+### The computer stays awake (#173)
+
+`internal/awake` asks the system not to go to sleep by itself while a request
+is on its way or a model is being downloaded. `stay_awake` in `PUT /v1/policy`
+turns it off; it is on at first. It never does this on battery, never for the
+screen, and lets go as soon as the work ends or the daemon stops, however it
+stops. `/health` says `keeps_awake`. Why it is done this way on each system is
+in [Keeping the computer usable](node-host-safety.md#8-sleep).
+
 #### Reduced rights (#190, Linux)
 
 On Linux the daemon starts the engine with reduced rights, using Landlock,

@@ -16,7 +16,8 @@
 //   chatsView() is about the chats saved on this computer (#644): who decides
 //   how long they are kept, and that in words.
 //
-//   unloadView() is how long a model stays loaded without a question (#173).
+//   unloadView() is how long a model stays loaded without a question, and
+//   awakeView() whether the computer stays awake while the NODE works (#173).
 //
 //   index.html loads it as a plain script (PolicyView);
 //   the main process and the tests load it through module.exports.
@@ -146,14 +147,21 @@
         return { ok, minutes: ok ? minutes : null, times: known ? UNLOAD_TIMES : [...UNLOAD_TIMES, [minutes, `${minutes} minutes`]] };
     }
 
+    /** Whether the computer stays awake while the NODE works. on is null when the NODE doesn't say. */
+    function awakeView(r) {
+        const on = r && r.success === true && isObj(r.data) ? r.data.stay_awake : undefined;
+        return { ok: typeof on === 'boolean', on: typeof on === 'boolean' ? on : null };
+    }
+
     // The shape of a PUT /v1/policy body: a merge patch. A field left out
     // keeps its value; null removes the local limit; api_formats may name
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes'].includes(k)) return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake'].includes(k)) return false;
         if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('unload_after_minutes' in b && b.unload_after_minutes !== null && !wholeMinutes(b.unload_after_minutes)) return false;
+        if ('stay_awake' in b && b.stay_awake !== null && typeof b.stay_awake !== 'boolean') return false;
         if ('operational_mode' in b && b.operational_mode !== null && RANK[b.operational_mode] === undefined) return false;
         if ('api_formats' in b && b.api_formats !== null) {
             const f = b.api_formats;
@@ -182,7 +190,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

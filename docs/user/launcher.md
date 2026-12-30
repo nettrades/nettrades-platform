@@ -41,6 +41,8 @@ A model takes a lot of memory while it is loaded. It gives it back by itself:
 
 Your next question starts the model again, which can take up to a minute.
 
+**While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
+
 ## Spelling
 
 Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.

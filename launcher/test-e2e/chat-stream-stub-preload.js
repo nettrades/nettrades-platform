@@ -47,7 +47,7 @@ const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
     models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id] })) });
 api.isPlatformSetup = () => Promise.resolve(false);
-const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); if ('chat_delete_days' in body) policy.chats.delete_days = body.chat_delete_days; else Object.assign(policy, body); return Promise.resolve({ success: true, data: policy }); };
 // Which languages are checked, and a word that the person added (#411).
