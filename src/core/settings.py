@@ -75,6 +75,7 @@ _KEYS = "API keys"
 _API = "The description of the API"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
+_NETWORK = "Private network"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -289,6 +290,19 @@ SETTINGS = {
             high=10,
             hint="From 2 on, the result also says how much the answers of a model"
             " change by themselves.",
+        ),
+        Setting(
+            "wireguard.computers",
+            _NETWORK,
+            "A network of their own for NODEs and GPU workers, encrypted with"
+            " WireGuard",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="For computers that the Coordinator reaches over the internet or"
+            " a network that others use too. In a network of your own it isn't"
+            " needed, and answers are a little faster without it.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

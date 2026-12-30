@@ -1,0 +1,43 @@
+# =============================================================================
+# FILE: deploy/docker/traefik/monitoring.yml
+# PURPOSE:
+#   Addresses for Grafana and Prometheus: grafana.DOMAIN and prometheus.DOMAIN.
+#   Off, until an administrator sets NETTRADES_MONITORING_ON_WEB=true in .env.
+#   Each asks for its own user name and password (GRAFANA_PASSWORD and
+#   PROMETHEUS_PASSWORD). Without this they answer on the server itself
+#   (127.0.0.1:3001 and 127.0.0.1:9090).
+#
+#   Both names have to lead to this server, or Let's Encrypt gives them no
+#   certificate. They need the module "monitoring"
+#   (docs/developer/monitoring.md).
+#
+# Traefik fills in the names in double braces, as in routes.yml: without the setting nothing is
+# left of this file.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+{{ if and (eq (env "MONITORING_ON_WEB") "true") (ne (env "ID_HOST") (env "DOMAIN")) }}
+http:
+  routers:
+    grafana:
+      rule: 'Host(`grafana.{{ env "DOMAIN" }}`)'
+      priority: 120
+      entryPoints: [websecure]
+      tls:
+        certResolver: letsencrypt
+      service: grafana
+    prometheus:
+      rule: 'Host(`prometheus.{{ env "DOMAIN" }}`)'
+      priority: 120
+      entryPoints: [websecure]
+      tls:
+        certResolver: letsencrypt
+      service: prometheus
+  services:
+    grafana:
+      loadBalancer:
+        servers: [{url: "http://grafana:3000"}]
+    prometheus:
+      loadBalancer:
+        servers: [{url: "http://prometheus:9090"}]
+{{ end }}
