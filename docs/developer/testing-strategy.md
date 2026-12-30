@@ -74,7 +74,7 @@ would sooner or later do so.
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh fresh` | the `staging` workflow, on a new computer |
 | Evaluation | Is a new model or agent good enough? | `scripts/evals/` | before a model, prompt or agent is released |
-| Acceptance | Can people do what they need on an installed platform? | [`tests/acceptance`](https://github.com/nettrades/nettrades-platform/tree/main/tests/acceptance) | after each fresh installation of the `staging` workflow, and by hand |
+| Acceptance | Can people do what they need on an installed platform? | [`tests/acceptance`](https://github.com/nettrades/nettrades-platform/tree/main/tests/acceptance) | after each fresh installation of the `staging` workflow, in a pull request that changes them, and by hand |
 
 ## How the tests improve themselves
 
