@@ -809,11 +809,11 @@ app.whenReady().then(async () => {
     checks.noChangesWithoutLooking = await p.js(`${nod}.querySelector('input[name=agent_changes]').disabled`);
     await press(`${nod}.querySelector('input[name=agent_tools]')`);
     await press(`${nod}.querySelector('input[name=agent_changes]')`);
-    const list = `${nod}.querySelector('[name=programs]')`;
-    checks.programsAreText = await p.js(`${list}.querySelector('code').textContent.startsWith('/opt/old') && !${list}.querySelector('img')`);
-    await press(`${list}.querySelector('.nodes-program button')`);
-    await p.js(`${list}.querySelector('details').open = true; ${list}.querySelector('input').value = ' npx '; ${list}.querySelector('textarea').value = '-y\\nour notes@1.2.3\\n'; 0;`);
-    await press(labelled(list, 'Add'));
+    const allowed = `${nod}.querySelector('[name=programs]')`;
+    checks.programsAreText = await p.js(`${allowed}.querySelector('code').textContent.startsWith('/opt/old') && !${allowed}.querySelector('img')`);
+    await press(`${allowed}.querySelector('.nodes-program button')`);
+    await p.js(`${allowed}.querySelector('details').open = true; ${allowed}.querySelector('input').value = ' npx '; ${allowed}.querySelector('textarea').value = '-y\\nour notes@1.2.3\\n'; 0;`);
+    await press(labelled(allowed, 'Add'));
     await press(labelled(nod, 'Save'));
     await p.until('what it means', `${nod}.querySelector('.nodes-question')?.textContent.includes('not chosen here stops')`);
     checks.nodeRulesAskFirst = nodeRules.asked.length === 0;

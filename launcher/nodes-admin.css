@@ -30,6 +30,10 @@
     box-sizing: border-box; padding: 6px 10px; font: inherit; font-size: 13px; color: inherit;
     background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
 }
+.nodes-admin textarea {
+    box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px; resize: vertical;
+}
 .nodes-admin input[type="number"] { width: 6em; }
 .nodes-admin input[type="checkbox"], .nodes-admin input[type="radio"] { flex: none; width: auto; margin: 4px 0 0; accent-color: var(--blue, #4a8aff); }
 .nodes-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
