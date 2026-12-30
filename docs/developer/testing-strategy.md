@@ -69,6 +69,7 @@ would sooner or later do so.
 | Unit and contract tests | Does each part do its job? | `src/core/tests`, `launcher/test`, `nettrades-node`, `nettrades-updater` | every pull request |
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
 | Tests of the tests | Would they notice a mistake? | `scripts/testing/` | every pull request, and weekly (`test-health.yml`) |
+| Parts of the images | Does an image have a part with a known serious problem? | `scripts/testing/image_problems.py` | a pull request that changes an image, and weekly (`image-parts.yml`) |
 | Private network | Do devices come, go and return after a restart, with real tunnels? | `scripts/testing/wireguard-tunnels.sh` | by hand, before a change of `wireguard-console.py` |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh fresh` | the `staging` workflow, on a new computer |
