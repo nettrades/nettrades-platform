@@ -16,6 +16,18 @@ not sign in yet, or a disabled principal; 403 for a principal without the
 role, or an identity that was never invited; 503 while the database is not
 open.
 
+The most sensitive steps (accounts, secrets, keys, NODE enrolment) also need
+a person who signed in a short time ago (#571, ADR-034 decision 8):
+
+    caller: Caller = Depends(require_principal("admin", recent=True))
+
+Keycloak says in the token when that was (auth_time). It is compared with the
+setting signin.recent_minutes, without a call to Keycloak. When it is too long
+ago the answer is the 401 of RFC 9470, "insufficient_user_authentication", so
+a screen can tell it from a sign-in that has ended: it asks the person to
+confirm who they are, and sends the same request again. The service key has
+no such time. It keeps working, for recovery and for programs.
+
 ServiceKeyAuthMiddleware lets a JWT through only to routes that declare this
 dependency (accepts_signin), so a token never reaches any other route.
 
@@ -63,6 +75,7 @@ import fastapi.routing
 from fastapi import HTTPException, Request
 
 import application_keys
+import settings
 import tenancy
 from identity import principals
 from identity.tokens import TokenError, looks_like_jwt
@@ -177,6 +190,39 @@ def _header(request: Request, name: str) -> Optional[str]:
     return None
 
 
+RECENT = "signin.recent_minutes"
+
+
+async def require_recent_sign_in(request: Request, pool) -> None:
+    """Refuses a person who signed in too long ago. For a route that needs it
+    only sometimes; others declare recent=True. A token without the time counts
+    as too long ago."""
+    caller = getattr(request.state, "caller", None)
+    if caller is None or caller.kind != "principal":
+        return
+    try:
+        minutes = await settings.value(pool, RECENT)
+    except Exception as e:
+        _logger.error("the setting %s can't be read: %s", RECENT, type(e).__name__)
+        raise HTTPException(
+            status_code=503, detail="the settings can't be read"
+        ) from None
+    at = getattr(request.state, "signed_in_at", None)
+    known = isinstance(at, (int, float)) and not isinstance(at, bool)
+    if known and time.time() - at <= minutes * 60:
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="Confirm that it's you: this step needs a sign-in of the last"
+        f" {minutes} minutes",
+        headers={
+            "WWW-Authenticate": 'Bearer error="insufficient_user_authentication",'
+            ' error_description="A more recent sign-in is needed",'
+            f' max_age="{minutes * 60}"'
+        },
+    )
+
+
 ON_BEHALF_OF_HEADER = "x-nettrades-on-behalf-of"
 _NAME_MAX = 120
 
@@ -199,8 +245,9 @@ def _on_behalf_of(request: Request) -> str:
     return name
 
 
-def require_principal(*roles: str):
-    """A dependency that returns the Caller, or answers 401/403."""
+def require_principal(*roles: str, recent: bool = False):
+    """A dependency that returns the Caller, or answers 401/403. recent: a
+    person must have signed in a short time ago."""
     unknown = set(roles) - set(tenancy.TENANT_ROLES)
     if unknown:
         raise ValueError(f"unknown tenant roles: {sorted(unknown)}")
@@ -284,9 +331,13 @@ def require_principal(*roles: str):
         )
         request.state.caller = caller
         request.state.workspaces = tuple(p["workspaces"])
+        request.state.signed_in_at = claims.get("auth_time")
+        if recent:
+            await require_recent_sign_in(request, pool)
         return caller
 
     dependency.accepts_signin = True
+    dependency.needs_recent_signin = recent
     dependency.roles = roles
     return dependency
 
@@ -408,6 +459,11 @@ def _declares(route, attribute: str) -> bool:
 def accepts_signin(route) -> bool:
     """True when the route declares a require_principal dependency."""
     return _declares(route, "accepts_signin")
+
+
+def needs_recent_signin(route) -> bool:
+    """True when the route declares require_principal(..., recent=True)."""
+    return _declares(route, "needs_recent_signin")
 
 
 def accepts_application_key(route) -> bool:

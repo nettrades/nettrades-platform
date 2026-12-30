@@ -1,0 +1,18 @@
+/* =============================================================================
+   FILE: launcher/confirm-person.css
+   PURPOSE:
+     How the question "Confirm that it's you" looks (confirm-person.js), in the
+     Launcher and on the web pages, light and dark, in the page's own colours.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.confirm-person {
+    width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; font-size: 14px; line-height: 1.5;
+    color: var(--text, #e7eaf0); background: var(--panel, #181c26); border: 1px solid var(--border, #2b3242); border-radius: 10px;
+}
+.confirm-person::backdrop { background: rgba(0, 0, 0, 0.55); }
+.confirm-person h2 { margin: 0 0 8px; font-size: 18px; }
+.confirm-person p { margin: 0 0 12px; }
+.confirm-person-status:empty { display: none; }
+.confirm-person-status.failed { color: var(--danger, #ff928a); }
+.confirm-person .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }

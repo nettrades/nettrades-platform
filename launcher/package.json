@@ -62,6 +62,7 @@
     "test:web-services": "electron test-e2e/web-services.js",
     "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
+    "test:web-sign-in-again": "electron test-e2e/web-sign-in-again.js",
     "test:web-install": "electron test-e2e/web-install.js",
     "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
@@ -145,6 +146,8 @@
       "updates-admin.js",
       "updates-admin.css",
       "egress-view.js",
+      "confirm-person.js",
+      "confirm-person.css",
       "usage-view.js",
       "usage-view.css",
       "deploy-control.js",

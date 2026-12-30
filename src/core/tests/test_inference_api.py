@@ -158,6 +158,7 @@ def token(sub):
         "typ": "Bearer",
         "sid": "s1",
         "iat": now,
+        "auth_time": now,
         "exp": now + 300,
         "email": f"{sub}@example.org",
         "email_verified": True,

@@ -72,6 +72,7 @@ def token(sub, email=None, sid="s1", key=_PRIV, **extra):
         "typ": "Bearer",
         "sid": sid,
         "iat": now,
+        "auth_time": now,
         "exp": now + 300,
         "email": email or f"{sub}@example.org",
         "email_verified": True,

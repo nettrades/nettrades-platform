@@ -44,6 +44,7 @@ PASSED_ON = (
     "content-type",
     "retry-after",
     "server-timing",
+    "www-authenticate",  # a step that needs a recent sign-in (RFC 9470)
     "x-request-id",
 )
 
@@ -60,15 +61,20 @@ def asking(person: Optional[str] = None, headers=None) -> dict:
     return {**(headers or {}), **who}
 
 
+def said(answer: httpx.Response) -> str:
+    """The Coordinator's own words, or ""."""
+    try:
+        detail = answer.json()["detail"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return detail if isinstance(detail, str) else ""
+
+
 def reason(answer: httpx.Response) -> str:
     """Why the Coordinator refused a person."""
     if answer.status_code == 401:
         return "you are not signed in any more"
-    try:
-        said = answer.json()["detail"]
-    except (ValueError, KeyError, TypeError):
-        said = None
-    return said if isinstance(said, str) else f"HTTP {answer.status_code}"
+    return said(answer) or f"HTTP {answer.status_code}"
 
 
 async def relay(

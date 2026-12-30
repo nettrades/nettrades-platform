@@ -11,14 +11,15 @@
     <link rel="apple-touch-icon" href="/static/icon-180.png">
     <link rel="manifest" href="/static/manifest.json">
     {% if go_on %}<meta http-equiv="refresh" content="0;url={{ action }}">{% endif %}
+    <script defer src="/static/signed-in-again.js"></script>
     <link rel="stylesheet" href="/static/login.css">
 </head>
 <body>
-    <main class="login-container">
+    <main class="login-container"{% if again %} data-again{% endif %}>
         <div class="logo" aria-hidden="true">🧠</div>
         <h1>{{ title }}</h1>
         {% if text %}<p>{{ text }}</p>{% endif %}
-        <a href="{{ action }}" class="btn-login">{{ label }}</a>
+        {% if action %}<a href="{{ action }}" class="btn-login">{{ label }}</a>{% endif %}
     </main>
 </body>
 </html>

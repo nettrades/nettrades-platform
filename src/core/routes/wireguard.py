@@ -51,6 +51,8 @@ router = APIRouter(prefix="/api/wireguard", tags=["wireguard"])
 
 _reader = identity_access.require_principal("admin", "operator", "auditor")
 _operator = identity_access.require_principal("admin", "operator")
+# Letting a device in, or out, needs a recent sign-in (#571).
+_confirmed = identity_access.require_principal("admin", "operator", recent=True)
 
 
 def _pool(request: Request):
@@ -113,7 +115,7 @@ async def wireguard_list_users(
 async def wireguard_create_user(
     req: PeerRequest,
     request: Request,
-    caller: identity_access.Caller = Depends(_operator),
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     report = await wireguard_peers.last_report(_pool(request))
     _server_info(report)
@@ -143,7 +145,7 @@ async def wireguard_create_user(
 async def wireguard_revoke_user(
     peer_id: str,
     request: Request,
-    caller: identity_access.Caller = Depends(_operator),
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     try:
         row = await wireguard_peers.revoke_peer(
