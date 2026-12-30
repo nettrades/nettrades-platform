@@ -123,6 +123,9 @@ services:
       # Used by traefik/routes.yml
       - DOMAIN=${DOMAIN}
       - ID_HOST=${NETTRADES_ID_HOST:-id.${DOMAIN}}
+      # Used by traefik/monitoring.yml: "true" gives Grafana and Prometheus an
+      # address on the web
+      - MONITORING_ON_WEB=${NETTRADES_MONITORING_ON_WEB:-}
     ports:
       # On every address of this computer, or on the one in WEB_BIND_IP.
       - "${WEB_BIND_IP:+${WEB_BIND_IP}:}80:80"

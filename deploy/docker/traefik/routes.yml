@@ -13,7 +13,8 @@
 #
 #   ADMINISTRATION STAYS INSIDE. Monitoring, the engines and Keycloak's own
 #   administration have a port on the server itself, and no address here
-#   (docs/developer/single-vm-deployment.md).
+#   (docs/developer/single-vm-deployment.md). Grafana and Prometheus get one
+#   when an administrator wants it: monitoring.yml, next to this file.
 #
 # Tested with the real Traefik by src/core/tests/test_web_routes.py.
 #
