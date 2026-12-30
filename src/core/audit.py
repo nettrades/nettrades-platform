@@ -47,6 +47,7 @@ DOMAINS = (
     "review",
     "router_policy",
     "rpc_cluster",
+    "service",
     "setting",
     "tenancy",
     "update",

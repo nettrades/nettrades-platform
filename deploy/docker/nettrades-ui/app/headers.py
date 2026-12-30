@@ -11,6 +11,10 @@
 #   - Never turn a text into HTML (Trusted Types). What a model, a NODE or a
 #     person wrote is put into a page as text, and the browser refuses a
 #     script that tries otherwise.
+#   - Install the pages like an app, from the manifest that this app serves
+#     (static/manifest.json). There is no service worker: a phone keeps
+#     nothing of what was asked or answered, and without a connection the
+#     browser says so itself.
 #   - Never show a page of ours inside a page of another site.
 #   - Keep no copy of a page or an answer on disk. Scripts and styles may be
 #     kept, but the browser asks each time whether they changed, so after an
@@ -33,6 +37,7 @@ PAGE_POLICY = (
     "script-src 'self'; "
     "style-src 'self'; "
     "img-src 'self' data:; "
+    "manifest-src 'self'; "
     "connect-src 'self'; "
     "form-action 'self'; "
     "frame-ancestors 'none'; "

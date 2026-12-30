@@ -1,0 +1,19 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-service-console.timer
+# PURPOSE:
+#   Starts nettrades-service-console.service every minute (#778), and not a
+#   second time while it is at work.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES services page, every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=nettrades-service-console.service
+
+[Install]
+WantedBy=timers.target

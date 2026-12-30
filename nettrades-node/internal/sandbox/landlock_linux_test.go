@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,9 @@ func child(action, arg string) int {
 		_, err = os.ReadFile(arg)
 	case "write":
 		err = os.WriteFile(arg, []byte("x"), 0o600)
+	case "thread-name": // as NVIDIA's CUDA library does it
+		runtime.LockOSThread()
+		err = os.WriteFile(fmt.Sprintf("/proc/self/task/%d/comm", unix.Gettid()), []byte("cuda"), 0o600)
 	case "connect":
 		var c net.Conn
 		if c, err = net.Dial("tcp", arg); err == nil {
@@ -174,6 +178,21 @@ func TestTheEngineCannotWriteItsModelsOrRunOtherPrograms(t *testing.T) {
 				t.Errorf("the engine ran %s: %s", sh, out)
 			}
 			break
+		}
+	}
+}
+
+// NVIDIA's CUDA library names the thread it starts, and finds no GPU when it
+// can't. Nothing else of the engine's process can be written.
+func TestTheEngineMayNameItsThreads(t *testing.T) {
+	needLandlock(t, 1)
+	p, _ := testPolicy(t)
+	if ok, out := run(t, p, "thread-name", ""); !ok {
+		t.Errorf("a thread's name: %s", out)
+	}
+	for _, f := range []string{"/proc/self/comm", "/proc/self/oom_score_adj"} {
+		if ok, out := run(t, p, "write", f); ok || !strings.Contains(out, "permission denied") {
+			t.Errorf("%s: %s", f, out)
 		}
 	}
 }

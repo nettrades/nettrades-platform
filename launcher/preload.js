@@ -106,6 +106,8 @@ const REQUESTS = {
     signInBegin: 'sign-in-begin',
     signInCancel: 'sign-in-cancel',
     signOut: 'sign-out',
+    confirmPersonBegin: 'confirm-person-begin',
+    confirmPersonEnd: 'confirm-person-end',
     getServerUrl: 'get-server-url',
     saveServerUrl: 'save-server-url',
     getHubConfig: 'get-hub-config',
@@ -156,6 +158,7 @@ const NEWS = {
     onChatText: 'chat-text',
     onNodeQuestions: 'node-questions',
     onSignIn: 'sign-in',
+    onConfirmPerson: 'confirm-person',
     onUpdateStatus: 'update-status',
 };
 

@@ -1,8 +1,5 @@
 # FILE: deploy/docker/nettrades-ui/Dockerfile
 
-# Use the official Docker CLI image to get the statically linked binary
-FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
-
 FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # Install system dependencies
@@ -11,9 +8,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
     && rm -rf /var/lib/apt/lists/*
-
-# Copy the docker binary from the official image
-COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app
 
@@ -30,6 +24,8 @@ COPY deploy/docker/nettrades-ui/static/ ./static/
 # and the other settings
 COPY launcher/dom.js ./static/
 COPY launcher/markdown.js ./static/
+COPY launcher/confirm-person.js ./static/
+COPY launcher/confirm-person.css ./static/
 COPY launcher/mode-switch.js ./static/
 COPY launcher/mode-switch.css ./static/
 COPY launcher/model-rule.js ./static/
@@ -51,6 +47,7 @@ COPY launcher/connections-admin.css ./static/
 COPY launcher/mail-admin.js ./static/
 COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
+COPY launcher/services-admin.js ./static/
 COPY launcher/wireguard-admin.js ./static/
 COPY launcher/backups-admin.js ./static/
 COPY launcher/conversations-admin.js ./static/

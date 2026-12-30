@@ -332,6 +332,10 @@ var systemRead = []string{
 // GPU device nodes and shared memory. Device ioctls are not restricted.
 var systemWrite = []string{
 	"/dev/shm", "/dev/null", "/dev/dri", "/dev/kfd", "/dev/nvidia*", "/dev/dxg",
+	// The engine's own threads. NVIDIA's CUDA library names the thread it starts
+	// (/proc/self/task/<thread>/comm); if it can't, it reports no GPU, and the
+	// engine goes on with the CPU alone.
+	"/proc/self/task",
 }
 
 // The dynamic loaders: the kernel opens the engine's interpreter for

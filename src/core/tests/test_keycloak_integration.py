@@ -17,6 +17,8 @@ Covered here:
     chooses a password, administers the Coordinator, and signs out (#555);
   - the Launcher signs a person in with its own code (launcher/sign-in.js),
     stays signed in, and signs out (#377);
+  - somebody who signs in again gives the password, and the second factor where
+    there is one, and the new token says when that was (#571);
   - the Coordinator's own client makes accounts for people, gives first
     passwords and closes accounts, which ends the sessions, and may do nothing
     else in Keycloak (#272).
@@ -26,11 +28,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import html
+import json
 import os
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -582,6 +587,117 @@ def _session(configured, email, password, own=None):
     return r.json(), forms
 
 
+def _claims(token):
+    middle = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
+
+
+def _code(secret):
+    """What an authenticator app shows now (RFC 6238)."""
+    counter = struct.pack(">Q", int(time.time()) // 30)
+    digest = hmac.new(secret.encode(), counter, hashlib.sha1).digest()
+    at = digest[-1] & 15
+    number = struct.unpack(">I", digest[at : at + 4])[0] & 0x7FFFFFFF
+    return f"{number % 10**6:06d}"
+
+
+@docker_required
+@pytest.mark.parametrize("second_factor", [False, True], ids=["password", "code_too"])
+def test_signing_in_again_says_when(configured, second_factor):
+    email = f"step{int(second_factor)}@example.org"
+    password, secret = secrets.token_urlsafe(18) + "aA1!", secrets.token_hex(10)
+    how = [{"type": "password", "value": password, "temporary": False}]
+    if second_factor:
+        kind = {"subType": "totp", "period": 30, "digits": 6, "algorithm": "HmacSHA1"}
+        how.append(
+            {
+                "type": "otp",
+                "secretData": json.dumps({"value": secret}),
+                "credentialData": json.dumps(kind),
+            }
+        )
+    a = _admin(configured, *configured["glass"])
+    a._call(
+        "POST",
+        "/realms/nettrades/users",
+        json={
+            "username": email,
+            "email": email,
+            "emailVerified": True,
+            "enabled": True,
+            "firstName": "Ada",
+            "lastName": "Test",
+            "credentials": how,
+        },
+    )
+    a.close()
+    realm = f"{configured['base']}/realms/nettrades/protocol/openid-connect"
+    browser = _Browser()
+
+    def go(client, **more):
+        verifier, challenge = _pkce()
+        params = {
+            "client_id": client,
+            "response_type": "code",
+            "scope": "openid email",
+            "redirect_uri": REDIRECT,
+            "state": secrets.token_hex(8),
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            **more,
+        }
+        # The page may already know who it is, and then asks for less.
+        answers = [{"username": email, "password": password}, {"password": password}]
+        if second_factor:
+            answers.append({"otp": _code(secret)})
+        back, forms = browser.go(
+            str(httpx.URL(f"{realm}/auth", params=params)), answers
+        )
+        assert back.startswith(REDIRECT), (forms, back[-800:])
+        r = httpx.post(
+            f"{realm}/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": parse_qs(urlparse(back).query)["code"][0],
+                "redirect_uri": REDIRECT,
+                "client_id": client,
+                "client_secret": configured["ui_secret"],
+                "code_verifier": verifier,
+            },
+            timeout=ANSWER_SECONDS,
+        )
+        assert r.status_code == 200, r.text
+        return r.json(), forms
+
+    first, _ = go("nettrades-ui")
+    then = _claims(first["access_token"])["auth_time"]
+    assert abs(time.time() - then) < 30
+    # The browser is signed in, so an ordinary sign-in asks for nothing, and is
+    # not a recent one because of that. A code can be used once.
+    time.sleep(30 - time.time() % 30 + 0.5 if second_factor else 1.1)
+    quiet, forms = go("nettrades-ui")
+    assert forms == [] and _claims(quiet["access_token"])["auth_time"] == then
+    # This is how the web interface asks (app/signin.py) and the Launcher.
+    fresh, forms = go("nettrades-ui", prompt="login")
+    asked = [field for form in forms for field in form]
+    assert "password" in asked and ("otp" in asked) == second_factor
+    again = _claims(fresh["access_token"])["auth_time"]
+    assert again > then and abs(time.time() - again) < 30
+    # It stays the time of the sign-in when the token is renewed.
+    time.sleep(1.1)
+    r = httpx.post(
+        f"{realm}/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": fresh["refresh_token"],
+            "client_id": "nettrades-ui",
+            "client_secret": configured["ui_secret"],
+        },
+        timeout=ANSWER_SECONDS,
+    )
+    assert _claims(r.json()["access_token"])["auth_time"] == again
+
+
 def _renews(configured, tokens_):
     return httpx.post(
         f"{configured['base']}/realms/nettrades/protocol/openid-connect/token",
@@ -618,8 +734,13 @@ const coordinator = http.createServer((req, res) => {
     const next = await s.token(true);
     const renew = async (token) => (await post(s.place.token,
         { grant_type: 'refresh_token', refresh_token: token })).status;
+    const old = kept.at(-1);
+    await s.again({ open: (url) => say({ url }) });
+    const confirmed = await s.token();
+    const oldOne = await renew(old);
+    const goesOn = await s.token(true) !== confirmed;
     const told = await s.signOut();
-    say({ name: s.person.name, access, renewed: next !== access, told,
+    say({ name: s.person.name, access, confirmed, oldOne, goesOn, renewed: next !== access, told,
         kept, after: await renew(kept.at(-1)) });
     process.exit(0);
 });
@@ -629,7 +750,6 @@ const coordinator = http.createServer((req, res) => {
 @docker_required
 def test_the_launcher_signs_in_and_stays_signed_in(configured):
     import asyncio
-    import json
 
     from identity import tokens
 
@@ -662,6 +782,12 @@ def test_the_launcher_signs_in_and_stays_signed_in(configured):
         back, _ = _Browser().go(page, [{"username": email, "password": password}])
         assert re.match(r"http://127\.0\.0\.1:\d+/callback\?", back), back[:500]
         assert httpx.get(back, timeout=ANSWER_SECONDS).status_code == 200
+        # Before a step that needs a recent sign-in (#571).
+        time.sleep(1.1)
+        page = json.loads(launcher.stdout.readline())["url"]
+        assert parse_qs(urlparse(page).query)["prompt"] == ["login"]
+        back, forms = _Browser().go(page, [{"username": email, "password": password}])
+        assert forms and httpx.get(back, timeout=ANSWER_SECONDS).status_code == 200
         done = json.loads(launcher.stdout.readline())
     finally:
         launcher.kill()
@@ -669,9 +795,10 @@ def test_the_launcher_signs_in_and_stays_signed_in(configured):
     assert (done["name"], done["renewed"], done["told"]) == ("Ada", True, True)
     assert done["after"] == 400  # signed out: the last token renews nothing
 
-    def claims(token):
-        middle = token.split(".")[1]
-        return json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
+    claims = _claims
+    # The new token is a recent one, the old session is over, the new one lasts.
+    assert claims(done["confirmed"])["auth_time"] > claims(done["access"])["auth_time"]
+    assert (done["oldOne"], done["goesOn"]) == (400, True)
 
     # The token for the Coordinator is one that it takes.
     verifier = tokens.TokenVerifier(issuer=issuer, audience="nettrades-api")

@@ -27,6 +27,7 @@ _DRIVER = textwrap.dedent("""
     from app import coordinator
     from ui_session import cookie
 
+    real = httpx.AsyncClient
     asked, out = [], []
     for user, method, path, body, more, answer in json.loads(sys.stdin.read()):
         def reply(request):
@@ -34,8 +35,11 @@ _DRIVER = textwrap.dedent("""
                           request.content.decode()])
             if answer is None:
                 raise httpx.ConnectError("no route to 10.9.8.7")
-            return httpx.Response(answer[0], json=answer[1])
-        coordinator.client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+            return httpx.Response(answer[0], json=answer[1], headers=dict(answer[2:]))
+        there = httpx.MockTransport(reply)
+        coordinator.client = real(transport=there)
+        # admin.py makes a client for each request.
+        httpx.AsyncClient = lambda **more: real(**{{**more, "transport": there}})
         c = TestClient(m.app, raise_server_exceptions=False, follow_redirects=False)
         headers = dict(more)
         if user:

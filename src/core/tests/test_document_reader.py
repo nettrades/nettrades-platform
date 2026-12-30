@@ -434,8 +434,13 @@ def test_the_service_answers_and_says_what_is_missing():
     assert broken.json() == {"detail": "this PDF is damaged"}
 
 
-def test_a_document_that_takes_too_long_ends_alone(monkeypatch):
-    monkeypatch.setattr(reader_app, "SECONDS", 0.001)
+def test_a_document_that_takes_too_long_ends_alone(monkeypatch, tmp_path):
+    # A reader that would work for a minute, so the time is always over first.
+    slow_reader = tmp_path / "reader"
+    slow_reader.write_text("#!/bin/sh\nexec sleep 60\n")
+    slow_reader.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(slow_reader))
+    monkeypatch.setattr(reader_app, "SECONDS", 0.2)
     began = time.monotonic()
     (slow,) = ask((b"x" * 1000, "text/plain"))
     assert slow.status_code == 422 and "too long" in slow.json()["detail"]

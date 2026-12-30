@@ -14,12 +14,14 @@
 
 const { safeStorage, shell } = require('electron');
 const { signIn, Session } = require('../sign-in');
-const { registerSafe, send, logInfo, logError } = require('./context');
+const { registerSafe, getWindow, send, logInfo, logError } = require('./context');
 const { readConfig, changeConfig } = require('./config');
 const { currentServerUrl, chooseServerUrl } = require('./server-address');
 
 let session;        // undefined: not looked yet; null: nobody
 let waiting = null; // the AbortController of a sign-in in the browser
+const CONFIRM_MS = 10 * 60_000;
+let confirming = null; // { asked: a promise, end } while the page asks "Confirm that it's you"
 let ended = '';     // why somebody has to sign in again
 
 /** Whether the computer has a keychain. On Linux, Electron also offers one that protects nothing. */
@@ -119,4 +121,42 @@ async function signOut() {
 
 registerSafe('sign-out', async () => ({ told: await signOut(), ...state() }));
 
-module.exports = { current };
+/**
+ * Asks the person on the page to sign in again, for a step that needs a recent
+ * sign-in (#571): a promise of whether they did. Requests that come at the
+ * same time wait for the same answer.
+ */
+function confirm() {
+    if (confirming) return confirming.asked;
+    if (!getWindow()) return Promise.resolve(false);
+    let end;
+    const asked = new Promise((resolve) => { end = resolve; });
+    // The page answers; this is for a page that was closed or loaded again.
+    const timer = setTimeout(() => end(false), CONFIRM_MS);
+    confirming = { asked, end };
+    asked.finally(() => { clearTimeout(timer); confirming = null; });
+    send('confirm-person');
+    return asked;
+}
+
+registerSafe('confirm-person-begin', async () => {
+    const s = current();
+    if (!s) return { ok: false, error: 'you are signed out' };
+    if (waiting) waiting.abort(); // the person asked for the page once more
+    const mine = new AbortController();
+    waiting = mine;
+    try {
+        await s.again({ signal: mine.signal, open: (url) => shell.openExternal(url) });
+        logInfo(`[sign-in] ${s.person.id} signed in again`);
+        return { ok: true };
+    } catch (e) {
+        logInfo(`[sign-in] not confirmed: ${e.message}`);
+        return { ok: false, error: e.message };
+    } finally {
+        if (waiting === mine) waiting = null;
+    }
+});
+
+registerSafe('confirm-person-end', (_evt, yes) => { if (confirming) confirming.end(yes === true); return { success: true }; });
+
+module.exports = { current, confirm };

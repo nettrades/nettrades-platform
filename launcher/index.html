@@ -17,12 +17,15 @@
     <!-- No website, no script or style in the page itself, no request: only the files beside it. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
     <title>NETTRADES</title>
+    <!-- Named here so that the page may have it (page-protocol.js); page/shell.js shows it. -->
+    <link rel="icon" href="mark.svg">
     <link rel="stylesheet" href="styles/base.css">
     <link rel="stylesheet" href="styles/shell.css">
     <link rel="stylesheet" href="styles/chat.css">
     <link rel="stylesheet" href="styles/screens.css">
     <link rel="stylesheet" href="models-view.css">
     <link rel="stylesheet" href="deploy-view.css">
+    <link rel="stylesheet" href="confirm-person.css">
     <link rel="stylesheet" href="mode-switch.css">
     <link rel="stylesheet" href="model-rule.css">
     <link rel="stylesheet" href="settings-list.css">
@@ -44,6 +47,7 @@
 
     <!-- Rules and panels -->
     <script src="dom.js"></script>
+    <script src="confirm-person.js"></script>
     <script src="selling-view.js"></script>
     <script src="mode-view.js"></script>
     <script src="policy-view.js"></script>
@@ -61,6 +65,7 @@
     <script src="mail-admin.js"></script>
     <script src="cluster-admin.js"></script>
     <script src="models-admin.js"></script>
+    <script src="services-admin.js"></script>
     <script src="wireguard-admin.js"></script>
     <script src="backups-admin.js"></script>
     <script src="fairness-admin.js"></script>

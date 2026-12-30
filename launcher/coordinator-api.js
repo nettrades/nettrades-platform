@@ -14,12 +14,16 @@
 //   with the Coordinator's key. The page never receives the key or a token. An error is a short message that never
 //   repeats a request header: the Coordinator's own words, or the kind of
 //   network failure.
+//
+//   Some steps need a recent sign-in (#571, RFC 9470). The Coordinator says so,
+//   deps.confirm() asks the person, and the same request is sent once more.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
 
 const { SignInError } = require('./sign-in');
+const { needed } = require('./confirm-person');
 
 const NO_ANSWER_AFTER_MS = 10_000;
 
@@ -42,7 +46,8 @@ function whoAsks({ apiKey, person }) {
 
 /**
  * deps: { fetch, baseUrl, waitMs }, and who asks: { session }, somebody who
- * is signed in (sign-in.js), or { apiKey, person }. waitMs is for a request
+ * is signed in (sign-in.js), with { confirm }, which asks them to sign in
+ * again: a promise of whether they did; or { apiKey, person }. waitMs is for a request
  * that takes longer than others. A promise of { ok: true, status, data }, or
  * { ok: false, error, status, data } where status and data are missing when
  * the Coordinator didn't answer.
@@ -61,7 +66,9 @@ async function call(deps, method, path, body) {
     try {
         resp = await send(false);
         // A refused request did nothing, so it can be asked again, once.
-        if (deps.session && resp.status === 401) resp = await send(true);
+        const tooOld = () => needed(resp.status, resp.headers && resp.headers.get('WWW-Authenticate'));
+        if (deps.session && resp.status === 401 && !tooOld()) resp = await send(true);
+        if (deps.session && deps.confirm && tooOld() && await deps.confirm()) resp = await send(false);
     } catch (e) {
         if (e instanceof SignInError) return { ok: false, error: `${e.message[0].toUpperCase()}${e.message.slice(1)}.` };
         const why = (e && (e.cause && e.cause.code)) || (e && e.name) || 'network error';
@@ -157,6 +164,9 @@ const PASSED_ON = Object.freeze([
     ['GET', 'model-store'],
     ['POST', 'model-store/orders'],
     ['DELETE', 'model-store/orders'],
+    ['GET', 'service-desk'],
+    ['POST', 'service-desk/orders'],
+    ['DELETE', 'service-desk/orders'],
     ['GET', 'api/wireguard/(screen|owners)'],
     ['POST', 'api/wireguard/users'],
     ['DELETE', 'api/wireguard/users/wgp_[0-9A-Z]{26}'],
