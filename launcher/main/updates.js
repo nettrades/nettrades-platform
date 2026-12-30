@@ -10,7 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app, powerMonitor } = require('electron');
+const { app, net, powerMonitor } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const updateSignature = require('../update-signature');
 const updater = require('../updater');
@@ -43,7 +43,41 @@ let updateNoticeTimer = null;
 
 // What Settings shows: whether updates are on (and why not), and the
 // last thing the updater did.
-const updateState = { enabled: false, reason: '', status: 'idle', version: null, error: null, checkedAt: null, percent: null };
+const updateState = { enabled: false, reason: '', status: 'idle', version: null, next: null, error: null, checkedAt: null, percent: null };
+
+// updateState.next is a new major version that waits for the person's word
+// (#629). Until they say it, the patches of the version they have go on: they
+// lie in the releases beside it, and patchFeed says that the updater reads one
+// of those. chosen is what they said yes to, until it has come.
+const RELEASES = { owner: 'nettrades', repo: 'nettrades-platform' };
+
+let patchFeed = false;
+
+let chosen = null;
+
+function look() {
+    patchFeed = false;
+    autoUpdater.setFeedURL({ provider: 'github', ...RELEASES });
+    return autoUpdater.checkForUpdates().catch((e) => logError(`Update check failed: ${e.message}`));
+}
+
+/** The newest patch of the version that is installed, when GitHub's latest
+ *  release is a new major one. Only then the list of releases is asked for:
+ *  GitHub limits that for each address, and an office can share one. */
+async function lookForOwnMajorPatch(version, current) {
+    try {
+        const releases = await updater.releaseList((url, options) => net.fetch(url, options));
+        if (updateState.next !== version || readConfig().approvedMajor === updater.majorOf(version)) return;
+        const patch = updater.newestOf(releases, current);
+        if (!patch || patch === updateReadyVersion) return;
+        patchFeed = true;
+        // GitHub sends one part of a file for each request.
+        autoUpdater.setFeedURL({ provider: 'generic', url: `https://github.com/${RELEASES.owner}/${RELEASES.repo}/releases/download/v${patch}`, useMultipleRangeRequest: false });
+        await autoUpdater.checkForUpdates();
+    } catch (e) {
+        logError(`Looking for a patch of version ${updater.majorOf(current)} failed: ${e.message}`);
+    }
+}
 
 function installUpdateNow(reason) {
     if (updateInstalling || updateDownloadedAt === null) return false;
@@ -115,19 +149,26 @@ function setupAutoUpdater() {
 
     autoUpdater.on('update-available', (info) => {
         const version = info && info.version;
+        const current = app.getVersion();
         const { approvedMajor, majorTold } = readConfig();
-        if (updater.askFirst({ current: app.getVersion(), version, approved: approvedMajor })) {
-            Object.assign(updateState, { status: 'waiting', version, percent: null });
+        if (updater.askFirst({ current, version, approved: approvedMajor })) {
+            // A patch that is ready stays what the state is about.
+            const ready = updateDownloadedAt !== null;
+            Object.assign(updateState, { status: ready ? 'downloaded' : 'waiting', version: ready ? updateReadyVersion : version, next: version, percent: null });
             // The message comes once; Home, Downloads and Settings keep it.
-            send('update-status', { status: 'waiting', version, tell: majorTold !== version });
+            send('update-status', { status: 'waiting', version, next: version, tell: majorTold !== version });
             if (majorTold !== version) changeConfig({ majorTold: version });
+            lookForOwnMajorPatch(version, current);
             return;
         }
+        // The latest release is no new major version, or one they said yes to.
+        if (!patchFeed) updateState.next = null;
         download(version);
     });
 
     autoUpdater.on('update-not-available', () => {
-        if (updateDownloadedAt === null) Object.assign(updateState, { status: 'uptodate', version: null, percent: null });
+        if (!patchFeed) updateState.next = null;
+        Object.assign(updateState, updateDownloadedAt === null ? { status: 'uptodate', version: null, percent: null } : { status: 'downloaded', version: updateReadyVersion, percent: null });
         send('update-status', { status: 'uptodate' });
     });
 
@@ -165,6 +206,10 @@ function setupAutoUpdater() {
         Object.assign(updateState, { status: 'downloaded', version: updateReadyVersion, percent: null, error: null });
         logInfo(`[updater] ${updateReadyVersion || 'update'} downloaded; it installs when the app quits`);
         send('update-status', { status: 'downloaded', version: updateReadyVersion });
+        // They chose the new major version while this patch was on its way.
+        const go = updater.majorOf(chosen) > updater.majorOf(updateReadyVersion);
+        chosen = null;
+        if (go) look();
         if (!updateNoticeTimer) {
             updateNoticeTimer = setInterval(() => {
                 sendUpdateNoticeIfDue();
@@ -187,15 +232,13 @@ function setupAutoUpdater() {
 // A failure is told by the 'error' event.
 function download(version) {
     Object.assign(updateState, { status: 'downloading', version, percent: 0, error: null });
-    send('update-status', { status: 'available', version });
+    send('update-status', { status: 'available', version, next: updateState.next });
     autoUpdater.downloadUpdate().catch((e) => logError(`The download of the update failed: ${e.message}`));
 }
 
 // checkForUpdates() rejects on network errors; the 'error' event already
-// reports them, so only log here instead of leaving an unhandled rejection.
-function checkForUpdatesSafe() {
-    autoUpdater.checkForUpdates().catch((e) => logError(`Update check failed: ${e.message}`));
-}
+// reports them, so look() only logs them.
+function checkForUpdatesSafe() { look(); }
 
 // The "Restart to finish the update" notice (page/start.js), and its state
 // when the page loads: notice is true once the update has waited 24 h.
@@ -225,10 +268,13 @@ registerSafe('check-for-update', async () => {
 
 // "Get version 2": the person's word for this major version (#602).
 registerSafe('update-approve', (_, version) => {
-    if (updateState.status !== 'waiting' || version !== updateState.version) return { success: false, error: 'That version is not there any more. Look for updates again.' };
-    changeConfig({ approvedMajor: updater.majorOf(version) });
+    const major = updater.majorOf(version);
+    if (!major || major <= updater.majorOf(app.getVersion()) || version !== updateState.next) return { success: false, error: 'That version is not there any more. Look for updates again.' };
+    changeConfig({ approvedMajor: major });
     logInfo(`[updater] the person wants version ${version}`);
-    download(version);
+    updateState.next = null;
+    chosen = version;
+    look();
     return { success: true };
 });
 
