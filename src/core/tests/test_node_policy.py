@@ -41,12 +41,18 @@ DEFAULT = {
     "mode_lapse_seconds": 900,
     "model_source": "catalogue",
     "own_models": {"choice": "any", "models": []},
+    "agent_tools": False,
+    "agent_changes": False,
+    "agent_servers": [],
 }
 STRICTEST = {
     "api_formats": {"chat_completions": False, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
     "model_source": "cache",
     "own_models": {"choice": "listed", "models": []},
+    "agent_tools": False,
+    "agent_changes": False,
+    "agent_servers": [],
 }
 
 FREE_CHATS = {

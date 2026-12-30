@@ -21,11 +21,22 @@
 #                         the models as {name, sha256}. The NODE compares the
 #                         SHA-256 of the file, so a name proves nothing.
 #
+#     agent_tools         whether a model on a NODE may list, read and search
+#                         the folders of the computer that the person there
+#                         chose (#645). No at first.
+#     agent_changes       whether it may also propose changes to text files
+#                         there; each one is made only after the person
+#                         said yes to it (#645). No at first, and never
+#                         without agent_tools.
+#     agent_servers       the programs with tools (MCP servers) that people may
+#                         add for the assistant on a NODE (#646): each a
+#                         command and its arguments, exactly. None at first.
+#
 #   With it goes the rule for the chats that people save on their NODEs
 #   (#644). It is no part of this policy: it comes from the rules for
 #   conversations (conversation_rules.py), which have a screen of their own.
 #
-#   Stored in nettrades_infra (migrations 0005, 0010 and 0046), one row, with a change
+#   Stored in nettrades_infra (migrations 0005, 0010, 0046 and 0057), one row, with a change
 #   record written in the same transaction as each change. The heartbeat
 #   answer carries it (for_nodes()); the NODE applies "stricter wins" with
 #   its local settings.
@@ -61,7 +72,21 @@ MODEL_SOURCE_DEFAULT = "catalogue"
 OWN_MODELS = ("any", "listed", "fixed")
 OWN_MODELS_MAX = 200
 ANY_MODEL = {"choice": "any", "models": []}
-_KEYS = {"api_formats", "mode_lapse_seconds", "model_source", "own_models"}
+# As many programs as one NODE can have, and as many arguments. Every NODE
+# gets the list with each heartbeat, so it stays small.
+AGENT_SERVERS_MAX = 20
+AGENT_SERVER_ARGS_MAX = 100
+AGENT_SERVERS_BYTES = 8000
+_KEYS = {
+    "api_formats",
+    "mode_lapse_seconds",
+    "model_source",
+    "own_models",
+    "agent_tools",
+    "agent_changes",
+    "agent_servers",
+}
+_CAN_BE_LEFT_OUT = {"own_models", "agent_tools", "agent_changes", "agent_servers"}
 
 # What NODEs do with chats while the rule can't be read: a person's delete
 # takes a chat off the list, and nothing is removed.
@@ -94,7 +119,37 @@ def strictest() -> dict:
         "mode_lapse_seconds": LAPSE_DEFAULT,
         "model_source": MODEL_SOURCES[-1],
         "own_models": {"choice": "listed", "models": []},
+        "agent_tools": False,
+        "agent_changes": False,
+        "agent_servers": [],
     }
+
+
+def _agent_servers(rule: Any) -> list[dict]:
+    """The programs with tools that people may add, checked. Raises ValueError."""
+    if not isinstance(rule, list) or len(rule) > AGENT_SERVERS_MAX:
+        raise ValueError(f"agent_servers is a list of at most {AGENT_SERVERS_MAX}")
+    checked: list[dict] = []
+    for p in rule:
+        if not isinstance(p, dict) or set(p) != {"command", "args"}:
+            raise ValueError("each program needs exactly command and args")
+        command, args = p["command"], p["args"]
+        if not isinstance(args, list) or len(args) > AGENT_SERVER_ARGS_MAX:
+            raise ValueError(f"args is a list of at most {AGENT_SERVER_ARGS_MAX}")
+        if not all(isinstance(text, str) for text in (command, *args)):
+            raise ValueError("a command and its arguments are texts")
+        if not command or command != command.strip():
+            raise ValueError("a command is a path, or the name of a program")
+        if not all(text.isprintable() for text in (command, *args)):
+            raise ValueError(f"{command!r}: a command is ordinary text on one line")
+        if p in checked:
+            raise ValueError(f"{command}: agent_servers lists a program twice")
+        checked.append({"command": command, "args": list(args)})
+    if len(json.dumps(checked, ensure_ascii=False).encode()) > AGENT_SERVERS_BYTES:
+        raise ValueError(
+            f"the programs are more than {AGENT_SERVERS_BYTES} bytes together"
+        )
+    return checked
 
 
 def _own_models(rule: Any) -> dict:
@@ -129,12 +184,14 @@ def _own_models(rule: Any) -> dict:
 
 def validate(policy: Any) -> dict:
     """The policy, checked: exactly the known formats, each a bool, a lapse
-    time in range, one of the model sources, and the rule for people's own
-    models, which may be left out. Raises ValueError otherwise."""
-    if not isinstance(policy, dict) or set(policy) | {"own_models"} != _KEYS:
+    time in range and one of the model sources. The rule for people's own
+    models and the three for the assistant may be left out. Raises ValueError
+    otherwise."""
+    if not isinstance(policy, dict) or set(policy) | _CAN_BE_LEFT_OUT != _KEYS:
         raise ValueError(
             "policy needs exactly api_formats, mode_lapse_seconds and"
-            " model_source, and may have own_models"
+            " model_source, and may have own_models, agent_tools, agent_changes"
+            " and agent_servers"
         )
     formats = policy["api_formats"]
     if not isinstance(formats, dict) or set(formats) != set(FORMATS):
@@ -153,15 +210,21 @@ def validate(policy: Any) -> dict:
     source = policy["model_source"]
     if not isinstance(source, str) or source not in MODEL_SOURCES:
         raise ValueError(f"model_source must be one of {', '.join(MODEL_SOURCES)}")
-    return {
+    checked = {
         "api_formats": {f: formats[f] for f in FORMATS},
         "mode_lapse_seconds": lapse,
         "model_source": source,
-    } | (
-        {"own_models": _own_models(policy["own_models"])}
-        if policy.get("own_models") is not None
-        else {}
-    )
+    }
+    if policy.get("own_models") is not None:
+        checked["own_models"] = _own_models(policy["own_models"])
+    for key in ("agent_tools", "agent_changes"):
+        if policy.get(key) is not None:
+            if not isinstance(policy[key], bool):
+                raise ValueError(f"{key} is true or false")
+            checked[key] = policy[key]
+    if policy.get("agent_servers") is not None:
+        checked["agent_servers"] = _agent_servers(policy["agent_servers"])
+    return checked
 
 
 def _from_row(row: dict) -> dict:
@@ -170,6 +233,9 @@ def _from_row(row: dict) -> dict:
         "mode_lapse_seconds": int(row["mode_lapse_seconds"]),
         "model_source": row["model_source"],
         "own_models": row["own_models"],
+        "agent_tools": row["agent_tools"],
+        "agent_changes": row["agent_changes"],
+        "agent_servers": row["agent_servers"],
         "changed_by": row.get("changed_by", ""),
         "changed_at": row.get("changed_at"),
     }
@@ -177,7 +243,9 @@ def _from_row(row: dict) -> dict:
 
 _SELECT = (
     "SELECT chat_completions, responses, messages, mode_lapse_seconds,"
-    " model_source, own_models, changed_by, changed_at FROM nettrades_node_policy WHERE id = 1"
+    " model_source, own_models, agent_tools, agent_changes, agent_servers,"
+    " changed_by, changed_at"
+    " FROM nettrades_node_policy WHERE id = 1"
 )
 
 
@@ -197,6 +265,9 @@ async def read(pool) -> dict:
             "mode_lapse_seconds": LAPSE_DEFAULT,
             "model_source": MODEL_SOURCE_DEFAULT,
             "own_models": ANY_MODEL,
+            "agent_tools": False,
+            "agent_changes": False,
+            "agent_servers": [],
             "changed_by": "",
             "changed_at": None,
         }
@@ -245,11 +316,19 @@ async def _policy_for_nodes() -> dict:
     except ValueError as e:  # a later release's: never passed on as it is
         _logger.error("the rule for people's own models can't be used: %s", e)
         own = strictest()["own_models"]
+    try:
+        servers = _agent_servers(p["agent_servers"])
+    except ValueError as e:
+        _logger.error("the rule for programs with tools can't be used: %s", e)
+        servers = []
     return {
         "api_formats": p["api_formats"],
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": source if source in MODEL_SOURCES else MODEL_SOURCES[-1],
         "own_models": own,
+        "agent_tools": p["agent_tools"],
+        "agent_changes": p["agent_tools"] and p["agent_changes"],
+        "agent_servers": servers,
     }
 
 
@@ -257,8 +336,9 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
     """Store a new policy and its change record in one transaction.
 
     Raises ValueError for a bad policy and psycopg.Error if it could not be
-    saved; in both cases the previous policy stays in force. Without own_models
-    that rule stays as it is.
+    saved; in both cases the previous policy stays in force. own_models,
+    agent_tools, agent_changes and agent_servers stay as they are when they
+    are left out; without agent_tools there are no changes either.
     """
     new = validate(policy)
     f = new["api_formats"]
@@ -268,20 +348,34 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                 await cur.execute(_SELECT + " FOR UPDATE")
                 prev = await cur.fetchone()
                 new.setdefault("own_models", prev["own_models"] if prev else ANY_MODEL)
+                new.setdefault("agent_tools", prev["agent_tools"] if prev else False)
+                if new.get("agent_changes") and not new["agent_tools"]:
+                    raise ValueError(
+                        "a model that may not look into folders can't change files"
+                    )
+                new.setdefault(
+                    "agent_changes",
+                    bool(prev and prev["agent_changes"] and new["agent_tools"]),
+                )
+                new.setdefault("agent_servers", prev["agent_servers"] if prev else [])
                 await cur.execute(
                     "INSERT INTO nettrades_node_policy (id, chat_completions, responses,"
                     " messages, mode_lapse_seconds, model_source, own_models,"
-                    " changed_by, changed_at)"
-                    " VALUES (1, %s, %s, %s, %s, %s, %s, %s, now())"
+                    " agent_tools, agent_changes, agent_servers, changed_by, changed_at)"
+                    " VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
                     " ON CONFLICT (id) DO UPDATE SET"
                     " chat_completions = EXCLUDED.chat_completions,"
                     " responses = EXCLUDED.responses, messages = EXCLUDED.messages,"
                     " mode_lapse_seconds = EXCLUDED.mode_lapse_seconds,"
                     " model_source = EXCLUDED.model_source,"
                     " own_models = EXCLUDED.own_models,"
+                    " agent_tools = EXCLUDED.agent_tools,"
+                    " agent_changes = EXCLUDED.agent_changes,"
+                    " agent_servers = EXCLUDED.agent_servers,"
                     " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at"
                     " RETURNING chat_completions, responses, messages, mode_lapse_seconds,"
-                    " model_source, own_models, changed_by, changed_at",
+                    " model_source, own_models, agent_tools, agent_changes,"
+                    " agent_servers, changed_by, changed_at",
                     (
                         f["chat_completions"],
                         f["responses"],
@@ -289,6 +383,9 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                         new["mode_lapse_seconds"],
                         new["model_source"],
                         json.dumps(new["own_models"]),
+                        new["agent_tools"],
+                        new["agent_changes"],
+                        json.dumps(new["agent_servers"]),
                         changed_by,
                     ),
                 )

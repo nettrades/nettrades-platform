@@ -114,12 +114,12 @@ prove it or with the issue that will build it. `scripts/docs/controls.py` makes 
 ### 5. Feedback becomes evaluation cases
 
 People rate answers on the Coordinator, and experts approve or correct them ([Questions to Experts](expert-review.md)).
-The tools below exist and are tested. What is missing between the two is the export, and the question about the whole
-session: [#609](https://github.com/nettrades/nettrades-platform/issues/609).
+The tools below exist and are tested. The chat also asks now and then how the
+[whole session went](expert-review.md#how-a-session-went). What is missing between the two is the export: [#609](https://github.com/nettrades/nettrades-platform/issues/609).
 
 ```mermaid
 graph LR
-    S["Session: Bad / Fine / Good (planned)"] --> F[feedback.py]
+    S["Session: Bad / Fine / Good"] --> F[feedback.py]
     G["Good Answer votes"] --> F
     E["Expert corrections"] --> F
     F -->|proposed| P["A person accepts"]
@@ -143,7 +143,7 @@ graph LR
 - **Permission, workspace and private data** are checked first (ADR-039). Evaluating is not a
   permission to train.
 
-The session rating will be asked for rarely and never required. It stores the version that answered with it.
+The session rating is asked for rarely and never required. It is stored with the model and version that answered.
 Compare a version with the one before it, not with a fixed number: people who answer
 aren't a fair sample of everyone.
 
@@ -197,7 +197,7 @@ testing anything.
 2. **More acceptance scenarios:** each turns an "untested" entry of
    `tests/acceptance/surface.yml` into a tested one, and the pages get a
    real browser.
-3. **Session rating and export** (#609), then the first 20 to 50 evaluation
+3. **The export of ratings and corrections** (#609), then the first 20 to 50 evaluation
    cases, written by hand from real failures.
 4. **The evaluation gate** in front of every fine-tuned model (#239),
    released first to a small group, with the way back rehearsed.
