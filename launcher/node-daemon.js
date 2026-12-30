@@ -310,6 +310,8 @@ class NodeClient {
     documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 120000); }
     documentRemove(id) { return this._r('DELETE', `/v1/documents/${encodeURIComponent(id)}`, undefined, 30000); }
     documentPassage(id, number) { return this._r('GET', `/v1/documents/${encodeURIComponent(id)}/passages/${number}`); }
+    meaningGet(site) { return this._r('POST', '/v1/documents/meaning', { site }, 30000); }
+    meaningRemove() { return this._r('DELETE', '/v1/documents/meaning', undefined, 30000); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {

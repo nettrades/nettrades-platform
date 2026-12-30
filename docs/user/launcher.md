@@ -68,7 +68,7 @@ You can add Word files (`.docx`), Markdown, text, CSV and JSON, up to 50 MB each
 
 - Nothing leaves this computer, and it works without the internet. The text is kept encrypted; your files stay where they are.
 - When a file changes, add it again and remove the old one.
-- A document is found by its words, also in another form. Ask with the words, and in the language, that the document uses.
+- A document is found by its words, also in another form. To ask in other words, or in another language than the document, turn on **Find by meaning too** in **Settings, Documents**. It downloads a small model once (310 MB), which then works on this computer.
 - A model can be wrong. Check what matters in the passage itself.
 
 In an organisation, this is possible only when your administrator allows it.

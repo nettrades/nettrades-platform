@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
@@ -53,7 +57,7 @@ func add(t testing.TB, s *Store, name, text string) Document {
 
 func find(t testing.TB, s *Store, question string) []Passage {
 	t.Helper()
-	found, err := s.Search(t.Context(), question, 5)
+	found, _, err := s.Search(t.Context(), question, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +135,7 @@ func TestAnotherKeyOrPlace(t *testing.T) {
 	s, db, _ := aStore(t)
 	a, b := add(t, s, "a.txt", "One about apples."), add(t, s, "b.txt", "One about pears.")
 	other := New(db, vault(db, strings.Repeat("ab", 32)))
-	if _, err := other.Search(t.Context(), "apples", 5); !errors.Is(err, history.ErrLocked) {
+	if _, _, err := other.Search(t.Context(), "apples", 5); !errors.Is(err, history.ErrLocked) {
 		t.Fatal(err)
 	}
 	// It can be removed also without the key.
@@ -142,7 +146,7 @@ func TestAnotherKeyOrPlace(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE document_passage SET text = (SELECT text FROM document_passage WHERE document = ?) WHERE document = ?", a.ID, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Search(t.Context(), "apples", 5); !errors.Is(err, ErrDamaged) {
+	if _, _, err := s.Search(t.Context(), "apples", 5); !errors.Is(err, ErrDamaged) {
 		t.Fatal("a passage was read in another one's place:", err)
 	}
 	if err := other.Remove(t.Context(), b.ID); err != nil {
@@ -336,7 +340,11 @@ func TestPassages(t *testing.T) {
 //
 //	NETTRADES_XQUAD=/folder/with/xquad.en.json go test -run HowGood -v ./internal/documents
 //
-// Without them it asks the few questions that are here.
+// Without them it asks the few questions that are here. With
+// NETTRADES_MEANING=/folder/with/embeddinggemma-2-Q8_0.gguf and
+// NETTRADES_LLAMA_SERVER=/path/to/llama-server it searches by meaning too, and
+// asks the documents of the first set the questions of every other one: the
+// sets have the same ones in several languages.
 func TestHowGoodItIs(t *testing.T) {
 	sets := map[string]string{"here": `{"data":[{"paragraphs":[
 		{"context":"The office is open from nine to five.","qas":[{"question":"When does the office open?"}]},
@@ -352,7 +360,16 @@ func TestHowGoodItIs(t *testing.T) {
 			sets[filepath.Base(f)] = string(b)
 		}
 	}
-	for name, text := range sets {
+	var withMeaning Meaning
+	if dir := os.Getenv("NETTRADES_MEANING"); dir != "" {
+		e := embedder.New(engine.Config{ServerBin: os.Getenv("NETTRADES_LLAMA_SERVER"), ModelsDir: dir, RunDir: t.TempDir(), Logf: t.Logf}, nil, func() uint64 { return 0 })
+		defer e.Close(context.Background())
+		withMeaning = e
+	}
+	var first *Store
+	var ids []string // of the first set's documents
+	for _, name := range slices.Sorted(maps.Keys(sets)) {
+		text := sets[name]
 		var set struct {
 			Data []struct {
 				Paragraphs []struct {
@@ -365,9 +382,13 @@ func TestHowGoodItIs(t *testing.T) {
 			t.Fatal(err)
 		}
 		type question struct{ text, document string }
-		var asked []question
+		var asked, theirs []question
 		s, _, _ := aStore(t)
+		if withMeaning != nil {
+			s.Meaning = withMeaning
+		}
 		n := 0
+		var own []string
 		for _, d := range set.Data {
 			for _, p := range d.Paragraphs {
 				if n++; n > 120 {
@@ -376,24 +397,41 @@ func TestHowGoodItIs(t *testing.T) {
 				id := add(t, s, fmt.Sprint(n, ".txt"), p.Context).ID
 				for _, q := range p.Qas {
 					asked = append(asked, question{q.Question, id})
+					if first != nil && n <= len(ids) {
+						theirs = append(theirs, question{q.Question, ids[n-1]})
+					}
+				}
+				own = append(own, id)
+			}
+		}
+		measure := func(what string, s *Store, asked []question) (int, int) {
+			all, first, five := 0, 0, 0
+			for i := 0; i < len(asked); i += max(len(asked)/200, 1) {
+				q := asked[i]
+				at := slices.IndexFunc(find(t, s, q.text), func(p Passage) bool { return p.Document == q.document })
+				if all++; at == 0 {
+					first++
+				}
+				if at >= 0 {
+					five++
 				}
 			}
+			t.Logf("%-22s %d questions: first %.1f %%, first 5 %.1f %%", what, all, 100*float64(first)/float64(all), 100*float64(five)/float64(all))
+			return first, all
 		}
-		every := max(len(asked)/200, 1)
-		all, first, five := 0, 0, 0
-		for i := 0; i < len(asked); i += every {
-			q := asked[i]
-			at := slices.IndexFunc(find(t, s, q.text), func(p Passage) bool { return p.Document == q.document })
-			if all++; at == 0 {
-				first++
-			}
-			if at >= 0 {
-				five++
-			}
+		if withMeaning != nil {
+			began := time.Now()
+			learnAll(t, s)
+			t.Logf("%s: learned %d documents in %v", name, len(own), time.Since(began))
 		}
-		t.Logf("%-8s %d questions: first %.1f %%, first 5 %.1f %%", name, all, 100*float64(first)/float64(all), 100*float64(five)/float64(all))
-		if 100*first < 80*all {
-			t.Errorf("%s: only %d of %d come first", name, first, all)
+		if right, all := measure(name, s, asked); 100*right < 80*all {
+			t.Errorf("%s: only %d of %d come first", name, right, all)
+		}
+		if len(theirs) > 0 && withMeaning != nil {
+			measure(name+" asked of the first", first, theirs)
+		}
+		if first == nil && name != "here" {
+			first, ids = s, own
 		}
 	}
 }
@@ -437,3 +475,49 @@ func TestThereIsNoNetworkInIt(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkMeaning compares a question with as many passages as a NODE can hold.
+func BenchmarkMeaning(b *testing.B) {
+	s, _, _ := aStore(b)
+	random := rand.New(rand.NewPCG(1, 2))
+	vector := func() []float32 {
+		v := make([]float32, 512)
+		for i := range v {
+			v[i] = random.Float32() - 0.5
+		}
+		return v
+	}
+	s.Meaning = given(vector)
+	for range 8 {
+		add(b, s, "a.md", strings.Repeat("There is soup on Monday, and on Tuesday there is something else.\n", 5000*14))
+	}
+	began := time.Now()
+	learnAll(b, s)
+	n := 0
+	if err := s.db.QueryRow("SELECT count(*) FROM document_vector").Scan(&n); err != nil {
+		b.Fatal(err)
+	}
+	b.Logf("%d passages, stored in %v", n, time.Since(began))
+	began = time.Now()
+	if _, err := s.nearest(b.Context(), vector()); err != nil {
+		b.Fatal(err)
+	}
+	b.Logf("the first question: %v", time.Since(began))
+	question := vector()
+	for b.Loop() {
+		if _, err := s.nearest(b.Context(), question); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+type given func() []float32
+
+func (given) Ready() bool { return true }
+func (g given) Passages(_ context.Context, _, texts []string) (out [][]float32, err error) {
+	for range texts {
+		out = append(out, g())
+	}
+	return out, nil
+}
+func (g given) Question(context.Context, string) ([]float32, error) { return g(), nil }

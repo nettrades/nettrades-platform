@@ -14,6 +14,7 @@ const path = require('node:path');
 const { dialog } = require('electron');
 const { registerSafe, getWindow } = require('./context');
 const { nodeCall, withNodeError } = require('./node');
+const downloadSites = require('../download-sites');
 
 const call = async (f) => withNodeError(await nodeCall(f));
 const isId = (v) => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
@@ -46,6 +47,10 @@ registerSafe('node-documents-add', async () => {
     }
     return { ...await call((c) => c.documents()), added: filePaths.length - failed.length, failed };
 });
+
+// The model that finds them by meaning too: from which site is the person's choice, the file is the NODE's.
+registerSafe('node-meaning-get', (_, site) => (downloadSites.validSite(site) ? call((c) => c.meaningGet(site)) : { success: false, error: 'invalid site' }));
+registerSafe('node-meaning-remove', () => call((c) => c.meaningRemove()));
 
 registerSafe('node-document-remove', (_, id) => (isId(id) ? call((c) => c.documentRemove(id)) : { success: false, error: 'invalid document' }));
 
