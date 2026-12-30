@@ -432,6 +432,8 @@ when the NODE starts again, and no organisation can forbid it.
 - Each heartbeat says `draining`, so the Coordinator sends no new work. The
   first one after the pause doesn't. It doesn't say why.
 - A GPU worker keeps the memory that a running cluster has on it (`rpc-server`).
+- [Reading documents by meaning](node-agent.md#documents-by-meaning) in the
+  background waits. Questions about documents work.
 - Downloads go on; they have a pause of their own.
 
 ### The computer stays awake (#173)
