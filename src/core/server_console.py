@@ -2,13 +2,13 @@
 # FILE: src/core/server_console.py
 # PURPOSE:
 #   Where the programs of the server and the administration meet (#636, #617,
-#   #626).
-#   scripts/backup-console.py, model-console.py and wireguard-console.py start
-#   this in the Coordinator's container once a minute, with a report on standard
+#   #626, #778).
+#   scripts/backup-console.py, model-console.py, service-console.py and
+#   wireguard-console.py start this in the Coordinator's container once a minute, with a report on standard
 #   input, and read the answer from standard output, both as JSON. What they
-#   mean: backups.py, model_store.py and wireguard_peers.py.
+#   mean: backups.py, model_store.py, service_desk.py and wireguard_peers.py.
 #
-# USAGE:   python server_console.py backups|models|wireguard < report.json
+# USAGE:   python server_console.py backups|models|services|wireguard < report.json
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -25,9 +25,15 @@ import backups
 import db
 import model_store
 import server_orders
+import service_desk
 import wireguard_peers
 
-PARTS = {"backups": backups, "models": model_store, "wireguard": wireguard_peers}
+PARTS = {
+    "backups": backups,
+    "models": model_store,
+    "services": service_desk,
+    "wireguard": wireguard_peers,
+}
 
 
 async def exchange(part, raw: bytes) -> dict:

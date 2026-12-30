@@ -1,0 +1,28 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-service-console.service
+# PURPOSE:
+#   The server's side of the administrator's page "Services" (#778):
+#   scripts/service-console.py tells the Coordinator how its services are, and
+#   restarts, starts or stops one when an administrator asked for it. Started by
+#   nettrades-service-console.timer. To turn the page off:
+#   `sudo systemctl disable --now nettrades-service-console.timer`.
+#
+#   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/backup-timer.sh.
+#   The deploy user runs it, as the nightly backup.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES services page
+Documentation=file://@INSTALL_DIR@/docs/developer/services-on-the-server.md
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/service-console.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+TimeoutStartSec=15min
