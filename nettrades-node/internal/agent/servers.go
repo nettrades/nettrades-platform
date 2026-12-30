@@ -317,13 +317,29 @@ func listDigest(tools []ServerTool) string {
 	return Digest(must(parts))
 }
 
+// plain writes JSON in one way only. A name that is there twice is there once
+// then, so the person and the model get the same one.
+func plain(raw json.RawMessage) json.RawMessage {
+	var v map[string]any
+	read := json.NewDecoder(bytes.NewReader(raw))
+	read.UseNumber()
+	if read.Decode(&v) != nil || v == nil {
+		return json.RawMessage("{}")
+	}
+	return must(v)
+}
+
+func indented(raw json.RawMessage) string {
+	var out bytes.Buffer
+	if json.Indent(&out, raw, "", "  ") != nil {
+		return string(raw)
+	}
+	return out.String()
+}
+
 // described is a tool in the form in which the person approves it.
 func described(t mcp.Tool) ServerTool {
-	var schema bytes.Buffer
-	if json.Compact(&schema, t.InputSchema) != nil {
-		schema.WriteString("{}")
-	}
-	out := ServerTool{Name: t.Name, Title: t.Title, Description: t.Description, Parameters: schema.Bytes(),
+	out := ServerTool{Name: t.Name, Title: t.Title, Description: t.Description, Parameters: plain(t.InputSchema),
 		Reads: t.Annotations.ReadOnly && t.Annotations.OpenWorld != nil && !*t.Annotations.OpenWorld}
 	out.Digest = Digest(must([]any{out.Name, out.Title, out.Description, out.Parameters, out.Reads}))
 	return out

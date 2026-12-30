@@ -21,7 +21,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -62,11 +61,14 @@ type Question struct {
 
 // Use is a call of a tool of a program that the person added.
 type Use struct {
-	Server      string          `json:"server"`
-	Tool        string          `json:"tool"`
-	Title       string          `json:"title,omitempty"`
-	Description string          `json:"description"`
-	Arguments   json.RawMessage `json:"arguments"` // all of them, as they are sent
+	Server      string `json:"server"`
+	Tool        string `json:"tool"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description"`
+	// Arguments are all of them, letter for letter as they are sent, over
+	// several lines. A text: reading and writing the JSON again could show a
+	// long number, or a name that is there twice, in another way.
+	Arguments string `json:"arguments"`
 }
 
 // Desk has the questions that wait.

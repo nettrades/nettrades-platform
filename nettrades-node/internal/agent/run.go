@@ -408,7 +408,7 @@ func (n *run) outside(ctx context.Context, it item, t *serverTool) (string, erro
 		if n.refused {
 			return "", errors.Join(errAfterNo, n.write(ctx, it, "refused: after an earlier no"))
 		}
-		use := &Use{Server: t.label, Tool: t.Name, Title: t.Title, Description: t.Description, Arguments: arguments}
+		use := &Use{Server: t.label, Tool: t.Name, Title: t.Title, Description: t.Description, Arguments: indented(arguments)}
 		if err := n.askFirst(ctx, it, Question{Tool: it.Name, Kind: "tool", Use: use}); err != nil {
 			return "", err
 		}

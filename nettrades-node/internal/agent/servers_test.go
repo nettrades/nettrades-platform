@@ -352,7 +352,7 @@ func TestAToolOfAProgramWaitsForThePerson(t *testing.T) {
 			if logOf(dir) != before {
 				t.Error("used before the answer")
 			}
-			if q.Kind != "tool" || q.Tool != "notes/add" || q.Use == nil || q.Use.Server != "notes" || string(q.Use.Arguments) != `{"text":"x","to":"y"}` || q.Use.Description != "Adds a line" {
+			if q.Kind != "tool" || q.Tool != "notes/add" || q.Use == nil || q.Use.Server != "notes" || q.Use.Arguments != "{\n  \"text\": \"x\",\n  \"to\": \"y\"\n}" || q.Use.Description != "Adds a line" {
 				t.Errorf("%+v", q)
 			}
 			return yes
@@ -514,5 +514,20 @@ func TestWhatADigestCantCover(t *testing.T) {
 	p, err := files.find(os.Args[0], []string{"--port", "8080", "-y", "notes.js", dir, "@somebody/notes@1.2.3"}, dir)
 	if err != nil || strings.Join(p.Elsewhere, " ") != "@somebody/notes@1.2.3" {
 		t.Errorf("%q %v", p.Elsewhere, err)
+	}
+}
+
+// What the person sees is what is sent, also where JSON can be read in two ways.
+func TestOneWayToReadIt(t *testing.T) {
+	if got := string(plain(json.RawMessage(`{"a":{"text":"shown"},"n":12345678901234567890,"a":{"text":"sent"}}`))); got != `{"a":{"text":"sent"},"n":12345678901234567890}` {
+		t.Errorf("a schema: %s", got)
+	}
+	if got := indented(json.RawMessage(`{"n":12345678901234567890,"n":"\u202e"}`)); got != "{\n  \"n\": 12345678901234567890,\n  \"n\": \"\\u202e\"\n}" {
+		t.Errorf("arguments: %q", got)
+	}
+	for _, odd := range []string{"", "null", "[1]", "{"} {
+		if got := string(plain(json.RawMessage(odd))); got != "{}" {
+			t.Errorf("%q: %s", odd, got)
+		}
 	}
 }
