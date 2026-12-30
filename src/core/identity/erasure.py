@@ -13,16 +13,16 @@
 #   as something is left:
 #
 #     at once   conversations and questions to experts that nothing keeps;
-#               ratings, notifications, memories, roles, workspaces, work as
-#               an expert;
+#               ratings, notifications, memories, assistants that nobody else
+#               uses, roles, workspaces, work as an expert;
 #               the sign-in account
 #     later     conversations that a rule keeps for a time, or a hold, as soon
 #               as nothing keeps them any more
 #     at last   the name and the address. As long as conversations are kept, the
 #               organisation has to know whose they are
 #
-#   WHAT STAYS. The organisation's own records, without the name: files in
-#   workspaces, answers that the person gave as an expert, the record of changes,
+#   WHAT STAYS. The organisation's own records, without the name: files and
+#   shared assistants in workspaces, answers that the person gave as an expert, the record of changes,
 #   and the records of requests and sign-ins for as long as those are kept. What
 #   a restored backup brings back is deleted again (scripts/lib/restore-*.sql).
 #
@@ -75,6 +75,10 @@ _DELETE = {
     "memories": (
         "DELETE FROM nettrades_memory WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_memory_choice WHERE principal_id = %(who)s",
+    ),
+    "assistants": (
+        "DELETE FROM nettrades_assistant WHERE owner = %(who)s"
+        " AND shared = 'private'",
     ),
     "roles": (
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",

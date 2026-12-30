@@ -176,6 +176,7 @@ from routes import (
     service_desk_router,
     settings_router,
     sign_in_router,
+    studio_router,
     threads_router,
     updates_router,
     usage_router,
@@ -720,6 +721,7 @@ app.include_router(documents_router)
 app.include_router(conversations_router)
 # What the assistant remembers about a person (#282): likewise.
 app.include_router(memories_router)
+app.include_router(studio_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).

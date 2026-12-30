@@ -120,6 +120,17 @@ def _quoted(passages: list[dict]) -> str:
     return "\n\n".join(texts)
 
 
+def with_instructions(messages: list[dict], instructions: str) -> list[dict]:
+    """The conversation with these instructions before the ones it has. Many
+    models take one system message only, and only as the first one."""
+    messages = list(messages)
+    first = messages[0]
+    if first["role"] not in ("system", "developer"):
+        return [{"role": "system", "content": instructions}, *messages]
+    both = f"{instructions}\n\n{text_of(first)}"
+    return [{**first, "content": both}, *messages[1:]]
+
+
 def with_quotation(messages: list[dict], quoted: str, rules: str) -> list[dict]:
     """The conversation with a quotation in its last question, and what the
     model is told about it in its system message."""

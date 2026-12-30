@@ -161,6 +161,47 @@ def test_what_a_person_wants_to_be_remembered_and_forgotten(target, person):
         allow(before["allowed"])
 
 
+@pytest.mark.scenario("person.assistant")
+def test_a_person_builds_an_assistant_and_asks_it(target, person):
+    me = ask(target, person, "GET", "/ui/documents/identity/me").json()
+    here = {"X-NETTRADES-Workspace": next(iter(me["workspaces"]))}
+    built = "/ui/conversations/studio/assistants"
+
+    def studio(method, path="", body=None):
+        return ask(target, person, method, f"{built}{path}", body, headers=here)
+
+    name = f"Acceptance {uuid.uuid4().hex[:8]}"
+    definition = {"name": name, "instructions": "Answer in one short sentence."}
+    made = studio("POST", body=definition)
+    assert made.status == 201, made.text[:300]
+    one = made.json()["assistant_id"]
+    try:
+        assert name in studio("GET").text
+        changed = {**definition, "about": "A second version", "version": 1}
+        assert studio("PUT", f"/{one}", changed).json()["version"] == 2
+        body = {
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "assistant": one,
+            "conversation": {"id": conversation(target, person, here), "parent": 0},
+        }
+        answer = ask(
+            target, person, "POST", "/ui/chat", body, headers=here, timeout=300
+        )
+        assert answer.status == 200, answer.text[:300]
+        named = [
+            piece["nettrades"]["assistant"]
+            for piece in pieces(answer)
+            if "assistant" in (piece.get("nettrades") or {})
+        ]
+        assert named and named[0] == {"id": one, "version": 2, "name": name}
+        back = studio("POST", f"/{one}/versions/1/restore", {"version": 2})
+        assert back.json()["version"] == 3
+        assert studio("GET", f"/{one}").json()["about"] == ""
+    finally:
+        assert studio("DELETE", f"/{one}").status == 204
+    assert name not in studio("GET").text
+
+
 @pytest.mark.scenario("person.key")
 def test_a_person_makes_a_key_and_ends_it(target, person):
     keys = "/ui/keys/application-keys"

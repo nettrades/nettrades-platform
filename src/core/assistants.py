@@ -1,0 +1,504 @@
+# =============================================================================
+# FILE: src/core/assistants.py
+# PURPOSE:
+#   Assistants that people build without code (#288, ADR-042): instructions,
+#   questions to begin with, a model, and documents to answer from.
+#
+#   WHO SEES ONE. An assistant is in one workspace. Its owner can keep it, or
+#   share it with the workspace; then its people can use it and read what is in
+#   it. Only the owner changes it. An administrator can also delete a shared
+#   one. The database keeps to this by itself (migration 0061).
+#
+#   VERSIONS. A version is never changed. Each change makes a new one, and going
+#   back to an old one makes a new one with the same content, so the numbers
+#   only go up and an answer always says which version gave it. Somebody who
+#   changes an assistant says which version they had before them; if there is a
+#   newer one, nothing is lost: they are told.
+#
+#   IN AN ANSWER. A question to POST /v1/chat/completions can bring
+#
+#       "nettrades": {"assistant": "ast_..."}
+#
+#   The model gets the instructions in its system message, before what the
+#   person has written there. The assistant's model is asked, if it names one,
+#   and its documents are searched, if it has any and the question doesn't
+#   name others. Everything is done with the rights of the person who asks: what
+#   they can't read, their assistant can't either. It has no tools.
+#
+#   ENCRYPTED, each version with a key of its own that comes from the files' key.
+#   What a list shows (the card) is apart from the instructions, so a list opens
+#   no long texts.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+import file_store
+import files
+import grounding
+import tenancy
+
+MAX_NAME, MAX_ABOUT = 80, 300
+MAX_INSTRUCTIONS = 20_000
+MAX_STARTERS, MAX_STARTER = 6, 200
+MAX_MODEL = 200
+MAX_FILES = 100
+MAX_OWN = 200  # of a person in one workspace
+MAX_VERSIONS = 1000
+MAX_LIST = 100
+SHARED = ("private", "workspace")
+_NONCE = 12
+
+
+class Invalid(ValueError):
+    """What is asked for is not valid. The message is safe to show."""
+
+
+class NotFound(LookupError):
+    """There is no such assistant for this person here."""
+
+
+class NotYours(PermissionError):
+    """Only somebody else may do this."""
+
+
+class Conflict(RuntimeError):
+    """It has been changed in the meantime, or there is no room."""
+
+
+# -----------------------------------------------------------------------------
+# What an assistant is
+# -----------------------------------------------------------------------------
+def _text(value: Any, what: str, most: int, least: int = 0) -> str:
+    if not isinstance(value, str):
+        raise Invalid(f"{what} must be a text")
+    value = value.strip()
+    if "\0" in value or not least <= len(value) <= most:
+        raise Invalid(f"{what} has {least} to {most:,} characters")
+    return value
+
+
+def _line(value: Any, what: str, most: int, least: int = 0) -> str:
+    return _text(" ".join(value.split()) if isinstance(value, str) else value, what, most, least)  # fmt: skip
+
+
+def checked(asked: dict) -> dict:
+    """The definition of an assistant, checked."""
+    starters = asked.get("starters") or []
+    if not isinstance(starters, list) or len(starters) > MAX_STARTERS:
+        raise Invalid(f"starters is a list of at most {MAX_STARTERS} questions")
+    model = asked.get("model")
+    documents = asked.get("documents")
+    if documents is not None:
+        try:
+            documents = grounding.taken_from({grounding.FIELD: {"documents": documents}})  # fmt: skip
+        except grounding.Invalid as e:
+            raise Invalid(str(e).replace(f"{grounding.FIELD}.", "")) from None
+        named = documents["file_ids"]
+        if named is not None:
+            documents["file_ids"] = named = list(dict.fromkeys(named))
+            if not 1 <= len(named) <= MAX_FILES:
+                raise Invalid(f"documents names 1 to {MAX_FILES} documents, or none")
+    return {
+        "name": _line(asked.get("name"), "name", MAX_NAME, 1),
+        "about": _line(asked.get("about") or "", "about", MAX_ABOUT),
+        "starters": [_line(s, "a starter", MAX_STARTER, 1) for s in starters],
+        "model": None if model is None else _line(model, "model", MAX_MODEL, 1),
+        "instructions": _text(
+            asked.get("instructions"), "instructions", MAX_INSTRUCTIONS, 1
+        ),
+        "documents": documents,
+    }
+
+
+def _shared(value: Any) -> str:
+    if value not in SHARED:
+        raise Invalid("shared must be one of: " + ", ".join(SHARED))
+    return value
+
+
+_CARD = ("name", "about", "starters", "model")
+
+
+class _Seal:
+    """What encrypts one version, and opens it again. Its text opens only in
+    its own place."""
+
+    def __init__(self, data_key: bytes, assistant_id: str, version: int):
+        self._place = f"{assistant_id} {version}"
+        self._cipher = AESGCM(file_store.derived(data_key, f"assistant {self._place}"))
+
+    def seal(self, part: str, value: dict) -> bytes:
+        nonce, text = os.urandom(_NONCE), json.dumps(value).encode()
+        return nonce + self._cipher.encrypt(nonce, text, part.encode())
+
+    def open(self, part: str, sealed: bytes) -> dict:
+        nonce, text = bytes(sealed[:_NONCE]), bytes(sealed[_NONCE:])
+        try:
+            return json.loads(self._cipher.decrypt(nonce, text, part.encode()))
+        except InvalidTag:
+            raise file_store.Damaged("a stored assistant is damaged") from None
+
+
+# -----------------------------------------------------------------------------
+# The database
+# -----------------------------------------------------------------------------
+@contextlib.asynccontextmanager
+async def _here(pool, principal_id: str, workspace_id: str):
+    async with pool.connection() as conn, conn.transaction():
+        async with tenancy.person_scope(conn, principal_id):
+            async with tenancy.workspace_scope(conn, workspace_id):
+                async with conn.cursor(row_factory=dict_row) as cur:
+                    yield cur
+
+
+async def _record(cur, action: str, target: str, detail: dict, by: str) -> None:
+    await cur.execute(
+        "INSERT INTO nettrades_assistant_change (action, target, detail, changed_by)"
+        " VALUES (%s, %s, %s, %s)",
+        (action, target, Jsonb(detail), by),
+    )
+
+
+async def _keys(pool, rows: list[dict]) -> dict[str, bytes]:
+    store = files.current()
+    return {i: await store.key(pool, i) for i in {r["key_id"] for r in rows}}
+
+
+async def _row(cur, assistant_id: str, lock: str = "") -> dict:
+    await cur.execute(
+        "SELECT assistant_id, workspace_id, owner, shared, version, created_at,"
+        f" changed_at FROM nettrades_assistant WHERE assistant_id = %s{lock}",
+        (assistant_id,),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        raise NotFound("no such assistant")
+    return row
+
+
+async def _own(cur, assistant_id: str, principal_id: str) -> dict:
+    """A person's own assistant, which nobody else changes meanwhile."""
+    row = await _row(cur, assistant_id, " FOR UPDATE")
+    if row["owner"] != principal_id:
+        raise NotYours("only its owner can change this assistant")
+    return row
+
+
+async def _must_be_there(cur, documents: Optional[dict]) -> None:
+    named = (documents or {}).get("file_ids")
+    if not named:
+        return
+    await cur.execute(
+        "SELECT count(*) AS n FROM nettrades_file"
+        " WHERE file_id = ANY(%s) AND state = 'ready'",
+        (named,),
+    )
+    if (await cur.fetchone())["n"] != len(named):
+        raise Invalid("documents names a document that isn't in this workspace")
+
+
+async def _version(cur, assistant_id, version, key_id, key, definition, by) -> None:
+    seal = _Seal(key, assistant_id, version)
+    card = {k: definition[k] for k in _CARD}
+    rest = {k: v for k, v in definition.items() if k not in _CARD}
+    await cur.execute(
+        "INSERT INTO nettrades_assistant_version (assistant_id, version, key_id,"
+        " card, definition, made_by) VALUES (%s, %s, %s, %s, %s, %s)",
+        (
+            assistant_id,
+            version,
+            key_id,
+            seal.seal("card", card),
+            seal.seal("definition", rest),
+            by,
+        ),
+    )
+
+
+# -----------------------------------------------------------------------------
+# What a person does
+# -----------------------------------------------------------------------------
+async def page(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    *,
+    limit: int = 50,
+    before: Optional[str] = None,
+) -> tuple[list[dict], Optional[str]]:
+    """(assistants, next): the person's own and the shared ones, the newest
+    first, and what names the next page."""
+    if before is not None and not tenancy.is_id(before, "ast"):
+        raise Invalid("before must be the next of an earlier page")
+    # Each of the two parts has an index that ends after one page.
+    part = (
+        "(SELECT assistant_id, owner, shared, version, changed_at"
+        " FROM nettrades_assistant WHERE workspace_id = %(ws)s AND {which}"
+        + (" AND assistant_id < %(before)s" if before else "")
+        + " ORDER BY assistant_id DESC LIMIT %(limit)s)"
+    )
+    both = " UNION ".join(
+        part.format(which=w) for w in ("shared = 'workspace'", "owner = %(me)s")
+    )
+    async with _here(pool, principal_id, workspace_id) as cur:
+        await cur.execute(
+            f"SELECT a.*, v.key_id, v.card FROM ({both}) a"
+            " JOIN nettrades_assistant_version v USING (assistant_id, version)"
+            " ORDER BY a.assistant_id DESC LIMIT %(limit)s",
+            {
+                "ws": workspace_id,
+                "me": principal_id,
+                "before": before,
+                "limit": limit + 1,
+            },
+            prepare=False,
+        )
+        rows = await cur.fetchall()
+    found, keys = rows[:limit], await _keys(pool, rows[:limit])
+    for r in found:
+        seal = _Seal(keys[r.pop("key_id")], r["assistant_id"], r["version"])
+        r |= seal.open("card", r.pop("card"))
+        r["mine"] = r["owner"] == principal_id
+    return found, found[-1]["assistant_id"] if len(rows) > limit else None
+
+
+async def get(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    assistant_id: str,
+    version: Optional[int] = None,
+) -> dict:
+    """One assistant with everything in it, as it is now or was in a version."""
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _row(cur, assistant_id)
+        await cur.execute(
+            "SELECT version, key_id, card, definition, made_at"
+            " FROM nettrades_assistant_version WHERE assistant_id = %s"
+            " AND version = %s",
+            (assistant_id, version or row["version"]),
+        )
+        kept = await cur.fetchone()
+        if kept is None:
+            raise NotFound("no such version")
+    key = (await _keys(pool, [kept]))[kept["key_id"]]
+    seal = _Seal(key, assistant_id, kept["version"])
+    return (
+        row
+        | seal.open("card", kept["card"])
+        | seal.open("definition", kept["definition"])
+        | {
+            "version": kept["version"],
+            "latest": row["version"],
+            "made_at": kept["made_at"],
+            "mine": row["owner"] == principal_id,
+        }
+    )
+
+
+async def versions(
+    pool, principal_id: str, workspace_id: str, assistant_id: str
+) -> list[dict]:
+    """Which versions there are, the newest first."""
+    async with _here(pool, principal_id, workspace_id) as cur:
+        await _row(cur, assistant_id)
+        await cur.execute(
+            "SELECT version, made_by, made_at FROM nettrades_assistant_version"
+            " WHERE assistant_id = %s ORDER BY version DESC",
+            (assistant_id,),
+        )
+        return await cur.fetchall()
+
+
+async def create(
+    pool, principal_id: str, workspace_id: str, asked: dict, shared: str, *, by: str
+) -> str:
+    """A new assistant. Returns its ID."""
+    definition, shared = checked(asked), _shared(shared)
+    key_id, key = await files.current().key_in_use(pool)
+    assistant_id = tenancy.new_id("ast")
+    async with _here(pool, principal_id, workspace_id) as cur:
+        # One after the other, so that the limit holds.
+        await cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"assistants {principal_id} {workspace_id}",),
+        )
+        await cur.execute(
+            "SELECT count(*) AS n FROM nettrades_assistant"
+            " WHERE owner = %s AND workspace_id = %s",
+            (principal_id, workspace_id),
+        )
+        if (await cur.fetchone())["n"] >= MAX_OWN:
+            raise Conflict(f"you have {MAX_OWN} assistants here: delete one first")
+        await _must_be_there(cur, definition["documents"])
+        await cur.execute(
+            "INSERT INTO nettrades_assistant (assistant_id, workspace_id, owner,"
+            " shared) VALUES (%s, %s, %s, %s)",
+            (assistant_id, workspace_id, principal_id, shared),
+        )
+        await _version(cur, assistant_id, 1, key_id, key, definition, principal_id)
+        detail = {"workspace_id": workspace_id, "shared": shared, "version": 1}
+        await _record(cur, "create", assistant_id, detail, by)
+    return assistant_id
+
+
+async def change(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    assistant_id: str,
+    asked: dict,
+    version: int,
+    *,
+    by: str,
+    back_to: Optional[int] = None,
+) -> int:
+    """A new version. version: the one that the person had before them. Returns
+    the new number."""
+    definition = checked(asked)
+    key_id, key = await files.current().key_in_use(pool)
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _own(cur, assistant_id, principal_id)
+        if row["version"] != version:
+            raise Conflict("somebody changed this assistant in the meantime")
+        if version >= MAX_VERSIONS:
+            raise Conflict(f"an assistant has at most {MAX_VERSIONS} versions")
+        # An old version comes back as it was, also when a document of it is
+        # gone: that one is not found any more, and the others are.
+        if back_to is None:
+            await _must_be_there(cur, definition["documents"])
+        new = version + 1
+        await _version(cur, assistant_id, new, key_id, key, definition, principal_id)
+        await cur.execute(
+            "UPDATE nettrades_assistant SET version = %s, changed_at = now()"
+            " WHERE assistant_id = %s",
+            (new, assistant_id),
+        )
+        detail = {"workspace_id": workspace_id, "version": new}
+        if back_to is not None:
+            detail["back_to"] = back_to
+        action = "change" if back_to is None else "go_back"
+        await _record(cur, action, assistant_id, detail, by)
+    return new
+
+
+async def go_back(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    assistant_id: str,
+    to: int,
+    version: int,
+    *,
+    by: str,
+) -> int:
+    """What it was in an earlier version, as a new one."""
+    old = await get(pool, principal_id, workspace_id, assistant_id, to)
+    return await change(
+        pool, principal_id, workspace_id, assistant_id, old, version, by=by, back_to=to
+    )
+
+
+async def share(
+    pool, principal_id: str, workspace_id: str, assistant_id: str, shared: str, *, by
+) -> None:
+    """Who may use it, from now on."""
+    shared = _shared(shared)
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _own(cur, assistant_id, principal_id)
+        if row["shared"] == shared:
+            return
+        await cur.execute(
+            "UPDATE nettrades_assistant SET shared = %s, changed_at = now()"
+            " WHERE assistant_id = %s",
+            (shared, assistant_id),
+        )
+        detail = {"workspace_id": workspace_id, "shared": shared}
+        await _record(cur, "share", assistant_id, detail, by)
+
+
+async def delete(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    assistant_id: str,
+    *,
+    administrator: bool,
+    by: str,
+) -> None:
+    """It is gone, with all its versions. The conversations with it stay."""
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _row(cur, assistant_id, " FOR UPDATE")
+        if row["owner"] != principal_id and not administrator:
+            raise NotYours("only its owner or an administrator can delete it")
+        await cur.execute(
+            "DELETE FROM nettrades_assistant WHERE assistant_id = %s", (assistant_id,)
+        )
+        detail = {"workspace_id": workspace_id, "version": row["version"]}
+        await _record(cur, "delete", assistant_id, detail, by)
+
+
+# -----------------------------------------------------------------------------
+# In an answer
+# -----------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Asked:
+    """The assistant that a question is put to, in its version of now."""
+
+    assistant_id: str
+    version: int
+    name: str
+    instructions: str
+    model: Optional[str]
+    documents: Optional[dict]
+
+    def public(self) -> dict:
+        return {"id": self.assistant_id, "version": self.version, "name": self.name}
+
+    def put_into(self, body: dict) -> None:
+        """Its instructions and its model, into a checked body."""
+        body["messages"] = grounding.with_instructions(
+            body["messages"], self.instructions
+        )
+        if self.model is not None:
+            body["model"] = self.model
+
+
+def taken_from(body: dict) -> Optional[str]:
+    """Which assistant a request names. It leaves the body."""
+    more = body.get(grounding.FIELD)
+    if not isinstance(more, dict) or "assistant" not in more:
+        return None
+    named = more.pop("assistant")
+    if not more:
+        del body[grounding.FIELD]
+    if named is None:
+        return None
+    if not tenancy.is_id(named, "ast"):
+        raise Invalid(f"'{grounding.FIELD}.assistant' must be the ID of an assistant")
+    return named
+
+
+async def of(pool, principal_id: str, workspace_id: str, assistant_id: str) -> Asked:
+    """An assistant that this person can use here."""
+    now = await get(pool, principal_id, workspace_id, assistant_id)
+    return Asked(
+        now["assistant_id"],
+        now["version"],
+        now["name"],
+        now["instructions"],
+        now["model"],
+        now["documents"],
+    )

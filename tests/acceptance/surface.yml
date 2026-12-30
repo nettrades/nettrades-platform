@@ -85,6 +85,7 @@ api:
   /runs: "untested: unit tests"
   /service-desk: [host.services]
   /settings: [use.settings]
+  /studio: [person.assistant]
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
   /usage: [use.usage]

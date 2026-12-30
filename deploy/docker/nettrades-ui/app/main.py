@@ -246,6 +246,8 @@ class ChatRequest(BaseModel):
     documents: bool = False
     # The model gets what the person wanted to be remembered.
     memory: bool = False
+    # The ID of the assistant that is asked.
+    assistant: Optional[str] = None
     system_prompt: Optional[str] = None
     # The conversation on the Coordinator that the question belongs to: its
     # "id", "parent" and "files". messages then holds the new question only.
@@ -406,6 +408,8 @@ async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
         more["documents"] = {}
     if request.memory:
         more["memory"] = True
+    if request.assistant:
+        more["assistant"] = request.assistant
     if more:
         body["nettrades"] = more
     return await coordinator.relay("POST", "/v1/chat/completions", json=body, **who)

@@ -291,6 +291,9 @@ class Record:
     route_us: Optional[int] = None
     # The engine didn't say how many tokens it was, so they are estimated.
     usage_estimated: bool = False
+    # The assistant that was asked (assistants.py).
+    assistant_id: Optional[str] = None
+    assistant_version: Optional[int] = None
 
     def usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
@@ -321,9 +324,9 @@ async def write(pool, r: Record) -> None:
                 " principal_id, workspace_id, model, placement, provider, data_class,"
                 " stream, status, http_status, prompt_tokens, completion_tokens,"
                 " first_token_ms, duration_ms, served_model, attempts, route_us,"
-                " usage_estimated)"
+                " usage_estimated, assistant_id, assistant_version)"
                 " VALUES (%s, 'chat.completions', %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     r.request_id,
                     r.key_id,
@@ -344,6 +347,8 @@ async def write(pool, r: Record) -> None:
                     r.attempts,
                     r.route_us,
                     r.usage_estimated,
+                    r.assistant_id,
+                    r.assistant_version,
                 ),
             )
     except Exception as e:

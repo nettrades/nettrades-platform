@@ -122,6 +122,11 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
     r = setup.client.post("/memories", headers=who, json={"text": "I like tea"})
     assert r.status_code == 201, r.text
     assert "nettrades_memory_choice" in where(setup, pid)
+    built = {"name": "Mias helper", "instructions": "Be kind"}
+    for shared in ("private", "workspace"):
+        body = {**built, "shared": shared}
+        r = setup.client.post("/studio/assistants", headers=who, json=body)
+        assert r.status_code == 201, r.text
     reviews.reviewer("mia")
     waits = reviews.asked(headers=expert)  # and is asked herself
     assert reviews.state(waits) == ("asked", pid)
@@ -184,7 +189,11 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
         "nettrades_review_ask",
         "nettrades_job_run",
         "nettrades_conversation_access",
+        "nettrades_assistant",  # the one that others use
+        "nettrades_assistant_version",
     } | {t for t in left if "_change" in t or "event" in t}
+    kept = rows(setup.dsn, "SELECT shared FROM nettrades_assistant")
+    assert kept == [("workspace",)]
     after = said(setup, boss, pid)
     assert after["name"] == erasure.NO_NAME and after["erasure"]["finished_at"]
     assert after["erasure"]["deleted"]["conversations"] == 1

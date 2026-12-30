@@ -7557,6 +7557,372 @@ Validation Error
 
 
 
+## GET /studio/assistants
+
+My Assistants
+
+The person's own and the shared ones, the newest first. next goes into
+before for the next page.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/assistants
+
+Build An Assistant
+
+
+
+
+
+### Request Body
+
+[routes__studio__New](#routes__studio__new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /studio/assistants/{assistant_id}
+
+Delete An Assistant
+
+With all its versions. Its owner does it, or, when it is shared, an
+administrator.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/assistants/{assistant_id}
+
+One Assistant
+
+Everything in it, as it is now or was in a version. latest is the version
+of now.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| version |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /studio/assistants/{assistant_id}
+
+Change An Assistant
+
+All of it, as a new version. 409 when version isn't the latest one.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[Changed](#changed)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /studio/assistants/{assistant_id}/sharing
+
+Share An Assistant
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[Shared](#shared)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/assistants/{assistant_id}/versions
+
+Versions Of An Assistant
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/assistants/{assistant_id}/versions/{number}/restore
+
+Go Back To A Version
+
+What it was in that version, as a new one. body.version is the latest.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| number | integer | True |  |
+
+
+### Request Body
+
+[From](#from)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /threads
 
 Create Thread
@@ -8550,6 +8916,21 @@ Validation Error
 | capacity | integer |  |
 
 
+## Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| documents |  |  |
+| instructions | string |  |
+| model |  |  |
+| name | string |  |
+| starters | array |  |
+| version | integer |  |
+
+
 ## Choice
 
 
@@ -8576,6 +8957,15 @@ Validation Error
 |-------|------|-------------|
 | about | string |  |
 | name | string |  |
+
+
+## From
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| version | integer |  |
 
 
 ## HTTPValidationError
@@ -8723,6 +9113,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | rating | string |  |
 | requests | array |  |
+
+
+## Shared
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| shared | string |  |
 
 
 ## SharingBody
@@ -9234,6 +9633,21 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | name | string |  |
 | workspace_ids |  |  |
+
+
+## routes__studio__New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| documents |  |  |
+| instructions | string |  |
+| model |  |  |
+| name | string |  |
+| shared | string |  |
+| starters | array |  |
 
 
 ## routes__updates___Settings
