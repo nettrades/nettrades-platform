@@ -65,6 +65,26 @@ def test_the_answer_comes_in_pieces(target, make_key):
     assert any(p["choices"] and p["choices"][0].get("finish_reason") for p in pieces)
 
 
+@pytest.mark.scenario("inference.responses")
+def test_the_newer_format_of_openai_gets_an_answer(target, make_key):
+    """The same model in the Responses format, streamed and not."""
+    key, path = make_key()[0], "/v1/responses"
+    question = {"model": "auto", "max_output_tokens": 4, "input": "Say hello."}
+    answer = target.api(key, "POST", path, question, timeout=300)
+    assert answer.status == 200, answer.text[:300]
+    reply = answer.json()
+    assert reply["object"] == "response" and reply["store"] is False
+    assert reply["model"] not in ("", "auto"), "it doesn't say which model answered"
+    assert reply["usage"]["output_tokens"] > 0
+    body = {**question, "stream": True}
+    answer = target.api(key, "POST", path, body, timeout=300)
+    events = [x[7:] for x in answer.text.splitlines() if x.startswith("event: ")]
+    assert events[0] == "response.created"
+    assert events[-1] in ("response.completed", "response.incomplete")
+    earlier = {**question, "previous_response_id": reply["id"]}
+    assert target.api(key, "POST", path, earlier).status == 422
+
+
 @pytest.mark.scenario("inference.messages")
 def test_a_program_made_for_claude_gets_an_answer(target, make_key):
     """The same model in Anthropic's format, streamed and not."""

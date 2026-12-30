@@ -10310,6 +10310,26 @@
         ]
       }
     },
+    "/v1/responses": {
+      "post": {
+        "description": "A question in the OpenAI Responses format, streamed or not (#823).",
+        "operationId": "responses_v1_responses_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Responses",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
     "/workspaces": {
       "get": {
         "description": "The workspaces that the caller manages, or may read.",

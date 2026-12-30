@@ -573,7 +573,7 @@ Re-check before making marketing claims.
 | Documents in chat (local RAG) | yes | no | M1 |
 | Several models loaded, idle unload | yes | one model per engine process | M1 |
 | OpenAI-compatible chat completions | yes | yes, token-protected | — |
-| `/v1/responses`, embeddings, tools, JSON schema | yes | `/v1/responses` yes (#184); tools and JSON schema are passed to llama-server as sent, not yet tested per model; embeddings not exposed | M1 |
+| `/v1/responses`, embeddings, tools, JSON schema | yes | `/v1/responses` yes, on the NODE (#184) and on the Coordinator (#823); tools and JSON schema are passed to llama-server as sent, not yet tested per model; embeddings not exposed | M1 |
 | Anthropic-compatible endpoint | yes | yes: `/v1/messages`, `/v1/messages/count_tokens` on the NODE (#184) and on the Coordinator (#619) | — |
 | Headless / background service | yes (llmster) | yes | — |
 | Serve on the local network | yes (auth recommended, optional) | loopback only | M1 (opt-in, token always required) |

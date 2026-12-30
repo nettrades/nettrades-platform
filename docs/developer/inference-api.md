@@ -21,6 +21,7 @@ The NODE daemon serves the same routes on one computer. The Coordinator's routes
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
+| `POST /v1/responses` | `inference` | The same in the [OpenAI Responses format](#the-openai-responses-format) (#823) |
 | `POST /v1/messages` | `inference` | The same in the [Anthropic Messages format](#the-anthropic-messages-format) (#619) |
 | `POST /v1/messages/count_tokens` | `inference` | About how many tokens a question in that format has |
 | `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape. `default_model` is the one that answers a request without a model name, or `null` when it isn't known (#449) |
@@ -82,6 +83,29 @@ Without the question, the answer has only what OpenAI's has. The Launcher's chat
 The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.
 
 Errors are in the OpenAI shape: `{"error": {"message", "type", "code"}}`. Once a streamed answer has begun, an error arrives as an event in that shape, and there is no `[DONE]`.
+
+## The OpenAI Responses format
+
+```python
+reply = client.responses.create(model="qwen3-0.6b", input="Hello")
+print(reply.output_text)
+```
+
+The base URL and the key are those of the first example on this page. The Coordinator rewrites the question as a chat completion before anything else is done with it, and the answer on its way out (`src/core/openai_responses.py`), so everything above applies unchanged and any engine can serve it. A record doesn't say which format the caller used.
+
+**Nothing is kept.** Every answer says `"store": false`, whatever the question asked. So a question brings its whole conversation in `input`: send the items of the earlier answers back, and the results of the tools.
+
+**What is supported:** streamed answers, function tools with several calls, pictures as `data:` addresses, `instructions`, `max_output_tokens`, `temperature`, `top_p`, and answers in JSON or that follow a schema (`text.format`). What the model thinks comes as an item of the type `reasoning`, when the model says it; items of that type that are sent back are not given to the model.
+
+| In the question | What happens |
+|---|---|
+| `instructions`, and messages with the role `system` or `developer` | All of it comes first, as one message |
+| Tools of another type than `function`, such as `web_search`, `mcp` or `custom` | Refused |
+| `previous_response_id`, `conversation`, `prompt`, `background`, `moderation`, `nettrades` | Refused, because an answer without them would be another one |
+| Files, and pictures by address or file ID | Refused: the Coordinator fetches nothing for a question |
+| `store`, `reasoning`, `include`, `truncation`, `service_tier`, `prompt_cache_key`, `user`, and fields that aren't named here | No effect, and not sent on. `metadata` is only repeated in the answer |
+
+An answer that reached `max_output_tokens` has the status `incomplete`. A tool call that was cut off there has it too: don't run it. A tool call that can't be read otherwise is an error. When an engine breaks in the middle of a streamed answer, the last event is `response.failed`. Errors have the same form and codes as above.
 
 ## The Anthropic Messages format
 

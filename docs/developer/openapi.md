@@ -7990,6 +7990,29 @@ Successful Response
 
 
 
+## POST /v1/responses
+
+Responses
+
+A question in the OpenAI Responses format, streamed or not (#823).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /workspaces
 
 Find Workspaces
