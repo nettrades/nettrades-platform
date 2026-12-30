@@ -106,17 +106,17 @@ def test_an_answer_comes_from_a_document_and_names_it(target, person):
 
 @pytest.mark.scenario("person.memory")
 def test_what_a_person_wants_to_be_remembered_and_forgotten(target, person):
-    me = _ask(target, person, "GET", "/ui/documents/identity/me").json()
+    me = ask(target, person, "GET", "/ui/documents/identity/me").json()
     workspace = next(iter(me["workspaces"]))
     here = {"X-NETTRADES-Workspace": workspace}
 
     def memory(method, path="", body=None):
         path = f"/ui/conversations/memories{path}"
-        return _ask(target, person, method, path, body, headers=here)
+        return ask(target, person, method, path, body, headers=here)
 
     def allow(allowed):
         path = f"/admin/api/coordinator/workspaces/{workspace}/memory"
-        said = _ask(target, person, "PUT", path, {"allowed": allowed})
+        said = ask(target, person, "PUT", path, {"allowed": allowed})
         assert said.status == 200, said.text[:300]
 
     before = memory("GET").json()
