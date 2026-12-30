@@ -16,10 +16,11 @@ const firstRun = require('../first-run');
 const modelCatalog = require('../model-catalog');
 const modeView = require('../mode-view');
 const modelSource = require('../model-source');
+const coordinatorModels = require('../coordinator-models');
 const { registerSafe, logInfo, logError } = require('./context');
 const { readConfig, changeConfig } = require('./config');
 const { nodeCall } = require('./node');
-const { freeDisk } = require('./node-rules');
+const { coordinatorOffers, freeDisk } = require('./node-rules');
 
 // Simple or Advanced view (#300). Stored in <userData>/config.json as
 // viewLevel; see view-level.js. No saved value, or an unreadable file, is
@@ -103,8 +104,11 @@ registerSafe('first-run-get', async () => {
     // macOS counts memory it can give back at once as used, so its free
     // figure would raise a false alarm there.
     const freeRamBytes = process.platform === 'darwin' ? undefined : os.freemem();
-    const own = modelSource.ownModels(await nodeCall((c) => c.policyGet()));
-    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG.filter((e) => own.allows(e.sha256)), gpuResult, gpuError, totalRamBytes, freeRamBytes, freeDiskBytes: await freeDisk() });
+    const policy = await nodeCall((c) => c.policyGet());
+    const own = modelSource.ownModels(policy);
+    const cacheOnly = modelSource.inForce(policy) === 'cache';
+    const can = coordinatorModels.join(modelCatalog.CATALOG, (await coordinatorOffers()).offers, cacheOnly).filter((e) => own.allows(e.sha256) && (!cacheOnly || e.atCoordinator));
+    const rec = firstRun.recommend({ catalog: can, gpuResult, gpuError, totalRamBytes, freeRamBytes, freeDiskBytes: await freeDisk() });
     const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
         maker: rec.entry.maker, about: rec.entry.about, licence: rec.entry.licence,
         filename: rec.entry.filename, approx_size_bytes: rec.entry.approx_size_bytes,

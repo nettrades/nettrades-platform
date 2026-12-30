@@ -167,6 +167,7 @@
       "modelscope-mirror.js",
       "policy-view.js",
       "model-source.js",
+      "coordinator-models.js",
       "app-keys.js",
       "spelling.js",
       "worker-install.js",

@@ -12,6 +12,7 @@
 const os = require('os');
 const modelFit = require('../model-fit');
 const modelSource = require('../model-source');
+const coordinatorModels = require('../coordinator-models');
 const { logInfo, logError } = require('./context');
 const { readConfig } = require('./config');
 const { nodeCall, withNodeError } = require('./node');
@@ -70,4 +71,12 @@ function nodeAdmissionOverride() {
     }
 }
 
-module.exports = { modelSourceGate, modelSearchEnabled, SEARCH_OFF, thisComputer, freeDisk, nodeAdmissionOverride };
+// The models that the Coordinator has for this computer (#617): { offers,
+// error }. A computer on its own has none, and that is no error.
+async function coordinatorOffers() {
+    const r = await nodeCall((c) => c.coordinatorModels());
+    if (r.success) return { offers: coordinatorModels.usable(r.data), error: '' };
+    return { offers: [], error: r.status === 409 || r.status === 404 ? '' : `The models of your Coordinator can't be shown now: ${withNodeError(r).error}.` };
+}
+
+module.exports = { coordinatorOffers, modelSourceGate, modelSearchEnabled, SEARCH_OFF, thisComputer, freeDisk, nodeAdmissionOverride };
