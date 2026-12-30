@@ -706,6 +706,27 @@
         "title": "SearchBody",
         "type": "object"
       },
+      "ServiceOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "maxLength": 100,
+            "title": "Service",
+            "type": "string"
+          },
+          "what": {
+            "maxLength": 20,
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "service"
+        ],
+        "title": "ServiceOrder",
+        "type": "object"
+      },
       "SharingBody": {
         "properties": {
           "share": {
@@ -2606,6 +2627,7 @@
                     "review",
                     "router_policy",
                     "rpc_cluster",
+                    "service",
                     "setting",
                     "tenancy",
                     "update",
@@ -2873,6 +2895,7 @@
                     "review",
                     "router_policy",
                     "rpc_cluster",
+                    "service",
                     "setting",
                     "tenancy",
                     "update",
@@ -8915,6 +8938,84 @@
         "summary": "Create Run",
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/service-desk": {
+      "get": {
+        "description": "How each service is, what can be asked for it, and what the last order\ndid.",
+        "operationId": "read_services_service_desk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Services",
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/service-desk/orders": {
+      "delete": {
+        "description": "Takes an order back that the server hasn't come for.",
+        "operationId": "take_back_service_desk_orders_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Take Back",
+        "tags": [
+          "services"
+        ]
+      },
+      "post": {
+        "description": "An order for the server's next visit, within a minute: restart, start or\nstop one service. Its \"may\" says which of them are possible.",
+        "operationId": "order_service_desk_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order",
+        "tags": [
+          "services"
         ]
       }
     },

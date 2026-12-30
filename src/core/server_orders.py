@@ -1,10 +1,10 @@
 # =============================================================================
 # FILE: src/core/server_orders.py
 # PURPOSE:
-#   Orders for a program on the server (#636, #617). The Coordinator runs in a
+#   Orders for a program on the server (#636, #617, #778). The Coordinator runs in a
 #   container and has no way to the server. A program there comes once a minute
 #   (server_console.py), brings a report, and takes one order with it. This is
-#   the part that backups.py and model_store.py share: a table with one row
+#   the part that backups.py, model_store.py and service_desk.py share: a table with one row
 #   (report, reported_at, result, asked, asked_by, asked_at) and the record of
 #   who asked for what (<table>_change).
 #
