@@ -125,12 +125,16 @@
             const again = () => refresh();
             const show = () => el.replaceChildren(
                 h('div', { class: 'workspaces-row' },
-                    h('span', {}, h('strong', {}, name), h('small', {}, [people(ws.members, rights.count_max), ws.is_default && 'new people are in it at first', ws.archived_at && `archived on ${new Date(ws.archived_at).toLocaleDateString()}`].filter(Boolean).join(' · '))),
+                    h('span', {}, h('strong', {}, name), h('small', {}, [people(ws.members, rights.count_max), ws.is_default && 'new people are in it at first', ws.memory_allowed && 'people can have a memory', ws.archived_at && `archived on ${new Date(ws.archived_at).toLocaleDateString()}`].filter(Boolean).join(' · '))),
                     h('span', { class: 'workspaces-buttons' },
                         !ws.archived_at && button(open === id ? 'Close' : 'People', () => { open = open === id ? null : id; return refresh(); }),
                         rights.may_change && (ws.archived_at
                             ? button('Bring back', () => change('POST', `${path}/restore`, undefined, `${name} is back, with everybody who was in it.`, again))
                             : [
+                                // A Coordinator from before 0056 doesn't say.
+                                ws.memory_allowed !== undefined && (ws.memory_allowed
+                                    ? button('Stop memories', () => change('PUT', `${path}/memory`, { allowed: false }, `No memory is used in ${name} any more. What people have there stays until they delete it.`, again))
+                                    : button('Allow memories', () => change('PUT', `${path}/memory`, { allowed: true }, `Everybody in ${name} can turn on a memory of their own now, in the chat. Only they see it.`, again))),
                                 button('Rename', () => { el.replaceChildren(nameForm(name, 'Save', (to) => change('PUT', path, { name: to }, 'Saved.', again), show)); el.querySelector('input').focus(); }),
                                 !ws.is_default && button('Archive', () => {
                                     el.append(h('div', { class: 'workspaces-people' }, h('p', {}, h('strong', {}, `Archive ${name}?`), ' Nobody gets into it then, and its API keys stop. What is in it stays, and you can bring it back.'),

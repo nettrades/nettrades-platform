@@ -1602,7 +1602,7 @@ New Conversation
 
 ### Request Body
 
-[New](#new)
+[routes__conversations__New](#routes__conversations__new)
 
 
 
@@ -4307,6 +4307,318 @@ Successful Response
 
 
 
+## DELETE /memories
+
+Forget Everything
+
+Delete everything that is remembered in this workspace. all=true, so
+that nobody does it by leaving something out.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| all | boolean | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /memories
+
+My Memory
+
+allowed: by the organisation; wanted: by the person; on: both.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /memories
+
+Remember
+
+Remember one thing. memory_id is null when it was there already.
+
+
+
+
+### Request Body
+
+[routes__memories__New](#routes__memories__new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /memories/choice
+
+Turn My Memory On Or Off
+
+Off: nothing is used or added, and what is there stays until the person
+deletes it.
+
+
+
+
+### Request Body
+
+[Choice](#choice)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /memories/download
+
+Download My Memory
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /memories/upload
+
+Upload A Memory
+
+Remember what another assistant gave out: a text with one thing on each
+line, or its JSON. The answer says how many were added, how many were there
+already, how many are too long, and how many found no room.
+
+
+
+
+### Request Body
+
+[Upload](#upload)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /memories/{memory_id}
+
+Forget One
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| memory_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /memories/{memory_id}
+
+Change A Memory
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| memory_id | string | True |  |
+
+
+### Request Body
+
+[Text](#text)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /metrics
 
 Metrics
@@ -4933,6 +5245,106 @@ Validation Error
 
 
 
+## POST /nodes/models
+
+Node Model List
+
+The models that this NODE can get from the Coordinator.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_NodeModelsRequest](#_nodemodelsrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/models/file
+
+Node Model File
+
+A model, from the byte `start` on.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_NodeModelFileRequest](#_nodemodelfilerequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /nodes/{node_id}/health
 
 Get Node Health
@@ -5390,6 +5802,189 @@ Whether an answer of an expert helped.
 ### Request Body
 
 [ReviewRating](#reviewrating)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /ratings/session
+
+Session Choice
+
+Whether this person wants to be asked, and how often people are asked: at
+most once in ask_days days, 0 for never.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /ratings/session
+
+Choose Session
+
+Turns the question about sessions on or off for this person.
+
+
+
+
+### Request Body
+
+[SessionChoice](#sessionchoice)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /ratings/session/ask
+
+Ask About The Session
+
+Whether to ask this person now how the session went. It says yes at most
+once in the days that the administrator set.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /ratings/sessions
+
+Rated Sessions
+
+How sessions went, for each model and version of the platform, in one
+workspace or in all. "said" is null for fewer than 5 people.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| days | integer | False |  |
+| workspace_id |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /ratings/sessions
+
+Rate Session
+
+How the session with these answers went, after the Coordinator said that
+the person may be asked.
+
+
+
+
+### Request Body
+
+[SessionRating](#sessionrating)
 
 
 
@@ -7720,6 +8315,59 @@ Validation Error
 
 
 
+## PUT /workspaces/{workspace_id}/memory
+
+Allow Memory
+
+Whether the people of a workspace may have a memory there (#282). Each
+of them still turns their own on.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+
+
+### Request Body
+
+[_Memory](#_memory)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /workspaces/{workspace_id}/{action}
 
 Archive Or Restore
@@ -7831,6 +8479,15 @@ Validation Error
 | capacity | integer |  |
 
 
+## Choice
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| wanted | boolean |  |
+
+
 ## End
 
 
@@ -7902,15 +8559,6 @@ Validation Error
 |-------|------|-------------|
 | model |  |  |
 | what | string |  |
-
-
-## New
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| title | string |  |
 
 
 ## PeerRequest
@@ -7986,6 +8634,25 @@ null: as a wider rule says.
 | what | string |  |
 
 
+## SessionChoice
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| wanted | boolean |  |
+
+
+## SessionRating
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rating | string |  |
+| requests | array |  |
+
+
 ## SharingBody
 
 
@@ -7993,6 +8660,15 @@ null: as a wider rule says.
 | Field | Type | Description |
 |-------|------|-------------|
 | share | boolean |  |
+
+
+## Text
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| text | string |  |
 
 
 ## TrainingBody
@@ -8003,6 +8679,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | consent |  |  |
 | objects | boolean |  |
+
+
+## Upload
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| content | string |  |
 
 
 ## ValidationError
@@ -8027,6 +8712,16 @@ null: as a wider rule says.
 | chat_completions | boolean |  |
 | messages | boolean |  |
 | responses | boolean |  |
+
+
+## _AgentServer
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| args | array |  |
+| command | string |  |
 
 
 ## _Approval
@@ -8177,6 +8872,15 @@ null: as a wider rule says.
 | role | string |  |
 
 
+## _Memory
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| allowed | boolean |  |
+
+
 ## _Name
 
 
@@ -8186,12 +8890,31 @@ null: as a wider rule says.
 | name | string |  |
 
 
+## _NodeModelFileRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| sha256 | string |  |
+| start | integer |  |
+
+
+## _NodeModelsRequest
+
+
+
+
+
 ## _NodePolicyRequest
 
 
 
 | Field | Type | Description |
 |-------|------|-------------|
+| agent_changes |  |  |
+| agent_servers |  |  |
+| agent_tools |  |  |
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
@@ -8402,6 +9125,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | title |  |  |
 
 
+## routes__conversations__New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| title | string |  |
+
+
 ## routes__jobs___Settings
 
 
@@ -8410,6 +9142,16 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## routes__memories__New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| conversation_id |  |  |
+| text | string |  |
 
 
 ## routes__service_accounts___Create

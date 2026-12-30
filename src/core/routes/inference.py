@@ -18,7 +18,8 @@ with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
 
 A question can ask for an answer from the documents of its workspace
-(grounding.py), and can belong to a conversation that is kept here
+(grounding.py), can let the model have what the person wanted to be remembered
+(memories.py), and can belong to a conversation that is kept here
 (conversations.py).
 """
 
@@ -35,6 +36,7 @@ import conversations
 import engine_errors
 import grounding
 import inference_api
+import memories
 import model_rules
 import openai_responses
 import placement
@@ -210,6 +212,7 @@ async def _answer(
         return {
             **({} if turn is None else {"conversation": turn.public()}),
             **({} if sources is None else {"sources": sources}),
+            **({} if remembered is None else {"memories": remembered}),
         }
 
     def timed() -> dict:
@@ -222,10 +225,22 @@ async def _answer(
             error = {**error, conversations.FIELD: about(None)}
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
 
-    asked, sources = body["messages"], None
+    asked, sources, remembered = body["messages"], None, None
+    missing = "the documents can't be searched right now", "documents_unavailable"
     try:
         names_engine = inference_api.wants_the_engine(body)
+        wants_memory = memories.taken_from(body)
         documents = grounding.taken_from(body)
+        if wants_memory:
+            if caller.kind != "principal" or not caller.workspace_id:
+                return refusal(
+                    engine_errors.error_body(
+                        "only a person who is signed in has a memory",
+                        "invalid_request_error",
+                        "memory_not_allowed",
+                    ),
+                    403,
+                )
         if documents is not None:
             # A key is for the models only: what it may read is its owner's to
             # say, and there is no way yet to say it.
@@ -241,17 +256,24 @@ async def _answer(
             sources = await grounding.ground(pool, body, documents, caller.workspace_id)
             if turn is not None:
                 turn.sources = sources
-    except (grounding.Invalid, inference_api.BadRequest) as e:
+        if wants_memory:
+            missing = "the memory can't be used right now", "memory_unavailable"
+            remembered = await memories.use(
+                pool,
+                body,
+                grounding.question_of(asked),
+                caller.principal_id,
+                caller.workspace_id,
+            )
+            if turn is not None:
+                turn.memories = remembered
+    except (grounding.Invalid, memories.Invalid, inference_api.BadRequest) as e:
         return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
     except Exception:
-        # Never an answer without the documents that were asked for.
-        logger.exception("inference request %s: searching documents", request_id)
+        # Never an answer without what was asked for.
+        logger.exception("inference request %s: %s", request_id, missing[1])
         return refusal(
-            engine_errors.error_body(
-                "the documents can't be searched right now",
-                "service_unavailable",
-                "documents_unavailable",
-            ),
+            engine_errors.error_body(missing[0], "service_unavailable", missing[1]),
             503,
         )
 

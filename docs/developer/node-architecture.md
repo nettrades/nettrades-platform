@@ -560,8 +560,9 @@ refused before the token is sent.
   user name, a path, a query or a link-local host are refused.
 - The NODE never uses a proxy from the environment for this traffic and
   never follows redirects.
-- Only `/nodes/enrol`, `/nodes/heartbeat` and `/health` are served on the
-  NODE listener; the administrator API answers 404 there.
+- Only `/nodes/enrol`, `/nodes/heartbeat`, `/nodes/models`,
+  `/nodes/models/file` and `/health` are served on the NODE listener; the
+  administrator API answers 404 there.
 - The worker traffic itself (llama.cpp's RPC protocol, Coordinator to
   `rpc-server`) has no TLS of its own; it runs inside WireGuard (ADR-047).
 
@@ -576,6 +577,23 @@ replayed or attached to a different body. The NODE and the Coordinator check
 against the same test vector
 (`internal/coordlink/testdata/heartbeat_vector.json`, and
 `src/core/tests/test_node_enrolment_go_vector.py`).
+
+**Models from the Coordinator (#617, ADR-048 decision 5).** An enrolled NODE
+can get its models from the Coordinator, so an organisation downloads each
+one from the internet once. Both requests are signed like a heartbeat
+(`src/core/node_models.py`):
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /nodes/models` | `{}` | The models: `sha256`, `filename`, `name`, `quant`, `licence`, `size_bytes` |
+| `POST /nodes/models/file` | `{"sha256", "start"}` | The file from the byte `start` on: 200, or 206 with `Content-Range` |
+
+- A model is offered when it is one file, a language model, and the server has
+  worked out its SHA-256 (the page **Models on the server**). The rule for
+  people's own models (`own_models`) counts here too.
+- A NODE names a model by its SHA-256, never by a file or a folder.
+- One process of the Coordinator serves 64 downloads at the same time, and two
+  of one NODE. The others get 503 with `Retry-After`.
 
 **The operational mode follows the Coordinator (#185, ADR-045).** Each
 heartbeat answer carries the Coordinator's operational mode,
@@ -628,15 +646,26 @@ Two sources decide what is in force (`internal/policy`):
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
   "responses", "messages"}, "mode_lapse_seconds", "model_source",
-  "own_models", "chats"}}`.
+  "own_models", "agent_tools", "agent_changes", "agent_servers",
+  "chats"}}`.
   The administrator sets it under **Nodes** in the admin console, or under
   **Organisation, Rules for computers** in the Launcher (`launcher/nodes-admin.js`).
-  Both use `PUT /node-policy` (migrations 0005, 0010 and 0046),
+  Both use `PUT /node-policy` (migrations 0005, 0010, 0046 and 0057 to 0059),
   and `chats` with the [rules for conversations](conversation-rules.md#chats-on-a-node).
   The NODE keeps the last one it received in `coordinator-policy.json`, so
   it still applies after a restart without contact. A stored policy that
   can't be read counts as every format off, models from the cache only and
   none that may run.
+
+  `agent_tools` says whether a model on the NODE may list, read and search
+  the folders that the person there chose (#645). It is `false` until an
+  administrator allows it. `agent_changes` says whether it may also propose
+  changes to text files there; each one is made only after the person said yes
+  to it. It is `false` at first too, and counts only with `agent_tools`.
+  `agent_servers` lists the programs with tools (MCP servers) that people may
+  add there (#646): at most 20, each `{"command", "args"}`, and a program with
+  any other argument isn't in it. It is empty at first, which means none. A NODE
+  that no organisation runs has no such rules.
 
 Stricter wins:
 - a format is served only if both allow it;
@@ -690,9 +719,13 @@ On a NODE alone the person chooses. `own_models` is the organisation's choice fo
 The rule is enforced twice:
 - **The Launcher** (`launcher/model-source.js`) asks the daemon's policy before each download. It refuses what the source doesn't allow, with the organisation's rule as the message. The Models screen hides those download buttons and shows "Set by your organisation".
   Hugging Face model search (#308) is `internet` too: its search, file list and download each ask first, so under `catalogue` or `cache` nothing is sent to Hugging Face and the search box shows the organisation's rule instead of results.
-- **The daemon** refuses every download from the internet under `cache` (403), whoever asks.
+- **The daemon** gets nothing from the internet under `cache`, whoever asks. A download goes to the Coordinator then; without a link to one, or without a SHA-256, it is refused (403).
 
-Downloads from the Coordinator's model cache come with the cache itself (ADR-048 decision 5). Until then, `cache` means this computer downloads no models.
+**The Coordinator comes first (#617).** An enrolled NODE asks its Coordinator before any site, under every one of the three (`internal/models/source.go`):
+- The place is chosen again for each attempt: the Coordinator when it has the model, otherwise the site, if the organisation allows it. So a download can begin at one place and go on at another. The SHA-256 of the whole file decides.
+- When the Coordinator serves many computers at once, the NODE waits for its turn. That doesn't count as a failed attempt.
+- `GET /v1/models/coordinator` lists what the Coordinator has. `POST /v1/models/download` with `{"coordinator": true, "filename", "sha256"}` gets one from there only.
+- The Models screen shows these models with the others (`launcher/coordinator-models.js`): one more place for a model of our catalogue, and an entry for any other.
 
 `GET /v1/models` adds each model's context length and tool support, read
 from the GGUF metadata (`internal/gguf`), so editors can choose which models
@@ -815,4 +848,4 @@ The following are not implemented:
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
 - Host-safety modes and settings (#173 to #175).
-- Discovery, pairing codes, fleet tokens and the model cache (ADR-048).
+- Discovery, pairing codes and fleet tokens (ADR-048).

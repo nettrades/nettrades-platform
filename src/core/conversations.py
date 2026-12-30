@@ -319,6 +319,7 @@ class Turn:
     _seal: _Seal
     _word_key: bytes
     sources: Optional[list] = None
+    memories: Optional[list] = None  # IDs of what the person had remembered
     kept: Optional[bool] = None
     _began: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
@@ -342,6 +343,8 @@ class Turn:
             said["sources"] = [
                 {k: v for k, v in s.items() if k != "text"} for s in self.sources
             ]
+        if self.memories is not None:
+            said["memories"] = self.memories
         for wait in (0.2, 1.0, None):
             try:
                 async with _mine(self.pool, self.principal_id) as cur:

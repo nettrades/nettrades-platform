@@ -15,8 +15,10 @@
 //   normalisePrefs    the stored preferences, read safely: an unknown site
 //                     is Hugging Face; the retry is on only if exactly true.
 //   validPrefs        what download-sites-set accepts from the page.
+//   COORDINATOR       the organisation's own Coordinator, which comes before
+//                     any site when it has the model (coordinator-models.js).
 //   orderSources      a copy of an entry's sources with the preferred site
-//                     first.
+//                     first, after the Coordinator.
 //   afterFailure      after a failed download, given the sites already
 //                     tried in this attempt:
 //                       auto   start the next site now. Only when the
@@ -42,6 +44,9 @@
     });
     const DEFAULTS = Object.freeze({ preferred: 'huggingface', autoFallback: false });
 
+    // Not a site: where a computer of an organisation asks first (#617).
+    const COORDINATOR = 'coordinator';
+
     const has = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(SITES, id);
 
     function validSite(id) {
@@ -49,11 +54,13 @@
     }
 
     function siteLabel(id) {
+        if (id === COORDINATOR) return 'your Coordinator';
         return has(id) ? `${SITES[id].label} (${SITES[id].country})` : String(id);
     }
 
     /** The site a host name belongs to, or null. */
     function siteOf(host) {
+        if (host === COORDINATOR) return COORDINATOR; // so the NODE names it
         const site = Object.values(SITES).find((s) => s.host === host);
         return site ? site.id : null;
     }
@@ -70,7 +77,8 @@
     function orderSources(sources, preferred) {
         const list = Array.isArray(sources) ? sources.slice() : [];
         const i = list.findIndex((s) => s && s.id === preferred);
-        if (i > 0) list.unshift(list.splice(i, 1)[0]);
+        const first = list[0] && list[0].id === COORDINATOR ? 1 : 0; // it stays the first
+        if (i > first) list.splice(first, 0, ...list.splice(i, 1));
         return list;
     }
 
@@ -82,7 +90,7 @@
         return { action: auto ? 'auto' : 'offer', source: next };
     }
 
-    const api = { SITES, DEFAULTS, validSite, siteLabel, siteOf, normalisePrefs, validPrefs, orderSources, afterFailure };
+    const api = { SITES, COORDINATOR, DEFAULTS, validSite, siteLabel, siteOf, normalisePrefs, validPrefs, orderSources, afterFailure };
     root.DownloadSites = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

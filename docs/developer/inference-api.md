@@ -53,6 +53,8 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 
 ## Who answers
 
+A person who is signed in can let the model have [what they wanted to be remembered](memory.md#in-an-answer) (#282): `"nettrades": {"memory": true}`.
+
 A request can ask which model answers and where it runs (#620): `"nettrades": {"answered_by": true}`. The answer then has `{"nettrades": {"answered_by": {"model": "qwen3-0.6b", "where": "own_computers"}}}`: beside the answer, or, when it is streamed, in an event of its own before the first piece, with empty `choices`.
 
 - `own_computers`: a NODE of this Coordinator, or its RPC cluster.
