@@ -1,8 +1,8 @@
 // =============================================================================
 // FILE: launcher/main/node-questions.js
 // PURPOSE:
-//   The changes that the assistant on this computer wants to make, on their
-//   way to the person, and the answer on its way back (#645). The page shows
+//   What the assistant on this computer wants to do and may not do unasked, on
+//   its way to the person, and the answer on its way back (#645). The page shows
 //   them (page/questions.js). Somebody who looks at another program gets a
 //   message from the operating system, without what is in the file.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -32,7 +32,7 @@ function tell() {
     if (!window || window.isFocused()) return;
     window.flashFrame(true);
     if (!Notification.isSupported()) return;
-    message = new Notification({ title: 'NETTRADES asks you something', body: 'A model wants to change a file. Nothing happens until you allow it.' });
+    message = new Notification({ title: 'NETTRADES asks you something', body: 'A model wants to do something on this computer. Nothing happens until you allow it.' });
     message.on('click', () => {
         if (window.isDestroyed()) return;
         if (window.isMinimized()) window.restore();

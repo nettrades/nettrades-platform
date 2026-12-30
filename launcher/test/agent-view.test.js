@@ -21,7 +21,7 @@ const text = (delta) => ({ type: 'response.output_text.delta', output_index: 1, 
 const message = { type: 'response.output_item.added', item: { type: 'message' } };
 
 /** Asks a NODE that answers with these events. */
-async function ask(events, { cut = false } = {}) {
+async function ask(events, { cut = false, use = { files: true } } = {}) {
     const seen = [];
     const server = http.createServer((req, res) => {
         let body = '';
@@ -38,7 +38,7 @@ async function ask(events, { cut = false } = {}) {
     let shown = '';
     try {
         const client = new NodeClient(`127.0.0.1:${server.address().port}`, 'a'.repeat(64), { chatTimeoutMs: 3000 });
-        const r = await client.agentStream({ model: 'm.gguf', messages: [{ role: 'user', content: 'Hi' }], temperature: 0.2 }, { onStep: (s) => steps.push(s), onText: (t) => { shown += t; } });
+        const r = await client.agentStream({ model: 'm.gguf', messages: [{ role: 'user', content: 'Hi' }], temperature: 0.2 }, use, { onStep: (s) => steps.push(s), onText: (t) => { shown += t; } });
         return { r, steps, shown, asked: seen[0] };
     } finally {
         server.closeAllConnections();
@@ -57,6 +57,19 @@ test('the request, the steps and the answer', async () => {
     assert.strictEqual(shown, r.content);
     assert.deepStrictEqual(steps, [{ tool: 'search_files', path: '', text: 'budget', ok: true }, { tool: 'read_file', path: 'work/none.txt', text: '', ok: false }]);
     assert.ok(!JSON.stringify([r, steps]).includes('SECRET'), 'what a file says stays in the main process');
+});
+
+test('programs with tools', async () => {
+    const theirs = (more) => { const e = call('add', { text: 'SECRET' }); Object.assign(e.item, { server_label: 'notes' }, more); return e; };
+    const list = (label, error) => ({ type: 'response.output_item.done', item: { type: 'mcp_list_tools', server_label: label, tools: [], error } });
+    const { r, steps, asked } = await ask([list('notes', null), list('old', 'it is turned off'), theirs(), theirs({ status: 'failed' }), message, text('Done.'), { type: 'response.completed', response: {} }], { use: { files: false, programs: ['notes', 'old'] } });
+    assert.deepStrictEqual(asked.body.tools, [{ type: 'mcp', server_label: 'notes' }, { type: 'mcp', server_label: 'old' }]);
+    assert.strictEqual(r.content, 'Done.');
+    assert.deepStrictEqual(steps.map(stepText), ['🔧 old can\'t be used: it is turned off', '🔧 Used notes: add', '🔧 Tried notes: add, without success']);
+    assert.ok(!JSON.stringify([r, steps]).includes('SECRET'));
+    for (const [decision, words] of [['allowed', 'used notes: add'], ['approved', 'used, you allowed it: notes: add'], ['refused: the person said no to this; x', 'wanted to use, you didn\'t allow it: notes: add'], ['refused: it is turned off', 'wanted to use, not done: notes: add']]) {
+        assert.strictEqual(callText({ caller: 'launcher', tool: 'notes/add', decision }), `the chat ${words}`);
+    }
 });
 
 test('a run that ended early says why', async () => {

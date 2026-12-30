@@ -60,6 +60,7 @@ type Tool struct {
 	Parameters  json.RawMessage `json:"parameters"`
 	run         func(ctx context.Context, folders []Folder, arguments json.RawMessage) (string, error)
 	prepare     func(folders []Folder, arguments json.RawMessage) (*Change, error)
+	server      *serverTool // it comes from a program that the person added (servers.go)
 }
 
 // Folder is a chosen folder. Name is what the model knows it by.

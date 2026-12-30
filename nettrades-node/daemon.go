@@ -458,6 +458,23 @@ func runDaemon(ctx context.Context, o options) error {
 	if tools != nil {
 		// The questions to the person end when the daemon stops.
 		tools.Desk = agent.NewDesk(runCtx)
+		// The programs with tools that the person added (#646). They run as
+		// this person, so there are none on a NODE for the whole computer.
+		servers := &agent.Servers{DB: saved, Vault: chats, Version: Version, Dir: startIn(o.DataDir), Allowed: func(command string, args []string) error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so it starts no other programs")
+			case pol == nil:
+				return errors.New("the settings can't be read, so no other program is started")
+			case !pol.Effective(time.Now()).ServerAllowed(command, args):
+				return errors.New("your organisation hasn't allowed this program")
+			}
+			return nil
+		}}
+		tools.Servers = servers
+		stopped := make(chan struct{})
+		go func() { servers.Tidy(runCtx); close(stopped) }()
+		defer func() { cancel(); <-stopped }()
 	}
 	// Work started in the background (the Coordinator link, the engine
 	// check) ends before runDaemon returns: it is cancelled, then waited
@@ -729,6 +746,17 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	logf("nettrades-node stopped")
 	return result
+}
+
+// startIn is where the programs with tools are started: the person's home,
+// when there is one.
+func startIn(or string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if at, err := os.Stat(home); err == nil && at.IsDir() {
+			return home
+		}
+	}
+	return or
 }
 
 // tidyChats removes the saved conversations whose time has come, until ctx ends.

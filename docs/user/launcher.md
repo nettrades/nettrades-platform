@@ -56,6 +56,22 @@ Under **Settings, Privacy** you add or remove folders, and see what was looked a
 
 It isn't possible while NETTRADES runs as a service of the whole computer on Windows.
 
+## Let a model use other programs
+
+Some programs offer tools that a model can use: to look into a calendar, ask a database, or add a line to a list. Such a program is called an **MCP server**. NETTRADES comes with none, and doesn't install any: the program, and what it needs, has to be on your computer already.
+
+1. Open **Settings, Programs with tools**, and choose **Add a program…**.
+2. Paste the command from its instructions, or the block that begins with `"mcpServers"`. Give a password or token there if it needs one; it is kept encrypted.
+3. Choose **Allow it to run…**. A window shows which file would start, and with what. **A program runs as you, and can reach everything that you can**, so allow only one whose maker you trust.
+4. Look at its tools, in the program's own words, and approve them.
+5. In the chat, turn on **Use my programs**.
+
+A model asks you before each use, and shows everything that it would send. In five minutes without an answer, nothing is done. For a tool that says it only reads, you can choose **Without asking**, and any tool can be turned off.
+
+When the program or one of its tools changes, it isn't used until you approve it again. If the command names something on the internet, such as `npx some-package`, NETTRADES can't see when that changes. Choose an exact version, such as `some-package@1.2.3`.
+
+In an organisation, you can add only the programs that your administrator allows.
+
 ## The memory of your computer
 
 A model takes a lot of memory while it is loaded. It gives it back by itself:

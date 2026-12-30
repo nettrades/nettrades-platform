@@ -183,7 +183,11 @@ areas:
       - id: approved-tools
         says: A tool from outside is approved with its description and its program, and asks again when they change
         owasp: [ASI02, ASI04]
-        issue: 646
+        tests:
+          - nettrades-node/internal/agent/servers_test.go::TestNothingStartsBeforeItIsApproved
+          - nettrades-node/internal/agent/servers_test.go::TestAToolThatChanges
+          - nettrades-node/internal/agent/servers_test.go::TestAProgramThatChanges
+          - nettrades-node/internal/agent/servers_test.go::TestAToolOfAProgramWaitsForThePerson
       - id: code-in-a-sandbox
         says: Code that an agent writes runs in a sandbox
         owasp: [ASI05]

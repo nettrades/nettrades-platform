@@ -57,6 +57,7 @@ const SCREENS = [
         { id: 'updates', name: 'Updates', about: 'version restart night hours patch upgrade' },
         { id: 'model-settings', name: 'Models', about: 'download site modelscope hugging face search memory check' },
         { id: 'privacy', name: 'Privacy', about: 'operational mode sovereign selling capacity folders files assistant' },
+        { id: 'programs', name: 'Programs with tools', about: 'mcp server tools assistant calendar database add approve' },
         { id: 'connection', name: 'Coordinator address', about: 'server url proxy langgraph dynamo' },
         { id: 'about', name: 'About', about: 'version licence website' },
     ] },

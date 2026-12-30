@@ -36,10 +36,10 @@ const (
 
 // What becomes of a question that isn't answered with yes. The model reads it.
 var (
-	errNo       = errors.New("the person said no, so the file was NOT written. Don't try again. Tell the person that nothing was changed")
-	errLate     = errors.New("the person didn't answer in time, so the file was NOT written. Tell the person that nothing was changed")
-	errNobody   = errors.New("nobody can be asked now, because the NETTRADES Launcher isn't open on this computer, so the file was NOT written. Tell the person that nothing was changed")
-	errMany     = errors.New("too many questions are waiting for the person, so the file was NOT written")
+	errNo       = errors.New("the person said no, so this was NOT done. Don't try again. Tell the person that nothing was changed")
+	errLate     = errors.New("the person didn't answer in time, so this was NOT done. Tell the person that nothing was changed")
+	errNobody   = errors.New("nobody can be asked now, because the NETTRADES Launcher isn't open on this computer, so this was NOT done. Tell the person that nothing was changed")
+	errMany     = errors.New("too many questions are waiting for the person, so this was NOT done")
 	errGone     = errors.New("the question was withdrawn")
 	ErrNoAnswer = errors.New("this question isn't waiting any more")
 )
@@ -52,8 +52,23 @@ type Question struct {
 	Program string    `json:"program"` // the name of that key
 	Tool    string    `json:"tool"`
 	Until   time.Time `json:"until"`
+	// Kind is "file" (the fields of Change) or "tool" (Use).
+	Kind string `json:"kind"`
 	Change
+	Use    *Use `json:"use,omitempty"`
 	answer chan bool
+}
+
+// Use is a call of a tool of a program that the person added.
+type Use struct {
+	Server      string `json:"server"`
+	Tool        string `json:"tool"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description"`
+	// Arguments are all of them, letter for letter as they are sent, over
+	// several lines. A text: reading and writing the JSON again could show a
+	// long number, or a name that is there twice, in another way.
+	Arguments string `json:"arguments"`
 }
 
 // Desk has the questions that wait.

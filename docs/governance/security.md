@@ -66,7 +66,7 @@ They say which risk a line is about. They don't say that a risk is dealt with co
 | Before an agent changes something, a person sees exactly what, and no answer means no | ASI01, ASI02, ASI09, ASI10 | planned: [#293](https://github.com/nettrades/nettrades-platform/issues/293) |
 | On a person's computer, a model changes a file only after they saw the change and said yes | ASI01, ASI02, ASI09 | [change_test.go](https://github.com/nettrades/nettrades-platform/blob/main/nettrades-node/internal/agent/change_test.go), [agent_test.go](https://github.com/nettrades/nettrades-platform/blob/main/nettrades-node/internal/api/agent_test.go), [text-changes.test.js](https://github.com/nettrades/nettrades-platform/blob/main/launcher/test/text-changes.test.js) |
 | An agent has a budget, and one switch stops all of them | ASI08, ASI10 | planned: [#293](https://github.com/nettrades/nettrades-platform/issues/293) |
-| A tool from outside is approved with its description and its program, and asks again when they change | ASI02, ASI04 | planned: [#646](https://github.com/nettrades/nettrades-platform/issues/646) |
+| A tool from outside is approved with its description and its program, and asks again when they change | ASI02, ASI04 | [servers_test.go](https://github.com/nettrades/nettrades-platform/blob/main/nettrades-node/internal/agent/servers_test.go) |
 | Code that an agent writes runs in a sandbox | ASI05 | planned: [#284](https://github.com/nettrades/nettrades-platform/issues/284) |
 
 ### Computers and networks
