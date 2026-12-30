@@ -64,7 +64,7 @@ A model on this computer can answer from your contracts, handbooks and notes, an
 2. Above the chat, turn on **Use my documents**. The first time, choose the files.
 3. Ask. Numbers such as [1] in the answer lead to the list under it. Press an entry to read what the document says there.
 
-You can add Word files (`.docx`), Markdown, text, CSV and JSON, up to 50 MB each. PDF files can't be added yet. **Settings, Documents** shows what you added, and removes it.
+You can add PDF and Word files (`.docx`), Markdown, text, CSV and JSON, up to 50 MB each. A scan has to have text: if you can't mark a word in it, run text recognition (OCR) first. **Settings, Documents** shows what you added, and removes it.
 
 - Nothing leaves this computer, and it works without the internet. The text is kept encrypted; your files stay where they are.
 - When a file changes, add it again and remove the old one.

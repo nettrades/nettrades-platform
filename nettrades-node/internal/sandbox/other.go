@@ -31,3 +31,6 @@ func Wrap(*exec.Cmd, string, Policy) {}
 
 // EnginePolicy is empty: nothing applies it.
 func EnginePolicy(string, string, string) Policy { return Policy{} }
+
+// AlonePolicy is empty here.
+func AlonePolicy() Policy { return Policy{} }

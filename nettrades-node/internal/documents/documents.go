@@ -76,6 +76,8 @@ type Store struct {
 	db    *store.DB
 	vault Vault
 
+	// PDF reads a PDF file (internal/pdf).
+	PDF func(ctx context.Context, file []byte) ([]Part, error)
 	// Meaning finds passages by what they mean too; nil: by their words only.
 	Meaning Meaning
 	// Paused: nothing is learned now, because the person wants the computer for
@@ -112,7 +114,11 @@ func (s *Store) Add(ctx context.Context, name string, file []byte) (Document, er
 	if name = clean(name); name == "" {
 		return Document{}, unreadable("it has no name")
 	}
-	parts, err := Read(name, file)
+	var pdf func([]byte) ([]Part, error)
+	if s.PDF != nil {
+		pdf = func(file []byte) ([]Part, error) { return s.PDF(ctx, file) }
+	}
+	parts, err := read(name, file, pdf)
 	if err != nil {
 		return Document{}, err
 	}

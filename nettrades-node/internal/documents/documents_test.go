@@ -521,3 +521,20 @@ func (g given) Passages(_ context.Context, _, texts []string) (out [][]float32, 
 	return out, nil
 }
 func (g given) Question(context.Context, string) ([]float32, error) { return g(), nil }
+
+func TestPDFFiles(t *testing.T) {
+	s, _, _ := aStore(t)
+	if _, err := s.Add(t.Context(), "a.pdf", []byte("%PDF")); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
+	s.PDF = func(_ context.Context, file []byte) ([]Part, error) {
+		return []Part{{Page: 1, Text: " "}, {Page: 2, Text: string(file)}}, nil
+	}
+	add(t, s, "Lease.PDF", "The tenant can cancel three months before.")
+	if found := find(t, s, "tenant"); len(found) != 1 || found[0].Page != 2 {
+		t.Fatalf("%+v", found)
+	}
+	if _, err := s.Add(t.Context(), "scan.pdf", []byte(" ")); !errors.Is(err, ErrUnreadable) || !strings.Contains(err.Error(), "scan") {
+		t.Fatal(err)
+	}
+}
