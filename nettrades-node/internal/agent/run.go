@@ -387,7 +387,11 @@ func (n *run) use(ctx context.Context, it item) (string, error) {
 	if refused != nil {
 		return "", refused
 	}
-	return t.run(ctx, folders, json.RawMessage(it.Arguments))
+	text, err := t.run(ctx, folders, json.RawMessage(it.Arguments))
+	if err == nil && n.Request.Python && t.Name == "read_file" {
+		text = beginning(it.Arguments, text)
+	}
+	return text, err
 }
 
 // write writes a call down. A run whose caller has gone is written down too.

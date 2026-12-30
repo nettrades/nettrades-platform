@@ -163,7 +163,8 @@ A model that calculates in its head is often wrong. With `{"type": "mcp", "serve
 
 - **Nothing to install.** Python 3.15 is a file of 15.5 MB beside the NODE program (`python.zip`, with its SHA-256 in `launcher/node-runtime.lock.json`). It is Python compiled to WebAssembly, so the sandbox is the same on every system, and there is no way to run the code without it. The Python of the computer isn't used.
 - **What the code has:** Python's standard library, the time, random numbers, and an empty folder of its own that is deleted afterwards. It has no network, no other file, nothing of the environment, and can't start a program. Packages such as pandas aren't there.
-- **Files:** only copies of those that the model names in `files`, ten at most, from the [chosen folders](#what-they-can-reach) and by their rules. The request has to have the tools for files too (`nettrades`). The code can't change the person's files.
+- **Files:** only copies of those that the model names in `files`, ten at most, under the same names, from the [chosen folders](#what-they-can-reach) and by their rules. The request has to have the tools for files too (`nettrades`). The code can't change the person's files.
+- **A table** (`.csv`, `.tsv`): when the model can run code, `read_file` gives the first 15 lines and says how code gets all of it. Otherwise a model reads thousands of rows, which takes minutes, and adds them up itself. It still gets later lines when it asks for them.
 - **A process of its own** for each run, one at a time, on every system. On Linux it has the [reduced rights](node-architecture.md#reduced-rights-190-linux) of the engine as well, with fewer of them.
 - **No question to the person** before a run, because the code reaches nothing. The Launcher shows the code of every run.
 

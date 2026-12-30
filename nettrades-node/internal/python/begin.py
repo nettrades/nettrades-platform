@@ -1,12 +1,21 @@
-import sys, os, _ast
+import _ast
+import os
+import sys
+
 os.chdir("/work")
 names = {"__name__": "__main__"}
 try:
     code = sys.argv.pop()
     tree = compile(code, "code", "exec", 0x400)
-    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], _ast.Expr) else None
+    last = (
+        tree.body.pop() if tree.body and isinstance(tree.body[-1], _ast.Expr) else None
+    )
     exec(compile(tree, "code", "exec"), names)
-    if last is not None and (value := eval(compile(_ast.Expression(last.value), "code", "eval"), names)) is not None:
+    if (
+        last is not None
+        and (value := eval(compile(_ast.Expression(last.value), "code", "eval"), names))
+        is not None
+    ):
         print(value)
 except Exception as wrong:
     # Short, and with the line of the code: Python's own way also shows this program.

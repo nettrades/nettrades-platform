@@ -38,7 +38,7 @@ var runPython = Tool{
 	Name: "run_python",
 	Description: "Runs Python " + python.Version + " and gives what it prints. Use it for every calculation, for counting, dates and tables. " +
 		"Only the standard library is there: no pandas or numpy, no internet and no other files. Nothing is kept for the next call.",
-	Parameters: json.RawMessage(`{"type":"object","properties":{"code":{"type":"string","description":"The whole program. It prints its result"},"files":{"type":"array","items":{"type":"string"},"description":"Files of the person that the code reads, for example reports/2026/june.csv. The code opens each by its name alone: june.csv"}},"required":["code"],"additionalProperties":false}`),
+	Parameters: json.RawMessage(`{"type":"object","properties":{"code":{"type":"string","description":"The whole program. It prints its result"},"files":{"type":"array","items":{"type":"string"},"description":"Files of the person that the code needs, for example reports/2026/june.csv. The code opens each with the same name"}},"required":["code"],"additionalProperties":false}`),
 }
 
 // CanRun says why no code can run now; nil: it can.
@@ -50,6 +50,31 @@ func (r *Runner) CanRun() error {
 		return err
 	}
 	return r.Allowed()
+}
+
+const firstLines = 15 // of a table, when code can work with all of it
+
+// beginning is what read_file gives of a table when the model can run code:
+// how it is made, and how to work with all of it. Reading thousands of rows
+// takes minutes, and a model that adds them up itself is wrong. A model that
+// asks for a later line gets it.
+func beginning(arguments, text string) string {
+	var a struct {
+		Path string `json:"path"`
+		From int    `json:"from_line"`
+	}
+	if json.Unmarshal([]byte(arguments), &a) != nil || a.From > 1 {
+		return text
+	}
+	if end := strings.ToLower(path.Ext(a.Path)); end != ".csv" && end != ".tsv" {
+		return text
+	}
+	lines := strings.SplitAfterN(text, "\n", firstLines+1)
+	if len(lines) <= firstLines || lines[firstLines] == "" {
+		return text
+	}
+	return strings.Join(lines[:firstLines], "") + fmt.Sprintf("[This is only the beginning. To work with the whole table, call %s with \"files\": [%q], and open it there with the same name.]",
+		runPython.Name, a.Path)
 }
 
 func (n *run) code(ctx context.Context, it item) (string, error) {
@@ -74,6 +99,9 @@ func (n *run) code(ctx context.Context, it item) (string, error) {
 		return "", err
 	}
 	text, err := n.Runner.Python.Run(ctx, a.Code, files)
+	if err != nil && n.Files && strings.Contains(text, "FileNotFoundError") {
+		text += "\nThe code can open a file of the person only when the call names it in \"files\", and only with the same name."
+	}
 	switch {
 	case err != nil && text != "":
 		return "", fmt.Errorf("%w. It printed:\n%s", err, text)
@@ -101,20 +129,14 @@ func (n *run) given(ctx context.Context, names []string) ([]python.Input, error)
 		return nil, err
 	}
 	var out []python.Input
-	taken, left := map[string]bool{}, int64(python.MaxFiles)
+	left := int64(python.MaxFiles)
 	for _, name := range names {
 		content, err := copied(folders, name, left)
 		if err != nil {
 			return nil, err
 		}
 		left -= int64(len(content))
-		own := path.Base(strings.ReplaceAll(name, `\`, "/"))
-		if same := strings.ToLower(own); taken[same] {
-			return nil, fmt.Errorf("two files are called %q; give them to the code one after the other", own)
-		} else {
-			taken[same] = true
-		}
-		out = append(out, python.Input{Name: own, Content: content})
+		out = append(out, python.Input{Name: strings.Trim(strings.ReplaceAll(name, `\`, "/"), "/"), Content: content})
 	}
 	return out, nil
 }

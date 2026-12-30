@@ -59,14 +59,15 @@ func TestWhatCodeCanDo(t *testing.T) {
 		"the last line": {"a = 20\na + 22", "42"},
 		"a table": {"import csv, statistics\nrows = list(csv.DictReader(open('sales.csv', encoding='utf-8')))\n" +
 			"print(sum(float(x['amount']) for x in rows), rows[1]['city'])", "30.5 Zürich"},
-		"its own files": {"open('b.txt', 'w').write('hi'); import os; print(sorted(os.listdir()), open('b.txt').read())", "['b.txt', 'sales.csv'] hi"},
+		"its own files": {"open('b.txt', 'w').write('hi'); import os; print(sorted(os.listdir()), open('b.txt').read())", "['b.txt', 'reports', 'sales.csv'] hi"},
 		"the library":   {"import json, datetime, decimal, re, random, math, fractions, itertools, collections, textwrap, hashlib\nprint(math.comb(50, 6))", "15890700"},
+		"in a folder":   {"print(open('reports/june.csv').read())", "7"},
 		"no output":     {"a = 1", ""},
 		"sys.exit":      {"import sys; print('done'); sys.exit()", "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := aRunner(t)
-			got, err := r.Run(t.Context(), c.code, []Input{{"sales.csv", []byte("city,amount\nWien,10\nZürich,20.5\n")}})
+			got, err := r.Run(t.Context(), c.code, []Input{{"sales.csv", []byte("city,amount\nWien,10\nZürich,20.5\n")}, {"reports/june.csv", []byte("7")}})
 			if err != nil || got != c.want {
 				t.Fatalf("%q %v", got, err)
 			}
@@ -151,7 +152,7 @@ func TestOnlyTheRightPython(t *testing.T) {
 	if _, err := r.Run(t.Context(), "1", nil); err == nil || !strings.Contains(err.Error(), "install NETTRADES again") {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"../a", "a/b", "", ".."} {
+	for _, name := range []string{"../a", "/a", "a/../../b", "a//b", "", ".", ".."} {
 		if _, err := r.Run(t.Context(), "1", []Input{{name, nil}}); err == nil {
 			t.Error("a file could be called ", name)
 		}

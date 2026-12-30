@@ -41,6 +41,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -94,7 +95,7 @@ const (
 //go:embed begin.py
 var begin string
 
-// Input is a file for the code.
+// Input is a file for the code. Its name can have folders: reports/june.csv.
 type Input struct {
 	Name    string
 	Content []byte
@@ -147,15 +148,23 @@ func (r *Runner) Run(ctx context.Context, code string, files []Input) (string, e
 		return "", err
 	}
 	defer os.RemoveAll(work)
+	inside, err := os.OpenRoot(work)
+	if err != nil {
+		return "", err
+	}
+	defer inside.Close()
 	given := 0
 	for _, f := range files {
-		if !filepath.IsLocal(f.Name) || filepath.Base(f.Name) != f.Name {
+		if !fs.ValidPath(f.Name) || !filepath.IsLocal(filepath.FromSlash(f.Name)) || f.Name == "." {
 			return "", fmt.Errorf("%q isn't a file name", f.Name)
 		}
 		if given += len(f.Content); given > MaxFiles {
 			return "", fmt.Errorf("the files have more than %d MB together", MaxFiles>>20)
 		}
-		if err := os.WriteFile(filepath.Join(work, f.Name), f.Content, 0o600); err != nil {
+		if err := inside.MkdirAll(path.Dir(f.Name), 0o700); err != nil {
+			return "", err
+		}
+		if err := inside.WriteFile(f.Name, f.Content, 0o600); err != nil {
 			return "", err
 		}
 	}
