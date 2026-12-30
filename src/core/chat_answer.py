@@ -255,10 +255,10 @@ async def rewrite(pieces: AsyncIterator[bytes], writer: Writer) -> AsyncIterator
         yield out
 
 
-def event(name: str, **more) -> bytes:
+def event(kind: str, /, **more) -> bytes:
     """A server-sent event whose data repeats its name, as both formats do."""
-    data = json.dumps({"type": name, **more}, ensure_ascii=False)
-    return f"event: {name}\ndata: {data}\n\n".encode("utf-8", "replace")
+    data = json.dumps({"type": kind, **more}, ensure_ascii=False)
+    return f"event: {kind}\ndata: {data}\n\n".encode("utf-8", "replace")
 
 
 def used(record) -> tuple[int, int]:

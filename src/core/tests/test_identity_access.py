@@ -300,6 +300,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/v1/chat/completions"),
             ("POST", "/v1/messages"),
             ("POST", "/v1/messages/count_tokens"),
+            ("POST", "/v1/responses"),
             ("GET", "/v1/models"),
             ("POST", "/runs"),
             ("GET", "/nodes"),
