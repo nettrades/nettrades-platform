@@ -560,8 +560,9 @@ refused before the token is sent.
   user name, a path, a query or a link-local host are refused.
 - The NODE never uses a proxy from the environment for this traffic and
   never follows redirects.
-- Only `/nodes/enrol`, `/nodes/heartbeat` and `/health` are served on the
-  NODE listener; the administrator API answers 404 there.
+- Only `/nodes/enrol`, `/nodes/heartbeat`, `/nodes/models`,
+  `/nodes/models/file` and `/health` are served on the NODE listener; the
+  administrator API answers 404 there.
 - The worker traffic itself (llama.cpp's RPC protocol, Coordinator to
   `rpc-server`) has no TLS of its own; it runs inside WireGuard (ADR-047).
 
@@ -576,6 +577,23 @@ replayed or attached to a different body. The NODE and the Coordinator check
 against the same test vector
 (`internal/coordlink/testdata/heartbeat_vector.json`, and
 `src/core/tests/test_node_enrolment_go_vector.py`).
+
+**Models from the Coordinator (#617, ADR-048 decision 5).** An enrolled NODE
+can get its models from the Coordinator, so an organisation downloads each
+one from the internet once. Both requests are signed like a heartbeat
+(`src/core/node_models.py`):
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /nodes/models` | `{}` | The models: `sha256`, `filename`, `name`, `quant`, `licence`, `size_bytes` |
+| `POST /nodes/models/file` | `{"sha256", "start"}` | The file from the byte `start` on: 200, or 206 with `Content-Range` |
+
+- A model is offered when it is one file, a language model, and the server has
+  worked out its SHA-256 (the page **Models on the server**). The rule for
+  people's own models (`own_models`) counts here too.
+- A NODE names a model by its SHA-256, never by a file or a folder.
+- One process of the Coordinator serves 64 downloads at the same time, and two
+  of one NODE. The others get 503 with `Retry-After`.
 
 **The operational mode follows the Coordinator (#185, ADR-045).** Each
 heartbeat answer carries the Coordinator's operational mode,
