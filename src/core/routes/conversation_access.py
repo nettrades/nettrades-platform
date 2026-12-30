@@ -29,6 +29,8 @@ router = APIRouter(prefix="/conversation-access", tags=["conversation access"])
 
 _reader = identity_access.require_principal("admin", "auditor")
 _admin = identity_access.require_principal("admin")
+# Letting somebody read conversations needs a recent sign-in (#571).
+_confirmed = identity_access.require_principal("admin", recent=True)
 
 
 class Access(BaseModel):
@@ -76,7 +78,9 @@ async def every_access(
 
 @router.post("", status_code=201)
 async def give_access(
-    body: Access, request: Request, caller: identity_access.Caller = Depends(_admin)
+    body: Access,
+    request: Request,
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     """Let one person read. All administrators and auditors are told."""
     work = access.give(

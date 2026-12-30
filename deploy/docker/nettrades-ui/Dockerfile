@@ -30,6 +30,8 @@ COPY deploy/docker/nettrades-ui/static/ ./static/
 # and the other settings
 COPY launcher/dom.js ./static/
 COPY launcher/markdown.js ./static/
+COPY launcher/confirm-person.js ./static/
+COPY launcher/confirm-person.css ./static/
 COPY launcher/mode-switch.js ./static/
 COPY launcher/mode-switch.css ./static/
 COPY launcher/model-rule.js ./static/

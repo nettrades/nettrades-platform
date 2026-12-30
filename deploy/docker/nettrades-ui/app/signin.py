@@ -6,6 +6,9 @@
 #   password.
 #
 #     /auth/login       to Keycloak
+#     /auth/again       the same for somebody who is signed in: they confirm
+#                       that it's them, before a step that needs a recent
+#                       sign-in (#571). In a window of its own
 #     /auth/callback    back with a code, which this app exchanges for tokens
 #     /auth/logout      ends the session here and in Keycloak
 #     /auth/signed-out  the page afterwards
@@ -36,7 +39,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from .sessions import Ended, Sessions, Unavailable, b64url
+from .sessions import Ended, Sessions, Unavailable, b64url, place_of
 
 logger = logging.getLogger(__name__)
 
@@ -162,8 +165,11 @@ class SignIn:
         }
 
     # -- the browser's way ------------------------------------------------------
-    def begin(self, next_page: str) -> tuple[str, str]:
-        """(the address at Keycloak, what the flow cookie keeps)."""
+    def begin(self, next_page: str, again: Optional[dict] = None) -> tuple[str, str]:
+        """(the address at Keycloak, what the flow cookie keeps). again: who has
+        to come back ("id"), and where their session is now ("place"). Keycloak
+        then asks for the password, and the second factor if there is one, also
+        where the browser is signed in."""
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = b64url(hashlib.sha256(verifier.encode()).digest())
         question = {
@@ -177,6 +183,9 @@ class SignIn:
             "code_challenge_method": "S256",
         }
         kept = {"state": state, "nonce": nonce, "verifier": verifier, "next": next_page}
+        if again:
+            question["prompt"] = "login"
+            kept["again"] = again
         return (
             f"{self.issuer}/protocol/openid-connect/auth?{urlencode(question)}",
             self.flow.dumps(kept),
@@ -249,8 +258,12 @@ def _page(request: Request, status: int, title: str, text: str, **more) -> Respo
     )
 
 
-def _begin_again(request: Request, status: int, text: str) -> Response:
-    page = _page(request, status, "Sign-in did not finish", text, label="Try again")
+def _begin_again(request: Request, status: int, text: str, kept=None) -> Response:
+    action = "/auth/again" if kept and kept.get("again") else "/auth/login"
+    page = _page(
+        request, status, "Sign-in did not finish", text, label="Try again",
+        action=action,
+    )  # fmt: skip
     page.delete_cookie(FLOW_COOKIE, path="/auth")
     return page
 
@@ -270,7 +283,21 @@ async def login(request: Request, next: str = "/chat"):
         return RedirectResponse(
             f"{s.web}/auth/login?{urlencode({'next': next_page})}", status_code=303
         )
-    address, kept = s.begin(next_page)
+    return _to_keycloak(*s.begin(next_page))
+
+
+@router.get("/again")
+async def again(request: Request):
+    user = request.session.get("user")
+    if not user:
+        return RedirectResponse("/auth/login", status_code=303)
+    place = place_of(request.state.session_number)
+    return _to_keycloak(
+        *setup.signin.begin("/chat", {"id": user["id"], "place": place})
+    )
+
+
+def _to_keycloak(address: str, kept: str) -> Response:
     to_keycloak = RedirectResponse(address, status_code=303)
     # Lax: the way back from Keycloak is a link from another site.
     to_keycloak.set_cookie(
@@ -294,10 +321,20 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             request, 400, "It took too long, or began in another window."
         )
     if error or not code:
-        return _begin_again(request, 400, "Keycloak did not sign you in.")
+        return _begin_again(request, 400, "Keycloak did not sign you in.", kept)
     try:
         session = await s.finish(code, kept)
-        number = await setup.sessions.begin(session)
+        before = kept.get("again")
+        if before and before["id"] != session["user"]["id"]:
+            return _begin_again(
+                request, 403,
+                "That is another account. Sign in with the one that you use here.",
+                kept,
+            )  # fmt: skip
+        if before:
+            number = await setup.sessions.replace(before["place"], session)
+        else:
+            number = await setup.sessions.begin(session)
     except Ended:
         page = _page(
             request, 403, "You have no access yet",
@@ -309,15 +346,21 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
         return page
     except Unavailable as e:
         return _begin_again(
-            request, 503, f"{e}. Please try again in a moment.".capitalize()
+            request, 503, f"{e}. Please try again in a moment.".capitalize(), kept
         )
-    logger.info("signed in: %s", session["user"]["id"])
+    logger.info("signed in%s: %s", " again" if before else "", session["user"]["id"])
     # A page that goes on by itself, not a redirect: a browser holds a Strict
     # cookie back while it follows redirects that another site began.
-    page = _page(
-        request, 200, "You are signed in", "", action=kept["next"], label="Continue",
-        go_on=True,
-    )  # fmt: skip
+    if before:
+        page = _page(
+            request, 200, "Thank you", "You can close this window. The page where you"
+            " were goes on by itself.", action="", again=True,
+        )  # fmt: skip
+    else:
+        page = _page(
+            request, 200, "You are signed in", "", action=kept["next"],
+            label="Continue", go_on=True,
+        )  # fmt: skip
     page.set_cookie(
         setup.cookie, number, path="/", secure=setup.secure, httponly=True,
         samesite="strict",

@@ -18,13 +18,21 @@ let answer = null;
 let tell = () => {};
 api.signInState = () => Promise.resolve({ ...now });
 api.signInBegin = (address) => { calls.push(['begin', address]); return new Promise((r) => { answer = r; }); };
-api.signInCancel = () => { calls.push(['cancel']); answer({ success: false, error: 'it was cancelled' }); return Promise.resolve({ success: true }); };
+api.signInCancel = () => { calls.push(['cancel']); answer?.({ success: false, error: 'it was cancelled' }); return Promise.resolve({ success: true }); };
 api.signOut = () => { calls.push(['out']); now = { ...now, person: null }; return Promise.resolve({ ...now, told: false }); };
 api.onSignIn = (f) => { tell = f; return () => {}; };
+// "Confirm that it's you", before a step that needs a recent sign-in.
+let confirm = () => {};
+let confirmed = null;
+api.onConfirmPerson = (f) => { confirm = f; return () => {}; };
+api.confirmPersonBegin = () => { calls.push(['confirm']); return new Promise((r) => { confirmed = r; }); };
+api.confirmPersonEnd = (yes) => { calls.push(['confirm-end', yes]); return Promise.resolve({ success: true }); };
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('stand', {
     calls: () => calls.map((c) => [...c]),
     signedIn: (person) => { now = { ...now, person, organisation: 'ai.example.org', ended: '' }; answer({ ...now }); },
+    confirm: () => confirm(),
+    confirmed: (r) => confirmed(r),
     refuse: (error) => answer({ success: false, error }),
     end: (ended) => { now = { ...now, person: null, ended }; tell({ ...now }); },
 });

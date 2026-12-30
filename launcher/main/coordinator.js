@@ -43,7 +43,7 @@ function getLangGraphApiKey() {
 // with its key.
 function coordinatorDeps() {
     const session = signIn.current();
-    return session ? { fetch, baseUrl: session.base, session } : keyDeps();
+    return session ? { fetch, baseUrl: session.base, session, confirm: signIn.confirm } : keyDeps();
 }
 
 function keyDeps() {

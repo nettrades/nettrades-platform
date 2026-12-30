@@ -51,7 +51,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/identity", tags=["identity"])
 
 _reader = identity_access.require_principal("admin", "auditor")
-_admin = identity_access.require_principal("admin")
+# Every change of an account needs a recent sign-in (#571).
+_admin = identity_access.require_principal("admin", recent=True)
 Role = Literal[
     "owner", "admin", "operator", "developer", "reviewer", "member", "auditor"
 ]

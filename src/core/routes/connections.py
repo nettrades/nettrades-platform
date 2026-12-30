@@ -31,7 +31,8 @@ router = APIRouter(prefix="/connections", tags=["connections"])
 
 _reader = identity_access.require_principal("admin", "operator", "auditor")
 _operator = identity_access.require_principal("admin", "operator")
-_admin = identity_access.require_principal("admin")
+# A connection holds a secret of a business system (#571).
+_admin = identity_access.require_principal("admin", recent=True)
 _NAME = Path(pattern="^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
 

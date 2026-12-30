@@ -137,8 +137,17 @@ class ModeChange(BaseModel):
     previous_mode: Literal["sovereign", "hybrid", "cloud"]
 
 
-def _refused(code: int) -> HTTPException:
-    """What the Coordinator said about this person: the page shows it."""
+def _refused(code: int, answer=None) -> HTTPException:
+    """What the Coordinator said about this person: the page shows it. answer:
+    its whole answer, for a step that can need a recent sign-in (RFC 9470); the
+    page then asks the person to confirm that it's them (sign-in-again.js)."""
+    challenge = answer.headers.get("www-authenticate", "") if answer else ""
+    if code == 401 and "insufficient_user_authentication" in challenge:
+        return HTTPException(
+            status_code=401,
+            detail=coordinator.said(answer) or "Please sign in again",
+            headers={"WWW-Authenticate": challenge},
+        )
     if code == 401:
         return HTTPException(status_code=401, detail="Please sign in again")
     return HTTPException(status_code=403, detail="Your role does not allow this")
@@ -368,7 +377,7 @@ async def ask_the_coordinator(
             detail=_log_failure("Asking the Coordinator"),
         ) from None
     if r.status_code in (401, 403):
-        raise _refused(r.status_code)
+        raise _refused(r.status_code, r)
     if request.method != "GET" and r.is_success and not path.startswith("inference/"):
         logger.warning("%s %s by %r", request.method, path, user["name"])
     # "Done, nothing to say" (204) has no content, but the page reads JSON.
