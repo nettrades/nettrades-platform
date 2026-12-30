@@ -15,7 +15,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, visit, finish } = require('./screen');
+const { app, visit, finish, wait } = require('./screen');
 const { webApp, EVIL } = require('./web-app');
 
 const sent = []; // [method, path, body] about sessions
@@ -120,6 +120,11 @@ app.whenReady().then(async () => {
     checks.theMenuSaysSo = await r.js(`${tick}.checked === false`);
     await r.js(`${tick}.click(); 0;`);
     await r.until('that it is on', `${tick}.checked`);
+    // The tick is there at once; the request comes a moment later.
+    for (const end = Date.now() + 10_000; sent.at(-1)?.[0] !== 'PUT' || sent.at(-1)[2]?.wanted !== true;) {
+        if (Date.now() > end) throw new Error('the choice was never sent');
+        await wait(25);
+    }
     checks.turnsItOn = JSON.stringify(sent.at(-1)) === JSON.stringify(['PUT', 'session', { wanted: true }]);
 
     // It isn't time, the administrator turned it off, or nobody is signed in.
