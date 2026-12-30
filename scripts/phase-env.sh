@@ -288,7 +288,7 @@ safe_sed_replace "$NEW_ENV" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
 # catalogue for this computer, and a model that is in .env already stays (#618).
 # The other services need about 6 GB of the memory, their images and data 60 GB
 # of the disk, and speech recognition 2 GB of the graphics card.
-for name in MODEL_NAME MODEL_FILE MODEL_SIZE_BYTES; do
+for name in MODEL_NAME MODEL_FILE MODEL_SIZE_BYTES ASR_MODEL_FILE ASR_PROJECTOR_FILE; do
     # The .env that is about to be replaced (--regenerate-secrets).
     kept="$(sed -n "s/^$name=//p" "$ENV_FILE" 2>/dev/null | tail -1 | tr -d "'\"" || true)"
     if [[ -n "$kept" ]]; then safe_sed_replace "$NEW_ENV" "$name" "$kept"; fi

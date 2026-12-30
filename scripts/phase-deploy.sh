@@ -527,21 +527,18 @@ RPC_ENV_EOF
     fi
 
     # =============================================================================
-    # EARLY: Download Audar-ASR-V1-Flash for the llama-asr service.
+    # EARLY: the model of the speech service (#779)
     # =============================================================================
-    # Two files are needed: the decoder GGUF and the audio projector (mmproj).
-    # Both land in $MODELS_DIR/audar-asr/. The llama-asr service mounts the
-    # same dynamo-data/models volume as llama-cpp, so it reads them in place.
-    if module_on speech && [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
-        log_step "Downloading Audar-ASR-V1-Flash (ASR model + projector)..."
-        if bash "$SCRIPT_DIR/download-model.sh" \
-             --model audar-asr \
-             --format gguf \
-             --dir "$MODELS_DIR"; then
-            log_success "Audar-ASR-V1-Flash downloaded to $MODELS_DIR/audar-asr"
+    # Two files: the model and its projector, the part that listens. Which ones is
+    # in .env (ASR_MODEL_FILE, ASR_PROJECTOR_FILE); what there is to choose from is
+    # in deploy/docker/speech-models.json, with a fixed checksum for each file.
+    if module_on speech; then
+        log_step "Downloading the speech model..."
+        if python3 "$SCRIPT_DIR/modules.py" fetch speech; then
+            log_success "The speech model is here"
         else
-            log_warning "Audar-ASR-V1-Flash download failed — ASR will be disabled."
-            log_warning "Fallback: set ASR_MODEL=qwen3-asr-0.6b in .env and re-run."
+            log_warning "The speech model couldn't be downloaded: the microphone of the chat doesn't work until it is here."
+            log_warning "Run this phase again to get it."
         fi
     fi
 

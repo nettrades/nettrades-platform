@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -102,6 +103,27 @@ def test_an_answer_comes_from_a_document_and_names_it(target, person):
     assert ask(target, person, "DELETE", file, headers=here).status in (200, 204)
     left = ask(target, person, "GET", listed, headers=here).json()["documents"]
     assert name not in [d["name"] for d in left]
+
+
+@pytest.mark.scenario("person.speech")
+def test_what_a_person_says_becomes_text(target, person):
+    """As the microphone of the chat sends it, to the model that the
+    administrator chose. The recording: data/README.md."""
+    recording = (Path(__file__).parent / "data" / "recording.webm").read_bytes()
+    line = uuid.uuid4().hex
+    body = (
+        f'--{line}\r\nContent-Disposition: form-data; name="file";'
+        ' filename="speech.webm"\r\nContent-Type: audio/webm\r\n\r\n'
+    ).encode()
+    said = person.ask(
+        "POST",
+        f"https://{target.address}/ui/voice/transcribe",
+        body=body + recording + f"\r\n--{line}--\r\n".encode(),
+        headers={"Content-Type": f"multipart/form-data; boundary={line}"},
+        timeout=150,
+    )
+    assert said.status == 200, said.text[:300]
+    assert "what you can do for your country" in said.json()["text"]
 
 
 @pytest.mark.scenario("person.memory")

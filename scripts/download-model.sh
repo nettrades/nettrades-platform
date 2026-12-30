@@ -1,7 +1,7 @@
 #!/bin/bash
 # =============================================================================
 # FILE: scripts/download-model.sh
-# PURPOSE: Download an LLM (DeepSeek, Fanar) or ASR model (Audar, Qwen3-ASR)
+# PURPOSE: Download an LLM (DeepSeek, Fanar) or a speech model
 #          in GGUF (llama.cpp) or HF (vLLM) format.
 # USAGE:   ./download-model.sh [--model <name>] [--format <gguf|hf>]
 #                              [--dir <path>] [--output <file>]
@@ -19,12 +19,12 @@
 #   --print-sources prints "<url> <sha256>" per site in that order, and
 #   exits without downloading.
 #
-# NOTE ON MULTI-FILE MODELS (audar-asr, qwen3-asr):
-#   These ASR models need TWO files for llama.cpp: the decoder GGUF and the
-#   audio projector (mmproj). When --model is a multi-file model, this script
-#   ALWAYS downloads into a model-specific subdirectory
-#   (e.g. <dir>/audar-asr/), and --output is ignored. This is because
-#   llama-server loads both files by path, and they must live together.
+# SPEECH MODELS (audar-asr, qwen3-asr-0.6b, qwen3-asr-1.7b):
+#   deploy/docker/speech-models.json lists them (#779). llama.cpp needs TWO
+#   files for each: the model and the audio projector (mmproj). They always go
+#   into a folder of their own below --dir (e.g. <dir>/audar-asr/), and --output
+#   is ignored. Both are checked against their pinned SHA-256 too. Reading the
+#   list needs python3.
 # =============================================================================
 # CHANGELOG:
 #   2026-08-02: Switched to ModelScope mirrors (no authentication required)
@@ -86,6 +86,8 @@
 #                 size; one that does not match is moved aside to
 #                 <file>.mismatch-<time>, never deleted. (The size check
 #                 refused qwen3-0.6b, 397 MB, as "too small".)
+#   2026-12-30: The speech models come from deploy/docker/speech-models.json,
+#               each file with a fixed commit and SHA-256 (#779).
 #   2026-12-24: The pinned models are one table (PINNED_MODELS), each at a
 #               fixed commit on both sites, with the Launcher's new
 #               catalogue in it.
@@ -127,7 +129,31 @@ muse-glimmer-30b|meta-models/Muse-Glimmer-1.5-30B-GGUF|Muse-Glimmer-1.5-30B-INT4
 nanbeige-3b|Nanbeige/Nanbeige4.3-3B-GGUF|Nanbeige4.3-3B-Q4_K_M.gguf|fe50591c889c2beeb957f0bc39a9bec23783846f|58c4ceb2193578bd85c3952634db135a7c9dad71|13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8|Nanbeige/Nanbeige4.3-3B
 embeddinggemma-2|ggml-org/embeddinggemma-2-GGUF|embeddinggemma-2-Q8_0.gguf|6ea3e3a309d12a4779cfda98b8c19800d2d5da71|5ad9578640eeb5229d2b761af891a977c92e88ae|2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135|google/embeddinggemma-2
 '
-MODEL_NAMES="$(awk -F'|' 'NF == 7 {printf "%s ", $1}' <<<"$PINNED_MODELS")deepseek-1.5b deepseek-7b fanar-9b audar-asr qwen3-asr"
+MODEL_NAMES="$(awk -F'|' 'NF == 7 {printf "%s ", $1}' <<<"$PINNED_MODELS")deepseek-1.5b deepseek-7b fanar-9b"
+# speech_models: one line for each speech model and file, without arguments;
+#   name | kind (model, projector) | file | SHA-256 | an address on each site
+SPEECH_LIST="$(dirname "${BASH_SOURCE[0]}")/../deploy/docker/speech-models.json"
+speech_models() {
+    [[ -f "$SPEECH_LIST" ]] && command -v python3 &>/dev/null || return 0
+    python3 - "$SPEECH_LIST" <<'PYTHON'
+import json, sys
+
+SITES = {
+    "huggingface": "https://huggingface.co/{}/resolve/{}/{}",
+    "modelscope": "https://www.modelscope.cn/models/{}/resolve/{}/{}",
+}
+for m in json.load(open(sys.argv[1], encoding="utf-8")):
+    for kind in ("model", "projector"):
+        name = m[kind]["filename"]
+        urls = [
+            site.format(m["repo"], m["commits"][key], name) if key in m["commits"] else ""
+            for key, site in SITES.items()
+        ]
+        print(m["id"], kind, name, m[kind]["sha256"], *urls, sep="|")
+PYTHON
+}
+SPEECH_MODELS="$(speech_models)"
+MODEL_NAMES+=" $(awk -F'|' '$2 == "model" {printf "%s ", $1}' <<<"$SPEECH_MODELS")"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -191,41 +217,25 @@ case "$MODEL_NAME" in
         DEFAULT_FILE_GGUF="Fanar-1-9B-Instruct.Q4_K_M.gguf"
         HF_MODELSCOPE_URL=""
         ;;
-    audar-asr|audar)
-        # Audar-ASR-V1-Flash: Arabic + English + 30 languages, 0.78B params.
-        # TWO files required for llama.cpp:
-        #   - Audar-ASR-V1-Flash-Q8_0.gguf          (decoder, ~610 MB)
-        #   - mmproj-Audar-ASR-V1-Flash.gguf        (projector, ~379 MB)
-        # The projector filename is EXACTLY this. There is no -BF16 suffix.
-        HF_REPO="audarai/Audar-ASR-V1-Flash"
-        GGUF_URL="https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/main/Audar-ASR-V1-Flash-Q8_0.gguf"
-        DEFAULT_FILE_GGUF="Audar-ASR-V1-Flash-Q8_0.gguf"
-        MMPROJ_URL="https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/main/mmproj-Audar-ASR-V1-Flash.gguf"
-        MMPROJ_FILE="mmproj-Audar-ASR-V1-Flash.gguf"
-        HF_MODELSCOPE_URL=""
-        ;;
-    qwen3-asr|qwen-asr)
-        # Fallback ASR model. NOTE: these URLs are unverified. Check the
-        # Qwen3-ASR-0.6B model card for current GGUF filenames if download fails.
-        HF_REPO="Qwen/Qwen3-ASR-0.6B"
-        GGUF_URL="https://huggingface.co/Qwen/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf"
-        DEFAULT_FILE_GGUF="Qwen3-ASR-0.6B-Q8_0.gguf"
-        MMPROJ_URL="https://huggingface.co/Qwen/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-F16.gguf"
-        MMPROJ_FILE="mmproj-Qwen3-ASR-0.6B-F16.gguf"
-        HF_MODELSCOPE_URL=""
-        ;;
     *)
+        # A speech model: both of its files.
+        SPEECH="$(awk -F'|' -v name="$MODEL_NAME" '$1 == name' <<<"$SPEECH_MODELS")"
         # A pinned model: seven fields, the first of them this name.
         PINNED="$(awk -F'|' -v name="$MODEL_NAME" 'NF == 7 && $1 == name' <<<"$PINNED_MODELS")"
-        if [[ -z "$PINNED" ]]; then
+        if [[ -n "$SPEECH" && "$FORMAT" != gguf ]]; then
+            echo "ERROR: '$MODEL_NAME' is a speech model: there is only --format gguf."
+            exit 1
+        elif [[ -z "$PINNED$SPEECH" ]]; then
             echo "ERROR: Unknown model '$MODEL_NAME'."
             echo "Available: $MODEL_NAMES"
             exit 1
         fi
-        IFS='|' read -r _ GGUF_REPO DEFAULT_FILE_GGUF HF_COMMIT MS_COMMIT GGUF_SHA256 HF_REPO <<<"$PINNED"
-        HF_GGUF_URL="https://huggingface.co/${GGUF_REPO}/resolve/${HF_COMMIT}/${DEFAULT_FILE_GGUF}"
-        MS_GGUF_URL="https://www.modelscope.cn/models/${GGUF_REPO}/resolve/${MS_COMMIT}/${DEFAULT_FILE_GGUF}"
-        HF_MODELSCOPE_URL="https://www.modelscope.cn/models/${HF_REPO}.git"
+        if [[ -n "$PINNED" ]]; then
+            IFS='|' read -r _ GGUF_REPO DEFAULT_FILE_GGUF HF_COMMIT MS_COMMIT GGUF_SHA256 HF_REPO <<<"$PINNED"
+            HF_GGUF_URL="https://huggingface.co/${GGUF_REPO}/resolve/${HF_COMMIT}/${DEFAULT_FILE_GGUF}"
+            MS_GGUF_URL="https://www.modelscope.cn/models/${GGUF_REPO}/resolve/${MS_COMMIT}/${DEFAULT_FILE_GGUF}"
+            HF_MODELSCOPE_URL="https://www.modelscope.cn/models/${HF_REPO}.git"
+        fi
         ;;
 esac
 
@@ -242,8 +252,25 @@ case "$MODEL_SITE" in
         exit 1
         ;;
 esac
+# speech_sources <Hugging Face url> <ModelScope url>: those that there are, in
+# the order they are tried.
+speech_sources() {
+    local urls=("$1" "$2") url
+    [[ "$MODEL_SITE" == "modelscope" ]] && urls=("$2" "$1")
+    for url in "${urls[@]}"; do [[ -z "$url" ]] || echo "$url"; done
+}
+
+if [[ -n "${SPEECH:-}" && "$PRINT_SOURCES" -eq 1 ]]; then
+    while IFS='|' read -r _ _ _ sha hf_url ms_url; do
+        speech_sources "$hf_url" "$ms_url" | sed "s/$/ $sha/"
+    done <<<"$SPEECH"
+    exit 0
+fi
+
 GGUF_SHA256="${GGUF_SHA256:-}"
-if [[ -n "${HF_GGUF_URL:-}" ]]; then
+if [[ -n "${SPEECH:-}" ]]; then
+    GGUF_URLS=() # both files have their own
+elif [[ -n "${HF_GGUF_URL:-}" ]]; then
     if [[ "$MODEL_SITE" == "modelscope" ]]; then
         GGUF_URLS=("$MS_GGUF_URL" "$HF_GGUF_URL")
     else
@@ -376,83 +403,66 @@ download_with_retries() {
     return 1
 }
 
+# pinned_download <file> <sha256> <url>...: the file, from the first site that
+# has it. One that is there already and matches stays; another is moved aside.
+pinned_download() {
+    local file="$1" sha="$2" aside="" url rc
+    shift 2
+    if ! file_sha256 /dev/null >/dev/null; then
+        echo "ERROR: sha256sum (or shasum on macOS) is needed to check the download; nothing was downloaded."
+        echo "       Ubuntu/Debian: sudo apt install coreutils"
+        return 1
+    fi
+    if [[ -f "$file" ]]; then
+        if [[ "$(file_sha256 "$file")" == "$sha" ]]; then
+            echo "GGUF model already at $file and its SHA-256 matches – skipping download."
+            return 0
+        fi
+        aside="${file}.mismatch-$(date +%Y%m%d-%H%M%S)"
+        echo "WARNING: $file does not match the pinned SHA-256."
+        echo "         Moving it to $aside; delete it once the new download works."
+        mv "$file" "$aside"
+    fi
+    echo "Target: $file"
+    for url in "$@"; do
+        echo "Downloading from $(site_label "$url"): $url"
+        rc=0
+        download_with_retries "$url" "$file" "$sha" || rc=$?
+        if [[ $rc -eq 0 ]]; then
+            echo "Download complete: $file"
+            return 0
+        fi
+        echo "The download from $(site_label "$url") failed."
+    done
+    echo "ERROR: the model could not be downloaded from any site."
+    if [[ -n "$aside" ]]; then echo "The earlier file is in $aside"; fi
+    return 1
+}
+
 # =============================================================================
 # GGUF format
 # =============================================================================
 if [[ "$FORMAT" == "gguf" ]]; then
 
     # -------------------------------------------------------------------------
-    # Multi-file models (decoder GGUF + audio projector) — audar-asr, qwen3-asr
-    # Runs BEFORE the single-file existence check so both files are always
-    # validated on every run. --output is ignored for multi-file models.
+    # A speech model: both files, each checked, in a folder of their own (#779)
     # -------------------------------------------------------------------------
-    if [[ -n "${MMPROJ_URL:-}" ]]; then
-        if [[ -n "${OUTPUT_FILE:-}" ]]; then
-            echo "NOTE: --output is ignored for multi-file models (${MODEL_NAME})."
-            echo "      Files will be placed in a model-specific subdirectory."
+    if [[ -n "${SPEECH:-}" ]]; then
+        if [[ -n "$OUTPUT_FILE" ]]; then
+            echo "NOTE: --output is ignored for a speech model, which has two files."
             OUTPUT_DIR="$(dirname "$OUTPUT_FILE")"
-            OUTPUT_FILE=""
         fi
-
-        if [[ -z "${OUTPUT_DIR:-}" ]]; then
-            OUTPUT_DIR="./${MODEL_NAME}"
-        fi
-
-        if [[ "$(basename "$OUTPUT_DIR")" != "${MODEL_NAME}" ]]; then
-            OUTPUT_DIR="$OUTPUT_DIR/${MODEL_NAME}"
-        fi
-
+        OUTPUT_DIR="${OUTPUT_DIR:-.}"
+        [[ "$(basename "$OUTPUT_DIR")" == "$MODEL_NAME" ]] || OUTPUT_DIR="$OUTPUT_DIR/$MODEL_NAME"
         mkdir -p "$OUTPUT_DIR"
-        DECODER_PATH="$OUTPUT_DIR/$DEFAULT_FILE_GGUF"
-        PROJECTOR_PATH="$OUTPUT_DIR/$MMPROJ_FILE"
-
-        download_one() {
-            local url="$1"; local dest="$2"; local min_bytes="$3"
-            if [[ -f "$dest" ]]; then
-                local sz
-                sz=$(stat -c%s "$dest" 2>/dev/null || stat -f%z "$dest" 2>/dev/null || echo 0)
-                if [[ "$sz" -gt "$min_bytes" ]]; then
-                    echo "  Already present: $dest ($sz bytes)"
-                    return 0
-                fi
-                echo "  Existing file too small ($sz bytes), re-downloading: $dest"
-                rm -f "$dest"
+        while IFS='|' read -r _ _ file sha hf_url ms_url; do
+            mapfile -t urls < <(speech_sources "$hf_url" "$ms_url")
+            if ! pinned_download "$OUTPUT_DIR/$file" "$sha" "${urls[@]}"; then
+                echo "ERROR: a speech model needs both of its files, and $file is missing."
+                exit 1
             fi
-            download_with_retries "$url" "$dest" || return 1
-            local sz
-            sz=$(stat -c%s "$dest" 2>/dev/null || stat -f%z "$dest" 2>/dev/null || echo 0)
-            if [[ "$sz" -lt "$min_bytes" ]]; then
-                echo "ERROR: $dest is only $sz bytes (expected >$min_bytes)."
-                return 1
-            fi
-            echo "  Downloaded: $dest ($sz bytes)"
-        }
-
-        echo "Downloading ${MODEL_NAME} (decoder + audio projector)..."
-        echo "Target directory: $OUTPUT_DIR"
-
-        download_one "$GGUF_URL" "$DECODER_PATH" 400000000 || {
-            echo "ERROR: decoder download failed."
-            echo "       Try manual download: $GGUF_URL"
-            exit 1
-        }
-
-        download_one "$MMPROJ_URL" "$PROJECTOR_PATH" 100000000 || {
-            echo "ERROR: audio projector download failed."
-            echo "       The projector is MANDATORY — llama-server cannot"
-            echo "       process audio without it."
-            echo "       Try manual download: $MMPROJ_URL"
-            exit 1
-        }
-
-        echo ""
-        echo "=== ${MODEL_NAME} ready ==="
-        echo "  Decoder:   $DECODER_PATH"
-        echo "  Projector: $PROJECTOR_PATH"
-        echo ""
-        echo "To use in docker-compose.yaml (llama-asr service):"
-        echo "  -m \"/models/${MODEL_NAME}/$(basename "$DECODER_PATH")\""
-        echo "  --mmproj \"/models/${MODEL_NAME}/$(basename "$PROJECTOR_PATH")\""
+        done <<<"$SPEECH"
+        echo "$MODEL_NAME is in $OUTPUT_DIR"
         exit 0
     fi
 
@@ -473,34 +483,7 @@ if [[ "$FORMAT" == "gguf" ]]; then
     # A pinned model (deepseek-*, qwen3-*): checked by its SHA-256, tried
     # on each site in turn (#314).
     if [[ -n "$GGUF_SHA256" ]]; then
-        if ! file_sha256 /dev/null >/dev/null; then
-            echo "ERROR: sha256sum (or shasum on macOS) is needed to check the download; nothing was downloaded."
-            echo "       Ubuntu/Debian: sudo apt install coreutils"
-            exit 1
-        fi
-        if [[ -f "$OUTPUT_FILE" ]]; then
-            if [[ "$(file_sha256 "$OUTPUT_FILE")" == "$GGUF_SHA256" ]]; then
-                echo "GGUF model already at $OUTPUT_FILE and its SHA-256 matches – skipping download."
-                exit 0
-            fi
-            ASIDE="${OUTPUT_FILE}.mismatch-$(date +%Y%m%d-%H%M%S)"
-            echo "WARNING: $OUTPUT_FILE does not match the pinned SHA-256."
-            echo "         Moving it to $ASIDE; delete it once the new download works."
-            mv "$OUTPUT_FILE" "$ASIDE"
-        fi
-        echo "Target: $OUTPUT_FILE"
-        for url in "${GGUF_URLS[@]}"; do
-            echo "Downloading from $(site_label "$url"): $url"
-            rc=0
-            download_with_retries "$url" "$OUTPUT_FILE" "$GGUF_SHA256" || rc=$?
-            if [[ $rc -eq 0 ]]; then
-                echo "Download complete: $OUTPUT_FILE"
-                exit 0
-            fi
-            echo "The download from $(site_label "$url") failed."
-        done
-        echo "ERROR: the model could not be downloaded from any site."
-        if [[ -n "${ASIDE:-}" ]]; then echo "The earlier file is in $ASIDE"; fi
+        pinned_download "$OUTPUT_FILE" "$GGUF_SHA256" "${GGUF_URLS[@]}" && exit 0
         exit 1
     fi
 

@@ -13,6 +13,7 @@
 module.exports = function modelsStandIn(mark = '') {
     const asked = []; // every change: [method, body]
     const offer = (id, name, bytes) => ({ id, name, quant: 'Q4_K_M', maker: 'Example (Germany)', licence: 'Apache-2.0', about: `Good answers. ${mark}`, recommended: true, file: `${id}.gguf`, bytes, sha256: id[0].repeat(64) });
+    const speech = (id, name, bytes, here) => ({ id, name, maker: 'Example (Germany)', licence: 'Apache-2.0', languages: `English and German ${mark}`, about: `Hears well. ${mark}`, bytes, here });
     const now = {
         server: true, silent: false, reported_at: new Date().toISOString(), result: null, asked: null, may_change: true,
         report: {
@@ -22,6 +23,10 @@ module.exports = function modelsStandIn(mark = '') {
             ],
             catalogue: [offer('small', 'Small 4B', 2.7e9), offer('large', 'Large 200B', 120e9)],
             folder: '/srv/nettrades/models', free_bytes: 60e9, download: null,
+            speech: {
+                on: true, model: 'speech-old', file: 'speech-old/model.gguf',
+                models: [speech('speech-old', 'Listens A', 1.0e9, true), speech('speech-new', 'Listens B', 2.5e9, false), speech('speech-huge', 'Listens C', 90e9, false)],
+            },
         },
     };
     const found = [{ repo: `example/Found${mark}`, downloads: 12345, licence: `mit${mark}` }];
@@ -47,11 +52,16 @@ module.exports = function modelsStandIn(mark = '') {
             if (order.what === 'search') Object.assign(now.result, { words: order.words, found: order.words === 'nothing' ? [] : found });
             if (order.what === 'files') Object.assign(now.result, { licence: 'mit', files });
             if (order.what === 'get') report.download = { model: order.model, name: 'Small 4B', bytes: 0, size: 2.7e9, state: 'runs', code: null, detail: '', speed: null };
+            if (order.what === 'speech') report.download = { model: order.model, name: 'Listens B', bytes: 0, size: 2.5e9, state: 'runs', code: null, detail: '', speed: null };
             if (order.what === 'pause') report.download.state = 'paused';
             if (order.what === 'go_on') report.download.state = 'runs';
             if (order.what === 'delete') report.models = report.models.filter((m) => m.file !== order.model);
         }
-        if (progress === 'done') {
+        if (progress === 'speaks') {
+            Object.assign(report.speech, { model: report.download.model });
+            report.speech.models.find((m) => m.id === report.speech.model).here = true;
+            report.download = null;
+        } else if (progress === 'done') {
             const { model } = report.download;
             const { file, bytes, sha256 } = report.catalogue.find((m) => m.id === model);
             report.models.push({ file, bytes, sha256, files: 1, used_by: [], cluster: null });

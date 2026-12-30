@@ -5,7 +5,7 @@
 # "untested: reason" is allowed. max_untested counts those and only goes down.
 # "Unit tests" as a reason means that nothing uses the part on an installed
 # platform yet.
-max_untested: 33
+max_untested: 31
 
 services:
   traefik: [front-door.https, front-door.certificate, front-door.ports]
@@ -27,8 +27,8 @@ services:
   postgres-exporter: [monitoring.numbers]
   clamav: "untested: a module that is off at first"
   embedder: [person.documents]
-  asr: "untested: only that it runs; needs a recording"
-  llama-asr: "untested: only that it runs; needs a recording"
+  asr: [person.speech]
+  llama-asr: [person.speech]
   dynamo: "untested: needs an NVIDIA GPU"
   llama-rpc-master: "untested: needs two computers with GPUs"
 
@@ -39,7 +39,7 @@ routes:
   keycloak: [person.sign-in]
 
 api:
-  /v1: [inference.answer, inference.streaming, inference.quota]
+  /v1: [inference.answer, inference.streaming, inference.messages, inference.quota]
   /application-keys: [person.key, inference.key-rights]
   /identity: [data.backup-restore, person.sign-in, use.somebody-leaves]
   /conversations: [person.chat, use.kept-apart]

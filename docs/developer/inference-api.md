@@ -1,4 +1,4 @@
-# Inference API (OpenAI-compatible)
+# Inference API (OpenAI and Anthropic formats)
 
 The Coordinator serves the OpenAI Chat Completions API from the organisation's own computing (#26, ADR-032). An application that works with OpenAI works here with two changes: the base URL and a NETTRADES application key.
 
@@ -12,16 +12,20 @@ reply = client.chat.completions.create(
 )
 ```
 
-The NODE daemon serves the same routes, with the same contract, on one computer. The Coordinator's routes serve the whole organisation.
+Programs written for Claude's API work too: see [the Anthropic Messages format](#the-anthropic-messages-format).
+
+The NODE daemon serves the same routes on one computer. The Coordinator's routes serve the whole organisation.
 
 ## Routes
 
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
+| `POST /v1/messages` | `inference` | The same in the [Anthropic Messages format](#the-anthropic-messages-format) (#619) |
+| `POST /v1/messages/count_tokens` | `inference` | About how many tokens a question in that format has |
 | `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape. `default_model` is the one that answers a request without a model name, or `null` when it isn't known (#449) |
 
-Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator. So does the access token of [somebody who is signed in](identity.md), which is how the web chat asks. The request then runs in the workspace named in `X-NETTRADES-Workspace`, in the person's only one, or in the organisation's default one.
+All take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator. So does the access token of [somebody who is signed in](identity.md), which is how the web chat asks. The request then runs in the workspace named in `X-NETTRADES-Workspace`, in the person's only one, or in the organisation's default one.
 
 Every answer carries `X-Request-Id`, the ID of the request's record, and `Server-Timing` with the router's own time in milliseconds (`route;dur=0.34`).
 
@@ -78,6 +82,44 @@ Without the question, the answer has only what OpenAI's has. The Launcher's chat
 The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.
 
 Errors are in the OpenAI shape: `{"error": {"message", "type", "code"}}`. Once a streamed answer has begun, an error arrives as an event in that shape, and there is no `[DONE]`.
+
+## The Anthropic Messages format
+
+```python
+from anthropic import Anthropic
+
+client = Anthropic(base_url="https://<domain>/api", api_key="ntk_c_...")
+reply = client.messages.create(
+    model="qwen3-0.6b",
+    max_tokens=1000,
+    messages=[{"role": "user", "content": "Hello"}],
+)
+```
+
+The base URL has no `/v1`: Anthropic's libraries add it. Only the form of the question and the answer is Anthropic's. The organisation's own models answer, and nothing is sent to Anthropic, so it works in every operational mode.
+
+The Coordinator rewrites the question as a chat completion before anything else is done with it, and the answer on its way out (`src/core/anthropic_messages.py`). Everything above applies unchanged: the rules for models, the choice of the engine and of another one when it fails, quotas and records. Any engine can serve it. A record doesn't say which format the caller used.
+
+**What is supported:** streamed answers, tool calls with several tools, pictures (base64), text documents and search results, `system`, `stop_sequences`, `temperature`, `top_p`, `top_k`, and answers that follow a JSON schema (`output_config.format`).
+
+| In the question | What happens |
+|---|---|
+| `model` | A name from `GET /v1/models`, or `auto`. A Claude model's name isn't one of them: 404, with the names there are |
+| `system`, and messages with the role `system` | All of it comes first, as one message. Many models read instructions only there |
+| `tools` | Tools with an `input_schema`, which the caller runs. Tools of Anthropic's own service, such as `web_search_…` or `bash_…`, are refused |
+| `tool_result` with `is_error` | The model reads `Error: ` before the text. Pictures of a result follow it in a message of their own |
+| `thinking` | With `enabled` or `adaptive`, the answer has what the model thought, when the model says it. Otherwise it is left out. It doesn't change how long the model thinks. Thinking blocks that are sent back are not given to the model |
+| Pictures and documents by address or file ID, PDF files | Refused: send the picture itself, or the text. The Coordinator fetches nothing for a question |
+| `container`, `mcp_servers`, `thread`, `nettrades` | Refused, because an answer without them would be another one |
+| `metadata`, `cache_control`, `service_tier`, `speed`, `inference_geo`, `output_config.effort`, `anthropic-version`, `anthropic-beta`, and fields that aren't in this table | No effect, and not sent on |
+
+**The answer** names the model that answered. `stop_reason` is `end_turn`, `max_tokens`, `tool_use`, `refusal`, or `stop_sequence` where the engine says which one it was. While a model thinks and the caller didn't ask to read that, a comment line now and then keeps the connection open.
+
+**A tool call that can't be read** is never passed on as a complete one. The answer is an error, or it ends with `max_tokens` when it was cut off there.
+
+**Counting** gives an estimate, rather too many tokens than too few: a third of the text's bytes, and what a model's template writes around messages and tools. No engine is asked, because each model counts in its own way. The `usage` of an answer has the engine's own numbers.
+
+**Errors** are in Anthropic's shape, with the status codes above, except that a bad body is 400: `{"type": "error", "error": {"type", "message"}, "request_id"}`. A code such as `model_not_found` is in `error.details.error_code`. The header `request-id` has the ID of the record. Anthropic's libraries raise their own exceptions and ask again after a 429 or a 5xx by themselves.
 
 ## Records
 

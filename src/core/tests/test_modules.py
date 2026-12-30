@@ -101,7 +101,7 @@ def here(tmp_path, monkeypatch):
     (root / "scripts" / "lib").mkdir(parents=True)
     for name in ("modules.py", "compose.sh", "lib/compose-gpu.sh"):
         shutil.copy(REPO / "scripts" / name, root / "scripts" / name)
-    for name in ("catalogue.json", "docker-compose.yaml"):
+    for name in ("catalogue.json", "docker-compose.yaml", "speech-models.json"):
         shutil.copy(DOCKER / name, docker / name)
     download = root / "scripts" / "download-model.sh"
     download.write_text(
@@ -243,6 +243,48 @@ def test_the_model_of_a_module_is_downloaded_first(here):
     (here.temp / "offline").unlink()
     assert here.run("add", "models", "--anyway").returncode == 0
     assert "--model small --format gguf" in (here.temp / "downloads").read_text()
+
+
+SPEECH = json.loads((DOCKER / "speech-models.json").read_text(encoding="utf-8"))
+
+
+def test_the_speech_model_of_env_is_downloaded(here):
+    """At first the one of docker-compose.yaml; nothing for files of one's own."""
+    fetched = here.temp / "downloads"
+    assert here.run("fetch", "speech").returncode == 0
+    assert f"--model {SPEECH[0]['id']} --format gguf" in fetched.read_text()
+    last = SPEECH[-1]
+    text = here.file.read_text() + (
+        f"\nASR_MODEL_FILE={last['id']}/{last['model']['filename']}"
+        f"\nASR_PROJECTOR_FILE={last['id']}/{last['projector']['filename']}\n"
+    )
+    here.file.write_text(text)
+    assert here.run("fetch", "speech").returncode == 0
+    assert f"--model {last['id']} " in fetched.read_text().splitlines()[-1]
+    fetched.unlink()
+    here.file.write_text(text + "ASR_MODEL_FILE=mine/own.gguf\n")
+    assert here.run("fetch", "speech").returncode == 0 and not fetched.exists()
+    (here.temp / "offline").touch()
+    here.file.write_text(text)
+    assert "couldn't be downloaded" in here.run("fetch", "speech").stderr
+
+
+def test_the_speech_models_are_pinned_and_the_first_one_is_there_at_first():
+    compose = (DOCKER / "docker-compose.yaml").read_text(encoding="utf-8")
+    first = SPEECH[0]
+    for key, kind in (("ASR_MODEL_FILE", "model"), ("ASR_PROJECTOR_FILE", "projector")):
+        assert f"${{{key}:-{first['id']}/{first[kind]['filename']}}}" in compose
+    assert len({m["id"] for m in SPEECH}) == len(SPEECH) >= 2
+    chats = json.loads((REPO / "launcher/model-catalog.json").read_text())
+    assert not {m["id"] for m in SPEECH} & {m["id"] for m in chats}
+    for m in SPEECH:
+        assert re.fullmatch(r"[a-z0-9.-]+", m["id"]) and m["licence"] and m["languages"]
+        assert "huggingface" in m["commits"]
+        for commit in m["commits"].values():
+            assert re.fullmatch(r"[0-9a-f]{40}", commit)
+        for kind in ("model", "projector"):
+            assert re.fullmatch(r"[\w.-]+\.gguf", m[kind]["filename"])
+            assert re.fullmatch(r"[0-9a-f]{64}", m[kind]["sha256"]) and m[kind]["bytes"]
 
 
 def test_env_keeps_everything_else(here):

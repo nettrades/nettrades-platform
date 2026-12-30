@@ -7453,7 +7453,7 @@
         ]
       },
       "post": {
-        "description": "An order for the server's next visit, within a minute. search needs words,\nfiles a repository (owner/name), get the id of a model of the catalogue or a\nfile of a repository (owner/name/file.gguf), delete a file on the server.",
+        "description": "An order for the server's next visit, within a minute. search needs words,\nfiles a repository (owner/name), get the id of a model of the catalogue or a\nfile of a repository (owner/name/file.gguf), delete a file on the server,\nspeech the id of a speech model.",
         "operationId": "order_model_store_orders_post",
         "requestBody": {
           "content": {
@@ -10258,6 +10258,46 @@
           }
         },
         "summary": "Chat Completions",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "description": "A question in the Anthropic Messages format, streamed or not.",
+        "operationId": "messages_v1_messages_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Messages",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
+    "/v1/messages/count_tokens": {
+      "post": {
+        "description": "About how many tokens a question has, rather too many than too few. No\nengine is asked, because each model counts in its own way and which one answers is\ndecided only when the question is asked.",
+        "operationId": "count_tokens_v1_messages_count_tokens_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Count Tokens",
         "tags": [
           "inference"
         ]

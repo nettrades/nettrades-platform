@@ -28,7 +28,7 @@
 
     // What a key is for, in words, and the scopes that it needs.
     const USES = [
-        { scopes: ['inference', 'models:read'], name: 'Use the AI models', about: 'For programs that work with the API of OpenAI: editors, scripts and other tools.' },
+        { scopes: ['inference', 'models:read'], name: 'Use the AI models', about: 'For programs that work with the API of OpenAI or Anthropic: editors, scripts and other tools.' },
         { scopes: ['agents'], name: 'Run agents', about: 'For programs that start the agents of this Coordinator.' },
     ];
     const DAY = 24 * 3600 * 1000;
@@ -101,7 +101,7 @@
             }))];
             el.replaceChildren(
                 h('strong', {}, `The key “${key.name}”. It is shown only now, so put it into the program or a password manager.`),
-                ...line('Key', key.key), ...(at ? line('Address (base URL)', at) : []),
+                ...line('Key', key.key), ...(at ? [...line('Address (base URL) for the OpenAI format', at), ...line('Address (base URL) for the Anthropic format', at.replace(/\/v1$/, ''))] : []),
                 h('div', { class: 'keys-buttons' }, button('Hide', () => el.replaceChildren()), copied));
             el.scrollIntoView({ block: 'nearest' });
         };

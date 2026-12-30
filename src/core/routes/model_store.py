@@ -70,7 +70,8 @@ async def order(
 ):
     """An order for the server's next visit, within a minute. search needs words,
     files a repository (owner/name), get the id of a model of the catalogue or a
-    file of a repository (owner/name/file.gguf), delete a file on the server."""
+    file of a repository (owner/name/file.gguf), delete a file on the server,
+    speech the id of a speech model."""
     work = model_store.ask(
         infra_pool(request),
         body.what,

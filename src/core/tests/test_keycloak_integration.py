@@ -374,7 +374,8 @@ class _Browser:
         return {"Cookie": "; ".join(f"{k}={v}" for k, v in self.http.cookies.items())}
 
     def go(self, address, answers):
-        """The address that Keycloak sends the browser back to, or its page."""
+        """The address that Keycloak sends the browser back to, or its page.
+        An answer can be a function, called when its form is there."""
         r = self.http.get(address, headers=self._cookies())
         seen = []
         for _ in range(10):
@@ -392,7 +393,8 @@ class _Browser:
             seen.append(sorted(fill))
             answers = [a for a in answers if a is not fill]
             to = html.unescape(form.group(1))
-            r = self.http.post(to, data=fill, headers=self._cookies())
+            data = {k: v() if callable(v) else v for k, v in fill.items()}
+            r = self.http.post(to, data=data, headers=self._cookies())
         raise AssertionError(f"too many pages: {seen}")
 
 
@@ -649,7 +651,7 @@ def test_signing_in_again_says_when(configured, second_factor):
         # The page may already know who it is, and then asks for less.
         answers = [{"username": email, "password": password}, {"password": password}]
         if second_factor:
-            answers.append({"otp": _code(secret)})
+            answers.append({"otp": lambda: _code(secret)})
         back, forms = browser.go(
             str(httpx.URL(f"{realm}/auth", params=params)), answers
         )

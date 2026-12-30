@@ -32,6 +32,7 @@ A key stops working at once when it is revoked, expires, its owner is disabled, 
 | `POST /threads`, `GET /threads/{id}/state`, `POST /threads/{id}/runs`, `POST /runs` | `agents` |
 | `GET /assistants` | `agents` |
 | `POST /v1/chat/completions` | `inference` ([Inference API](inference-api.md)) |
+| `POST /v1/messages`, `POST /v1/messages/count_tokens` | `inference` ([Anthropic's format](inference-api.md#the-anthropic-messages-format)) |
 | `GET /v1/models` | `models:read` |
 
 These routes also accept the service key, for services inside the Coordinator. On the agent routes, a run started with a key is in the key's workspace, whatever the request body says. A thread is found only from the workspace that made it; any other workspace gets 404.

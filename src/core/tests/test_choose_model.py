@@ -116,10 +116,13 @@ def test_compose_and_the_template_name_the_same_model():
 def _phase_1(tmp_path, old=None, **env):
     """The part of Phase 1 that writes the model, for the .env it made."""
     text = PHASE_1.read_text()
-    start = text.index("for name in MODEL_NAME MODEL_FILE MODEL_SIZE_BYTES; do")
+    start = text.index("for name in MODEL_NAME MODEL_FILE MODEL_SIZE_BYTES ")
     end = text.index("\nfi\n", text.index("model_bytes=", start)) + 4
     new = tmp_path / ".env.new"
-    new.write_text("MODEL_NAME=\nMODEL_FILE=\nMODEL_SIZE_BYTES=1\nOTHER=1\n")
+    new.write_text(
+        "MODEL_NAME=\nMODEL_FILE=\nMODEL_SIZE_BYTES=1\nOTHER=1\n"
+        "ASR_MODEL_FILE=\nASR_PROJECTOR_FILE=\n"
+    )
     if old is not None:
         (tmp_path / ".env").write_text(old)
     script = "\n".join(
@@ -157,7 +160,12 @@ def test_a_new_installation_gets_a_model_of_the_catalogue(tmp_path):
 def test_new_secrets_keep_the_model(tmp_path):
     """--regenerate-secrets makes a new .env, and the chosen model stays."""
     old = "MODEL_NAME='my-model'\nMODEL_FILE=my.gguf\nMODEL_SIZE_BYTES=7\n"
+    old += "ASR_MODEL_FILE=a/b.gguf\nASR_PROJECTOR_FILE=a/c.gguf\n"  # speech (#779)
     env = _phase_1(tmp_path, old)
+    assert (env["ASR_MODEL_FILE"], env["ASR_PROJECTOR_FILE"]) == (
+        "a/b.gguf",
+        "a/c.gguf",
+    )
     assert [env[n] for n in ("MODEL_NAME", "MODEL_FILE", "MODEL_SIZE_BYTES")] == [
         "my-model",
         "my.gguf",

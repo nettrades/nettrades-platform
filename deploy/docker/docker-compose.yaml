@@ -593,7 +593,6 @@ services:
       - ASR_SERVICE_URL=${ASR_SERVICE_URL:-http://asr:9000}
       # Which modules are on (deploy/docker/catalogue.json)
       - NETTRADES_MODULES=${COMPOSE_PROFILES-models,documents,speech,monitoring,cluster}
-      - ASR_MODEL=${ASR_MODEL:-sensevoice-q8}
       - LANGGRAPH_STUDIO_URL=${LANGGRAPH_STUDIO_URL:-}
     networks:
       - web
@@ -611,7 +610,7 @@ services:
         max-file: 3
 
   # =========================================================================
-  # 8. ASR - voice-to-text microservice (FunASR SenseVoice)
+  # 8. ASR - makes recordings readable for llama-asr (13b), which writes the text
   # =========================================================================
   asr:
     profiles: ["speech"]
@@ -1142,11 +1141,13 @@ services:
         max-file: 3
 
   # =========================================================================
-  # 13b. LLAMA.CPP ASR – Audar-ASR-V1-Flash (Arabic + English + 30 languages)
+  # 13b. LLAMA.CPP ASR – speech to text
   # =========================================================================
   # Second llama.cpp server, dedicated to speech-to-text. Uses the same
   # image and the same dynamo-data/models volume as llama-cpp, but loads
-  # the Audar decoder plus its mandatory audio projector on port 8081.
+  # a speech model and its projector, the part that listens, on port 8081.
+  # The administrator chooses the model on the page Voice & Speech (#779);
+  # scripts/model-console.py writes the two names into .env.
   # The asr proxy container calls this as http://llama-asr:8081.
   llama-asr:
     profiles: ["speech"]
@@ -1165,9 +1166,9 @@ services:
       - "127.0.0.1:${LLAMA_ASR_HOST_PORT:-8083}:8081"
     command:
       - "-m"
-      - "/models/audar-asr/Audar-ASR-V1-Flash-Q8_0.gguf"
+      - "/models/${ASR_MODEL_FILE:-audar-asr/Audar-ASR-V1-Flash-Q8_0.gguf}"
       - "--mmproj"
-      - "/models/audar-asr/mmproj-Audar-ASR-V1-Flash.gguf"
+      - "/models/${ASR_PROJECTOR_FILE:-audar-asr/mmproj-Audar-ASR-V1-Flash.gguf}"
       - "--host"
       - "0.0.0.0"
       - "--port"

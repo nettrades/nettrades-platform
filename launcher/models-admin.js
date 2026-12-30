@@ -3,9 +3,10 @@
 // PURPOSE:
 //   The models on the Coordinator's server (#617, src/core/model_store.py):
 //   which are there and who uses them, download one of the catalogue or one that
-//   a search on Hugging Face found, pause it and go on, and delete one. For the Launcher (Organisation) and the
-//   Coordinator's admin console:
+//   a search on Hugging Face found, pause it and go on, and delete one. For the
+//   Launcher (Organisation) and the Coordinator's admin console:
 //     ModelsAdmin.panel({ call })
+//   The page of the speech service (speech-admin.js) shows the same download.
 //   A program on the server does the work and comes for an order once a minute,
 //   so the page says what waits and looks again until it is done. It looks as
 //   the connections do (connections-admin.css). The image of the web pages holds
@@ -22,6 +23,7 @@
     const LOOK_FOR_ANSWER = 2000; // and when somebody searches
     // A page that nobody uses stops asking, so the person is signed out in time.
     const LOOK_FOR = 15 * 60 * 1000;
+    const KEEP_FREE = 5 * 1024 ** 3; // for the databases, as in scripts/model-console.py
     // Room for the conversations, as in src/core/cluster_models.py.
     const NEEDS = 1.15;
 
@@ -36,6 +38,7 @@
         no_download: 'Nothing is being downloaded any more.',
         not_there: 'It isn\'t on the server any more.',
         in_use: 'It is in use, so it was left there.',
+        speech_fails: 'The speech service didn\'t work with this model, so it got its old one back. Its log on the server says why: “docker logs llama-asr”.',
         unknown_model: 'It isn\'t there any more, neither in the catalogue nor on Hugging Face.',
         no_search: 'Hugging Face didn\'t answer the question. If this server has no internet, copy the file into the folder above.',
         needs_account: 'Its maker gives it only to people with an account on Hugging Face. Download it there, and copy the file into the folder above.',
@@ -80,10 +83,33 @@
         return all >= needs ? 'fits a cluster of your GPU workers' : `needs ${size(needs)}; your GPU workers have ${size(all)} together`;
     }
 
-    /** The name of what an order is about. */
-    const nameOf = (report, id) => (report.catalogue.find((c) => c.id === id) || { name: id }).name;
+    const DOING = { search: 'It searches for', files: 'It looks at', get: 'It downloads', pause: 'The download is paused', go_on: 'The download goes on', cancel: 'The download is cancelled', delete: 'It deletes', speech: 'The speech service gets the model' };
+    const STATES = { runs: '⬇️ Downloading', paused: '⏸️ Paused:', starts: '⏳ The speech service starts with' };
+    const ASKS = ['search', 'files']; // somebody waits for the answer
 
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
+
+    /** The download, with its buttons when may. The speech page shows it too. */
+    function progress(download, may, order) {
+        const { state } = download;
+        const part = Math.floor((100 * download.bytes) / download.size);
+        const runs = state === 'runs';
+        const about = [`${size(download.bytes)} of ${size(download.size)}`, runs && download.speed && `${size(download.speed)}/s`, runs && left(download)].filter(Boolean).join(' · ');
+        const what = STATES[state] || (download.code === 'speech_fails' ? '⚠️ Not in use:' : '⚠️ Not downloaded:');
+        return h('div', { class: 'connections-row' },
+            h('span', {}, h('strong', { class: state === 'failed' ? 'connections-look' : '' }, `${what} ${download.name}`),
+                h('progress', { max: 100, value: part, 'aria-label': `${download.name}: ${part} %` }),
+                h('small', {}, about),
+                state === 'failed' && h('small', { class: 'failed' }, `${WHY[download.code] || 'It didn\'t work.'}${download.detail ? ` (${download.detail})` : ''}`)),
+            may && state !== 'starts' && h('span', { class: 'connections-buttons' }, runs ? button('Pause', () => order({ what: 'pause' })) : button('Go on', () => order({ what: 'go_on' }), 'primary'), button('Cancel it', () => order({ what: 'cancel' }))));
+    }
+
+    /** The order that the server hasn't come for. */
+    function waits({ asked, report, may_change: may }, takeBack) {
+        const known = [...report.catalogue, ...report.speech.models].find((m) => m.id === asked.model);
+        const named = asked.words ? ` “${asked.words}”` : asked.model ? ` ${(known || { name: asked.model }).name}` : '';
+        return h('div', { class: 'connections-row' }, h('span', {}, `⏳ ${DOING[asked.what]}${named}. Asked for by ${asked.by}. ${ASKS.includes(asked.what) ? 'The first answer can take a minute, the next ones a few seconds.' : 'The server comes for it within a minute.'}`), may && button('Take it back', takeBack));
+    }
 
     function panel({ call }) {
         let has = null;
@@ -123,21 +149,6 @@
             say(r.ok ? 'Taken back.' : `Not done: ${failure(r)}`, !r.ok);
         }
 
-        function going(may) {
-            const { download } = has.report;
-            if (!download) return null;
-            const { state } = download;
-            const part = Math.floor((100 * download.bytes) / download.size);
-            const runs = state === 'runs';
-            const about = [`${size(download.bytes)} of ${size(download.size)}`, runs && download.speed && `${size(download.speed)}/s`, runs && left(download)].filter(Boolean).join(' · ');
-            return h('div', { class: 'connections-row' },
-                h('span', {}, h('strong', { class: state === 'failed' ? 'connections-look' : '' }, `${{ runs: '⬇️ Downloading', paused: '⏸️ Paused:', failed: '⚠️ Not downloaded:' }[state]} ${download.name}`),
-                    h('progress', { max: 100, value: part, 'aria-label': `${download.name}: ${part} %` }),
-                    h('small', {}, about),
-                    state === 'failed' && h('small', { class: 'failed' }, `${WHY[download.code] || 'It didn\'t work.'}${download.detail ? ` (${download.detail})` : ''}`)),
-                may && h('span', { class: 'connections-buttons' }, runs ? button('Pause', () => order({ what: 'pause' })) : button('Go on', () => order({ what: 'go_on' }), 'primary'), button('Cancel it', () => order({ what: 'cancel' }))));
-        }
-
         function row(m, may) {
             const used = uses(m);
             const known = has.report.catalogue.find((c) => c.sha256 === m.sha256);
@@ -156,7 +167,7 @@
             const { report } = has;
             const there = new Set(report.models.map((m) => m.file));
             return report.catalogue.filter((m) => !there.has(m.file)).map((m) => {
-                const room = report.free_bytes - m.bytes > 5 * 1024 ** 3;
+                const room = report.free_bytes - m.bytes > KEEP_FREE;
                 return h('li', { class: 'connections-row' },
                     h('span', {}, h('strong', {}, `${m.name} (${m.quant})`), h('small', {}, m.about),
                         h('small', {}, [size(m.bytes), m.licence, m.maker, fits(m.bytes, nodes)].filter(Boolean).join(' · '))),
@@ -173,12 +184,8 @@
                 inside.replaceChildren();
             }
             const may = has.may_change && !asked;
-            const doing = { search: 'It searches for', files: 'It looks at', get: 'It downloads', pause: 'The download is paused', go_on: 'The download goes on', cancel: 'The download is cancelled', delete: 'It deletes' };
-            const named = asked && (asked.words ? ` “${asked.words}”` : asked.model ? ` ${nameOf(report, asked.model)}` : '');
-            inside.append(...[
-                asked && h('div', { class: 'connections-row' }, h('span', {}, `⏳ ${doing[asked.what]}${named}. Asked for by ${asked.by}. ${['search', 'files'].includes(asked.what) ? 'The first answer can take a minute, the next ones a few seconds.' : 'The server comes for it within a minute.'}`), has.may_change && button('Take it back', takeBack)),
-                going(may),
-            ].filter(Boolean));
+            if (asked) inside.append(waits(has, takeBack));
+            if (report.download) inside.append(progress(report.download, may, order));
             list.replaceChildren(h('h4', {}, 'On the server'),
                 report.models.length ? h('ul', { class: 'connections-list' }, report.models.map((m) => row(m, may))) : h('p', { class: 'connections-hint' }, 'None yet. Download one below.'),
                 h('p', { class: 'connections-hint' }, `${size(report.free_bytes)} are free. A GGUF file that you copy into ${report.folder} appears here by itself.`));
@@ -203,7 +210,7 @@
                 return [hits && button('Back to the list', () => { versions = null; show(); }), h('h4', {}, versions.model),
                     h('p', { class: 'connections-hint' }, `Licence: ${versions.licence || 'not said. Look at its page on Hugging Face first'}. A smaller version needs less memory and answers a little worse.`),
                     versions.files.length ? h('ul', { class: 'connections-list' }, versions.files.map((f) => {
-                        const room = report.free_bytes - f.bytes > 5 * 1024 ** 3;
+                        const room = report.free_bytes - f.bytes > KEEP_FREE;
                         const no = there.has(f.file) ? 'A file with this name is on the server' : room ? '' : 'No room on the disk';
                         return h('li', { class: 'connections-row' }, h('span', {}, h('strong', {}, f.file), h('small', {}, [size(f.bytes), fits(f.bytes, nodes)].filter(Boolean).join(' · '))),
                             no ? h('small', {}, no) : may && !report.download && button('Download', () => order({ what: 'get', model: `${versions.model}/${f.file}` })));
@@ -228,8 +235,8 @@
             }
             if (news) say(...news);
             show();
-            const busy = data.asked || !data.server || (data.report.download && data.report.download.state === 'runs') || data.report.models.some((m) => m.files === 1 && !m.sha256);
-            const every = data.asked && ['search', 'files'].includes(data.asked.what) ? LOOK_FOR_ANSWER : LOOK_AGAIN;
+            const busy = data.asked || !data.server || (data.report.download && ['runs', 'starts'].includes(data.report.download.state)) || data.report.models.some((m) => m.files === 1 && !m.sha256);
+            const every = data.asked && ASKS.includes(data.asked.what) ? LOOK_FOR_ANSWER : LOOK_AGAIN;
             if (busy && Date.now() < until) waiting = setTimeout(() => { if (box.offsetParent) load(); }, every);
         }
 
@@ -256,7 +263,7 @@
         return box;
     }
 
-    const api = { WHY, fits, left, panel, said, uses };
+    const api = { WHY, LOOK_AGAIN, LOOK_FOR, KEEP_FREE, button, failure, fits, left, panel, progress, said, size, uses, waits };
     root.ModelsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
