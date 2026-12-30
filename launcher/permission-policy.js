@@ -30,11 +30,11 @@ const { isAppPage } = require('./window-guard');
 const ALLOWED_PERMISSIONS = Object.freeze(['clipboard-sanitized-write']);
 
 // True when `permission`, asked for by the page at `requestingUrl`, may be
-// granted. `appUrl` is the Launcher page's own file: URL (APP_PAGE_URL in
+// granted. `appUrl` is the Launcher page's own address (APP_PAGE_URL in
 // the main process); `platform` only matters for Windows path comparison.
-function isPermissionAllowed(permission, requestingUrl, appUrl, platform = process.platform) {
+function isPermissionAllowed(permission, requestingUrl, appUrl) {
     if (!ALLOWED_PERMISSIONS.includes(permission)) return false;
-    return isAppPage(requestingUrl, appUrl, platform);
+    return isAppPage(requestingUrl, appUrl);
 }
 
 module.exports = { ALLOWED_PERMISSIONS, isPermissionAllowed };

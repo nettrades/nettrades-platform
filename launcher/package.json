@@ -102,6 +102,7 @@
       "models-view.js",
       "models-view.css",
       "window-guard.js",
+      "page-protocol.js",
       "permission-policy.js",
       "external-url.js",
       "ipc-validate.js",
@@ -172,7 +173,7 @@
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
-      "grantFileProtocolExtraPrivileges": true
+      "grantFileProtocolExtraPrivileges": false
     },
     "extraResources": [
       {
