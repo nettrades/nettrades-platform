@@ -51,6 +51,7 @@ import (
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+	"github.com/tetratelabs/wazero/experimental/sysfs"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
@@ -349,11 +350,12 @@ func Main(args []string, in io.Reader, out io.Writer) int {
 	// The time counts from here: how fast Python is prepared isn't the code's
 	// fault. The process has nothing to tidy up, so it ends at once.
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() { os.Exit(endedTime) })
+	disk := wazero.NewFSConfig().WithFSMount(whole, "/").(sysfs.FSConfig).WithSysFSMount(folderOf(args[1]), "/work")
 	_, err = r.InstantiateModule(ctx, ready, wazero.NewModuleConfig().
 		WithArgs(Command, "-I", "-S", "-B", "-c", begin, string(code)).
 		WithEnv("PYTHONHOME", "/").
 		WithStdout(out).WithStderr(out).
-		WithFSConfig(wazero.NewFSConfig().WithFSMount(whole, "/").WithDirMount(args[1], "/work")).
+		WithFSConfig(disk).
 		WithSysWalltime().WithSysNanotime().WithSysNanosleep().WithRandSource(rand.Reader))
 	var ended *sys.ExitError
 	switch {

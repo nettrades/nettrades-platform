@@ -86,6 +86,7 @@ func TestWhatCodeCantDo(t *testing.T) {
 		"the folder above":   {"open('../../secret.txt').read()", "Error"},
 		"a way out by links": {"import os\nos.symlink('../../secret.txt', 'x')\nopen('x').read()", "Error"},
 		"the system":         {"open('/etc/passwd').read()", "FileNotFoundError"},
+		"up on Windows":      {"open('..\\..\\secret.txt').read()", "FileNotFoundError"},
 		"a program":          {"import subprocess\nsubprocess.run(['/bin/ls'], check=True)", "Error"},
 		"a shell":            {"import os\nos.system('ls')", "Error"},
 		"the network":        {"import socket\nsocket.create_connection(('127.0.0.1', 80), 2)", "Error"},
@@ -93,8 +94,12 @@ func TestWhatCodeCantDo(t *testing.T) {
 		"Python itself":      {"open('/lib/python3.15/json/__init__.py', 'a').write('x')", "Error"},
 		"the environment":    {"import os\nos.environ['HOME']", "KeyError: 'HOME'"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		// Also without the rights of the system, which not every one has.
+		try := func(t *testing.T, alone bool) {
 			r := aRunner(t)
+			if alone {
+				r.Prepare = nil
+			}
 			folder := filepath.Dir(r.Folder)
 			if err := os.WriteFile(filepath.Join(folder, "secret.txt"), []byte("SECRET"), 0o644); err != nil {
 				t.Fatal(err)
@@ -103,7 +108,9 @@ func TestWhatCodeCantDo(t *testing.T) {
 			if err == nil || !strings.Contains(got, c.why) || strings.Contains(got, "SECRET") {
 				t.Fatalf("%q %v", got, err)
 			}
-		})
+		}
+		t.Run(name, func(t *testing.T) { try(t, false) })
+		t.Run(name+", alone", func(t *testing.T) { try(t, true) })
 	}
 }
 
