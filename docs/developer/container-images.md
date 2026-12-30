@@ -37,6 +37,24 @@ To read a version's digest:
 docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-b13709 --format '{{.Manifest.Digest}}'
 ```
 
+## What is in an image
+
+The packages that this repository names itself (`requirements.txt`, `go.mod`, `package-lock.json`) are looked at in every pull request. The workflow `image-parts.yml` looks at the rest of the six images that a Coordinator builds: the operating system and what comes with the base image.
+
+| When | What turns it red |
+|---|---|
+| A pull request that changes a Dockerfile or a `requirements.txt` | A part with a known serious problem that this change brings in, when there is a repaired version. The log names the version to take. |
+| On `main` after such a change, and every Monday | Any such part. The list is on the repository's security page. |
+
+A new base image, or a newer version of the package, repairs it. Each run also keeps a list of all parts of each image for 90 days, in the format CycloneDX: open the run on GitHub and download `parts-of-…`.
+
+To look at an image yourself, with [Trivy](https://trivy.dev/):
+
+```bash
+trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json --output now.json docker-langgraph-server
+python3 scripts/testing/image_problems.py now.json
+```
+
 ## Your own engine image
 
 `LLAMA_CPP_IMAGE` and `LLAMA_ASR_IMAGE` in `deploy/docker/.env` replace the image for chat and for speech recognition, for example with your own build or with a copy in your own registry. They count on computers with and without a graphics card. Leave them out to run the tested build.

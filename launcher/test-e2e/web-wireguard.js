@@ -23,7 +23,7 @@ const PASSED = '/admin/api/coordinator';
 
 function answer({ method, pathname, url, body, json }) {
     if (pathname.startsWith('/ui/notifications')) return json({ notifications: [], unread: 0, again_in: 60 });
-    if (!pathname.startsWith(`${PASSED}/api/wireguard`)) return false;
+    if (![`${PASSED}/api/wireguard`, `${PASSED}/settings/wireguard.`].some((x) => pathname.startsWith(x))) return false;
     return json(...server.answer(method, (url || pathname).slice(PASSED.length), body));
 }
 
@@ -96,6 +96,33 @@ app.whenReady().then(async () => {
         && server.asked.at(-1)[2].public_key === its && server.asked.at(-1)[2].node_key === 'nk-1';
     await press(labelled('I have them'));
 
+    // A network of their own for computers: switched on, used, and off again.
+    await press(labelled('Switch it on'));
+    await p.until('that the server makes it', says('The server makes it within a minute'));
+    checks.switchesASetting = JSON.stringify(server.asked.at(-1)) === JSON.stringify(['PUT', '/settings/wireguard.computers', { value: 1 }]);
+    server.come();
+    await p.until('that it is there', says('On, with no computer yet: 10.100.0.0/16'));
+    await press(labelled('Add a device'));
+    await type(input('Name of the device'), 'Worker');
+    await type(input('Who uses it'), 'office');
+    await p.until('the NODE', labelled('office-pc'));
+    await press(labelled('office-pc'));
+    const its2 = `[...${box}.querySelectorAll('label')].find((l) => l.textContent.startsWith('It is a NODE or a GPU worker')).querySelector('input')`;
+    checks.aNodeGoesThere = await p.js(`${its2}.checked && ${input('Address of the server')}.value === 'coordinator.example:51820'`);
+    await picture('wireguard-computers-add.png');
+    await press(labelled('Add it'));
+    await p.until('the settings', `${box}.querySelector('pre')`);
+    checks.hasTheSettingsOfThatNetwork = await p.js(`${box}.querySelector('pre').textContent.includes('AllowedIPs = 10.100.0.0/16') && ${box}.querySelector('pre').textContent.includes('PublicKey = CCCC')`)
+        && server.asked.at(-1)[2].network === 'computers';
+    await press(labelled('I have them'));
+    server.come();
+    await p.until('the computer', says('On, with one computer'));
+    await picture('wireguard-computers.png');
+    await press(labelled('Switch it off'));
+    checks.switchingOffAsksFirst = await p.js(says('One computer can\'t connect then')) && server.asked.at(-1)[0] === 'POST';
+    await press(labelled('Switch it off'));
+    await p.until('that it is off', says('Off. One computer has an address in it'));
+
     // Removing asks first, and says that it isn't done yet.
     server.come();
     const remove = `[...${box}.querySelectorAll('li')].find((l) => l.textContent.includes('Laptop')).querySelector('button')`;
@@ -109,7 +136,7 @@ app.whenReady().then(async () => {
     checks.isText = await p.js("document.title !== 'owned' && !document.querySelector('.wireguard-admin img')");
 
     // The server says nothing. Who may only look has no buttons.
-    Object.assign(server.now, { may_change: false, silent: true });
+    Object.assign(server.now, { may_change: false, may_switch: false, silent: true });
     const q = await visit(`${site.base}/admin?tab=network`);
     await q.until('the devices', says('Workshop'));
     checks.saysThatTheServerIsSilent = await q.js(says('nettrades-wireguard-console.timer'));

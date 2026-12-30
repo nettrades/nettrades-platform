@@ -54,7 +54,8 @@ NETTRADES.AI can be deployed in two configurations:
 | 22 | TCP | SSH | ✅ Yes (administrative) |
 | 80 | TCP | HTTP (redirect to HTTPS) | ✅ Yes (Let's Encrypt) |
 | 443 | TCP | HTTPS | ✅ Yes (web access) |
-| 51820 | UDP | WireGuard | Optional (GPU nodes) |
+| 51821 | UDP | WireGuard for the devices of the people who administer the server | Optional |
+| 51820 | UDP | WireGuard for NODEs and GPU workers | Optional |
 | 5432 | TCP | PostgreSQL | ❌ No (internal only) |
 | 8000 | TCP | LangGraph API | ❌ No (internal only) |
 

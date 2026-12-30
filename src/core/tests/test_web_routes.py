@@ -1,8 +1,8 @@
 """#555: which service answers which address, with the real Traefik.
 
-The rules are labels in docker-compose.yaml. Traefik gets the same rules here
-from a file, without the services behind them; its access log names the rule
-that each request matched. With a domain name Keycloak has a host of its own.
+Traefik gets the options and the routes of an installation here
+(deploy/docker/traefik/routes.yml), without the services behind them; its access
+log names the rule that each request matched. With a domain name Keycloak has a host of its own.
 With an IP address or localhost it shares the one address, and there the more
 exact rule has to win.
 
@@ -11,9 +11,11 @@ Skipped only when Docker is unavailable.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -22,7 +24,7 @@ import yaml
 from conftest import REPO
 
 COMPOSE = REPO / "deploy" / "docker"
-LABEL = "traefik.http.routers."
+ROUTES = COMPOSE / "traefik" / "routes.yml"
 
 PAGES = {
     "/chat": "nettrades-ui",
@@ -65,9 +67,10 @@ def _run(*command, **more):
     ).stdout
 
 
-def _settings(domain, id_host):
+def _settings(domain, id_host, monitoring=""):
     """docker-compose.yaml with the values of an installation."""
-    env = {**os.environ, "DOMAIN": domain, "NETTRADES_ID_HOST": id_host}
+    env = {**os.environ, "DOMAIN": domain, "NETTRADES_ID_HOST": id_host,
+           "NETTRADES_MONITORING_ON_WEB": monitoring}  # fmt: skip
     out = _run(
         "docker", "compose", "-f", "docker-compose.yaml", "--env-file",
         ".env.example", "config", "--format", "json",
@@ -76,46 +79,43 @@ def _settings(domain, id_host):
     return json.loads(out)["services"]
 
 
-def _rules(services):
-    """The routers of the labels, in the form of Traefik's own file."""
-    routers = {}
-    for service in services.values():
-        for key, value in service.get("labels", {}).items():
-            if key.startswith(LABEL):
-                name, what = key[len(LABEL) :].split(".", 1)
-                if what in ("rule", "priority"):
-                    kept = routers.setdefault(name, {"service": "x", "tls": {}})
-                    kept[what] = int(value) if what == "priority" else value
-    nowhere = {"loadBalancer": {"servers": [{"url": "http://127.0.0.1:9"}]}}
-    return {"http": {"routers": routers, "services": {"x": nowhere}}}
-
-
 @pytest.mark.parametrize(
-    "domain, id_host, sign_in_at",
+    "domain, id_host, sign_in_at, monitoring",
     [
-        ("ai.example.org", "", "id.ai.example.org"),
-        ("192.0.2.5", "192.0.2.5", "192.0.2.5"),
-        ("localhost", "localhost", "localhost"),
+        ("ai.example.org", "", "id.ai.example.org", ""),
+        ("ai.example.org", "", "id.ai.example.org", "true"),
+        ("192.0.2.5", "192.0.2.5", "192.0.2.5", ""),
+        # There is no name below an address: the setting changes nothing.
+        ("localhost", "localhost", "localhost", "true"),
     ],
 )
-def test_each_address_reaches_its_service(domain, id_host, sign_in_at):
+def test_each_address_reaches_its_service(domain, id_host, sign_in_at, monitoring):
     if not _docker_ok():
         pytest.skip("Docker is unavailable")
-    services = _settings(domain, id_host)
+    services = _settings(domain, id_host, monitoring)
     issuer = f"https://{sign_in_at}/realms/nettrades"
     for name in ("nettrades-ui", "langgraph-server"):
         assert services[name]["environment"]["NETTRADES_OIDC_ISSUER"] == issuer
     assert services["keycloak"]["environment"]["KC_HOSTNAME"] == f"https://{sign_in_at}"
 
+    traefik = services["traefik"]
+    given = traefik["environment"]
+    options = traefik["command"]
+    # Nothing listens there: it says for which names it wanted a certificate.
+    nobody = "--certificatesresolvers.letsencrypt.acme.caserver=http://127.0.0.1:9/"
+    behind = {urlsplit(s["loadBalancer"]["servers"][0]["url"]).hostname
+              for s in _routes()["services"].values()}  # fmt: skip
+    behind |= {"grafana", "prometheus"}
     container = _run(
-        "docker", "create", "-p", "127.0.0.1::443", services["traefik"]["image"],
-        "--entrypoints.websecure.address=:443", "--providers.file.filename=/rules.yaml",
-        "--accesslog=true", "--accesslog.format=json",
+        "docker", "create", "-p", "127.0.0.1::443", "--tmpfs", "/letsencrypt",
+        *(f"--env={name}={value}" for name, value in given.items()),
+        *(f"--add-host={name}:127.0.0.1" for name in behind),
+        traefik["image"], *options, nobody, "--accesslog.format=json",
     ).strip()  # fmt: skip
     try:
         subprocess.run(
-            ["docker", "cp", "-", f"{container}:/"],
-            input=_tar("rules.yaml", yaml.safe_dump(_rules(services)).encode()),
+            ["docker", "cp", "-", f"{container}:/etc"],
+            input=_tar("traefik/routes", ROUTES.parent),
             capture_output=True,
             check=True,
         )
@@ -123,6 +123,10 @@ def test_each_address_reaches_its_service(domain, id_host, sign_in_at):
         port = _run("docker", "port", container, "443/tcp").split(":")[-1].strip()
         want = [(domain, p, s) for p, s in PAGES.items()]
         want += [(sign_in_at, p, s) for p, s in SIGN_IN.items()]
+        on_web = monitoring == "true" and sign_in_at != domain
+        for name in ("grafana", "prometheus"):
+            to = name if on_web else "nettrades-first"
+            want.append((f"{name}.{domain}", "/login", to))
         with httpx.Client(base_url=f"https://127.0.0.1:{port}", verify=False) as c:
             for _ in range(100):
                 try:
@@ -144,17 +148,56 @@ def test_each_address_reaches_its_service(domain, id_host, sign_in_at):
             if x.get("RequestPath") not in (None, "/waiting")
         ]
         assert got == want
+        # A name on the internet, and only that, gets a certificate from there.
+        wanted = {domain, sign_in_at} if sign_in_at != domain else set()
+        if on_web:
+            wanted |= {f"grafana.{domain}", f"prometheus.{domain}"}
+        for _ in range(100 if wanted else 1):
+            asked = _asked_for(container)
+            if asked == wanted:
+                break
+            time.sleep(0.1)
+        assert asked == wanted
     finally:
         subprocess.run(["docker", "rm", "-f", container], capture_output=True)
 
 
-def _tar(name, data):
+def _routes():
+    return yaml.safe_load(ROUTES.read_text(encoding="utf-8"))["http"]
+
+
+def test_each_route_leads_to_a_service_that_always_runs():
+    """A rule for an optional service would be an address without an answer, and
+    a certificate that nobody can get."""
+    services = yaml.safe_load((COMPOSE / "docker-compose.yaml").read_text())["services"]
+    web = _routes()
+    assert {r["service"] for r in web["routers"].values()} == set(web["services"])
+    for name, service in web["services"].items():
+        for server in service["loadBalancer"]["servers"]:
+            there = services[urlsplit(server["url"]).hostname]
+            assert "web" in there["networks"] and "profiles" not in there, name
+
+
+def test_only_https_answers():
+    for name, route in _routes()["routers"].items():
+        assert route["entryPoints"] == ["websecure"], name
+
+
+def _asked_for(container):
+    """The names for which it wanted a certificate from Let's Encrypt."""
+    done = subprocess.run(["docker", "logs", container], capture_output=True, text=True)
+    said = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr)
+    return set(re.findall(r'domains=\["([^"]+)"', said))
+
+
+def _tar(name, folder):
     import io
     import tarfile
 
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as t:
-        info = tarfile.TarInfo(name)
-        info.size, info.mode = len(data), 0o644
-        t.addfile(info, io.BytesIO(data))
+        for file in folder.iterdir():
+            info = tarfile.TarInfo(f"{name}/{file.name}")
+            info.size, info.mode = file.stat().st_size, 0o644
+            t.addfile(info, io.BytesIO(file.read_bytes()))
     return out.getvalue()

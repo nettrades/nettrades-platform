@@ -28,6 +28,14 @@ import schema_migrate as sm
 import test_application_keys as keys
 from test_application_keys import SERVICE, bearer, execute, new_key, rows, sign_in
 
+
+@pytest.fixture
+def with_runner(monkeypatch):
+    """The application does the work of its queue, as on a real Coordinator.
+    Named before `coordinator`, so that it is there when that one starts."""
+    monkeypatch.setenv("NETTRADES_JOB_SLOTS", "4")
+
+
 coordinator = keys.coordinator
 
 
@@ -599,7 +607,7 @@ def _job(client, headers=SERVICE):
     )
 
 
-def test_the_app_runs_its_jobs_and_shows_them(coordinator):
+def test_the_app_runs_its_jobs_and_shows_them(with_runner, coordinator):
     client, _ = coordinator
     end = time.monotonic() + 15
     while _job(client)["last_state"] != "done":
@@ -614,7 +622,7 @@ def test_the_app_runs_its_jobs_and_shows_them(coordinator):
     assert client.get(f"/jobs/{NAME}/runs", headers=SERVICE, params=older).json() == []
 
 
-def test_an_administrator_changes_a_job(coordinator):
+def test_an_administrator_changes_a_job(with_runner, coordinator):
     client, dsn = coordinator
     admin, ada = sign_in(client, dsn, "ada", "admin")
     body = {"enabled": False, "every_seconds": 600}
@@ -645,7 +653,7 @@ def test_an_administrator_changes_a_job(coordinator):
         ("member", 403, 403, 403),
     ],
 )
-def test_who_may_do_what(coordinator, role, reads, runs, changes):
+def test_who_may_do_what(with_runner, coordinator, role, reads, runs, changes):
     client, dsn = coordinator
     h, _ = sign_in(client, dsn, "pat", role)
     end = time.monotonic() + 15

@@ -25,6 +25,7 @@ import time
 import pytest
 
 import server_orders
+import settings
 import test_application_keys as keys
 import wireguard_peers as wg
 from conftest import REPO
@@ -44,15 +45,22 @@ PostUp = touch /never
 
 
 class Computer:
-    """In place of the server's network."""
+    """In place of the server's network. second: the interface wg-nodes."""
 
-    def __init__(self):
+    def __init__(self, name="wg0", port=51821):
         self.up, self.kernel, self.calls, self.given = False, True, [], ""
         self.address, self.peers = "10.10.10.1/24", {}
+        self.name, self.port, self.second, self.taken = name, port, None, False
 
     def run(self, *command, given=None):
+        if self.second and self.second.name in command:
+            return self.second.run(*command, given=given)
         self.calls.append(command)
         what = " ".join(command)
+        if what == "wg genkey":
+            return pubkey() + "\n"
+        if what.startswith("ip link set") and self.taken:
+            raise self.failed("no_answer", "RTNETLINK answers: Address already in use")
         if what.startswith("ip link add"):
             if not self.kernel:
                 raise self.failed("no_answer", "Unknown device type.")
@@ -66,13 +74,13 @@ class Computer:
         elif what.startswith("ip -json"):
             local, _, size = self.address.partition("/")
             return json.dumps([{"addr_info": [{"local": local, "prefixlen": size}]}])
-        elif what == "wg show wg0 dump":
-            lines = [f"{PRIVATE}\t{OPEN}\t51821\toff"]
+        elif what == f"wg show {self.name} dump":
+            lines = [f"{PRIVATE}\t{OPEN}\t{self.port}\toff"]
             for key, p in self.peers.items():
                 nets = ",".join(p["allowed"]) or "(none)"
                 lines.append(f"{key}\tshared\t(none)\t{nets}\t{p['seen']}\t0\t0\toff")
             return "\n".join(lines) + "\n"
-        elif what.startswith("wg set wg0"):
+        elif what.startswith(f"wg set {self.name}"):
             self.set(list(command[3:]))
         return ""
 
@@ -105,8 +113,12 @@ class Server:
         m = self.program = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         m.STATE = tmp_path / "state"
-        m.run, m.is_there = self.net.run, lambda: self.net.up
-        self.net.failed = m.Failed
+        self.computers = self.net.second = Computer("wg-nodes", 51820)
+        m.run = self.net.run
+        m.is_there = lambda name="wg0": (
+            self.net.up if name == "wg0" else self.computers.up
+        )
+        self.net.failed = self.computers.failed = m.Failed
         monkeypatch.setattr(m.subprocess, "run", self.compose)
         monkeypatch.setattr(sys, "argv", ["wireguard-console.py"])
 
@@ -122,6 +134,7 @@ class Server:
 
     def come(self, returns=0):
         self.net.calls.clear()
+        self.computers.calls.clear()
         assert self.program.main() == returns
         return self.look()
 
@@ -140,6 +153,29 @@ def server(tmp_path, infra, monkeypatch):
     made = Server(tmp_path, infra, monkeypatch)
     made.net.up = True
     return made
+
+
+def switch(dsn, on):
+    """The network for computers, as an administrator does it on the page."""
+    run(dsn, lambda p: settings.change(p, wg.COMPUTERS_ON, on, changed_by="ada"))
+
+
+def a_node(dsn, key="nk-1"):
+    execute(
+        dsn,
+        "INSERT INTO nettrades_node_credential (node_key, public_key, endpoint)"
+        f" VALUES ('{key}', 'k', 'x')",
+    )
+    return key
+
+
+def add_node(dsn, node, **more):
+    return run(
+        dsn,
+        lambda p: wg.add_peer(
+            p, name=node, public_key=pubkey(), node_key=node, changed_by="ada", **more
+        ),
+    )
 
 
 def revoke(dsn, peer):
@@ -252,6 +288,16 @@ def test_half_an_interface_is_not_left(server):
         {"peers": [{"key": OPEN, "allowed": ["8.8.8.0/24"]}], "remove": []},
         {"peers": [{"key": OPEN, "allowed": []}], "remove": []},
         {"peers": [], "remove": ["-x"]},
+        {"peers": [], "remove": [], "computers": {"address": "8.8.8.1/24"}},
+        {
+            "peers": [],
+            "remove": [],
+            "computers": {
+                "address": "10.100.0.1/16",
+                "peers": [{"key": "--x", "allowed": ["10.100.0.2/32"]}],
+                "remove": [],
+            },
+        },
         {},
     ],
 )
@@ -303,6 +349,123 @@ def test_the_network_is_the_one_of_the_interface(server, infra):
     assert server.look()["subnet"] == "10.20.0.0/16"
 
 
+def test_computers_have_a_network_of_their_own(server, infra):
+    laptop = add(infra, a_principal(infra), name="laptop")
+    old = add_node(infra, a_node(infra, "nk-0"))
+    assert old["address"] == "10.10.10.3"  # as long as there is one network
+    server.come()
+    assert not server.computers.up and server.look()["computers"]["on"] is False
+
+    switch(infra, 1)
+    with pytest.raises(wg.Conflict, match="in a minute"):
+        add_node(infra, a_node(infra))
+    seen = server.come()["computers"]
+    assert server.computers.up and server.computers.address == "10.100.0.1/16"
+    assert "ListenPort = 51820" in server.computers.given
+    assert seen["running"] and seen["endpoint"] == "coordinator.example:51820"
+    node = add_node(infra, "nk-1")
+    # Whoever looks after a computer that hasn't joined yet
+    worker = add(infra, laptop["principal_id"], name="worker", network="computers")
+    assert [node["address"], worker["address"]] == ["10.100.0.2", "10.100.0.3"]
+    server.come()
+    assert set(server.computers.peers) == {node["public_key"], worker["public_key"]}
+    # The two never meet, and nobody was moved.
+    assert set(server.net.peers) == {laptop["public_key"], old["public_key"]}
+    networks = {p["name"]: p["network"] for p in server.look()["peers"]}
+    assert networks == {
+        "laptop": "people", "nk-0": "people", "nk-1": "computers", "worker": "computers"
+    }  # fmt: skip
+    assert wg.info_of(node["address"], report_of(infra))["subnet"] == "10.100.0.0/16"
+    for network, key in (("people", laptop), ("computers", node)):
+        conf = run(infra, lambda p, n=network: wg.render_peers(p, n))
+        assert key["public_key"] in conf and conf.count("[Peer]") == 2
+
+    revoke(infra, node)
+    server.come()
+    assert set(server.computers.peers) == {worker["public_key"]}
+
+
+def report_of(dsn):
+    return run(dsn, wg.last_report)
+
+
+def test_switched_off_and_on_again_computers_connect_as_before(server, infra):
+    switch(infra, 1)
+    server.come()
+    node = add_node(infra, a_node(infra))
+    server.come()
+    key = server.computers.given
+    switch(infra, 0)
+    seen = server.come()
+    assert not server.computers.up and seen["computers"]["count"] == 1
+    assert server.states() == {"nk-1": "off"}
+    with pytest.raises(wg.Conflict, match="switched off"):
+        add(infra, a_principal(infra), network="computers")
+    server.come()
+    assert server.computers.calls == [], "it is asked about once"
+    switch(infra, 1)
+    server.come()
+    assert (
+        server.computers.given == key
+    ), "another key: each computer needs new settings"
+    assert server.computers.peers[node["public_key"]]["allowed"] == ["10.100.0.2/32"]
+    file = server.program.STATE / "wg-nodes.key"
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert not any(file.read_text().strip() in said for said in server.said)
+
+
+def test_after_a_restart_the_computers_are_there_too(server, infra):
+    switch(infra, 1)
+    server.come()
+    node = add_node(infra, a_node(infra))
+    server.come()
+    server.net.up = server.computers.up = False
+    server.away = True
+    server.come(returns=1)
+    assert server.computers.up and set(server.computers.peers) == {node["public_key"]}
+
+
+def test_without_the_second_network_the_first_goes_on(server, infra):
+    add(infra, a_principal(infra), name="laptop")
+    switch(infra, 1)
+    server.computers.taken = True
+    seen = server.come()
+    assert seen["computers"]["why"] == "port_taken" and not server.computers.up
+    assert seen["running"] and server.states() == {"laptop": "on"}
+    server.said.clear()
+    server.come()
+    assert len(server.said) == 1, "it is tried once a minute"
+    server.computers.taken = False
+    assert server.come()["computers"]["why"] is None and server.computers.up
+
+
+@pytest.mark.parametrize("subnet", ["10.10.0.0/16", "8.8.8.0/24", "nonsense"])
+def test_a_wrong_subnet_for_computers(server, infra, monkeypatch, subnet):
+    add(infra, a_principal(infra), name="laptop")
+    switch(infra, 1)
+    monkeypatch.setenv("NETTRADES_WG_NODES_SUBNET", subnet)
+    with pytest.raises(wg.Invalid, match="NETTRADES_WG_NODES_SUBNET"):
+        server.come()  # the page says it
+    assert len(server.net.peers) == 1 and not server.computers.up
+
+
+def test_a_device_cannot_take_the_other_network(server, infra):
+    switch(infra, 1)
+    server.come()
+    with pytest.raises(wg.Conflict, match="10.100.0.0/16"):
+        add(infra, a_principal(infra), allowed_ips=["10.100.0.0/24"])
+    with pytest.raises(wg.Conflict, match="10.10.10.0/24"):
+        add_node(infra, a_node(infra), allowed_ips=["10.10.10.0/28"])
+
+
+def test_a_program_from_before_says_nothing_of_a_second_network(server, infra):
+    old = {"interface": None, "why": "no_file", "peers": [], "refused": []}
+    report = wg.read_report(json.dumps(old).encode())
+    answer = run(infra, lambda p: wg.exchange(p, report))
+    assert answer == {"peers": [], "remove": [], "computers": None}
+    assert server.look()["computers"]["running"] is False
+
+
 def test_who_may_see_it_and_who_it_can_be_for(coordinator):
     client, dsn = coordinator
     admin, _ = sign_in(client, dsn, "ada", "admin")
@@ -324,6 +487,10 @@ def test_who_may_see_it_and_who_it_can_be_for(coordinator):
     assert client.get(screen, headers=auditor).json()["may_change"] is False
     assert client.get(screen, headers=admin).json()["may_change"] is True
     assert client.get(screen, headers=SERVICE).json()["may_change"] is True
+    operator, _ = sign_in(client, dsn, "olu", "operator")
+    seen = client.get(screen, headers=operator).json()
+    assert (seen["may_change"], seen["may_switch"]) == (True, False)
+    assert client.get(screen, headers=admin).json()["may_switch"] is True
     assert client.get(owners, headers=auditor).status_code == 403
     found = client.get(owners, headers=admin, params={"q": "nk-"}).json()["owners"]
     assert [o["node_key"] for o in found] == ["nk-1"]
@@ -342,6 +509,8 @@ def test_who_may_see_it_and_who_it_can_be_for(coordinator):
         b'{"interface": null, "why": null, "peers": [{"key": "x"}], "refused": []}',
         b'{"interface": {"public_key": "x", "port": 1, "address": null},'
         b' "why": null, "peers": [], "refused": []}',
+        b'{"interface": null, "why": null, "peers": [], "refused": [],'
+        b' "computers": {"interface": null, "why": 1, "peers": [], "refused": []}}',
         b" " * (wg.MAX_REPORT + 1),
     ],
 )

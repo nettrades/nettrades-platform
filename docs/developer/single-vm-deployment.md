@@ -31,7 +31,7 @@ graph LR
 
 | Service | Address on the server | What it does |
 |---|---|---|
-| `traefik` | 80, 443 | Takes the requests from outside, with a certificate from Let's Encrypt or its own |
+| `traefik` | 80, 443 | Takes the requests from outside, with a certificate from Let's Encrypt or its own. Which service gets which address: `deploy/docker/traefik/routes.yml` |
 | `langgraph-server` | `HUB_BIND_IP`:8000, 8443 | The Coordinator: API, [AI Router](ai-router.md), agents, background jobs. NODEs connect to 8443 |
 | `nettrades-ui` | 127.0.0.1:3002 | Chat, questions to experts and administration in the browser |
 | `keycloak` | 127.0.0.1:8081 | [Sign-in](identity.md), also through your own identity provider |
