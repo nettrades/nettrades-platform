@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
@@ -402,6 +403,7 @@ func runDaemon(ctx context.Context, o options) error {
 	var keys api.Keys
 	var conversations api.Conversations
 	var chats *history.Store
+	var tools *agent.Runner
 	// What counts for the saved conversations (#644). Both are set below,
 	// before anything asks.
 	var pol *policy.Store
@@ -431,6 +433,19 @@ func runDaemon(ctx context.Context, o options) error {
 			return r
 		})
 		conversations = chats
+		// The assistant's tools (#645). They are off until the person has
+		// chosen a folder.
+		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders")
+			case pol == nil:
+				return errors.New("the settings can't be read, so the assistant's tools can't be used")
+			case !pol.Effective(time.Now()).AgentTools:
+				return errors.New("your organisation hasn't allowed the assistant to look into folders of this computer")
+			}
+			return nil
+		}}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -560,7 +575,7 @@ func runDaemon(ctx context.Context, o options) error {
 	handler := api.New(api.Deps{
 		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Conversations: conversations, Policy: pol,
+		Keys: keys, Conversations: conversations, Policy: pol, Agent: tools,
 		ModelAllowed: func(name string) (bool, bool) {
 			path, err := eng.ModelPath(name)
 			if err != nil {

@@ -270,6 +270,9 @@ type Org struct {
 	// OwnModels is the rule for the models that people run on the NODEs
 	// (#616); nil: the policy is from before there was one, so any model.
 	OwnModels *OwnModels `json:"own_models,omitempty"`
+	// AgentTools: people may let the assistant look into folders of their
+	// computer (#645). Not said is no.
+	AgentTools bool `json:"agent_tools,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -336,9 +339,12 @@ type Effective struct {
 	// Chats is what counts for the saved chats (#644).
 	Chats Chats `json:"chats"`
 	// OwnModels is which models may run here (#616).
-	OwnModels  OwnModels `json:"own_models"`
-	ModeLapsed bool      `json:"mode_lapsed"`
-	Enrolled   bool      `json:"enrolled"`
+	OwnModels OwnModels `json:"own_models"`
+	// AgentTools: the assistant may look into the folders that the person
+	// chose (#645). An organisation has to allow it.
+	AgentTools bool `json:"agent_tools"`
+	ModeLapsed bool `json:"mode_lapsed"`
+	Enrolled   bool `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
@@ -358,7 +364,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
+			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -384,6 +390,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		StayAwake:          stayAwake(local),
 		Chats:              chatsInForce(local, &chats),
 		OwnModels:          own,
+		AgentTools:         c.AgentTools,
 		ModeLapsed:         lapsed,
 		Enrolled:           true,
 		Local:              local,
