@@ -8,6 +8,7 @@
 //   The page names a stream with an id it made (a UUID). Text comes back as
 //   'chat-text' events { id, text, reasoning } to the window that asked
 //   (reasoning is a reasoning model's thinking, shown apart from the answer),
+//   and step what the assistant looked at (agent-view.js); text comes
 //   together every TEXT_BATCH_MS, so a fast model cannot flood the page. The
 //   request resolves with the whole answer when the stream ends, and
 //   'chat-stop' ends it early (Stop), which closes the request, so the model
@@ -25,7 +26,7 @@ const TEXT_BATCH_MS = 40;
 const streams = new Map(); // `${webContents id}:${stream id}` -> AbortController
 
 /**
- * Writes one answer to the page. ask({ signal, onText, onReasoning, began })
+ * Writes one answer to the page. ask({ signal, onText, onReasoning, onStep, began })
  * gives the answer, as chat-stream.js does; began() says whether the page has
  * some of it already.
  */
@@ -66,6 +67,7 @@ async function streamTo(sender, id, ask) {
                 signal: ac.signal, began: () => sent,
                 onText: (t) => { text += t; later(); },
                 onReasoning: (t) => { reasoning += t; later(); },
+                onStep: (step) => { clearTimeout(batch); flush(); if (!sender.isDestroyed()) sender.send('chat-text', { id, step }); sent = true; },
             });
         } catch (e) {
             r = { success: false, error: e.message, content: '' };

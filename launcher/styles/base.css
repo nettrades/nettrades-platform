@@ -63,7 +63,7 @@ small, .muted { font-size: 13px; color: var(--muted); }
 .icon { flex: none; width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Fields */
-input[type="text"], input[type="search"], input[type="number"], input[type="time"], input:not([type]), textarea, select {
+input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="time"], input:not([type]), textarea, select {
     min-height: 36px; padding: 7px 11px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--edge); border-radius: var(--radius-small);
 }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
