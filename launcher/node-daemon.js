@@ -192,11 +192,12 @@ function request(addr, method, urlPath, { token, body, timeoutMs = SHORT_TIMEOUT
     return new Promise((resolve, reject) => {
         let target;
         try { target = parseAddr(addr); } catch (e) { reject(e); return; }
-        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const file = Buffer.isBuffer(body);
+        const payload = body === undefined || file ? body : JSON.stringify(body);
         const headers = {};
         if (token) headers.Authorization = 'Bearer ' + token;
         if (payload !== undefined) {
-            headers['Content-Type'] = 'application/json';
+            headers['Content-Type'] = file ? 'application/octet-stream' : 'application/json';
             headers['Content-Length'] = Buffer.byteLength(payload);
         }
         const req = httpImpl.request({ host: target.host, port: target.port, method, path: urlPath, headers, agent: false, timeout: timeoutMs }, (res) => {
@@ -282,8 +283,9 @@ class NodeClient {
         return chatStream(this.addr, this.token, body, { firstMs: this.chatTimeoutMs, httpImpl: this.httpImpl || http, ...opts });
     }
     // The same chat with tools: files, the folders that the person chose
-    // (#645); programs, the names of programs with tools (#646). Between two steps the model reads what was found, without a
-    // word, so a silence may last as long as the first one.
+    // (#645); documents, the ones that they added (#647); programs, the names
+    // of programs with tools (#646). Between two steps the model reads what was
+    // found, without a word, so a silence may last as long as the first one.
     agentStream(body, use, opts = {}) {
         return this.chatStream(requestOf(body, use), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
     }
@@ -303,6 +305,11 @@ class NodeClient {
     programCheck(name) { return this._program('POST', name, '/check', undefined, 240000); }
     programApprove(name, digest) { return this._program('POST', name, '/approve', { digest }, 240000); }
     programUse(name, what) { return this._program('PUT', name, '/use', what, 30000); }
+    // The documents for the assistant (#647). file is a Buffer.
+    documents() { return this._r('GET', '/v1/documents'); }
+    documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 120000); }
+    documentRemove(id) { return this._r('DELETE', `/v1/documents/${encodeURIComponent(id)}`, undefined, 30000); }
+    documentPassage(id, number) { return this._r('GET', `/v1/documents/${encodeURIComponent(id)}/passages/${number}`); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {

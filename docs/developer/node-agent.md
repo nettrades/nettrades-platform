@@ -193,8 +193,9 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - Settings, Privacy has the folders and the record.
 - Settings, Programs with tools (`page/programs.js`) adds and approves [other programs](#programs-with-tools-mcp). `tool-programs.js` reads a pasted command or `mcpServers` block. Before a program runs for the first time, and again after a change, a window of the operating system shows its file and arguments (`main/node-programs.js`), so the page can't start one by itself. A command that doesn't fit in that window can't be allowed there.
 - "Use my programs" above the chat sends their names with the question. The page gets which tool was used, and neither what was sent nor what came back.
-- What was looked at isn't saved with the chat; the answer itself is.
+- "Use my documents" above the chat (`page/documents.js`) sends `documents: true`. Files come from the operating system's own window (`main/node-documents.js`). The page gets the sources of an answer; the text of a passage only when the person opens it. When the answer has none of the numbers, all passages that the model got are listed, and it says so.
+- What was looked at isn't saved with the chat; the answer and its sources are.
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646), for the documents the Launcher's screen, search by meaning and PDF files (#647), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646), for the documents search by meaning and PDF files (#647), and code in a sandbox (#648).

@@ -62,6 +62,24 @@ api.nodeAgentAdd = () => {
 };
 api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folders = agent.folders.filter((f) => f.path !== path); return agentNow(); };
 api.nodeAgentChanges = (path, on) => { record('nodeAgentChanges', [path, on]); agent.folders.find((f) => f.path === path).changes = on; return agentNow(); };
+// The documents (#647). Adding takes the next of NT_TEST_DOCUMENTS: { add: [names], failed }; none left is Cancel. __chatDocuments({ ... }) changes what the NODE says.
+const documentsToAdd = JSON.parse(process.env.NT_TEST_DOCUMENTS || '[]');
+const documents = { available: true, why: '', kinds: ['.docx'], limits: {}, documents: [] };
+const documentsNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(documents)), ...more });
+api.nodeDocuments = () => documentsNow();
+api.nodeDocumentsAdd = () => {
+    record('nodeDocumentsAdd', []);
+    const next = documentsToAdd.shift();
+    if (!next) return documentsNow({ cancelled: true });
+    for (const name of next.add) documents.documents.unshift({ id: String(documents.documents.length + 1).padStart(32, '0'), name, size: 41234, passages: 3, added_at: '2026-12-30T10:00:00Z' });
+    return documentsNow({ added: next.add.length, failed: next.failed || [] });
+};
+api.nodeDocumentRemove = (id) => { record('nodeDocumentRemove', [id]); documents.documents = documents.documents.filter((d) => d.id !== id); return Promise.resolve({ success: true }); };
+api.nodeDocumentPassage = (id, number) => {
+    record('nodeDocumentPassage', [id, number]);
+    const d = documents.documents.find((x) => x.id === id);
+    return Promise.resolve(d ? { success: true, data: { document: id, name: d.name, passage: number, heading: 'Notice', text: process.env.NT_TEST_PASSAGE } } : { success: false, status: 404, error: 'there is no such document' });
+};
 // The programs with tools (#646): what the NODE would say. __chatPrograms(list) changes them.
 let programs = [];
 api.nodePrograms = () => Promise.resolve({ success: true, data: { servers: JSON.parse(JSON.stringify(programs)) } });
@@ -149,6 +167,7 @@ stored('nodeConversationsDelete', () => {
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
 contextBridge.exposeInMainWorld('__questions', (all) => askThem(all));
+contextBridge.exposeInMainWorld('__chatDocuments', (more) => { Object.assign(documents, more); });
 contextBridge.exposeInMainWorld('__chatPrograms', (all) => { programs = all; });
 contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
