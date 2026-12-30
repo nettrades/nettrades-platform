@@ -247,27 +247,32 @@ var (
 
 // text reads a file of at most limit bytes as text.
 func text(root *os.Root, inside string, limit int64) (string, error) {
-	file, err := root.Open(filepath.FromSlash(inside))
+	b, err := bytesOf(root, inside, limit)
 	if err != nil {
 		return "", err
+	}
+	return asText(b)
+}
+
+// bytesOf reads a file of at most limit bytes.
+func bytesOf(root *os.Root, inside string, limit int64) ([]byte, error) {
+	file, err := root.Open(filepath.FromSlash(inside))
+	if err != nil {
+		return nil, err
 	}
 	defer file.Close()
 	// Looked at again: it may be another file than a moment ago.
 	info, err := file.Stat()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fs.ErrNotExist
+		return nil, fs.ErrNotExist
 	}
 	if info.Size() > limit {
-		return "", fmt.Errorf("%w: more than %s", errTooLarge, size(limit))
+		return nil, fmt.Errorf("%w: more than %s", errTooLarge, size(limit))
 	}
-	b, err := io.ReadAll(io.LimitReader(file, limit))
-	if err != nil {
-		return "", err
-	}
-	return asText(b)
+	return io.ReadAll(io.LimitReader(file, limit))
 }
 
 func asText(b []byte) (string, error) {

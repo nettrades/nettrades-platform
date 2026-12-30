@@ -1,5 +1,11 @@
 {
   "_comment": "Pinned llama.cpp release bundled with the Node (issue #70). scripts/build-node-bundle.sh downloads each archive and refuses it unless the SHA-256 matches. To upgrade: change tag and every sha256 together in one PR, and cross-check the digests against the GitHub release page.",
+  "python": {
+    "version": "3.15.3",
+    "url": "https://github.com/brettcannon/cpython-wasi-build/releases/download/v3.15.3/python-3.15.3-wasi_sdk-33.zip",
+    "sha256": "5c16423350e8ea3fc91d197ba17a3bff79e3ff17e4378c8e47f8f69be277ae09",
+    "note": "CPython compiled to WebAssembly, for code that a model writes (issue #648). One file for every platform. Change it together with Version and Digest in nettrades-node/internal/python/python.go"
+  },
   "llama_cpp": {
     "tag": "b13047",
     "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13047/",

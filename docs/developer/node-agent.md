@@ -32,7 +32,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 - `"stream": true` gives the events of all steps in one stream.
 - `"allowed_tools": ["read_file"]` offers only some of the tools.
 - The caller can have tools of its own beside them. When the model asks for one, the run ends, and goes on with the next request. That request has the earlier `output` in its `input`; `previous_response_id` isn't supported.
-- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, `documents` is [the documents that the person added](#documents), another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
+- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, `documents` is [the documents that the person added](#documents), `code` lets the model [calculate with code](#code), another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
 
 ## The tools
 
@@ -152,6 +152,34 @@ go test -run xxx -bench Meaning ./internal/documents
 
 On the same computer it reads about five passages a second, so a contract of ten pages takes some seconds, and 1,000 pages about 15 minutes. Comparing a question with 37,300 passages takes 38 ms, and the first time after a pause 0.35 s more.
 
+## Code
+
+A model that calculates in its head is often wrong. With `{"type": "mcp", "server_label": "code"}` it gets one tool, `run_python`: it writes a program, the NODE runs it in a sandbox, and the model gets what it printed (#648).
+
+```json
+{"type": "mcp_call", "server_label": "code", "name": "run_python",
+ "arguments": "{\"code\":\"print(48213 * 9917)\"}", "status": "completed", "output": "478128321\n", "error": null}
+```
+
+- **Nothing to install.** Python 3.15 is a file of 15.5 MB beside the NODE program (`python.zip`, with its SHA-256 in `launcher/node-runtime.lock.json`). It is Python compiled to WebAssembly, so the sandbox is the same on every system, and there is no way to run the code without it. The Python of the computer isn't used.
+- **What the code has:** Python's standard library, the time, random numbers, and an empty folder of its own that is deleted afterwards. It has no network, no other file, nothing of the environment, and can't start a program. Packages such as pandas aren't there. The folder is closed by the sandbox itself (`internal/python/folder.go`), the same on every system: names stay inside it, and it has no links.
+- **Files:** only copies of those that the model names in `files`, ten at most, under the same names, from the [chosen folders](#what-they-can-reach) and by their rules. The request has to have the tools for files too (`nettrades`). The code can't change the person's files.
+- **A table** (`.csv`, `.tsv`): when the model can run code, `read_file` gives the first 15 lines and says how code gets all of it. Otherwise a model reads thousands of rows, which takes minutes, and adds them up itself. It still gets later lines when it asks for them.
+- **A process of its own** for each run, one at a time, on every system. On Linux it has the [reduced rights](node-architecture.md#reduced-rights-190-linux) of the engine as well, with fewer of them.
+- **No question to the person** before a run, because the code reaches nothing. The Launcher shows the code of every run.
+
+| Limit of one run | At most |
+|---|---|
+| Time | 30 seconds |
+| Memory | 512 MB |
+| Files that it gets | 50 MB together |
+| Files that it writes | 64 MB, 1,000 files |
+| What it prints | 12,000 bytes; the rest is left out, and the answer says so |
+
+The answer says which limit ended a run. When a program fails, the model gets the error and the line, and can try again.
+
+`GET /v1/agent` has `"code": {"available", "why"}`. Code follows the [rules for files](#what-they-can-reach), also in an organisation, except that no folder has to be chosen.
+
 ## What they can reach
 
 This is about the NODE's own tools for files.
@@ -181,7 +209,8 @@ A run that reaches one has the status `incomplete`, and what it had found so far
 These routes need the Launcher's token:
 
 ```
-GET /v1/agent         {"available", "why", "changes": {"available", "why"}, "folders", "tools", "limits"}
+GET /v1/agent         {"available", "why", "changes": {"available", "why"},
+                      "code": {"available", "why"}, "folders", "tools", "limits"}
 PUT /v1/agent         {"folders": ["/home/me/reports"]}: these and no others; [] turns the tools off.
                       "changes": ["/home/me/reports"] names those where files may be changed;
                       left out, that stays as it is
@@ -228,8 +257,9 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - "Use my programs" above the chat sends their names with the question. The page gets which tool was used, and neither what was sent nor what came back.
 - "Use my documents" above the chat (`page/documents.js`) sends `documents: true`. Files come from the operating system's own window (`main/node-documents.js`). The page gets the sources of an answer; the text of a passage only when the person opens it. When the answer has none of the numbers, all passages that the model got are listed, and it says so.
 - Settings, Documents has "Find by meaning too": it gets the model from the site that the person chose in Settings, Models, and follows the download.
+- "Calculate with code" above the chat (`page/chat-code.js`) sends `code: true`. The page gets the code, and shows it as text under "Show the code". It doesn't get what the code printed.
 - What was looked at isn't saved with the chat; the answer and its sources are.
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646).

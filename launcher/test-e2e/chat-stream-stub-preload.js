@@ -50,7 +50,7 @@ api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 // The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
 const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
-const agent = { available: true, why: '', changes: { available: true, why: '' }, folders: [] };
+const agent = { available: true, why: '', changes: { available: true, why: '' }, code: { available: true, why: '' }, folders: [] };
 const agentNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(agent)), ...more });
 api.nodeAgentGet = () => agentNow();
 api.nodeAgentAdd = () => {

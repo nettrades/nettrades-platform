@@ -14,7 +14,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 const { NodeClient } = require('../node-daemon');
 const { finish } = require('../chat-view');
-const { stepText, endText, callText, chunkOf } = require('../agent-view');
+const { stepText, endText, callText, chunkOf, requestOf } = require('../agent-view');
 
 const call = (name, args, status = 'completed') => ({ type: 'response.output_item.done', output_index: 0, item: { type: 'mcp_call', name, arguments: JSON.stringify(args), status, output: 'SECRET TEXT OF THE FILE' } });
 const text = (delta) => ({ type: 'response.output_text.delta', output_index: 1, delta });
@@ -106,4 +106,15 @@ test('in words', () => {
     }
     const odd = chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', name: 5, arguments: 'x'.repeat(9), status: 'failed' } });
     assert.deepStrictEqual(odd.step, { tool: '', path: '', text: '', ok: false });
+});
+
+test('code that the model ran', () => {
+    assert.deepStrictEqual(requestOf({ messages: [] }, { code: true }).tools, [{ type: 'mcp', server_label: 'code' }]);
+    const done = (status, code) => chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', server_label: 'code', name: 'run_python', arguments: JSON.stringify({ code }), status, output: 'SECRET' } }).step;
+    assert.deepStrictEqual(done('completed', 'print(1)'), { tool: 'run_python', path: '', text: '', ok: true, code: 'print(1)' });
+    assert.strictEqual(done('completed', 7).code, '');
+    assert.strictEqual(done('completed', 'x'.repeat(30000)).code.length, 20000);
+    assert.strictEqual(stepText(done('completed', 'a')), '🧮 Ran code');
+    assert.strictEqual(stepText(done('failed', 'a')), '🧮 Ran code, which failed');
+    assert.strictEqual(callText({ caller: 'launcher', tool: 'run_python', decision: 'allowed' }), 'the chat ran code in the sandbox');
 });

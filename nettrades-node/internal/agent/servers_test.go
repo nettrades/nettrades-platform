@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/mcp"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python/pythontest"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
 
@@ -24,7 +25,9 @@ func TestMain(m *testing.M) {
 		aServer(os.Args[2])
 		return
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	pythontest.Clean()
+	os.Exit(code)
 }
 
 // aServer writes "started" and each call to dir/log. dir/words is how it

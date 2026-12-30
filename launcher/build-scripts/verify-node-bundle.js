@@ -91,6 +91,9 @@ function checkBundle(nodeDir, { platform, arch }) {
         try { got = binaryArch(readHead(file)); } catch (_) { /* not there, or no program file */ }
         if (got !== arch) problems.push(`${name} is ${got ? `built for ${got}` : 'missing'}: run scripts/windows/fetch-wireguard-dlls.sh`);
     }
+    // Python for the code that a model writes (#648). The NODE checks its SHA-256.
+    const python = path.join(nodeDir, 'python.zip');
+    if (!fs.existsSync(python) || fs.statSync(python).size < 1e6) problems.push('missing python.zip');
     const version = path.join(nodeDir, 'VERSION');
     if (!fs.existsSync(version) || !fs.readFileSync(version, 'utf8').trim()) problems.push('missing or empty VERSION');
     return problems;

@@ -9,7 +9,7 @@ Three processes:
 2. **`llama-server`** — the inference engine. Ships in the installer.
 3. **The Electron Launcher** — the GUI. Ships in the installer.
 
-The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not present.
+The Launcher spawns the daemon. The daemon spawns `llama-server`. None of them needs Python. The bundle has one file `python.zip`, which only runs [the code that a model writes](node-agent.md#code), in a sandbox.
 
 A NODE can also be a **GPU worker**: it lends its GPUs to a model split
 across computers by running `rpc-server` (ADR-024). The Go daemon runs that

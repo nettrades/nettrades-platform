@@ -46,6 +46,7 @@ import (
 	"os"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 )
 
@@ -87,6 +88,9 @@ func realMain(args []string) int {
 	case pdf.Command:
 		// Hidden: reads one PDF file for the daemon (#647).
 		return pdf.Main(os.Stdin, os.Stdout)
+	case python.Command:
+		// Hidden: runs code that a model wrote, for the daemon (#648).
+		return python.Main(args, os.Stdin, os.Stdout)
 	default:
 		if code, ok := platformCmd(cmd, args); ok {
 			return code

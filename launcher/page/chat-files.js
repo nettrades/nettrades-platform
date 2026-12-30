@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, ask, reason, action, showToast, switchTab, AgentView */
+/* global h, fill, ask, reason, action, showToast, switchTab, AgentView, ChatCode */
 /* exported ChatFiles */
 
 const ChatFiles = (() => {
@@ -54,7 +54,7 @@ const ChatFiles = (() => {
             p.steps = h('ul', { class: 'message-steps', 'aria-label': 'What the model looked at' });
             p.text.before(p.steps);
         }
-        for (const step of all.slice(p.steps.children.length)) p.steps.append(h('li', {}, AgentView.stepText(step)));
+        for (const step of all.slice(p.steps.children.length)) p.steps.append(h('li', {}, AgentView.stepText(step), step.code && ChatCode.shown(step.code)));
     }
 
     /** What was looked at in the last 90 days, read when it is opened. */
