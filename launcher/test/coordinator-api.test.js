@@ -67,6 +67,28 @@ test('nothing else is passed on', async () => {
     assert.deepStrictEqual(w.asked, []);
 });
 
+test('only somebody who is signed in asks who they are, and a new key is in no log', async () => {
+    const said = [];
+    const real = { log: console.log, error: console.error, warn: console.warn };
+    for (const name of Object.keys(real)) console[name] = (...what) => said.push(what.join(' '));
+    try {
+        const withKey = world();
+        assert.match((await passOn(withKey.deps, { method: 'GET', path: '/identity/me' })).error, /does not pass this request on/);
+        assert.deepStrictEqual(withKey.asked, []);
+
+        const w = world({ status: 201, data: { key: 'ntk_c_shown-once' } });
+        const seen = [];
+        const deps = { baseUrl: 'https://ai.example.org/api', session: { token: async () => 'the-token' }, fetch: (url, init) => { seen.push([init.method, url, init.headers.Authorization, init.headers['X-API-Key']]); return w.deps.fetch(url, init); } };
+        await passOn(deps, { method: 'GET', path: '/identity/me' });
+        const made = await passOn(deps, { method: 'POST', path: '/application-keys', body: { name: 'Editor' } });
+        assert.strictEqual(made.data.key, 'ntk_c_shown-once');
+        assert.deepStrictEqual(seen, [['GET', 'https://ai.example.org/api/identity/me', 'Bearer the-token', undefined], ['POST', 'https://ai.example.org/api/application-keys', 'Bearer the-token', undefined]]);
+    } finally {
+        Object.assign(console, real);
+    }
+    assert.deepStrictEqual(said, []);
+});
+
 test("the Coordinator's reason comes back whole, without the key", async () => {
     const data = { detail: { code: 'not_served', error: 'nothing serves x now' } };
     const w = world({ status: 409, data });

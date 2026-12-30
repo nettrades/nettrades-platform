@@ -61,6 +61,7 @@
     "test:web-models": "electron test-e2e/web-models.js",
     "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
+    "test:my-keys": "electron test-e2e/my-keys.js",
     "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
