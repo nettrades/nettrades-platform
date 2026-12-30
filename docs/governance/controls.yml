@@ -167,6 +167,15 @@ areas:
         says: Before an agent changes something, a person sees exactly what, and no answer means no
         owasp: [ASI01, ASI02, ASI09, ASI10]
         issue: 293
+      - id: node-asks-before-a-change
+        says: On a person's computer, a model changes a file only after they saw the change and said yes
+        owasp: [ASI01, ASI02, ASI09]
+        tests:
+          - nettrades-node/internal/agent/change_test.go::TestAChangeWaitsForThePerson
+          - nettrades-node/internal/agent/change_test.go::TestNobodyAnswers
+          - nettrades-node/internal/agent/change_test.go::TestAYesCountsForWhatWasShown
+          - nettrades-node/internal/api/agent_test.go::TestAChangeAsksThePerson
+          - launcher/test/text-changes.test.js::nothing is left out, whatever the texts are
       - id: budgets-and-stop
         says: An agent has a budget, and one switch stops all of them
         owasp: [ASI08, ASI10]
