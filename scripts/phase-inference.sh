@@ -3,7 +3,8 @@
 # FILE: scripts/phase-inference.sh
 # =============================================================================
 # PURPOSE:
-#   Phase 6: Hardware-aware inference backend deployment.
+#   Phase 6: the engine that answers: llama.cpp, or the one that INFERENCE_ENGINE
+#   in .env asks for.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -38,9 +39,10 @@ if OWN_MODEL_SERVER="$(nettrades_own_model_server "$ENV_FILE")"; then
 fi
 
 V100_IP=$(detect_primary_ip)
-BACKEND=$(select_inference_backend)
+INFERENCE_ENGINE="${INFERENCE_ENGINE:-$(env_get INFERENCE_ENGINE "$ENV_FILE" || true)}"
+BACKEND=$(select_inference_backend "$INFERENCE_ENGINE")
 
-log_step "Hardware-aware Inference Backend Selection"
+log_step "The engine that answers"
 log_info "Primary LAN IP: $V100_IP"
 log_info "Selected backend: $BACKEND"
 
@@ -66,7 +68,7 @@ use_engine() {
 
 case "$BACKEND" in
     vllm)
-        log_step "Deploying vLLM (Volta SM70 path)"
+        log_step "Deploying vLLM (INFERENCE_ENGINE=vllm)"
         VLLM_PORT=8001 DYNAMO_API_KEY="$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" || true)" \
             bash "$SCRIPT_DIR/deploy-v100-vllm.sh"
 
@@ -96,16 +98,32 @@ case "$BACKEND" in
         use_engine "http://${V100_IP}:8001/v1"
         ;;
     dynamo)
-        log_step "Deploying NVIDIA Dynamo (Ampere+ path)"
-        # Placeholder for future Dynamo deployment
-        log_warning "Dynamo deployment script not yet implemented. Falling back to vLLM."
+        # Phase 2 has written the address of the engine that answered there.
+        # shellcheck source=lib/compose-gpu.sh
+        source "$SCRIPT_DIR/lib/compose-gpu.sh"
+        log_info "Dynamo is started with its Compose profile. The Coordinator asks: $(env_get LLM_BASE_URL "$ENV_FILE")"
         ;;
     llamacpp)
-        log_step "Deploying llama.cpp (CPU fallback)"
+        log_step "llama.cpp, on the graphics card when there is one"
         # llama.cpp is part of the standard docker stack, already started in Phase 2.
         use_engine "http://llama-cpp:8080/v1"
         ;;
 esac
+
+# Whichever engine it is: the installation is finished when it answers a
+# question, not when it has been started. A Coordinator without the module
+# "models" has its engines on other computers, which join later.
+modules_on="$(python3 "$SCRIPT_DIR/modules.py" profiles)"
+if [[ ",$modules_on," == *,models,* || "$BACKEND" != "llamacpp" ]]; then
+    log_step "Asking the engine a question (loading a large model takes a few minutes)..."
+    if ! nettrades_compose exec -T -e NETTRADES_ENGINE_WAIT="${NETTRADES_ENGINE_WAIT:-600}" \
+            langgraph-server python3 - < "$SCRIPT_DIR/ask-engine.py"; then
+        log_error "The engine ($BACKEND) doesn't answer, so chats would get no answer either."
+        log_error "What it says: scripts/compose.sh logs --tail 50 llama-cpp   (or docker logs of your engine)"
+        log_error "Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command."
+        exit 1
+    fi
+fi
 
 # Trigger the hub configuration to register the dynamo_worker with the correct IP
 # GPU workers are added by the operator, one enrolment token each

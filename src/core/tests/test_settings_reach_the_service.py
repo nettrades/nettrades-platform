@@ -45,6 +45,7 @@ def test_phase_6_gives_the_coordinator_the_engine_it_chose(tmp_path):
     shutil.copytree(REPO / "scripts", tmp_path / "scripts")
     env = tmp_path / "deploy" / "docker" / ".env"
     env.parent.mkdir(parents=True)
+    shutil.copy(REPO / "deploy" / "docker" / "catalogue.json", env.parent)
     old = "http://dynamo:8000/v1"
     env.write_text(f"LLM_BASE_URL={old}\nCOMPOSE_PROFILES=models\n")
     bin_, given = tmp_path / "bin", tmp_path / "given"

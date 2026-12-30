@@ -60,6 +60,13 @@ faults:
     replace: "self._pair.in_flight -= 0"
     tests: [tests/test_engine_stats.py]
 
+  - id: an-installation-ends-when-the-engine-answers
+    promise: Phase 6 fails when the engine that it chose answers no question
+    file: scripts/phase-inference.sh
+    find: "        log_error \"Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command.\"\n        exit 1"
+    replace: "        log_error \"Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command.\""
+    tests: [tests/test_ask_engine.py]
+
   - id: sums-of-what-left-grow-through-the-day
     promise: what leaves the organisation later on a day is added to the sum of that day
     file: src/core/egress.py
@@ -80,6 +87,13 @@ faults:
     find: export LLM_BASE_URL="$1"
     replace: "true"
     tests: [tests/test_settings_reach_the_service.py]
+
+  - id: a-server-gets-a-model-that-it-can-run
+    promise: the installer takes a model that fits beside the other services
+    file: scripts/choose-model.py
+    find: "budget = math.floor(ram_mib * RAM_FRACTION)"
+    replace: "budget = ram_mib"
+    tests: [tests/test_choose_model.py]
 
   - id: a-name-on-the-internet-gets-its-certificate
     promise: a Coordinator with a domain name gets a certificate from Let's Encrypt, also for the sign-in

@@ -33,6 +33,7 @@ SHIPPED = [
     ("pip", "/requirements"),
     ("pip", "/nettrades-connectors"),
     ("pip", "/nettrades-reader"),
+    ("pip", "/deploy/docker/nettrades-ui/asr_service"),
     ("npm", "/launcher"),
     ("gomod", "/nettrades-node"),
     ("gomod", "/nettrades-updater"),

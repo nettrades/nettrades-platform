@@ -10,8 +10,8 @@
 #
 #   For the Coordinator:
 #   1. Create required directories.
-#   2. Download models (ModelScope first, then Hugging Face; the Dynamo
-#      model only with an NVIDIA GPU or --with-dynamo).
+#   2. Download models (ModelScope first, then Hugging Face; the full
+#      weights for vLLM or Dynamo only when they are asked for).
 #   3. Download and build the images.
 #   4. Run security hardening (if Phase 0 not completed).
 #   5. Start PostgreSQL and make the databases.
@@ -70,7 +70,7 @@ REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
 RESET_DATA="${RESET_DATA:-false}"
 # What --reset-data deletes has to be set up again, by all of this phase.
 [[ "$RESET_DATA" != true ]] || FORCE=true
-# --with-dynamo: download the Dynamo (vLLM) model even without an NVIDIA GPU.
+# --with-dynamo: also download the full weights of the model, for Dynamo or vLLM.
 WITH_DYNAMO="${WITH_DYNAMO:-false}"
 DOMAIN="${DOMAIN:-}"
 export FORCE WITH_DYNAMO DOMAIN
@@ -328,19 +328,19 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     if module_on models && nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}"; then
         # download-model.sh tries ModelScope first, then Hugging Face, then a
         # custom mirror, and prints the address of each it tries.
-        log_step "Downloading the Hugging Face format model for Dynamo (vLLM): ModelScope first, then Hugging Face..."
-        mkdir -p "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
-        if bash "$SCRIPT_DIR/download-model.sh" --model "${MODEL_NAME:-deepseek-7b}" --format hf --dir "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"; then
-            log_success "HF model downloaded to $MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
+        log_step "Downloading the full weights of the model for vLLM or Dynamo: ModelScope first, then Hugging Face..."
+        mkdir -p "$MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}"
+        if bash "$SCRIPT_DIR/download-model.sh" --model "${MODEL_NAME:-qwen3.5-2b}" --format hf --dir "$MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}"; then
+            log_success "HF model downloaded to $MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}"
 
             # 2026-10-23: Resolve Git LFS pointers to real weights.
             # HuggingFace and ModelScope often serve .safetensors files
             # as 135-byte LFS pointers on a plain git clone. Without
             # `git lfs pull`, vLLM fails at load time with a size
             # mismatch error that is very hard to diagnose.
-            if [[ -d "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}/.git" ]]; then
+            if [[ -d "$MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}/.git" ]]; then
                 log_info "Resolving Git LFS objects for HF model..."
-                if ( cd "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}" \
+                if ( cd "$MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}" \
                   && git lfs install >/dev/null 2>&1 \
                   && git lfs pull ); then
                     log_success "Git LFS pull complete"
@@ -357,7 +357,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # Ensure Dynamo model is in the correct location
     # -------------------------------------------------------------------------
     if module_on models && nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}" >/dev/null; then
-        EXPECTED_MODEL_DIR="$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
+        EXPECTED_MODEL_DIR="$MODELS_DIR/${MODEL_NAME:-qwen3.5-2b}"
         if [[ -d "$EXPECTED_MODEL_DIR" ]] && [[ -f "$EXPECTED_MODEL_DIR/config.json" ]]; then
             log_success "Dynamo model found at $EXPECTED_MODEL_DIR"
         else
@@ -501,26 +501,26 @@ RPC_ENV_EOF
         log_step "Downloading GGUF model for llama.cpp..."
         mkdir -p "$MODELS_DIR"
         
-        # 1. Use dynamic MODEL_NAME
-        if bash "$SCRIPT_DIR/download-model.sh" --model "${MODEL_NAME:-deepseek-7b}" --format gguf --dir "$MODELS_DIR"; then
+        if bash "$SCRIPT_DIR/download-model.sh" --model "${MODEL_NAME:-qwen3.5-2b}" --format gguf --dir "$MODELS_DIR"; then
             log_success "GGUF model downloaded successfully to $MODELS_DIR"
         else
             log_warning "GGUF model download failed. Please check your network or download manually."
         fi
 
-        # 2. Use dynamic MODEL_FILE
-        MODEL_FILE="$MODELS_DIR/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}"
-        
-        if [[ -f "$MODEL_FILE" ]]; then
-            FILE_SIZE=$(stat -c%s "$MODEL_FILE" 2>/dev/null || echo 0)
-            if [[ "$FILE_SIZE" -lt 1000000000 ]]; then
-                log_warning "Model file exists but is too small ($FILE_SIZE bytes). It may be corrupted."
-                log_info "Please delete $MODEL_FILE and re-run the deployment."
-            else
-                log_success "Model file validated: $MODEL_FILE ($FILE_SIZE bytes)"
-            fi
+        # Not in MODEL_FILE itself: Compose reads that one.
+        model_path="$MODELS_DIR/${MODEL_FILE:-Qwen3.5-2B-Q4_K_M.gguf}"
+        if [[ ! -f "$model_path" ]]; then
+            log_warning "Model file not found at $model_path. llama.cpp will not start."
         else
-            log_warning "Model file not found at $MODEL_FILE. llama.cpp will not start."
+            # The catalogue knows how large its models are; any model says GGUF first.
+            model_bytes="$(stat -c%s "$model_path")"
+            wanted_bytes="$(python3 "$SCRIPT_DIR/choose-model.py" --size "${MODEL_NAME:-qwen3.5-2b}" || true)"
+            if [[ "$(head -c 4 "$model_path")" != GGUF || "$model_bytes" != "${wanted_bytes:-$model_bytes}" ]]; then
+                log_warning "The model file isn't whole or isn't the right one ($model_bytes bytes${wanted_bytes:+ instead of $wanted_bytes})."
+                log_info "Please delete $model_path and re-run the deployment."
+            else
+                log_success "The model is there: $model_path ($model_bytes bytes)"
+            fi
         fi
     else
         log_warning "download-model.sh not found – skipping llama.cpp model download"

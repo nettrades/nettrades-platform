@@ -284,7 +284,30 @@ safe_sed_replace "$NEW_ENV" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
 # The model to install, when the installer is told one (NETTRADES_MODEL, a
 # download-model.sh key such as qwen3-0.6b; the staging workflow uses it).
 # MODEL_FILE is that model's GGUF file name, so llama-cpp loads what
-# phase-deploy.sh downloads. Without it the template's model stands.
+# phase-deploy.sh downloads. Without it, a new .env gets the best model of our
+# catalogue for this computer, and a model that is in .env already stays (#618).
+# The other services need about 6 GB of the memory, their images and data 60 GB
+# of the disk, and speech recognition 2 GB of the graphics card.
+for name in MODEL_NAME MODEL_FILE MODEL_SIZE_BYTES; do
+    # The .env that is about to be replaced (--regenerate-secrets).
+    kept="$(sed -n "s/^$name=//p" "$ENV_FILE" 2>/dev/null | tail -1 | tr -d "'\"" || true)"
+    if [[ -n "$kept" ]]; then safe_sed_replace "$NEW_ENV" "$name" "$kept"; fi
+done
+if [[ -z "${NETTRADES_MODEL:-}" ]] && grep -qE '^MODEL_NAME=[[:space:]]*$' "$NEW_ENV"; then
+    if [[ "${INFERENCE_ENGINE:-}" == vllm ]]; then
+        # The vLLM image for older cards (deploy-v100-vllm.sh) knows this one.
+        NETTRADES_MODEL=deepseek-7b
+    else
+        # shellcheck source=lib/compose-gpu.sh
+        source "$SCRIPT_DIR/lib/compose-gpu.sh"
+        model_cards=""
+        if nettrades_gpu_usable; then
+            model_cards="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | paste -sd, -)"
+        fi
+        NETTRADES_MODEL="$(python3 "$SCRIPT_DIR/choose-model.py" --gpus "$model_cards" \
+            --reserve-ram 6144 --reserve-gpu 2048 --reserve-disk 60000000000 | cut -d' ' -f1)"
+    fi
+fi
 if [[ -n "${NETTRADES_MODEL:-}" ]]; then
     model_url="$(bash "$SCRIPT_DIR/download-model.sh" --model "$NETTRADES_MODEL" \
         --format gguf --print-sources 2>/dev/null | awk 'NR == 1 {print $1}')"
@@ -294,6 +317,10 @@ if [[ -n "${NETTRADES_MODEL:-}" ]]; then
     fi
     safe_sed_replace "$NEW_ENV" "MODEL_NAME" "$NETTRADES_MODEL"
     safe_sed_replace "$NEW_ENV" "MODEL_FILE" "${model_url##*/}"
+    model_bytes="$(python3 "$SCRIPT_DIR/choose-model.py" --size "$NETTRADES_MODEL")"
+    if [[ -n "$model_bytes" ]]; then
+        safe_sed_replace "$NEW_ENV" "MODEL_SIZE_BYTES" "$model_bytes"
+    fi
     log_info "Model: $NETTRADES_MODEL (${model_url##*/})"
 fi
 # The one address of this computer for the web address, when it is told one.

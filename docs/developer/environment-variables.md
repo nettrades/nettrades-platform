@@ -78,9 +78,9 @@ The Coordinator takes these from the [WireGuard](wireguard.md) interface of the 
 | Name | What it does | Default |
 |---|---|---|
 | `LLM_BASE_URL` | The engine that comes with the installation. Phase 6 sets it | `http://llama-cpp:8080/v1` |
-| `MODEL_NAME`, `MODEL_FILE` | The model it starts with: the name it answers to, and its file in `deploy/docker/dynamo-data/models` | the one downloaded |
-| `MODEL_SIZE_BYTES` | Size of the model on a data-centre engine, compared with the memory there | |
-| `INFERENCE_ENGINE` | `auto` lets Phase 6 choose by the graphics cards it finds | `auto` |
+| `MODEL_NAME`, `MODEL_FILE` | The model it starts with: the name it answers to, and its file in `deploy/docker/dynamo-data/models` | the best one of our catalogue for this computer (`scripts/choose-model.py`) |
+| `MODEL_SIZE_BYTES` | Size of the model on a data-centre engine, compared with the memory there | the size of the model that was chosen |
+| `INFERENCE_ENGINE` | `auto` is llama.cpp, on the graphics card when there is one. `vllm` starts vLLM, `dynamo` is for an NVIDIA Dynamo that you start. Both download the full weights | `auto` |
 | `LLAMA_N_GPU_LAYERS` | How many layers llama.cpp puts on the graphics card | `0` |
 | `LLAMA_CPP_IMAGE`, `LLAMA_ASR_IMAGE` | Another build of llama.cpp | the tested one |
 | `NETTRADES_DEFAULT_MODEL` | The model of a request that names none. `auto` lets the router choose. An administrator's [rule](model-rules.md) comes first | the running one |

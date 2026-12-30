@@ -96,10 +96,6 @@ class _Boom:
 
 @pytest.fixture()
 def failing_admin(admin_mod, monkeypatch):
-    async def exec_raises(*a, **k):
-        raise RuntimeError(SECRET)
-
-    monkeypatch.setattr(admin_mod.asyncio, "create_subprocess_exec", exec_raises)
     monkeypatch.setattr(admin_mod.httpx, "AsyncClient", _Boom)
     api = FastAPI()
     api.include_router(admin_mod.router)
@@ -111,8 +107,6 @@ def failing_admin(admin_mod, monkeypatch):
 
 
 ADMIN_CALLS = [
-    ("get", "/admin/api/containers", None),
-    ("post", "/admin/api/containers/restart/odoo", None),
     ("get", "/admin/api/nodes", None),
     ("get", "/admin/api/cluster", None),
     ("post", "/admin/api/cluster/8/start", None),
