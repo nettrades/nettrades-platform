@@ -115,22 +115,22 @@ across teams.
 
 **Documentation changes**
 
-- Update [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) Phase 4: remove the
+- Update [STRATEGIC-ROADMAP.md](../../STRATEGIC-ROADMAP.md) Phase 4: remove the
   retired instruction to replace `odoo-proxy` with MCP.
-- Update [connector-architecture.md](connector-architecture.md) and remove its
+- Update [connector-architecture.md](../../connector-architecture.md) and remove its
   stale legacy section that says `odoo-proxy` will be retired.
-- Reconcile [node-coordinator-split.md](node-coordinator-split.md) with the
+- Reconcile [node-coordinator-split.md](../../node-coordinator-split.md) with the
   product deployment contract: the Coordinator is a separate Dockerized
   server/VM install, not a required component of the native Node install. The
   Launcher may guide or manage that server install without making Node depend
   on it.
-- Keep [launcher-architecture.md](launcher-architecture.md) and
-  [DECISIONS.md](../../DECISIONS.md) as target-state documents, and label
+- Keep [launcher-architecture.md](../../launcher-architecture.md) and
+  [DECISIONS.md](../../../../DECISIONS.md) as target-state documents, and label
   behavior that is not yet implemented.
 - State the Core independence invariant in Coordinator, inference, and
   connector documentation: no Core code may use Odoo or `odoo-proxy` for
   node/cluster/model state, identity, inference routing, or failover.
-- Update [FAILOVER-HIERARCHY.md](FAILOVER-HIERARCHY.md) to distinguish
+- Update [FAILOVER-HIERARCHY.md](../../FAILOVER-HIERARCHY.md) to distinguish
   implemented logic, automated tests, and hardware-verified behavior.
 
 **Completion check:** Search current and archived active guidance for
@@ -199,11 +199,11 @@ changes.
   Linux packages, and signed auto-updates. Keep the existing release work
   tracked in [#10].
 
-**Related existing files:** [launcher/main.js](../../launcher/main.js),
-[launcher/preload.js](../../launcher/preload.js),
-[launcher/package.json](../../launcher/package.json),
-[launcher/modules.js](../../launcher/modules.js), and
-[nettrades-netsvc/main.go](../../nettrades-netsvc/main.go). The WSL/port
+**Related existing files:** [launcher/main.js](../../../../launcher/main.js),
+[launcher/preload.js](../../../../launcher/preload.js),
+[launcher/package.json](../../../../launcher/package.json),
+launcher/modules.js, and
+nettrades-netsvc/main.go. The WSL/port
 forwarding service must remain optional Coordinator support, not a Node
 runtime prerequisite.
 
@@ -250,13 +250,13 @@ operations [#11]–[#15].
   Use short-lived enrollment credentials and authenticated, encrypted
   transport.
 
-**Relevant code areas:** [src/core/app.py](../../src/core/app.py),
-[src/core/node_health.py](../../src/core/node_health.py),
-[src/core/rpc_scheduler.py](../../src/core/rpc_scheduler.py),
-[src/core/supervisor.py](../../src/core/supervisor.py),
-[deploy/docker/docker-compose.yaml](../../deploy/docker/docker-compose.yaml),
-[deploy/docker/nettrades-ui/app/main.py](../../deploy/docker/nettrades-ui/app/main.py),
-and [deploy/docker/init-infra.sql](../../deploy/docker/init-infra.sql).
+**Relevant code areas:** [src/core/app.py](../../../../src/core/app.py),
+[src/core/node_health.py](../../../../src/core/node_health.py),
+[src/core/rpc_scheduler.py](../../../../src/core/rpc_scheduler.py),
+[src/core/supervisor.py](../../../../src/core/supervisor.py),
+[deploy/docker/docker-compose.yaml](../../../../deploy/docker/docker-compose.yaml),
+[deploy/docker/nettrades-ui/app/main.py](../../../../deploy/docker/nettrades-ui/app/main.py),
+and deploy/docker/init-infra.sql.
 
 **Connector boundary**
 
@@ -320,11 +320,11 @@ and [deploy/docker/init-infra.sql](../../deploy/docker/init-infra.sql).
 - Track model distribution, catalog curation, and first-run verification in
   [#27].
 
-**Relevant code areas:** [src/core/rpc_scheduler.py](../../src/core/rpc_scheduler.py),
-[src/core/supervisor.py](../../src/core/supervisor.py),
+**Relevant code areas:** [src/core/rpc_scheduler.py](../../../../src/core/rpc_scheduler.py),
+[src/core/supervisor.py](../../../../src/core/supervisor.py),
 `scripts/spoke-agent.py` (retired since; ADR-047),
-[scripts/install-spoke.sh](../../scripts/install-spoke.sh), and the RPC
-service in [docker-compose.yaml](../../deploy/docker/docker-compose.yaml).
+[scripts/install-spoke.sh](../../../../scripts/install-spoke.sh), and the RPC
+service in [docker-compose.yaml](../../../../deploy/docker/docker-compose.yaml).
 
 ### Phase 4 — Complete failover and reliability guarantees
 
@@ -349,10 +349,10 @@ service in [docker-compose.yaml](../../deploy/docker/docker-compose.yaml).
   warm-spare promotion and any enabled marketplace/external tiers. Keep
   claims limited to what has passed automated and real-hardware tests.
 
-**Relevant code and tests:** [FAILOVER-HIERARCHY.md](FAILOVER-HIERARCHY.md),
-[src/core/supervisor.py](../../src/core/supervisor.py),
-[src/core/rpc_scheduler.py](../../src/core/rpc_scheduler.py),
-[scripts/tests/failover/run-all.sh](../../scripts/tests/failover/run-all.sh),
+**Relevant code and tests:** [FAILOVER-HIERARCHY.md](../../FAILOVER-HIERARCHY.md),
+[src/core/supervisor.py](../../../../src/core/supervisor.py),
+[src/core/rpc_scheduler.py](../../../../src/core/rpc_scheduler.py),
+[scripts/tests/failover/run-all.sh](../../../../scripts/tests/failover/run-all.sh),
 and `scripts/spoke-agent.py` (retired since; ADR-047).
 
 ### Phase 5 — Release, upgrade, and adoption readiness
@@ -454,7 +454,7 @@ and `scripts/spoke-agent.py` (retired since; ADR-047).
 5. **Failover and operations:** complete rehearsals, signed releases,
    upgrades, backups, and support tooling.
 
-The repository's [WORKFLOW.md](WORKFLOW.md) calls for one issue, branch, and
+The repository's [WORKFLOW.md](../../WORKFLOW.md) calls for one issue, branch, and
 logical change at a time, and says cross-area changes should be split. Treat
 this report as the completion map, not as approval to bundle Launcher,
 Coordinator, inference, and documentation work into one change.
@@ -468,11 +468,11 @@ plan. They should be tracked as separate, testable work items.
 
 - **Replace in-container Docker control.** The scheduler's
   `recreate_master()`/`stop_master()` paths invoke `docker compose` from the
-  LangGraph service ([rpc_scheduler.py](../../src/core/rpc_scheduler.py)).
+  LangGraph service ([rpc_scheduler.py](../../../../src/core/rpc_scheduler.py)).
   The production Compose image installs Docker and Compose
-  ([Dockerfile.langgraph](../../deploy/docker/Dockerfile.langgraph)), but the
+  ([Dockerfile.langgraph](../../../../deploy/docker/Dockerfile.langgraph)), but the
   service intentionally has no Docker-socket mount; the hardening tests enforce
-  that restriction ([test_compose_hardening.py](../../src/core/tests/test_compose_hardening.py)).
+  that restriction ([test_compose_hardening.py](../../../../src/core/tests/test_compose_hardening.py)).
   With no separately configured Engine endpoint, these scheduler operations
   cannot control the host daemon. Do not resolve this by mounting an
   unrestricted Docker socket into the API container. Move lifecycle control to
@@ -504,9 +504,9 @@ plan. They should be tracked as separate, testable work items.
 ### Core ownership and Odoo boundary
 
 - Remove Odoo as a source of Core state and runtime configuration in
-  [app.py](../../src/core/app.py), [rpc_scheduler.py](../../src/core/rpc_scheduler.py),
-  [llm_factory.py](../../src/core/tools/llm_factory.py), and
-  [supervisor.py](../../src/core/supervisor.py). Node inventory, model
+  [app.py](../../../../src/core/app.py), [rpc_scheduler.py](../../../../src/core/rpc_scheduler.py),
+  [llm_factory.py](../../../../src/core/tools/llm_factory.py), and
+  [supervisor.py](../../../../src/core/supervisor.py). Node inventory, model
   configuration, identity, routing, health, and failover must use
   Coordinator-owned APIs and storage.
 - Several active agents import `odoo_tools` directly, including GPU
@@ -528,7 +528,7 @@ plan. They should be tracked as separate, testable work items.
 ### Installer, deployment, and operations
 
 - Replace the Coordinator onboarding instruction in
-  [getting-started.md](getting-started.md) that points users to
+  [getting-started.md](../../getting-started.md) that points users to
   `scripts/destroy-rebuild.sh`. That script tears down the Compose stack and
   removes named data volumes; it is a reset tool, not an installer. Its
   production refusal depends on finding `ENVIRONMENT=production` in `.env`;
@@ -537,10 +537,10 @@ plan. They should be tracked as separate, testable work items.
   development-only, and explain exactly which state it deletes and preserves.
 - Align the two LangGraph image definitions. CI builds
   `src/core/Dockerfile`, while the production
-  Compose service uses [Dockerfile.langgraph](../../deploy/docker/Dockerfile.langgraph).
+  Compose service uses [Dockerfile.langgraph](../../../../deploy/docker/Dockerfile.langgraph).
   Build and test the same image used by Compose, or consolidate the definitions
   so CI validates the production artifact and its runtime dependencies.
-- Decide whether [deploy/kubernetes/](../../deploy/kubernetes/) and its
+- Decide whether [deploy/kubernetes/](../../../../deploy/kubernetes) and its
   Talos/GPU-stack paths are supported Coordinator deployments, experimental
   infrastructure, or legacy. Bring supported manifests under the same
   Odoo-free, Node/Coordinator/Hub boundary; mark or remove stale alternatives.
@@ -552,8 +552,8 @@ plan. They should be tracked as separate, testable work items.
 
 ### CI and test coverage
 
-- Keep [.github/workflows/tests.yml](../../.github/workflows/tests.yml) as the
-  strict test gate, but make [.github/workflows/ci-cd.yml](../../.github/workflows/ci-cd.yml)
+- Keep [.github/workflows/tests.yml](../../../../.github/workflows/tests.yml) as the
+  strict test gate, but make [.github/workflows/ci-cd.yml](../../../../.github/workflows/ci-cd.yml)
   truthful: lint commands currently end in `|| true`, and its test job is
   commented out. Required checks should fail on lint/build errors rather than
   report success-shaped results.
@@ -569,17 +569,17 @@ plan. They should be tracked as separate, testable work items.
 
 ### Documentation and product-contract cleanup
 
-- Reconcile the current product contract across [README.md](../../README.md),
-  [VERIFICATION.md](../../VERIFICATION.md), [Architecture.md](Architecture.md),
-  [ROLES.md](ROLES.md), [TRANSITIONS.md](TRANSITIONS.md), [FUTURE-STATE.md](FUTURE-STATE.md),
-  [database-schema.md](database-schema.md), [api-reference.md](api-reference.md),
-  [COMPONENT-MAP.md](../../COMPONENT-MAP.md), and deployment guides. The README
+- Reconcile the current product contract across [README.md](../../../../README.md),
+  [VERIFICATION.md](../../../../VERIFICATION.md), Architecture.md,
+  [ROLES.md](../../ROLES.md), TRANSITIONS.md, [FUTURE-STATE.md](../../FUTURE-STATE.md),
+  [database-schema.md](../../database-schema.md), [api-reference.md](../../api-reference.md),
+  [COMPONENT-MAP.md](../../../../COMPONENT-MAP.md), and deployment guides. The README
   and Architecture document contain both the new Odoo-independent target and
   extensive older Odoo-centric flows; verification still treats Odoo as a
   Core dependency. Mark each claim as current, planned, experimental, or
   retired, and remove contradictory instructions rather than appending more
   target-state text.
-- Repair [mkdocs.yaml](../mkdocs.yaml): its navigation references missing or
+- Repair mkdocs.yaml: its navigation references missing or
   case-mismatched pages, including the root Try It Now/Getting Started pages,
   lower-case `developer/architecture.md`, `developer/bridge-architecture.md`,
   `developer/quick-start.md`, several troubleshooting pages, governance
@@ -689,7 +689,7 @@ millions of users, or any untested hardware topology.
   restrictions, egress policy, and deployed configuration are tested together.
 - **Release integrity is not established by auto-update code alone.** The
   package has electron-builder publishing and updater wiring, but the
-  tag-triggered [release workflow](../../.github/workflows/release.yml) targets
+  tag-triggered [release workflow](../../../../.github/workflows/release.yml) targets
   `installer/` and Node 18 even though the actual package is in `launcher/`
   and no `installer/` directory exists. The reviewed release workflow has no
   signing or notarization steps. Release automation must build the actual
@@ -734,7 +734,7 @@ millions of users, or any untested hardware topology.
   yet implemented in the repository or enforced by CI.
 - The previous response overstated the workflow fix: only the workflow review
   report contains a proposed branch-check example. The tagged
-  [WORKFLOW.md](WORKFLOW.md) remains unchanged and still contains invalid
+  [WORKFLOW.md](../../WORKFLOW.md) remains unchanged and still contains invalid
   `<number>` shell placeholders and the fixed `PASS: 32 FAIL: 0` requirement.
   It also directs rebasing on `dev-deployment1`; the current default branch,
   `ci-cd.yml` PR filter, and open PR #35 use `main`. No branch-protection
@@ -742,18 +742,18 @@ millions of users, or any untested hardware topology.
 
 ### Documentation contradictions confirmed in this review
 
-- The root [README](../../README.md) now describes Odoo as optional and keeps
+- The root [README](../../../../README.md) now describes Odoo as optional and keeps
   `odoo-proxy` as the fast Odoo path, but
   [developer/README.md](README.md) still calls Odoo the single source of truth.
-- [Architecture.md](Architecture.md) describes a no-Odoo Coordinator in its
+- Architecture.md describes a no-Odoo Coordinator in its
   product-tier table, while its database diagram and invariants still put GPU
   registry, LLM configuration, and checkpoints in Odoo.
-- [database-schema.md](database-schema.md) still says Core reaches the Odoo
+- [database-schema.md](../../database-schema.md) still says Core reaches the Odoo
   database only through `odoo-proxy`/MCP, and
-  [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) still directs retiring
+  [STRATEGIC-ROADMAP.md](../../STRATEGIC-ROADMAP.md) still directs retiring
   `odoo-proxy` in favor of MCP. Both conflict with the approved hybrid
   connector direction and Odoo-independent Core.
-- [docs/mkdocs.yaml](../mkdocs.yaml) contains case-sensitive, duplicate, and
+- docs/mkdocs.yaml contains case-sensitive, duplicate, and
   missing navigation targets. The documentation contract needs a real site
   build and link validation, not just edits to the README.
 
