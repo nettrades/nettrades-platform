@@ -119,6 +119,20 @@ app.whenReady().then(async () => {
     checks.onlyWhatMay = (await store()) === 'Fixed';
     await until('that there is nothing left to delete', "!document.querySelector('.saved-foot button')");
 
+    // How long a model stays loaded (#173): the person's own choice, also here.
+    await show('model-settings');
+    const row = "[...document.querySelectorAll('.row')].find((r) => r.textContent.includes('Stop a model that nobody uses'))";
+    await until('the times', `${row}?.querySelectorAll('input').length === 5`);
+    checks.anHourAtFirst = await js(`${row}.querySelector('input:checked').parentElement.textContent === '1 hour'`);
+    await picture('model-stays-loaded');
+    await js(`[...${row}.querySelectorAll('label')].find((l) => l.textContent === 'Never').click(); 0;`);
+    await until('that it is sent', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 3");
+    checks.savedHowLong = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"unload_after_minutes":0}';
+    checks.staysAwakeAtFirst = await js("document.getElementById('stay-awake').checked");
+    await js("document.getElementById('stay-awake').click(); 0;");
+    await until('that this is sent too', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 4");
+    checks.savedMaySleep = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"stay_awake":false}';
+
     // Nothing is offered while the NODE doesn't say what is allowed.
     await js('window.__chatPolicy({ chats: undefined }); 0;');
     await show('privacy');

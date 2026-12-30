@@ -9,7 +9,7 @@ Three processes:
 2. **`llama-server`** — the inference engine. Ships in the installer.
 3. **The Electron Launcher** — the GUI. Ships in the installer.
 
-The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not present.
+The Launcher spawns the daemon. The daemon spawns `llama-server`. None of them needs Python. The bundle has one file `python.zip`, which only runs [the code that a model writes](node-agent.md#code), in a sandbox.
 
 A NODE can also be a **GPU worker**: it lends its GPUs to a model split
 across computers by running `rpc-server` (ADR-024). The Go daemon runs that
@@ -206,6 +206,8 @@ is correct for the current code.
 `POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
+`GET|PUT /v1/agent`, `GET /v1/agent/calls`, `GET /v1/agent/questions`, `POST /v1/agent/questions/{id}`, `GET /v1/agent/servers`, `PUT|DELETE /v1/agent/servers/{name}`, `POST …/check`, `POST …/approve`, `PUT …/use` ([the assistant's tools](node-agent.md)),
+`GET|POST /v1/documents`, `DELETE /v1/documents/{id}`, `GET …/passages/{number}`, `POST /v1/documents/search`, `POST|DELETE /v1/documents/meaning` ([documents](node-agent.md#documents)),
 `GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
@@ -220,7 +222,8 @@ non-loopback `Host` are refused. The credential may also come in
 and agent tools, use their own key (`ntk_` and 43 characters) instead of the
 Launcher's token. A key works only on the inference routes (scope
 `inference`: chat completions, responses, messages) and `GET /v1/models`
-(scope `models:read`); on any other route, including `/v1/policy`, it gets
+(scope `models:read`). The scope `agents` adds the NODE's
+[own tools](node-agent.md) to the Responses format. On any other route, including `/v1/policy`, it gets
 403. An unknown, revoked or expired key gets 401. The daemon stores
 only each key's SHA-256 hash and last 4 characters, in its
 [database](#what-the-node-saves-9). A new key is shown once, in the Launcher. If
@@ -250,6 +253,8 @@ on this computer. Nothing sends them anywhere.
   the first conversation. When the keychain doesn't give it, the answer is 503
   with the reason, and the next request asks again. No new key is made
   as long as there are conversations. Deleting all of them works without the key.
+  The same key encrypts [documents](node-agent.md#documents) and the settings of
+  programs with tools, and stays the key for them.
 - Deleting is real: SQLite overwrites the text (`secure_delete`), and its log is
   emptied before the daemon answers. Copies that a backup program made aren't
   reached; without the key they can't be read.
@@ -392,6 +397,56 @@ not downloaded yet, and when the daemon can't answer. **Allow models that may
 not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
 back to the default. An organisation that requires the check refuses the
 change.
+
+### A model gives its memory back (#173)
+
+`internal/giveback` stops the model that is loaded:
+
+- **when no request has come** for `unload_after_minutes` (`PUT /v1/policy`):
+  60 at first, 5 to 1440, 0 for never. A request that is on its way counts, so
+  a long answer is never cut off by this.
+- **when another program has taken the memory of a GPU:** less than 256 MiB is
+  free in two looks, five seconds apart. Answers that are being written get 15
+  seconds to end. A GPU that was full already when the model was loaded is left
+  out. This isn't done with `--llama-arg`, where the operator chose how full
+  the GPU gets, nor on a GPU worker.
+- **after the computer slept,** when the model doesn't write one word within 30
+  seconds, because some drivers lose what was on the GPU. Requests wait
+  meanwhile. It is seen by the time between two looks, on every system.
+
+The next request loads the model again, with the memory check above, and with
+as many layers on the GPU as fit then. A request without `model` gets the one
+that was stopped. A request that comes while a model is being stopped waits.
+`/health` says why no model runs: `model_stopped` is `not_used`,
+`memory_needed`, `paused` or `after_sleep`. When a request came is in no log and no answer.
+
+### Pause (#173)
+
+`paused_until` in `PUT /v1/policy` is a time (RFC 3339), `"resumed"` for a pause
+that only the person ends, or null to go on. `/health` says it too. It is kept
+when the NODE starts again, and no organisation can forbid it.
+
+- The model is stopped within five seconds. Answers that are being written get
+  15 seconds to end.
+- Programs with an application key get 503, the end of the pause and
+  `Retry-After`: they would start the model again.
+- The person's own question in the Launcher is answered. The model starts for
+  it, and stops a minute after the answer.
+- Each heartbeat says `draining`, so the Coordinator sends no new work. The
+  first one after the pause doesn't. It doesn't say why.
+- A GPU worker keeps the memory that a running cluster has on it (`rpc-server`).
+- [Reading documents by meaning](node-agent.md#documents-by-meaning) in the
+  background waits. Questions about documents work.
+- Downloads go on; they have a pause of their own.
+
+### The computer stays awake (#173)
+
+`internal/awake` asks the system not to go to sleep by itself while a request
+is on its way or a model is being downloaded. `stay_awake` in `PUT /v1/policy`
+turns it off; it is on at first. It never does this on battery, never for the
+screen, and lets go as soon as the work ends or the daemon stops, however it
+stops. `/health` says `keeps_awake`. Why it is done this way on each system is
+in [Keeping the computer usable](node-host-safety.md#8-sleep).
 
 #### Reduced rights (#190, Linux)
 
@@ -848,4 +903,5 @@ The following are not implemented:
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
 - Host-safety modes and settings (#173 to #175).
+- The rest of the agent on the NODE (ADR-050): [what there is](node-agent.md#still-to-come).
 - Discovery, pairing codes and fleet tokens (ADR-048).

@@ -11,6 +11,7 @@
 //     writing    true while it is being written
 //     waiting    what is shown until its first word
 //     reasoning  what a reasoning model thought before it answered
+//     steps      what it looked at in the person's folders (agent-view.js)
 //     by         who wrote it: { model }, its name, on this computer;
 //                { model, where } through the Coordinator, where is as its
 //                inference API says it; { track, intent } of its agents
@@ -25,9 +26,11 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, ChatCode, Documents, Programs, AgentView */
 (function (root) {
     'use strict';
+
+    const { endText } = root.AgentView || require('./agent-view');
 
     // ─── What is sent, and what is said about an answer ──────────────────────
 
@@ -59,11 +62,12 @@
         const full = r.finishReason === 'length';
         if (r.stopped) msg.note = 'Stopped';
         else if (r.success && msg.content) {
-            if (full) msg.note = 'The answer is cut off here: this chat is as long as the model can follow. Start a new chat to go on.';
+            if (endText(r.finishReason)) msg.note = endText(r.finishReason);
+            else if (full) msg.note = 'The answer is cut off here: this chat is as long as the model can follow. Start a new chat to go on.';
         } else if (r.success) {
-            msg.note = full && msg.reasoning
+            msg.note = endText(r.finishReason) || (full && msg.reasoning
                 ? 'The model used all its room thinking and did not answer. Try again, or ask something shorter.'
-                : 'The model gave no answer.';
+                : 'The model gave no answer.');
         } else if (msg.content) msg.note = `❌ The answer stopped: ${why}`;
         else {
             msg.content = `❌ ${who} did not answer: ${why}`;
@@ -158,15 +162,15 @@
             select: make('select'), clear: button('New chat', 'btn btn-secondary', 'Start again with an empty chat. This one stays in the list', fresh),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
-            think: thinkFirst(),
+            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools),
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
-        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); draw(); });
+        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); drawTools(); draw(); });
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, ui.think, temperature(), ui.clear);
+        controls.append(model, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -303,7 +307,10 @@
         if (!same) ui.select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
         ui.select.value = state.selectedModel;
         drawThinking();
+        drawTools();
     }
+
+    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs].forEach((x) => x.draw());
 
     function drawThinking() {
         const m = chosen();
@@ -382,8 +389,10 @@
         }
         p.el.classList.toggle('message-error', !!msg.isError);
         p.el.classList.toggle('message-waiting', !!msg.writing && !msg.content);
-        setText(p.note, msg.writing && !msg.content && !msg.reasoning ? msg.waiting : msg.note || '');
+        setText(p.note, msg.writing && !msg.content && !msg.reasoning && !msg.steps ? msg.waiting : msg.note || '');
         if (msg.reasoning) thinking(p, msg);
+        if (msg.steps) ChatFiles.steps(p, msg.steps);
+        if (msg.sources && !msg.writing) Documents.sources(p, msg.sources);
         if (msg.by) setText(p.by, byText(msg.by));
         if (msg.speed) setText(p.speed, `${msg.speed.tokens} tokens, ${msg.speed.perSecond.toFixed(1)} per second`);
         // What can be done with a message.
@@ -533,8 +542,14 @@
         const slow = list.loaded === model && setTimeout(() => { msg.waiting = 'Getting ready. The first answers of a new model take longer, only once…'; draw(); }, SLOW_MS);
         const body = { model, messages };
         if (state.temperature !== null) body.temperature = state.temperature;
+        if (ui.files.on()) body.files = true;
+        if (ui.documents.on()) body.documents = true;
+        if (ui.code.on()) body.code = true;
+        if (ui.programs.on().length) body.programs = ui.programs.on();
         if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
         try { finish(msg, await asWritten(msg, (id) => window.api.nodeChatStream(id, body))); } finally { clearTimeout(slow); }
+        const found = AgentView.sourcesIn(msg.content, msg.steps);
+        if (found.sources.length) msg.sources = found;
     }
 
     /** Shows an answer as it is written, and gives the whole of it: what ask(id) returns. */
@@ -546,6 +561,7 @@
             if (!d || d.id !== id) return;
             if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
             if (typeof d.text === 'string') msg.content += d.text;
+            if (d.step) (msg.steps ||= []).push(d.step);
             draw();
         });
         try { return await ask(id) || {}; } finally { off(); }

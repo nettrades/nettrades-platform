@@ -1,0 +1,39 @@
+// =============================================================================
+// FILE: nettrades-node/internal/policy/unload.go
+// PURPOSE:
+//
+//	How long a model stays loaded without a request (#173,
+//	docs/developer/node-host-safety.md section 10). The person at the computer
+//	chooses it. internal/giveback acts on it. And whether the computer stays
+//	awake while the NODE works (section 8), which internal/awake acts on.
+//
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+package policy
+
+import "fmt"
+
+const (
+	// DefaultUnloadMinutes counts until somebody chooses.
+	DefaultUnloadMinutes = 60
+	// A model that is stopped sooner would be loaded again and again.
+	MinUnloadMinutes = 5
+	MaxUnloadMinutes = 24 * 60
+)
+
+func unloadAfter(local Settings) int {
+	if local.UnloadAfterMinutes == nil {
+		return DefaultUnloadMinutes
+	}
+	return *local.UnloadAfterMinutes
+}
+
+func stayAwake(local Settings) bool { return local.StayAwake == nil || *local.StayAwake }
+
+func checkUnload(minutes *int) error {
+	if minutes == nil || *minutes == 0 || (*minutes >= MinUnloadMinutes && *minutes <= MaxUnloadMinutes) {
+		return nil
+	}
+	return fmt.Errorf("unload_after_minutes is 0 (never) or %d to %d", MinUnloadMinutes, MaxUnloadMinutes)
+}

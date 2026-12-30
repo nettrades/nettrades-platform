@@ -73,7 +73,7 @@ All signals are read by the background service (`nettrades-node`) unless noted o
 
 | Mode | Enters when | Work from others (Coordinator) | Requests made on this computer | Engine priority | Power cap (optional) |
 |---|---|---|---|---|---|
-| **Paused** | GPU above the temperature limit; on battery; the user pressed "Pause NETTRADES" | none (requests go to another NODE or wait) | Temperature: none. Battery or Pause: one at a time, as in Shared | low | lowest |
+| **Paused** | GPU above the temperature limit; on battery; the user pressed "Pause NETTRADES" | none (requests go to another NODE or wait) | Temperature: none. Battery: one at a time, as in Shared. Pause: those of the person in the Launcher; other programs are refused, because they would start the model again | low | lowest |
 | **Shared** | the computer is in use, or a signal is unknown | 1 at a time | 1 at a time | low | e.g. 70 % |
 | **Available** | not in use for the idle time (section 5.2) | all slots | all slots | normal | none |
 
@@ -81,7 +81,7 @@ All signals are read by the background service (`nettrades-node`) unless noted o
 
 **Idle boost off.** If an admin turns idle boost off (section 6), the NODE never enters Available. It switches only between Shared and Paused. The safety limits (section 7) stay on whatever the setting.
 
-**Pause** can be chosen for 1 hour, until tomorrow, or until resumed, so a forgotten pause doesn't last for ever.
+**Pause** can be chosen for 1 hour, until tomorrow, or until resumed, so a forgotten pause doesn't last for ever. It stops the model, so that the memory of the GPU is free for a game or another program.
 
 ### 5.1 When someone comes back
 
@@ -175,10 +175,10 @@ An idle computer may go to sleep:
 
 A sleeping NODE can't serve. The rule:
 
-- **While a request is running, the NODE keeps the system awake, so the request isn't cut off.** It never keeps the screen on.
-  - Linux: a logind inhibitor `what=sleep:idle`, `mode=block`, held while a request is running or queued.
+- **While a request is running or a model is being downloaded, the NODE keeps the system awake, so the work isn't cut off.** It never keeps the screen on. The person can turn this off.
+  - Linux: a logind inhibitor `what=sleep`, `mode=block`. Not `idle`, because some desktops then keep the screen on too. Where logind refuses it, the NODE says so once in its log, and the computer sleeps as its owner configured.
   - Windows: `PowerCreateRequest` + `PowerSetRequest(PowerRequestSystemRequired)`, never `PowerRequestDisplayRequired`.
-  - macOS: an IOKit assertion `PreventUserIdleSystemSleep`.
+  - macOS: an IOKit assertion `PreventUserIdleSystemSleep`, held by `caffeinate -i`.
 - **With no work, the inhibitor is released**, and the computer sleeps as its owner configured.
 - **Never on battery.**
 - **"Keep awake during quiet hours"** keeps the computer awake in quiet hours even with no work, so it can be given work. It is off by default, because it uses electricity.
@@ -203,6 +203,7 @@ Every setting below is on the Coordinator's settings screen and on the Launcher'
 | When this computer is in use | share the GPU | share the GPU / free GPU memory |
 | Working hours (time zone, days, hours, holidays) | none: Windows active hours, else Mon–Fri 08:00–18:00 | Coordinator: organisation and groups. Launcher: this computer. |
 | Dedicated (always available) | off | on / off; Coordinator: per group |
+| Stay awake while it works (section 8) | on | on / off; never on battery |
 | Keep awake during quiet hours | off | on / off |
 | GPU power cap when Shared | off | off / percentage |
 | Temperature limit | 85 °C | 60–85 °C (never above the vendor limit) |
@@ -294,8 +295,13 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 
 ## 16. Phases
 
-1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172.
+1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172. **Built.**
 2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete. #173.
+   - **Built:** memory protection, and "unload the model after no requests" ([how](node-architecture.md#a-model-gives-its-memory-back-173)). After memory protection stopped a model, the next request loads it again at once, with as many layers on the GPU as fit beside the other program. The NODE doesn't know yet whether the computer is idle.
+   - **Built:** the computer stays awake while the NODE works (section 8, [how](node-architecture.md#the-computer-stays-awake-173)).
+   - **Built:** Pause, on the Launcher's Home ([how](node-architecture.md#pause-173)).
+   - **Built:** the check of the engine after waking up (section 8, [how](node-architecture.md#a-model-gives-its-memory-back-173)). The next request loads a model that failed it.
+   - **Not built yet:** the modes and their signals, the temperature limit, "free GPU memory", "keep awake during quiet hours", and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

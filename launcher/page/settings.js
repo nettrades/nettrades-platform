@@ -7,7 +7,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global askFirst, h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, majorButtons, restartForUpdate, openDeployStep, forgetDownloadPrefs,
-   DownloadSites, ModeSwitch, PolicyView, SellingView */
+   ChatFiles, DownloadSites, ModeSwitch, PolicyView, SellingView */
 /* exported operationalMode */
 
 /** One of a few, as buttons beside each other: [value, words]. does(value) returns what went wrong, or nothing. */
@@ -152,8 +152,8 @@ views.updates = page('Updates', 'New versions come in the background. You are as
 
 // ─── Models ──────────────────────────────────────────────────────────────────
 
-views['model-settings'] = page('Models', 'Where models come from, and which may start.', async () => {
-    const [sites, search, size] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet')]);
+views['model-settings'] = page('Models', 'Where models come from, which may start, and what the computer does while they work.', async () => {
+    const [sites, search, size, policy] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet'), ask('nodePolicyGet')]);
     let prefs = DownloadSites.normalisePrefs(sites.success ? sites : null);
     const save = async (change) => {
         const r = await ask('downloadSitesSet', { ...prefs, ...change });
@@ -167,8 +167,27 @@ views['model-settings'] = page('Models', 'Where models come from, and which may 
         setting('Search Hugging Face', 'When you search for a model, the words that you type are sent there. When this is off, nothing is sent; our own list still works.',
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
-            toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })))];
+            toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
+        unloadLine(policy), awakeLine(policy))];
 });
+
+/** How long a model stays loaded without a question (#173). */
+function unloadLine(r) {
+    const v = PolicyView.unloadView(r);
+    const name = 'Stop a model that nobody uses';
+    if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    return setting(name, 'So long after the last question. The computer has its memory back then, and your next question starts the model again. When a game or another program needs the memory of the graphics card, the model stops within about ten seconds.',
+        choice(name, v.times, v.minutes, async (minutes) => wrongOf(await ask('nodePolicySet', { unload_after_minutes: minutes }))));
+}
+
+/** Whether the computer stays awake while the NODE works (#173). */
+function awakeLine(r) {
+    const v = PolicyView.awakeView(r);
+    const name = 'Stay awake while it works';
+    if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    return setting(name, 'The computer doesn\'t go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. After that, and always on battery, it sleeps as you set it.',
+        toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { stay_awake: on })), { id: 'stay-awake' }));
+}
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 
@@ -206,10 +225,35 @@ function chatTime(r, again) {
 views.privacy = page('Privacy', 'Where your questions and files may go. Nothing leaves this computer unless you choose it here.', async (again) => {
     const v = SellingView.viewOf(await ask('nodeSellingEligibility'));
     return [operationalMode('computer'), h('h3', {}, 'Your chats'), rows(chatTime(await ask('nodePolicyGet'), again)),
+        h('h3', {}, 'Folders that a model may look into'), await folderRows(again),
         h('section', { class: 'card', id: 'node-selling-section' }, h('div', { class: 'card-head' }, h('h3', {}, 'Selling spare computing'), chip(v.title, v.state === 'yes' ? 'good' : '')),
             h('p', { class: 'muted' }, v.detail), v.reasons.length > 0 && h('ul', { class: 'plain' }, v.reasons.map((text) => h('li', {}, text))),
             h('p', { class: 'muted' }, 'Selling is off, and nobody can turn it on yet. It comes with the marketplace.'))];
 });
+
+/** Whether files in a folder may be changed, after asking each time. */
+function mayChange(f, changed) {
+    const box = h('input', { type: 'checkbox', 'aria-label': `Ask me about changes in ${f.path}`, change: async () => changed(await ask('nodeAgentChanges', f.path, box.checked)) });
+    box.checked = f.changes;
+    return h('label', { class: 'may-change', title: 'The model may then propose to make or change text files here. You see each change, and it is made only when you allow it.' }, box, 'May change files, asks first');
+}
+
+/** The folders of the assistant (#645), and what it did there. */
+async function folderRows(again) {
+    const r = await ask('nodeAgentGet');
+    if (!r.success) return h('p', { class: 'bad-text' }, `They can't be shown now: ${reason(r)}`);
+    const { available, why, folders, changes = {} } = r.data;
+    const changed = async (a) => {
+        if (!a.success) showToast(`Not changed: ${reason(a)}`, 'error', 9000);
+        await again();
+    };
+    return rows(
+        setting('In the chat', available ? 'Turn on “Look in my files” above a chat. The model can then list, read and search the text files in these folders. It changes nothing, unless you allow that for a folder below; then it shows you each change first and asks. Nothing leaves this computer. Files whose name begins with a dot, and links, are left out.' : `Not possible now: ${why}.`,
+            available && action('Add a folder…', async () => changed(await ask('nodeAgentAdd')), '', { id: 'agent-add' })),
+        folders.length > 0 && available && !changes.available && setting('Changing files', `Not possible now: ${changes.why || 'this NODE is too old for it'}.`),
+        folders.map((f) => setting(f.name, f.path, changes.available && mayChange(f, changed), action('Remove', async () => changed(await ask('nodeAgentRemove', f.path)), '', { 'aria-label': `Remove ${f.path}` }))),
+        h('div', { class: 'row' }, ChatFiles.record()));
+}
 
 // ─── The Coordinator's address ───────────────────────────────────────────────
 

@@ -308,6 +308,12 @@ func EnginePolicy(serverBin, modelsDir, runDir string) Policy {
 	}
 }
 
+// AlonePolicy is for a program that gets what it works on from the NODE and
+// needs nothing of this computer but the system's libraries, to start.
+func AlonePolicy() Policy {
+	return Policy{Read: []string{"/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache"}, Exec: append([]string(nil), loaders...)}
+}
+
 // Shared libraries, the loader's cache, GPU driver files (NVIDIA, AMD,
 // Intel, Vulkan, OpenCL, WSL), and the parts of /sys and /proc that GPU and
 // CPU detection read. /proc/self is this process: it keeps its process ID

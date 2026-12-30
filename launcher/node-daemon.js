@@ -29,6 +29,7 @@ const os = require('os');
 const fs = require('fs');
 const http = require('http');
 const { readChat, STREAM_IDLE_MS, STREAM_MAX_BYTES } = require('./chat-stream');
+const { requestOf } = require('./agent-view');
 const childProcess = require('child_process');
 
 const DEFAULT_ADDR = '127.0.0.1:47800';
@@ -191,11 +192,12 @@ function request(addr, method, urlPath, { token, body, timeoutMs = SHORT_TIMEOUT
     return new Promise((resolve, reject) => {
         let target;
         try { target = parseAddr(addr); } catch (e) { reject(e); return; }
-        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const file = Buffer.isBuffer(body);
+        const payload = body === undefined || file ? body : JSON.stringify(body);
         const headers = {};
         if (token) headers.Authorization = 'Bearer ' + token;
         if (payload !== undefined) {
-            headers['Content-Type'] = 'application/json';
+            headers['Content-Type'] = file ? 'application/octet-stream' : 'application/json';
             headers['Content-Length'] = Buffer.byteLength(payload);
         }
         const req = httpImpl.request({ host: target.host, port: target.port, method, path: urlPath, headers, agent: false, timeout: timeoutMs }, (res) => {
@@ -223,11 +225,11 @@ function request(addr, method, urlPath, { token, body, timeoutMs = SHORT_TIMEOUT
  * token is sent only in the Authorization header and never appears in the
  * result.
  */
-function chatStream(addr, token, body, { httpImpl = http, firstMs = CHAT_TIMEOUT_MS, ...more } = {}) {
+function chatStream(addr, token, body, { httpImpl = http, firstMs = CHAT_TIMEOUT_MS, path = '/v1/chat/completions', ...more } = {}) {
     let target;
     try { target = parseAddr(addr); } catch (e) { return Promise.resolve({ success: false, error: e.message, content: '' }); }
     return readChat({
-        ...more, firstMs, body, impl: httpImpl, to: { host: target.host, port: target.port, path: '/v1/chat/completions' },
+        ...more, firstMs, body, impl: httpImpl, to: { host: target.host, port: target.port, path },
         headers: token ? { Authorization: 'Bearer ' + token } : {}, who: 'the model on this computer',
     });
 }
@@ -283,6 +285,36 @@ class NodeClient {
     chatStream(body, opts = {}) {
         return chatStream(this.addr, this.token, body, { firstMs: this.chatTimeoutMs, httpImpl: this.httpImpl || http, ...opts });
     }
+    // The same chat with tools: files, the folders that the person chose
+    // (#645); documents, the ones that they added (#647); programs, the names
+    // of programs with tools (#646). Between two steps the model reads what was
+    // found, without a word, so a silence may last as long as the first one.
+    agentStream(body, use, opts = {}) {
+        return this.chatStream(requestOf(body, use), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
+    }
+    agentState() { return this._r('GET', '/v1/agent'); }
+    // changes: in which of them files may be changed, after asking; left out, that stays as it is.
+    agentFolders(folders, changes) { return this._r('PUT', '/v1/agent', { folders, changes }); }
+    // The changes that wait for the person. The NODE answers when there is something new, or after 25 s.
+    questions(after) { return this._r('GET', `/v1/agent/questions?after=${after}&wait=25`, undefined, 40000); }
+    questionAnswer(id, allow) { return this._r('POST', `/v1/agent/questions/${encodeURIComponent(id)}`, { allow }); }
+    agentCalls() { return this._r('GET', '/v1/agent/calls'); }
+    // The programs with tools (#646). To see its tools, one is started first,
+    // which can take the NODE's 90 seconds and two minutes for the list.
+    programs() { return this._r('GET', '/v1/agent/servers'); }
+    _program(method, name, rest, body, ms) { return this._r(method, `/v1/agent/servers/${encodeURIComponent(name)}${rest}`, body, ms); }
+    programPut(name, what) { return this._program('PUT', name, '', what); }
+    programRemove(name) { return this._program('DELETE', name, '', undefined, 30000); }
+    programCheck(name) { return this._program('POST', name, '/check', undefined, 240000); }
+    programApprove(name, digest) { return this._program('POST', name, '/approve', { digest }, 240000); }
+    programUse(name, what) { return this._program('PUT', name, '/use', what, 30000); }
+    // The documents for the assistant (#647). file is a Buffer.
+    documents() { return this._r('GET', '/v1/documents'); }
+    documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 330000); } // the NODE reads for 5 minutes at most
+    documentRemove(id) { return this._r('DELETE', `/v1/documents/${encodeURIComponent(id)}`, undefined, 30000); }
+    documentPassage(id, number) { return this._r('GET', `/v1/documents/${encodeURIComponent(id)}/passages/${number}`); }
+    meaningGet(site) { return this._r('POST', '/v1/documents/meaning', { site }, 30000); }
+    meaningRemove() { return this._r('DELETE', '/v1/documents/meaning', undefined, 30000); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {

@@ -5,8 +5,9 @@
 //   program asks for an address, a key and the name of a model. Below that,
 //   which formats this computer answers in (#184, policy-view.js).
 //
-//   Keys (#178): each program gets its own. It can only chat and list the
-//   models, and can be revoked. A new key is shown once and not kept here.
+//   Keys (#178): each program gets its own. It can chat and list the models,
+//   and look into the allowed folders (#645) only when that is ticked; it can
+//   be revoked. A new key is shown once and not kept here.
 //
 //   Somebody who is signed in to their organisation makes keys for its models
 //   too (#369): the panel of the web page /keys (KeysAdmin.mine).
@@ -76,13 +77,14 @@ function organisationCard() {
 
 // ─── Keys ────────────────────────────────────────────────────────────────────
 
-const SCOPES = { inference: 'Chat', 'models:read': 'List the models' };
+// The last one is only for programs that need it: see Settings, Privacy (#645).
+const SCOPES = { inference: 'Chat', 'models:read': 'List the models', agents: 'Look into the folders you allowed' };
 
 function keysCard() {
     const list = h('div', { id: 'node-keys-list' }, 'Looking…');
     const fresh = h('div', { class: 'once', id: 'node-key-shown', hidden: '' });
     const name = h('input', { type: 'text', id: 'node-key-name', maxlength: '64', placeholder: 'Name, for example "Code editor"', 'aria-label': 'Name of the key' });
-    const ticks = Object.entries(SCOPES).map(([value, text]) => h('label', {}, h('input', { type: 'checkbox', class: 'node-key-scope', value, checked: '' }), text));
+    const ticks = Object.entries(SCOPES).map(([value, text]) => h('label', {}, h('input', { type: 'checkbox', class: 'node-key-scope', value, ...(value !== 'agents' && { checked: '' }) }), text));
     const ends = h('select', { id: 'node-key-expiry', 'aria-label': 'How long the key works' },
         [[30, 'Works for 30 days'], [90, 'Works for 90 days'], [365, 'Works for a year'], [0, 'Works until you revoke it']].map(([days, text]) => h('option', { value: String(days) }, text)));
     ends.value = '90';
@@ -115,7 +117,7 @@ function keysCard() {
             }, 'btn-danger', { 'aria-label': `Revoke ${k.name}` })))));
     }
     draw();
-    return connectCard('node-keys-section', '2. Key', 'Often called "API key". Give each program its own: it can chat and list the models, nothing else, and you can revoke it at any time.',
+    return connectCard('node-keys-section', '2. Key', 'Often called "API key". Give each program its own. It can do what you tick here and nothing else, and you can revoke it at any time.',
         h('div', { class: 'connect-form' }, name, ticks, ends, create), fresh, h('div', { class: 'section' }, h('h3', {}, 'Your keys'), list));
 }
 

@@ -289,3 +289,29 @@ func TestAPatchIsCheckedOnlyForWhatItLoosens(t *testing.T) {
 		t.Fatalf("switching the locked format on again: %v", err)
 	}
 }
+
+// #646: without an organisation a person may add any program with tools; in
+// one, only those that it lists, and none before it has said so.
+func TestWhichProgramsThereMayBe(t *testing.T) {
+	now := time.Now()
+	alone := Combine(Settings{}, false, nil, now)
+	silent := Combine(Settings{}, true, nil, now)
+	old := Combine(Settings{}, true, &Org{ReceivedAt: now}, now)
+	lists := Combine(Settings{}, true, &Org{ReceivedAt: now, AgentServers: []AgentServer{{Command: "npx", Args: []string{"-y", "notes@1.2.3"}}, {Command: "/opt/x"}}}, now)
+	for _, c := range []struct {
+		who     string
+		in      Effective
+		command string
+		args    []string
+		want    bool
+	}{
+		{"alone", alone, "anything", nil, true}, {"before it has answered", silent, "npx", nil, false}, {"an older Coordinator", old, "npx", nil, false},
+		{"listed", lists, "npx", []string{"-y", "notes@1.2.3"}, true}, {"without arguments", lists, "/opt/x", []string{}, true},
+		{"another argument", lists, "npx", []string{"-y", "notes"}, false}, {"one more", lists, "npx", []string{"-y", "notes@1.2.3", "x"}, false},
+		{"another program", lists, "/tmp/npx", []string{"-y", "notes@1.2.3"}, false},
+	} {
+		if got := c.in.ServerAllowed(c.command, c.args); got != c.want {
+			t.Errorf("%s: %v", c.who, got)
+		}
+	}
+}

@@ -10,6 +10,8 @@
 #                                pinned llama.cpp release, SHA-256 checked
 #       wireguard.dll, tunnel.dll  Windows only, if fetched; the installer needs them
 #       model-catalog.json       the tested models, for "nettrades-node get"
+#       python.zip               Python as WebAssembly, SHA-256 checked, for the
+#                                code that a model writes
 #       VERSION
 #
 #   electron-builder copies resources/node/${os}-${arch} to <resources>/node
@@ -154,6 +156,25 @@ engine_into() { # <target> <folder>
     rm -rf "$tmp"
 }
 
+# Python for the code that a model writes: one file for every platform.
+python_into() { # <folder>
+    local url sha archive
+    read -r url sha < <("$PY" -I -c '
+import json, sys
+python = json.load(open(sys.argv[1], encoding="utf-8"))["python"]
+print(python["url"], python["sha256"])' "$LOCK" | tr -d '\r')
+    [[ "$url" =~ ^https://github\.com/brettcannon/cpython-wasi-build/releases/download/v[0-9.]+/python-[0-9.]+-wasi_sdk-[0-9]+\.zip$ ]] || die "unexpected address of Python"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "bad sha256 for Python"
+    mkdir -p "$1" "$CACHE"
+    archive="$CACHE/${url##*/}"
+    if [[ ! -f "$archive" ]] || [[ "$(sha256_of "$archive")" != "$sha" ]]; then
+        curl -fsSL --proto '=https' --tlsv1.2 -o "$archive.part" "$url"
+        [[ "$(sha256_of "$archive.part")" == "$sha" ]] || { rm -f "$archive.part"; die "${url##*/} isn't the pinned file"; }
+        mv "$archive.part" "$archive"
+    fi
+    cp "$archive" "$1/python.zip"
+}
+
 # go.mod names the Go that the NODE needs. With GOTOOLCHAIN=auto an older Go
 # fetches that one and checks it against Go's public checksum list, also where
 # the person's own setting is "local". install-node.sh does the same.
@@ -180,6 +201,7 @@ build_one() { # <target> [folder]
             "$ROOT/scripts/build-llama-arm64.sh" "$out"
         fi
         cp "$ROOT/launcher/model-catalog.json" "$out/"
+        python_into "$out"
         echo "$VERSION" > "$out/VERSION"
         echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
         if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
@@ -200,9 +222,10 @@ build_one() { # <target> [folder]
     (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOTOOLCHAIN=auto \
         go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
 
-    # 2. The engine, and the list of tested models
+    # 2. The engine, the list of tested models, and Python
     engine_into "$target" "$out"
     cp "$ROOT/launcher/model-catalog.json" "$out/"
+    python_into "$out"
 
     # 3. Windows: the Visual C++ runtime, next to the engine.
     if [[ -n "$vcrt" ]]; then

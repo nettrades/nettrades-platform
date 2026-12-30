@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,17 +33,24 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/giveback"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
@@ -58,6 +66,7 @@ type options struct {
 	Addr      string
 	DataDir   string
 	ServerBin string
+	Python    string // python.zip; empty: beside this program
 	TokenFile string // service mode: token lives in this file, not a keychain
 	LogFile   string
 	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
@@ -156,6 +165,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.Addr, "addr", DefaultAddr, "loopback address for the API")
 	fs.StringVar(&o.DataDir, "data-dir", "", "data directory (models/ and logs live here)")
 	fs.StringVar(&o.ServerBin, "server-bin", "", "path to llama-server")
+	fs.StringVar(&o.Python, "python-zip", "", "path to python.zip, for the code that a model writes (default: beside this program)")
 	fs.StringVar(&o.TokenFile, "token-file", "", "keep the API token in this file instead of the OS keychain (service mode)")
 	fs.StringVar(&o.LogFile, "log-file", "", "log file (default: stderr)")
 	fs.BoolVar(&o.Service, "service", false, "running under the Windows SCM")
@@ -321,6 +331,10 @@ func runDaemon(ctx context.Context, o options) error {
 	if len(o.ExtraEnv) > 0 {
 		scfg.Env = append(os.Environ(), o.ExtraEnv...)
 	}
+	// The second engine, for the search by meaning (#647, internal/embedder),
+	// may read its own model only.
+	meaningDir := filepath.Join(o.DataDir, "document-search")
+	meaningCfg := scfg
 	// The memory check before a model loads (#102, memory_check.go). The
 	// setting in force comes from the policy, which is opened below: until
 	// then (and if it can't be read) the default, Balanced, applies.
@@ -359,10 +373,26 @@ func runDaemon(ctx context.Context, o options) error {
 	// and then becomes llama-server (internal/sandbox). Off only when asked.
 	serverBin := o.ServerBin
 	sandboxLevel := sandbox.Detect(o.EngineSandbox != "off")
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("can't find this program: %w", err)
+	}
+	pdfs := &pdf.Reader{Self: self} // starts this program again too (#647)
+	// So does the code that a model writes (#648). Python is beside this program.
+	code := &python.Runner{Self: self, Python: filepath.Join(filepath.Dir(self), python.File), Folder: filepath.Join(o.DataDir, "code")}
+	if o.Python != "" {
+		code.Python = o.Python
+	}
+	if err := code.Clear(); err != nil {
+		logf("code: what an earlier run left can't be deleted: %v", err)
+	}
 	if sandboxLevel == sandbox.LevelFull || sandboxLevel == sandbox.LevelPartial {
-		self, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("engine sandbox: can't find this program: %w", err)
+		// It gets its file from the NODE, and needs nothing else.
+		pdfs.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, sandbox.AlonePolicy()) }
+		code.Prepare = func(cmd *exec.Cmd, work string) {
+			p := sandbox.AlonePolicy()
+			p.Read, p.Write = append(p.Read, code.Python), append(p.Write, work)
+			sandbox.Wrap(cmd, self, p)
 		}
 		if p, err := exec.LookPath(serverBin); err == nil {
 			serverBin = p
@@ -380,6 +410,12 @@ func runDaemon(ctx context.Context, o options) error {
 		}
 		pol := sandbox.EnginePolicy(serverBin, absModels, absRun)
 		scfg.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, pol) }
+		absMeaning, err := filepath.Abs(meaningDir)
+		if err != nil {
+			return fmt.Errorf("engine sandbox: %w", err)
+		}
+		forMeaning := sandbox.EnginePolicy(serverBin, absMeaning, absRun)
+		meaningCfg.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, forMeaning) }
 	}
 	logf("engine sandbox: %s", sandboxLevel)
 	eng := engine.New(engine.Config{
@@ -391,6 +427,10 @@ func runDaemon(ctx context.Context, o options) error {
 		Allowed: own.allowed,
 	})
 	dl := models.NewDownloader(modelsDir)
+	meaningDL := models.NewDownloader(meaningDir)
+	meaning := embedder.New(engine.Config{
+		ServerBin: serverBin, ModelsDir: meaningDir, ReadyWithin: o.ReadyWithin, Logf: logf, Super: meaningCfg, RunDir: filepath.Join(o.DataDir, "run"),
+	}, meaningDL, hostsafety.AvailableRAM)
 
 	// The NODE's database (#9). Without it the models still answer, but
 	// nothing is saved, and application keys (#178) are switched off, never
@@ -399,6 +439,7 @@ func runDaemon(ctx context.Context, o options) error {
 	var keys api.Keys
 	var conversations api.Conversations
 	var chats *history.Store
+	var tools *agent.Runner
 	// What counts for the saved conversations (#644). Both are set below,
 	// before anything asks.
 	var pol *policy.Store
@@ -428,10 +469,52 @@ func runDaemon(ctx context.Context, o options) error {
 			return r
 		})
 		conversations = chats
+		// The assistant's tools (#645). They are off until the person has
+		// chosen a folder.
+		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders or documents, or run code")
+			case pol == nil:
+				return errors.New("the settings can't be read, so the assistant's tools can't be used")
+			case !pol.Effective(time.Now()).AgentTools:
+				return errors.New("your organisation hasn't allowed the assistant to look into folders or documents, or run code, on this computer")
+			}
+			return nil
+		}, Changes: func() error {
+			if pol == nil || !pol.Effective(time.Now()).AgentChanges {
+				return errors.New("your organisation hasn't allowed the assistant to change files on this computer")
+			}
+			return nil
+		}, Documents: documents.New(saved, chats)}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if tools != nil {
+		tools.Documents.Meaning = meaning
+		tools.Documents.PDF = pdfs.Read
+		tools.Python = code
+		// The questions to the person end when the daemon stops.
+		tools.Desk = agent.NewDesk(runCtx)
+		// The programs with tools that the person added (#646). They run as
+		// this person, so there are none on a NODE for the whole computer.
+		servers := &agent.Servers{DB: saved, Vault: chats, Version: Version, Dir: startIn(o.DataDir), Allowed: func(command string, args []string) error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so it starts no other programs")
+			case pol == nil:
+				return errors.New("the settings can't be read, so no other program is started")
+			case !pol.Effective(time.Now()).ServerAllowed(command, args):
+				return errors.New("your organisation hasn't allowed this program")
+			}
+			return nil
+		}}
+		tools.Servers = servers
+		stopped := make(chan struct{})
+		go func() { servers.Tidy(runCtx); close(stopped) }()
+		defer func() { cancel(); <-stopped }()
+	}
 	// Work started in the background (the Coordinator link, the engine
 	// check) ends before runDaemon returns: it is cancelled, then waited
 	// for, so nothing runs or logs after the daemon has stopped (#228).
@@ -527,15 +610,58 @@ func runDaemon(ctx context.Context, o options) error {
 			link.Run(runCtx)
 		})
 	}
+	paused := func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" }
+	if tools != nil {
+		tools.Documents.Paused = paused
+		background.Go(func() { tools.Documents.Learn(runCtx, logf) })
+	}
 	// Conversations whose time has come are removed: now, every hour, and
 	// when the person has changed the time.
 	tidy := make(chan struct{}, 1)
 	if chats != nil {
 		background.Go(func() { tidyChats(runCtx, chats, tidy, logf) })
 	}
+	// The memory of a model that nobody uses, or that another program needs,
+	// goes back to the computer (#173).
+	back := &giveback.Watch{
+		Loaded: func() string {
+			if eng.Status().State != supervisor.StateRunning {
+				return ""
+			}
+			return eng.Current()
+		},
+		Unload: func(ctx context.Context) error { _, err := eng.Unload(ctx); return err },
+		After: func() time.Duration {
+			minutes := policy.DefaultUnloadMinutes
+			if pol != nil {
+				minutes = pol.Effective(time.Now()).UnloadAfterMinutes
+			}
+			return time.Duration(minutes) * time.Minute
+		},
+		Paused: paused,
+		Check:  eng.Try,
+		Logf:   logf,
+	}
+	// Only where this program chose how much memory stays free: with
+	// --llama-arg a model may fill the GPU, and on a GPU worker rpc-server does.
+	if !manual && workers == nil {
+		back.GPUs = gpus.Get
+	}
+	background.Go(func() { back.Run(runCtx) })
+	// The computer doesn't go to sleep in the middle of an answer or of the
+	// download of a model (#173). On a GPU worker the work isn't seen here.
+	keeper := &awake.Keeper{
+		Busy: func() bool {
+			return back.Busy() || slices.ContainsFunc(append(dl.List(), meaningDL.List()...), func(j models.Job) bool { return j.State == models.StateRunning })
+		},
+		Wanted: func() bool { return pol == nil || pol.Effective(time.Now()).StayAwake },
+		Logf:   logf,
+	}
+	background.Go(func() { keeper.Run(runCtx) })
 	handler := api.New(api.Deps{
+		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Conversations: conversations, Policy: pol,
+		Keys: keys, Conversations: conversations, Policy: pol, Agent: tools, Meaning: meaning,
 		ModelAllowed: func(name string) (bool, bool) {
 			path, err := eng.ModelPath(name)
 			if err != nil {
@@ -578,6 +704,13 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
+			if why := back.Why(); why != "" {
+				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
+			}
+			if pol != nil {
+				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
+			}
+			m["keeps_awake"] = keeper.Holds()
 			// The Coordinator link (#181): enrolled or not, and the last
 			// heartbeat's result. No secrets.
 			if workers != nil {
@@ -609,6 +742,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// Downloads that didn't finish the last time. The address is open now,
 	// so no other daemon is working in this data directory.
 	dl.Recover()
+	meaningDL.Recover()
 	// Check the engine in the background so the "listening" line is not
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
@@ -667,15 +801,29 @@ func runDaemon(ctx context.Context, o options) error {
 	if err := eng.Close(engCtx); err != nil && result == nil {
 		result = fmt.Errorf("stopping llama-server: %w", err)
 	}
+	if err := meaning.Close(engCtx); err != nil && result == nil {
+		result = fmt.Errorf("stopping the engine of the document search: %w", err)
+	}
 	if err := <-httpDone; err != nil {
 		logf("HTTP drain incomplete (%v); closing remaining connections", err)
 		_ = srv.Close()
 	}
-	if !dl.WaitTimeout(downloadStopBudget) {
+	if !dl.WaitTimeout(downloadStopBudget) || !meaningDL.WaitTimeout(downloadStopBudget) {
 		logf("downloads did not stop within %s", downloadStopBudget)
 	}
 	logf("nettrades-node stopped")
 	return result
+}
+
+// startIn is where the programs with tools are started: the person's home,
+// when there is one.
+func startIn(or string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if at, err := os.Stat(home); err == nil && at.IsDir() {
+			return home
+		}
+	}
+	return or
 }
 
 // tidyChats removes the saved conversations whose time has come, until ctx ends.

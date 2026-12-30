@@ -16,6 +16,8 @@ test('a valid request becomes the daemon body', () => {
         ok: true,
         body: { name: 'editor', scopes: ['inference', 'models:read'], expires_at: '2027-01-17T09:00:00.000Z' },
     });
+    const files = appKeys.createBody({ name: 'agent', scopes: ['agents', 'inference'], expiresInDays: 0 }, NOW);
+    assert.deepStrictEqual(files.body.scopes, ['inference', 'agents']);
     const never = appKeys.createBody({ name: 'cli', scopes: ['models:read'], expiresInDays: 0 }, NOW);
     assert.deepStrictEqual(never, { ok: true, body: { name: 'cli', scopes: ['models:read'] } });
 });

@@ -69,7 +69,8 @@ answer('nodeDownloadRemove', (id) => { node.jobs = node.jobs.filter((j) => j.id 
 answer('nodeModelDelete', (file) => { node.files.delete(file); if (node.loaded === file) node.loaded = ''; return yes({ data: { deleted: file } }); });
 answer('nodeLoadModel', (file) => { if (node.startError) return no(node.startError); node.loaded = file; return yes(); });
 answer('nodeUnloadModel', () => { node.loaded = ''; return yes(); });
-answer('nodeStatus', () => yes({ data: {}, address: '127.0.0.1:47800' }));
+answer('nodeStatus', () => yes({ data: { paused_until: node.paused || '' }, address: '127.0.0.1:47800' }));
+answer('nodePolicySet', (body) => { node.paused = body.paused_until; return yes({ data: {} }); });
 
 const keys = [];
 answer('nodeKeysList', () => yes({ data: { keys } }));
@@ -127,7 +128,7 @@ api.downloadSitesGet = () => yes({ ...sites.DEFAULTS });
 api.isPlatformSetup = () => Promise.resolve(false);
 // This computer belongs to no organisation, so the chat has only its own models.
 api.coordinatorModels = () => no('This Launcher has no key of a Coordinator');
-api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {} } });
+api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {}, unload_after_minutes: 60, stay_awake: true } });
 api.onChatText = () => () => {};
 contextBridge.exposeInMainWorld('api', api);
 

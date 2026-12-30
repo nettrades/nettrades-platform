@@ -210,3 +210,12 @@ def test_the_program_gets_the_launchers_list_of_models():
     for m in json.loads((REPO / "launcher/model-catalog.json").read_text()):
         assert re.fullmatch(r"[0-9a-f]{64}", m["sha256"]), m["name"]
         assert set(m["commits"]) == {"huggingface", "modelscope"}
+
+
+def test_every_bundle_gets_python_for_the_models_code():
+    bundle = (REPO / "scripts/build-node-bundle.sh").read_text()
+    assert bundle.count('    python_into "$out"\n') == 2
+    lock = json.loads((REPO / "launcher/node-runtime.lock.json").read_text())["python"]
+    assert re.fullmatch(r"[0-9a-f]{64}", lock["sha256"])
+    own = (REPO / "nettrades-node/internal/python/python.go").read_text()
+    assert f'"{lock["sha256"]}"' in own

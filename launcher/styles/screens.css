@@ -22,6 +22,7 @@
 .tile h3 .icon { width: 19px; height: 19px; color: var(--blue); }
 .tile .buttons { margin-top: auto; padding-top: 4px; }
 .tile .meter { margin-top: 5px; }
+.row .meter { width: 160px; max-width: 100%; align-self: center; }
 .attention .row .icon { width: 20px; height: 20px; color: var(--warning); }
 
 /* The welcome */

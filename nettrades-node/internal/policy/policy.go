@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -169,6 +170,14 @@ type Settings struct {
 	// ChatDeleteDays: saved chats are deleted so many days after their last
 	// message; 0 or unset: never (#644, chats.go).
 	ChatDeleteDays *int `json:"chat_delete_days,omitempty"`
+	// UnloadAfterMinutes: a model that had no request for so long gives its
+	// memory back; 0: never, unset: DefaultUnloadMinutes (#173, unload.go).
+	UnloadAfterMinutes *int `json:"unload_after_minutes,omitempty"`
+	// StayAwake: the computer doesn't go to sleep while the NODE works
+	// (internal/awake); unset: yes (#173).
+	StayAwake *bool `json:"stay_awake,omitempty"`
+	// PausedUntil: a time (RFC 3339) or UntilResumed; "": not paused (pause.go).
+	PausedUntil string `json:"paused_until,omitempty"`
 }
 
 // DefaultSettings: no local limits.
@@ -181,6 +190,12 @@ func (s Settings) Validate() error {
 	}
 	if s.MemoryCheck != "" && admission.Known(s.MemoryCheck) == "" {
 		return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", s.MemoryCheck)
+	}
+	if err := checkUnload(s.UnloadAfterMinutes); err != nil {
+		return err
+	}
+	if err := checkPause(s.PausedUntil); err != nil {
+		return err
 	}
 	return checkChatDays(s.ChatDeleteDays)
 }
@@ -261,6 +276,15 @@ type Org struct {
 	// OwnModels is the rule for the models that people run on the NODEs
 	// (#616); nil: the policy is from before there was one, so any model.
 	OwnModels *OwnModels `json:"own_models,omitempty"`
+	// AgentTools: people may let the assistant look into folders of their
+	// computer (#645). Not said is no.
+	AgentTools bool `json:"agent_tools,omitempty"`
+	// AgentChanges: the assistant may also change files there, after asking
+	// the person each time. Not said is no.
+	AgentChanges bool `json:"agent_changes,omitempty"`
+	// AgentServers are the programs with tools that people may add for the
+	// assistant (#646): just these commands. Not said is none.
+	AgentServers []AgentServer `json:"agent_servers,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -319,16 +343,45 @@ type Effective struct {
 	ModelSource string `json:"model_source"`
 	// MemoryCheck is the memory check in force (#102).
 	MemoryCheck string `json:"memory_check"`
+	// UnloadAfterMinutes without a request, the model that runs gives its
+	// memory back; 0: never (#173).
+	UnloadAfterMinutes int `json:"unload_after_minutes"`
+	// StayAwake: the computer doesn't go to sleep while the NODE works (#173).
+	StayAwake bool `json:"stay_awake"`
+	// PausedUntil is the end of the pause that counts now, or "" (#173).
+	PausedUntil string `json:"paused_until"`
 	// Chats is what counts for the saved chats (#644).
 	Chats Chats `json:"chats"`
 	// OwnModels is which models may run here (#616).
-	OwnModels  OwnModels `json:"own_models"`
-	ModeLapsed bool      `json:"mode_lapsed"`
-	Enrolled   bool      `json:"enrolled"`
+	OwnModels OwnModels `json:"own_models"`
+	// AgentTools: the assistant may look into the folders that the person
+	// chose (#645). An organisation has to allow it.
+	AgentTools bool `json:"agent_tools"`
+	// AgentChanges: and change files there, after asking each time.
+	AgentChanges bool `json:"agent_changes"`
+	// AgentServers are the programs with tools that there may be (#646); nil:
+	// any, which only a NODE without an organisation has.
+	AgentServers []AgentServer `json:"agent_servers"`
+	ModeLapsed   bool          `json:"mode_lapsed"`
+	Enrolled     bool          `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
 	Organisation *OrgView `json:"organisation,omitempty"`
+}
+
+// AgentServer is a program that the organisation allows: the command and its
+// arguments, just as they have to be on the NODE.
+type AgentServer struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+// ServerAllowed says whether a program with tools may be used.
+func (e Effective) ServerAllowed(command string, args []string) bool {
+	return e.AgentServers == nil || slices.ContainsFunc(e.AgentServers, func(a AgentServer) bool {
+		return a.Command == command && slices.Equal(a.Args, args)
+	})
 }
 
 // ceiling is the Coordinator's limit for an enrolled NODE.
@@ -344,7 +397,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
+			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), PausedUntil: pausedUntil(local, now), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -362,15 +415,21 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		own = KnownOwnModels(c.OwnModels)
 	}
 	return Effective{
-		Mode:        mode,
-		Formats:     f,
-		ModelSource: src,
-		MemoryCheck: memoryCheck(local.MemoryCheck, c.MemoryCheck),
-		Chats:       chatsInForce(local, &chats),
-		OwnModels:   own,
-		ModeLapsed:  lapsed,
-		Enrolled:    true,
-		Local:       local,
+		Mode:               mode,
+		Formats:            f,
+		ModelSource:        src,
+		MemoryCheck:        memoryCheck(local.MemoryCheck, c.MemoryCheck),
+		UnloadAfterMinutes: unloadAfter(local),
+		StayAwake:          stayAwake(local),
+		PausedUntil:        pausedUntil(local, now),
+		Chats:              chatsInForce(local, &chats),
+		OwnModels:          own,
+		AgentTools:         c.AgentTools,
+		AgentChanges:       c.AgentTools && c.AgentChanges,
+		AgentServers:       append([]AgentServer{}, c.AgentServers...),
+		ModeLapsed:         lapsed,
+		Enrolled:           true,
+		Local:              local,
 		Organisation: &OrgView{
 			Mode: m, Formats: c.Formats, ModelSource: src,
 			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, OwnModels: own, ReceivedAt: c.ReceivedAt,
@@ -429,7 +488,13 @@ func memoryCheckAllowed(local, org string) error {
 //   - "memory_check": strict, balanced or off; null or "" removes the
 //     local choice (#102);
 //   - "chat_delete_days": days until a saved chat is deleted, 0 or null for
-//     never (#644).
+//     never (#644);
+//   - "unload_after_minutes": minutes without a request until the model
+//     that runs is stopped, 0 for never, null for the default (#173);
+//   - "stay_awake": whether the computer stays awake while the NODE works,
+//     true or false; null for the default, true (#173);
+//   - "paused_until": a time, or "resumed" for a pause without an end; null
+//     ends the pause (#173).
 //
 // Any other field, or a value of the wrong type, is refused.
 type Patch struct {
@@ -442,6 +507,12 @@ type Patch struct {
 	mem        string
 	chatSet    bool
 	chatDays   *int
+	unloadSet  bool
+	unload     *int
+	awakeSet   bool
+	awake      *bool
+	pauseSet   bool
+	pause      string
 }
 
 // formatKeys are the JSON names of the formats, as in Formats.
@@ -511,6 +582,40 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 				return err
 			}
 			p.chatDays = &days
+		case "unload_after_minutes":
+			p.unloadSet = true
+			if isNull(v) {
+				continue
+			}
+			var minutes int
+			if err := json.Unmarshal(v, &minutes); err != nil {
+				return errors.New("unload_after_minutes must be a whole number or null")
+			}
+			if err := checkUnload(&minutes); err != nil {
+				return err
+			}
+			p.unload = &minutes
+		case "stay_awake":
+			p.awakeSet = true
+			if isNull(v) {
+				continue
+			}
+			var stay bool
+			if err := json.Unmarshal(v, &stay); err != nil {
+				return errors.New("stay_awake must be true, false or null")
+			}
+			p.awake = &stay
+		case "paused_until":
+			p.pauseSet = true
+			if isNull(v) {
+				continue
+			}
+			if err := json.Unmarshal(v, &p.pause); err != nil {
+				return errors.New("paused_until must be a string or null")
+			}
+			if err := checkPause(p.pause); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -561,6 +666,15 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	}
 	if p.chatSet {
 		next.ChatDeleteDays = p.chatDays
+	}
+	if p.unloadSet {
+		next.UnloadAfterMinutes = p.unload
+	}
+	if p.awakeSet {
+		next.StayAwake = p.awake
+	}
+	if p.pauseSet {
+		next.PausedUntil = p.pause
 	}
 	switch {
 	case p.formatsNil:

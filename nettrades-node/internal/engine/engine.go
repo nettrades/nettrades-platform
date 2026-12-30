@@ -16,11 +16,14 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -533,6 +536,37 @@ func (m *Manager) Unload(ctx context.Context) (string, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 	return m.unload(ctx)
+}
+
+// Try asks the loaded model for one word. An error is that it doesn't answer.
+func (m *Manager) Try(ctx context.Context) error {
+	m.mu.Lock()
+	base, model := m.url, m.cur
+	m.mu.Unlock()
+	if model == "" {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": 1, "messages": []map[string]string{{"role": "user", "content": "Hi"}}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(base, "/")+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if k := m.UpstreamKey(); k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if _, err := io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20)); err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("llama-server answered %d", res.StatusCode)
+	}
+	return nil
 }
 
 // Delete removes a model file from the models directory and returns how many

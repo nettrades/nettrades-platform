@@ -371,6 +371,13 @@ type heartbeatAnswer struct {
 		// OwnModels is nil when the Coordinator doesn't send it (one from
 		// before #616): it has no rule for the models people run.
 		OwnModels *policy.OwnModels `json:"own_models"`
+		// AgentTools and AgentChanges are false when the Coordinator doesn't
+		// send them (one from before #645).
+		AgentTools   bool `json:"agent_tools"`
+		AgentChanges bool `json:"agent_changes"`
+		// AgentServers are the programs with tools that people may add; not
+		// sent is none (#646).
+		AgentServers []policy.AgentServer `json:"agent_servers"`
 	} `json:"policy"`
 }
 
@@ -438,12 +445,13 @@ func (h *Heartbeater) Beat(parent context.Context) error { return h.send(parent,
 // marks the worker available again (drain.go in the daemon does this).
 func (h *Heartbeater) Drain(parent context.Context) error { return h.send(parent, true) }
 
-// send signs and posts one heartbeat; draining sets the drain flag.
+// send signs and posts one heartbeat; draining sets the drain flag. A NODE that
+// its person has paused sets it too, and the first beat after the pause doesn't.
 func (h *Heartbeater) send(parent context.Context, draining bool) error {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	beat := h.Body(ctx)
-	beat.Draining = draining
+	beat.Draining = draining || h.Policy != nil && h.Policy.Effective(time.Now()).PausedUntil != ""
 	beat.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	body, _ := json.Marshal(beat)
 	tok, err := h.Enrolment.sign(h.Key, body)
@@ -481,6 +489,8 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 			own = policy.KnownOwnModels(answer.Policy.OwnModels)
 		}
 		org.OwnModels = &own
+		org.AgentTools, org.AgentChanges = answer.Policy.AgentTools, answer.Policy.AgentChanges
+		org.AgentServers = answer.Policy.AgentServers
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt

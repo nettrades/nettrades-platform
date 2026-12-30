@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -115,7 +116,7 @@ func TestAConversationIsThereAfterARestart(t *testing.T) {
 	if c.Title != "A day on Mars" || !c.Own || !c.ChangedAt.After(c.CreatedAt) {
 		t.Errorf("the conversation: %+v", c)
 	}
-	if len(m) != 2 || m[1] != answer {
+	if len(m) != 2 || !reflect.DeepEqual(m[1], answer) {
 		t.Errorf("the messages: %+v", m)
 	}
 }
@@ -286,5 +287,70 @@ func TestWhatIsRefused(t *testing.T) {
 	c := s.save(1, strings.Repeat("ü", MaxTitle+5), 0, said("x"))
 	if len([]rune(c.Title)) != MaxTitle {
 		t.Errorf("a title of %d characters", len([]rune(c.Title)))
+	}
+}
+
+// Another part of the NODE keeps its secrets with the same key; a text can't
+// be moved to another place, nor read as a conversation.
+func TestSecretsOfAnotherPart(t *testing.T) {
+	s := start(t)
+	sealed, err := s.Seal(t.Context(), []byte("hush"), "server/notes")
+	if err != nil || strings.Contains(string(sealed), "hush") {
+		t.Fatalf("%q %v", sealed, err)
+	}
+	if text, err := s.Open(t.Context(), sealed, "server/notes"); err != nil || string(text) != "hush" {
+		t.Errorf("%q %v", text, err)
+	}
+	if text, err := s.Open(t.Context(), sealed, "server/other"); err == nil {
+		t.Errorf("at another place: %q", text)
+	}
+}
+
+// Deleting every conversation takes nothing from the other parts of the NODE:
+// what they encrypted is still readable after a restart, and with another key
+// it isn't.
+func TestTheOtherPartsKeepTheirKey(t *testing.T) {
+	s := start(t)
+	sealed, err := s.Seal(ctx, []byte("hush"), "document/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	if _, err := s.DeleteAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	right := s.keychain
+	other := secrets.FileStore{Path: filepath.Join(t.TempDir(), "key")}
+	if err := other.Set(strings.Repeat("ab", 32)); err != nil {
+		t.Fatal(err)
+	}
+	s.keychain = other
+	if text, err := s.Open(ctx, sealed, "document/1"); !errors.Is(err, ErrLocked) {
+		t.Fatalf("with another key: %q %v", text, err)
+	}
+	s.keychain = right
+	if text, err := s.Open(ctx, sealed, "document/1"); err != nil || string(text) != "hush" {
+		t.Fatalf("%q %v", text, err)
+	}
+	// From now on it is the one that counts again.
+	s.keychain = other
+	s.restart()
+	if _, err := s.Save(ctx, id(1), "a", 0, said("x")); !errors.Is(err, ErrLocked) {
+		t.Fatal(err)
+	}
+}
+
+// A source of an answer is kept with it: where it is in the documents.
+func TestAnAnswerKeepsItsSources(t *testing.T) {
+	s := start(t)
+	m := said("How long?", "Three months [1].")
+	m[1].Cited, m[1].Sources = true, []Source{{Number: 1, Document: "d", Name: "lease.docx", Passage: 2, Heading: "Notice"}}
+	s.save(1, "a", 0, m)
+	_, got, err := s.Get(ctx, id(1))
+	if err != nil || !got[1].Cited || len(got[1].Sources) != 1 || got[1].Sources[0] != m[1].Sources[0] {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if s.inFiles([]byte("lease.docx")) {
+		t.Error("the name of the document can be read in the database")
 	}
 }

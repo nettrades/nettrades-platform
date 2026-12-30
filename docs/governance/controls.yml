@@ -151,12 +151,14 @@ areas:
         tests:
           - src/core/tests/test_document_reader.py::test_the_reader_is_alone
           - src/core/tests/test_document_reader.py::test_a_document_cannot_take_more_than_its_limits
+          - nettrades-node/internal/documents/documents_test.go::TestWhatCantBeRead
       - id: answers-name-their-sources
         says: An answer from documents brings the passages it was given
         owasp: [ASI09]
         tests:
           - src/core/tests/test_grounding.py::test_an_answer_brings_the_passages_it_was_given
           - src/core/tests/test_grounding.py::test_without_a_passage_the_model_is_told_so
+          - nettrades-node/internal/agent/documents_test.go::TestAnAnswerFromDocuments
       - id: people-check-answers
         says: An expert can approve or correct an answer, and nobody answers their own question
         owasp: [ASI09]
@@ -167,6 +169,15 @@ areas:
         says: Before an agent changes something, a person sees exactly what, and no answer means no
         owasp: [ASI01, ASI02, ASI09, ASI10]
         issue: 293
+      - id: node-asks-before-a-change
+        says: On a person's computer, a model changes a file only after they saw the change and said yes
+        owasp: [ASI01, ASI02, ASI09]
+        tests:
+          - nettrades-node/internal/agent/change_test.go::TestAChangeWaitsForThePerson
+          - nettrades-node/internal/agent/change_test.go::TestNobodyAnswers
+          - nettrades-node/internal/agent/change_test.go::TestAYesCountsForWhatWasShown
+          - nettrades-node/internal/api/agent_test.go::TestAChangeAsksThePerson
+          - launcher/test/text-changes.test.js::nothing is left out, whatever the texts are
       - id: budgets-and-stop
         says: An agent has a budget, and one switch stops all of them
         owasp: [ASI08, ASI10]
@@ -174,7 +185,11 @@ areas:
       - id: approved-tools
         says: A tool from outside is approved with its description and its program, and asks again when they change
         owasp: [ASI02, ASI04]
-        issue: 646
+        tests:
+          - nettrades-node/internal/agent/servers_test.go::TestNothingStartsBeforeItIsApproved
+          - nettrades-node/internal/agent/servers_test.go::TestAToolThatChanges
+          - nettrades-node/internal/agent/servers_test.go::TestAProgramThatChanges
+          - nettrades-node/internal/agent/servers_test.go::TestAToolOfAProgramWaitsForThePerson
       - id: code-in-a-sandbox
         says: Code that an agent writes runs in a sandbox
         owasp: [ASI05]

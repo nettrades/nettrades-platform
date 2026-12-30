@@ -48,6 +48,12 @@
 //     PUT  /v1/conversations/{id}  save its messages from a place on
 //     DELETE /v1/conversations/{id}  delete one, for good
 //     DELETE /v1/conversations     delete all of them, for good
+//     GET  /v1/agent               the assistant's tools: whether they can be
+//                                  used, and the folders they may look into
+//     PUT  /v1/agent               choose the folders (agent.go, #645)
+//     GET  /v1/agent/calls         the record of what the tools did
+//     GET  /v1/documents           the documents for the assistant, and the
+//                                  other routes of documents.go (#647)
 //     GET  /v1/selling/eligibility whether this computer can be sold on the
 //                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
@@ -85,6 +91,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -95,12 +102,15 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
@@ -167,6 +177,13 @@ type Keys interface {
 	Revoke(id string) error
 }
 
+// Meaning is what the API needs from internal/embedder.
+type Meaning interface {
+	Status() embedder.Status
+	Get(ctx context.Context, site string) error
+	Remove(ctx context.Context) error
+}
+
 type Deps struct {
 	Token string
 	// Keys holds the application keys. nil: keys are never accepted, and
@@ -197,6 +214,12 @@ type Deps struct {
 	// Policy holds the local settings and the Coordinator's policy (#184).
 	// nil: only Chat Completions is served, and /v1/policy answers 501.
 	Policy *policy.Store
+	// Agent runs requests that ask for the NODE's own tools (#645). nil:
+	// they are answered 503.
+	Agent *agent.Runner
+	// Meaning is the model that finds documents by meaning (#647). nil: they
+	// are found by their words only.
+	Meaning Meaning
 	// ModelAllowed says whether the organisation's rule allows a model, and
 	// false for known while its file is still being read (#616). nil: every
 	// model is allowed.
@@ -206,6 +229,10 @@ type Deps struct {
 	SettingsChanged func()
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
+	// Begin is called before the model of a request is loaded, and done when
+	// the request has ended (internal/giveback). model is the one that gave
+	// its memory back since the last request. nil: nothing is counted.
+	Begin func(ctx context.Context) (model string, done func(), err error)
 	// Fit runs the memory check for a model without loading it (#102):
 	// GET /v1/models/fit. nil: the route answers 501.
 	Fit func(ctx context.Context, model string) (admission.Result, error)
@@ -253,6 +280,24 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
 	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
+	mux.HandleFunc("GET /v1/documents", s.listDocuments)
+	mux.HandleFunc("POST /v1/documents", s.addDocument)
+	mux.HandleFunc("POST /v1/documents/meaning", s.getMeaning)
+	mux.HandleFunc("DELETE /v1/documents/meaning", s.removeMeaning)
+	mux.HandleFunc("DELETE /v1/documents/{id}", s.removeDocument)
+	mux.HandleFunc("GET /v1/documents/{id}/passages/{number}", s.documentPassage)
+	mux.HandleFunc("POST /v1/documents/search", s.searchDocuments)
+	mux.HandleFunc("GET /v1/agent", s.agentState)
+	mux.HandleFunc("PUT /v1/agent", s.agentFolders)
+	mux.HandleFunc("GET /v1/agent/calls", s.agentCalls)
+	mux.HandleFunc("GET /v1/agent/questions", s.agentQuestions)
+	mux.HandleFunc("GET /v1/agent/servers", s.agentServers)
+	mux.HandleFunc("PUT /v1/agent/servers/{name}", s.putAgentServer)
+	mux.HandleFunc("DELETE /v1/agent/servers/{name}", s.removeAgentServer)
+	mux.HandleFunc("POST /v1/agent/servers/{name}/check", s.checkAgentServer)
+	mux.HandleFunc("POST /v1/agent/servers/{name}/approve", s.approveAgentServer)
+	mux.HandleFunc("PUT /v1/agent/servers/{name}/use", s.useAgentServer)
+	mux.HandleFunc("POST /v1/agent/questions/{id}", s.agentAnswer)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
@@ -297,13 +342,15 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			}
 			if subtle.ConstantTimeCompare([]byte(presented), []byte(s.d.Token)) != 1 {
 				// Not the Launcher's token: an application key, or nothing.
-				if code, msg := s.checkKey(presented, r); code != 0 {
+				key, code, msg := s.checkKey(presented, r)
+				if code != 0 {
 					if code == http.StatusUnauthorized {
 						w.Header().Set("WWW-Authenticate", "Bearer")
 					}
 					writeErr(w, code, msg)
 					return
 				}
+				r = r.WithContext(context.WithValue(r.Context(), keyOf{}, key))
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -337,21 +384,21 @@ func credential(r *http.Request) (string, bool) {
 // checkKey decides a request that didn't carry the Launcher's token. It
 // returns 0 when an application key allows the request, 401 when there is
 // no valid key, and 403 when a valid key doesn't allow this route.
-func (s *Server) checkKey(presented string, r *http.Request) (int, string) {
+func (s *Server) checkKey(presented string, r *http.Request) (appkeys.Key, int, string) {
 	if s.d.Keys == nil || !strings.HasPrefix(presented, appkeys.Prefix) {
-		return http.StatusUnauthorized, "missing or invalid token"
+		return appkeys.Key{}, http.StatusUnauthorized, "missing or invalid token"
 	}
 	// A route outside keyScopes gets scope "": no key holds it, so a valid
 	// key ends in ErrScope (403) and an invalid one in ErrInvalid (401).
 	scope := keyScopes[r.Method+" "+r.URL.Path]
-	_, err := s.d.Keys.Verify(presented, scope)
+	key, err := s.d.Keys.Verify(presented, scope)
 	switch {
 	case err == nil:
-		return 0, ""
+		return key, 0, ""
 	case errors.Is(err, appkeys.ErrScope):
-		return http.StatusForbidden, "this application key doesn't allow this request"
+		return key, http.StatusForbidden, "this application key doesn't allow this request"
 	default:
-		return http.StatusUnauthorized, "missing or invalid token"
+		return key, http.StatusUnauthorized, "missing or invalid token"
 	}
 }
 
@@ -771,8 +818,30 @@ func loopbackURL(u *url.URL) bool {
 // chat forwards an inference request in any of the API formats (Chat
 // Completions, Responses, Messages) to the local engine, which serves all
 // three. The format must be switched on.
+// refusePaused refuses a program while the person has paused NETTRADES: it
+// would start the model again. A question of the person themself is answered.
+func (s *Server) refusePaused(w http.ResponseWriter, r *http.Request) bool {
+	until := s.effective().PausedUntil
+	if _, other := program(r); !other || until == "" {
+		return false
+	}
+	msg := "NETTRADES is paused on this computer until somebody continues it in the Launcher"
+	if end, err := time.Parse(time.RFC3339, until); err == nil {
+		msg = "NETTRADES is paused on this computer until " + end.Local().Format("2 January, 15:04")
+		w.Header().Set("Retry-After", strconv.Itoa(int(end.Sub(s.d.Now()).Seconds())+1))
+	}
+	writeErr(w, http.StatusServiceUnavailable, msg)
+	return true
+}
+
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
-	if !s.effective().Formats.Allows(policy.FormatForPath(r.URL.Path)) {
+	if s.refusePaused(w, r) {
+		return
+	}
+	// The formats are for programs. The Launcher's chat with the NODE's own
+	// tools uses this one whatever they are.
+	allows := s.effective().Formats.Allows(policy.FormatForPath(r.URL.Path))
+	if _, program := program(r); !allows && (program || r.URL.Path != "/v1/responses") {
 		writeErr(w, http.StatusNotFound, "this API format is switched off on this NODE")
 		return
 	}
@@ -793,12 +862,38 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
+	var tools *agent.Request
+	if r.URL.Path == "/v1/responses" {
+		if tools, err = agent.Parse(body, s.serverNames(r)...); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if tools == nil && !allows {
+			writeErr(w, http.StatusNotFound, "this API format is switched off on this NODE")
+			return
+		}
+		if tools != nil && !s.mayUseTools(w, r, tools) {
+			return
+		}
+	}
+	before := ""
+	if s.d.Begin != nil {
+		var done func()
+		if before, done, err = s.d.Begin(r.Context()); err != nil {
+			return // the caller has gone
+		}
+		defer done()
+	}
 	model := probe.Model
 	if model == "" {
-		model = s.d.Engine.Current()
+		model = cmp.Or(s.d.Engine.Current(), before)
 	}
 	if model == "" {
 		writeErr(w, http.StatusConflict, "no model loaded: send a \"model\" from GET /v1/models")
+		return
+	}
+	if tools != nil && !s.canUseTools(model) {
+		writeErr(w, http.StatusBadRequest, "this model can't use tools; choose one that can")
 		return
 	}
 	base, err := s.d.Engine.Ensure(r.Context(), model)
@@ -838,6 +933,13 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !loopbackURL(target) {
 		// Never anything but the local engine: nothing leaves this computer.
 		writeErr(w, http.StatusBadGateway, "the local engine is not on a loopback address")
+		return
+	}
+	if tools != nil {
+		if k, ok := program(r); ok {
+			tools.Program = k.Name
+		}
+		s.d.Agent.Run(r.Context(), w, tools, agent.Engine{Base: strings.TrimSuffix(base, "/"), Key: s.d.Engine.UpstreamKey()}, caller(r))
 		return
 	}
 	rp := &httputil.ReverseProxy{

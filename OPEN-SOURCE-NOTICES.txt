@@ -37,10 +37,14 @@ NVIDIA GPU Operator      │ Apache-2.0    │ https://github.com/NVIDIA/gpu-ope
 MCP-Odoo bridge          │ MIT           │ https://github.com/bmya/claude-odoo-api
 SQLite                   │ Public domain │ https://www.sqlite.org/
 modernc.org/sqlite       │ BSD-3-Clause  │ https://gitlab.com/cznic/sqlite
+PDFium                   │ BSD-3/Apache  │ https://pdfium.googlesource.com/pdfium/
+go-pdfium                │ MIT           │ https://github.com/klippa-app/go-pdfium
+wazero                   │ Apache-2.0    │ https://github.com/tetratelabs/wazero
 SCOWL (en dictionaries)  │ BSD/MIT-style │ http://wordlist.aspell.net/
 Dicollecte (fr)          │ MPL-2.0       │ http://www.dicollecte.org/
 OpenTaal (nl)            │ BSD-3-Clause  │ https://www.opentaal.org/
 Python 3.12              │ PSF (BSD-like)│ https://www.python.org/
+CPython 3.15 (WASI)      │ PSF (BSD-like)│ https://github.com/brettcannon/cpython-wasi-build
 
 The source code for all GPL, LGPL, and AGPL-licensed components is
 available upon request as required by their respective licenses.
