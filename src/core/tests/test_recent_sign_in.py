@@ -77,6 +77,7 @@ def test_the_routes_that_need_a_recent_sign_in_are_exactly_these():
             ("POST", "/nodes/enrolment-tokens"),
             ("POST", "/nodes/enrolment-tokens/{token_id}/revoke"),
             ("POST", "/nodes/{node_key}/revoke"),
+            ("PUT", "/nodes/{node_key}/answers"),
             ("POST", "/api/wireguard/users"),
             ("DELETE", "/api/wireguard/users/{peer_id}"),
             # Reading other people's conversations

@@ -153,7 +153,7 @@ views.updates = page('Updates', 'New versions come in the background. You are as
 // ─── Models ──────────────────────────────────────────────────────────────────
 
 views['model-settings'] = page('Models', 'Where models come from, which may start, and what the computer does while they work.', async () => {
-    const [sites, search, size, policy] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet'), ask('nodePolicyGet')]);
+    const [sites, search, size, policy, node] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet'), ask('nodePolicyGet'), ask('nodeStatus')]);
     let prefs = DownloadSites.normalisePrefs(sites.success ? sites : null);
     const save = async (change) => {
         const r = await ask('downloadSitesSet', { ...prefs, ...change });
@@ -168,7 +168,7 @@ views['model-settings'] = page('Models', 'Where models come from, which may star
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
             toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
-        unloadLine(policy), awakeLine(policy))];
+        unloadLine(policy), awakeLine(policy), othersLine(policy, node))];
 });
 
 /** How long a model stays loaded without a question (#173). */
@@ -187,6 +187,15 @@ function awakeLine(r) {
     if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
     return setting(name, 'The computer doesn\'t go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. After that, and always on battery, it sleeps as you set it.',
         toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { stay_awake: on })), { id: 'stay-awake' }));
+}
+
+/** Whether this computer answers questions of others in the organisation (#611). Nothing on a computer that belongs to none. */
+function othersLine(r, node) {
+    const v = PolicyView.othersView(r, node && node.data);
+    if (!v) return null;
+    const name = 'Answer questions of my organisation';
+    return setting(name, `When you don't use the model, this computer can answer for other people, one question at a time. You always come first. ${v.says}`,
+        toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { answer_others: on })), { id: 'answer-others' }));
 }
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────

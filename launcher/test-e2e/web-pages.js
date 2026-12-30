@@ -230,6 +230,7 @@ const keeping = conversationRulesStandIn(EVIL);
 // The updates of the Coordinator.
 const updating = updatesStandIn(EVIL);
 const nodeRules = nodesStandIn(EVIL);
+LISTS['/admin/api/coordinator/nodes'].nodes.push(...nodeRules.computers);
 
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
@@ -313,6 +314,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
         if (/^\/audit\/(check|explain)$/.test(pathname.slice(passedOn.length))) return json(...recordCheck(method, pathname.slice(passedOn.length), body));
+        if (/^\/nodes\/nd-.*\/answers$/.test(pathname.slice(passedOn.length))) return json(...nodeRules.answer(method, pathname.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
         if (pathname === `${passedOn}/egress`) return json(egressStandIn(EVIL));
@@ -324,6 +326,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
+        if (pathname === `${passedOn}/inference/engines`) return json({ ...a.data, engines: [...a.data.engines, nodeRules.engine()] });
         return json(a.data, a.status);
     }
     if (method === 'GET') return pathname in LISTS && json(LISTS[pathname]);
@@ -838,6 +841,25 @@ app.whenReady().then(async () => {
     const programs = [{ command: 'npx', args: ['-y', 'our notes@1.2.3'] }];
     checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds, x.agent_tools, x.agent_changes, x.agent_servers]))
         === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900, true, true, programs], [{ choice: 'any', models: [] }, 'cache', 3660, true, true, programs]]);
+
+    // Which computers answer for other people (#611). Turning one on is asked first.
+    const oth = `${nod}.querySelector('.nodes-answering')`;
+    const other = (n) => `${oth}.querySelector('input[value="nd-${n.repeat(16)}"]')`;
+    await p.until('the computers', `${oth}.querySelectorAll('li input').length === 2`);
+    checks.whoAnswersIsText = await p.js(`${other('1')}.checked && !${other('2')}.checked && !${oth}.querySelector('img') && ${oth}.textContent.includes('One is ready or answering now, with small-model.')`);
+    await press(other('2'));
+    await p.until('who could read it', `${oth}.querySelector('.nodes-question')?.textContent.includes('Whoever manages that computer could read them')`);
+    checks.answeringAsksFirst = await p.js(`!${other('2')}.checked`) && nodeRules.asked.length === 2;
+    if (process.env.SHOTS) {
+        await p.js(`${oth}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/nodes-answering.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(labelled(oth, 'Turn it on'));
+    await p.until('that it answers', `${other('2')}.checked && ${oth}.querySelector('.nodes-status').textContent.includes('desk-8')`);
+    await press(other('1'));
+    await p.until('that the other one stopped', `${oth}.querySelector('.nodes-status').textContent.includes('An answer that it was writing has ended.')`);
+    checks.whoAnswersIsSaved = JSON.stringify(nodeRules.asked.slice(2)) === JSON.stringify([[`nd-${'2'.repeat(16)}`, { on: true }], [`nd-${'1'.repeat(16)}`, { on: false }]]);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");

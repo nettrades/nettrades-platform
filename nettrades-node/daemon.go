@@ -34,6 +34,7 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/answering"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
@@ -658,6 +659,43 @@ func runDaemon(ctx context.Context, o options) error {
 		Logf:   logf,
 	}
 	background.Go(func() { keeper.Run(runCtx) })
+	// Questions of other people in the organisation (#611). Not on a GPU worker,
+	// whose memory belongs to the cluster.
+	var others *answering.Worker
+	if link != nil && workers == nil && pol != nil {
+		if work, err := coordlink.NewWork(link.Enrolment, link.Key); err != nil {
+			logf("WARNING: this computer can't answer for the organisation: %v", err)
+		} else {
+			others = &answering.Worker{
+				Coordinator: work,
+				Asked:       func() bool { return link.Status().Answers },
+				Wanted:      func() bool { return pol.Effective(time.Now()).AnswerOthers },
+				Free:        func() bool { return !paused() && !back.Busy() },
+				Model: func(ctx context.Context) (string, string) {
+					model := back.Loaded()
+					path, err := eng.ModelPath(model)
+					if model == "" || err != nil {
+						return "", ""
+					}
+					sum, err := own.digest(ctx, path)
+					if err != nil {
+						return "", ""
+					}
+					return model, sum
+				},
+				Begin: func(ctx context.Context) (func(), error) {
+					_, done, err := back.Begin(ctx)
+					return done, err
+				},
+				Engine: func(ctx context.Context, model string) (string, string, error) {
+					base, err := eng.Ensure(ctx, model)
+					return base, eng.UpstreamKey(), err
+				},
+				Logf: logf,
+			}
+			background.Go(func() { others.Run(runCtx) })
+		}
+	}
 	handler := api.New(api.Deps{
 		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
@@ -718,6 +756,9 @@ func runDaemon(ctx context.Context, o options) error {
 				fw := fwGuard.Status()
 				fw["rpc_server_stopped"] = workers.Halted()
 				m["worker_firewall"] = fw
+			}
+			if others != nil {
+				m["answers_others"] = others.Status()
 			}
 			if link != nil {
 				m["coordinator"] = link.Status()
