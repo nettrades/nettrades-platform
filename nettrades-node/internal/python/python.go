@@ -246,14 +246,16 @@ func watch(ctx context.Context, work string, most int64, full func()) {
 
 func tooMuch(work string, most int64) bool {
 	size, count := int64(0), 0
-	_ = filepath.WalkDir(work, func(_ string, e fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(work, func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // it was deleted a moment ago
 		}
 		if count++; count > maxCount+1 {
 			return fs.SkipAll
 		}
-		if info, err := e.Info(); err == nil && e.Type().IsRegular() {
+		// Asked of the file itself: on Windows, the list of a folder has the
+		// size of an open file only once it is closed.
+		if info, err := os.Lstat(name); err == nil && info.Mode().IsRegular() {
 			size += info.Size()
 		}
 		return nil
