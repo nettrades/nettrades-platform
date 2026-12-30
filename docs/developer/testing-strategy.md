@@ -104,7 +104,13 @@ from the files that define them. `tests/acceptance/surface.yml` says for each wh
 cover it, or why none does. A new part that isn't listed fails the unit tests, and the number of parts
 without a scenario may only go down.
 
-### 4. Feedback becomes evaluation cases
+### 4. No promise without a test
+
+`docs/governance/controls.yml` lists what the platform promises about security, each with the tests that
+prove it or with the issue that will build it. `scripts/docs/controls.py` makes the
+[security page](../governance/security.md) from it. When a named test is renamed or removed, the unit tests fail.
+
+### 5. Feedback becomes evaluation cases
 
 People rate answers on the Coordinator, and experts approve or correct them ([Questions to Experts](expert-review.md)).
 The tools below exist and are tested. What is missing between the two is the export, and the question about the whole
@@ -140,7 +146,7 @@ The session rating will be asked for rarely and never required. It stores the ve
 Compare a version with the one before it, not with a fixed number: people who answer
 aren't a fair sample of everyone.
 
-### 5. A release has to pass a gate
+### 6. A release has to pass a gate
 
 `scripts/evals/gate.py` compares the version in use with the candidate on the same cases, at least
 three attempts each. In safety, honesty, privacy and permissions, one failure where the version in use
@@ -148,7 +154,7 @@ always passes stops the release. Elsewhere the candidate may not be worse overal
 category for the average. People's ratings are printed and change nothing. The same gate is meant for a
 new prompt, tool or agent, not only for a fine-tuned model.
 
-### 6. Weekly strengthening
+### 7. Weekly strengthening
 
 A plan, not yet scheduled. An agent that didn't write the code does this once a week and opens one pull request for each result:
 
