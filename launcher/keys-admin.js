@@ -3,7 +3,8 @@
 // PURPOSE:
 //   API keys (#272, src/core/routes/application_keys.py), with which programs
 //   use the organisation's AI. Two panels:
-//     KeysAdmin.mine({ call })   somebody's own keys: the web page /keys
+//     KeysAdmin.mine({ call })   somebody's own keys: the web page /keys, and
+//                                "Connect apps" in the Launcher
 //     KeysAdmin.panel({ call })  every key, and the accounts for machines
 //                                (src/core/routes/service_accounts.py): the
 //                                Launcher's Settings and the Coordinator's
@@ -314,7 +315,7 @@
 
         const box = h('section', { class: 'keys-admin card' },
             h('h3', {}, 'API keys'),
-            h('p', { class: 'keys-hint' }, 'With a key, a program uses the AI of your organisation. People make keys for themselves on the page “My API keys”. How long a key can last, and whether people can make them, is under Settings.'),
+            h('p', { class: 'keys-hint' }, 'With a key, a program uses the AI of your organisation. People make keys for themselves on the page “My API keys”, or in the Launcher under “Connect apps”. How long a key can last, and whether people can make them, is under Settings.'),
             shown.el, status,
             h('h4', {}, 'Accounts for machines'),
             h('p', { class: 'keys-hint' }, 'For a program that belongs to nobody in particular, such as a server. It can use its keys and nothing else.'),
