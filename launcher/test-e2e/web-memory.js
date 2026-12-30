@@ -131,7 +131,7 @@ app.whenReady().then(async () => {
         fs.writeFileSync(path.join(process.env.SHOTS, 'memory.png'), (await p.win.webContents.capturePage()).toPNG());
     }
     await p.press('Close');
-    checks.closes = await p.js(`!${dialog}`);
+    checks.closes = await p.js(`!${dialog}?.open`);
 
     // In an answer.
     await p.ask('How long is it?');

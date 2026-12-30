@@ -65,6 +65,8 @@
     }
 
     function open({ text = '', conversation } = {}) {
+        // A browser may say late that the last one was closed.
+        document.querySelector('.memory-dialog')?.remove();
         const list = h('ul', { class: 'memory-list' });
         const status = h('p', { role: 'status', class: 'memory-status' });
         const say = (what, bad = false) => { status.textContent = what; status.classList.toggle('failed', bad); };
