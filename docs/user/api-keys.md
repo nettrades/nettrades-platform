@@ -1,6 +1,6 @@
 # API keys: use the AI from your own programs
 
-With an API key, a program on your computer uses the AI of your organisation: a code editor, a script, or any tool that works with the API of OpenAI. What you send stays on your organisation's own computers, and there is no bill per request from an AI company.
+With an API key, a program on your computer uses the AI of your organisation: a code editor, a script, or any tool that works with the API of OpenAI or of Anthropic (Claude). What you send stays on your organisation's own computers, and there is no bill per request from an AI company.
 
 ## Make a key
 
@@ -21,8 +21,8 @@ Make one key for each program. You can then revoke one and the others go on work
 | The program asks for | Give it |
 |---|---|
 | API key | The key, which begins with `ntk_c_` |
-| Base URL, API base or endpoint | The address below the key, such as `https://ai.example.org/api/v1` |
-| Model | A model from the list that the program offers, or the name that your administrator tells you |
+| Base URL, API base or endpoint | The address below the key. There are two: programs made for ChatGPT need the one for the OpenAI format, such as `https://ai.example.org/api/v1`. Programs made for Claude need the one for the Anthropic format, which has no `/v1` at its end |
+| Model | A model from the list that the program offers, or the name that your administrator tells you. A name such as `gpt-…` or `claude-…` isn't one of your organisation's models: the answer then says which names there are |
 
 Developers find examples and every detail in the [inference API](../developer/inference-api.md).
 
