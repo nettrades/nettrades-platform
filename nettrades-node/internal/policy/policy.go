@@ -172,6 +172,9 @@ type Settings struct {
 	// UnloadAfterMinutes: a model that had no request for so long gives its
 	// memory back; 0: never, unset: DefaultUnloadMinutes (#173, unload.go).
 	UnloadAfterMinutes *int `json:"unload_after_minutes,omitempty"`
+	// StayAwake: the computer doesn't go to sleep while the NODE works
+	// (internal/awake); unset: yes (#173).
+	StayAwake *bool `json:"stay_awake,omitempty"`
 }
 
 // DefaultSettings: no local limits.
@@ -328,6 +331,8 @@ type Effective struct {
 	// UnloadAfterMinutes without a request, the model that runs gives its
 	// memory back; 0: never (#173).
 	UnloadAfterMinutes int `json:"unload_after_minutes"`
+	// StayAwake: the computer doesn't go to sleep while the NODE works (#173).
+	StayAwake bool `json:"stay_awake"`
 	// Chats is what counts for the saved chats (#644).
 	Chats Chats `json:"chats"`
 	// OwnModels is which models may run here (#616).
@@ -353,7 +358,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			UnloadAfterMinutes: unloadAfter(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
+			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -376,6 +381,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		ModelSource:        src,
 		MemoryCheck:        memoryCheck(local.MemoryCheck, c.MemoryCheck),
 		UnloadAfterMinutes: unloadAfter(local),
+		StayAwake:          stayAwake(local),
 		Chats:              chatsInForce(local, &chats),
 		OwnModels:          own,
 		ModeLapsed:         lapsed,
@@ -441,7 +447,9 @@ func memoryCheckAllowed(local, org string) error {
 //   - "chat_delete_days": days until a saved chat is deleted, 0 or null for
 //     never (#644);
 //   - "unload_after_minutes": minutes without a request until the model
-//     that runs is stopped, 0 for never, null for the default (#173).
+//     that runs is stopped, 0 for never, null for the default (#173);
+//   - "stay_awake": whether the computer stays awake while the NODE works,
+//     true or false; null for the default, true (#173).
 //
 // Any other field, or a value of the wrong type, is refused.
 type Patch struct {
@@ -456,6 +464,8 @@ type Patch struct {
 	chatDays   *int
 	unloadSet  bool
 	unload     *int
+	awakeSet   bool
+	awake      *bool
 }
 
 // formatKeys are the JSON names of the formats, as in Formats.
@@ -538,6 +548,16 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 				return err
 			}
 			p.unload = &minutes
+		case "stay_awake":
+			p.awakeSet = true
+			if isNull(v) {
+				continue
+			}
+			var stay bool
+			if err := json.Unmarshal(v, &stay); err != nil {
+				return errors.New("stay_awake must be true, false or null")
+			}
+			p.awake = &stay
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -591,6 +611,9 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	}
 	if p.unloadSet {
 		next.UnloadAfterMinutes = p.unload
+	}
+	if p.awakeSet {
+		next.StayAwake = p.awake
 	}
 	switch {
 	case p.formatsNil:

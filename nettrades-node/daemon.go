@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
@@ -545,6 +547,16 @@ func runDaemon(ctx context.Context, o options) error {
 		back.GPUs = gpus.Get
 	}
 	background.Go(func() { back.Run(runCtx) })
+	// The computer doesn't go to sleep in the middle of an answer or of the
+	// download of a model (#173). On a GPU worker the work isn't seen here.
+	keeper := &awake.Keeper{
+		Busy: func() bool {
+			return back.Busy() || slices.ContainsFunc(dl.List(), func(j models.Job) bool { return j.State == models.StateRunning })
+		},
+		Wanted: func() bool { return pol == nil || pol.Effective(time.Now()).StayAwake },
+		Logf:   logf,
+	}
+	background.Go(func() { keeper.Run(runCtx) })
 	handler := api.New(api.Deps{
 		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
@@ -594,6 +606,7 @@ func runDaemon(ctx context.Context, o options) error {
 			if why := back.Why(); why != "" {
 				m["model_stopped"] = why // not_used or memory_needed
 			}
+			m["keeps_awake"] = keeper.Holds()
 			// The Coordinator link (#181): enrolled or not, and the last
 			// heartbeat's result. No secrets.
 			if workers != nil {
