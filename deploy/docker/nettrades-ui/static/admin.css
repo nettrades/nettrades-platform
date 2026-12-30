@@ -73,9 +73,6 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--bord
 .log-terminal.open { display: block; }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
-.container-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
-                 padding: 12px; border-radius: 8px; border: 1px solid var(--border);
-                 margin-bottom: 8px; background: rgba(127,127,127,0.04); font-size: 13px; }
 .pill { padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; }
 .pill.running { background: rgba(63,185,80,0.15); color: var(--success); }
 .pill.exited { background: rgba(218,54,51,0.15); color: var(--danger); }

@@ -178,7 +178,7 @@ def test_the_console_shows_each_role_what_it_can_use():
     tabs = [set(re.findall(r'data-tab="(\w+)"', page)) for page in (admin, auditor)]
     # Who answers for a subject, and what this app does itself, such as a
     # backup, is for administrators.
-    assert tabs[0] - tabs[1] == {"backup", "containers", "experts", "studio", "voice"}
+    assert tabs[0] - tabs[1] == {"backup", "experts", "studio", "voice"}
     assert {"changes", "settings"} <= tabs[1]
 
 
@@ -297,6 +297,7 @@ def test_the_image_shares_files_with_the_launcher():
         "mail-admin.js",
         "cluster-admin.js",
         "models-admin.js",
+        "services-admin.js",
         "wireguard-admin.js",
         "backups-admin.js",
         "conversations-admin.js",

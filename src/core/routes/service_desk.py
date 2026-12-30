@@ -68,7 +68,10 @@ async def order(
     """An order for the server's next visit, within a minute: restart, start or
     stop one service. Its "may" says which of them are possible."""
     work = service_desk.ask(
-        infra_pool(request), body.what, service=body.service, changed_by=caller.changed_by
+        infra_pool(request),
+        body.what,
+        service=body.service,
+        changed_by=caller.changed_by,
     )
     return await _done(request, caller, work)
 

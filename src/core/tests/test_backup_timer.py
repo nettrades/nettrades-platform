@@ -70,11 +70,12 @@ def test_the_service_runs_the_backup_as_the_deploy_user_at_low_priority():
 
 
 @pytest.mark.parametrize(
-    "console", ["backup-console", "model-console", "wireguard-console"]
+    "console",
+    ["backup-console", "model-console", "service-console", "wireguard-console"],
 )
 def test_the_page_of_the_administrator_is_asked_every_minute(console):
     """As the deploy user too, and never a second time while it works (#636,
-    #617)."""
+    #617, #778)."""
     k = _keys((UNITS / f"nettrades-{console}.service").read_text())
     nightly = _keys((UNITS / "nettrades-backup.service").read_text())
     assert k["ExecStart"] == [f"@INSTALL_DIR@/scripts/{console}.py"]
@@ -99,7 +100,7 @@ def test_rendered_units_pass_systemd_analyze_verify(tmp_path):
     assert shutil.which("systemd-analyze"), "systemd-analyze is needed"
     names = [f"nettrades-backup{n}" for n in (".service", ".timer")]
     names += [f"nettrades-backup-console{n}" for n in (".service", ".timer")]
-    for console in ("model", "wireguard"):
+    for console in ("model", "service", "wireguard"):
         names += [f"nettrades-{console}-console{n}" for n in (".service", ".timer")]
     for name in names:
         text = _render(name, REPO, getpass.getuser())
@@ -197,7 +198,8 @@ def test_install_writes_both_units_and_enables_the_timer(tmp_path):
     assert calls == [
         "daemon-reload",
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
-        " nettrades-model-console.timer nettrades-wireguard-console.timer",
+        " nettrades-model-console.timer nettrades-service-console.timer"
+        " nettrades-wireguard-console.timer",
     ]
 
 
@@ -213,7 +215,8 @@ def test_install_twice_changes_nothing_the_second_time(tmp_path):
     # is reloaded.
     assert calls == [
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
-        " nettrades-model-console.timer nettrades-wireguard-console.timer"
+        " nettrades-model-console.timer nettrades-service-console.timer"
+        " nettrades-wireguard-console.timer"
     ]
 
 
@@ -253,6 +256,7 @@ def test_without_systemd_a_cron_line_runs_the_backup_unattended(tmp_path):
         f"0 2 * * * {REPO}/scripts/backup.sh --auto --remote",
         f"* * * * * {REPO}/scripts/backup-console.py >/dev/null 2>&1",
         f"* * * * * {REPO}/scripts/model-console.py >/dev/null 2>&1",
+        f"* * * * * {REPO}/scripts/service-console.py >/dev/null 2>&1",
     ]
     assert list(unit_dir.iterdir()) == [] and calls == []
 

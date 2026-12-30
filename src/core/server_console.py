@@ -4,9 +4,10 @@
 #   Where the programs of the server and the administration meet (#636, #617,
 #   #626, #778).
 #   scripts/backup-console.py, model-console.py, service-console.py and
-#   wireguard-console.py start this in the Coordinator's container once a minute, with a report on standard
-#   input, and read the answer from standard output, both as JSON. What they
-#   mean: backups.py, model_store.py, service_desk.py and wireguard_peers.py.
+#   wireguard-console.py start this in the Coordinator's container once a minute,
+#   with a report on standard input, and read the answer from standard output,
+#   both as JSON. What they mean: backups.py, model_store.py, service_desk.py and
+#   wireguard_peers.py.
 #
 # USAGE:   python server_console.py backups|models|services|wireguard < report.json
 #
