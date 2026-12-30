@@ -45,6 +45,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 )
 
@@ -83,6 +84,9 @@ func realMain(args []string) int {
 		// (#190). It returns only if the engine could not be started.
 		fmt.Fprintln(os.Stderr, sandbox.Main(args))
 		return 70
+	case pdf.Command:
+		// Hidden: reads one PDF file for the daemon (#647).
+		return pdf.Main(os.Stdin, os.Stdout)
 	default:
 		if code, ok := platformCmd(cmd, args); ok {
 			return code

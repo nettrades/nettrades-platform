@@ -3,7 +3,7 @@
 // PURPOSE:
 //
 //	Turns a file that the person added into text (#647): plain text,
-//	Markdown and Word. What the person doesn't see in Word (hidden text, what
+//	Markdown and Word; internal/pdf reads PDF files. What the person doesn't see in Word (hidden text, what
 //	was deleted with changes tracked) isn't read either: they couldn't check
 //	an answer that comes from there. The Coordinator reads the same way
 //	(nettrades-reader/reader/formats.py).
@@ -53,10 +53,14 @@ var ErrUnreadable = errors.New("this document can't be read")
 func unreadable(why string) error { return fmt.Errorf("%w: %s", ErrUnreadable, why) }
 
 // Kinds are the endings of the files that can be read.
-var Kinds = []string{".txt", ".md", ".markdown", ".csv", ".json", ".log", ".docx"}
+var Kinds = []string{".txt", ".md", ".markdown", ".csv", ".json", ".log", ".docx", ".pdf"}
 
-// Read gives the text of a document.
-func Read(name string, file []byte) (parts []Part, err error) {
+// Read gives the text of a document. PDF files need the reader of a Store.
+func Read(name string, file []byte) ([]Part, error) {
+	return read(name, file, nil)
+}
+
+func read(name string, file []byte, pdf func([]byte) ([]Part, error)) (parts []Part, err error) {
 	kind := strings.ToLower(path.Ext(name))
 	switch {
 	case !slices.Contains(Kinds, kind):
@@ -65,6 +69,10 @@ func Read(name string, file []byte) (parts []Part, err error) {
 		return nil, unreadable(fmt.Sprintf("it is larger than %d MB", MaxFile>>20))
 	case kind == ".docx":
 		parts, err = wordFile(file)
+	case kind == ".pdf" && pdf == nil:
+		err = unreadable("PDF files can't be read here")
+	case kind == ".pdf":
+		parts, err = pdf(file)
 	default:
 		text, ok := Text(file)
 		if !ok {
@@ -85,6 +93,9 @@ func Read(name string, file []byte) (parts []Part, err error) {
 			return nil, unreadable("it has more text than 2,000 pages; split it")
 		}
 		some = some || strings.TrimSpace(parts[i].Text) != ""
+	}
+	if !some && kind == ".pdf" {
+		return nil, unreadable("there is no text in it. A scan needs text recognition first (OCR), which makes a PDF that can be searched")
 	}
 	if !some {
 		return nil, unreadable("there is no text in it")

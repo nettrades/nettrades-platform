@@ -307,7 +307,7 @@ class NodeClient {
     programUse(name, what) { return this._program('PUT', name, '/use', what, 30000); }
     // The documents for the assistant (#647). file is a Buffer.
     documents() { return this._r('GET', '/v1/documents'); }
-    documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 120000); }
+    documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 330000); } // the NODE reads for 5 minutes at most
     documentRemove(id) { return this._r('DELETE', `/v1/documents/${encodeURIComponent(id)}`, undefined, 30000); }
     documentPassage(id, number) { return this._r('GET', `/v1/documents/${encodeURIComponent(id)}/passages/${number}`); }
     meaningGet(site) { return this._r('POST', '/v1/documents/meaning', { site }, 30000); }

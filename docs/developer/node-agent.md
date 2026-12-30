@@ -103,7 +103,8 @@ The model gets one tool, `search_documents`, and is told to write the number of 
 
 `GET /v1/documents/{document}/passages/{passage}` gives the text behind a source. A passage keeps its number in a conversation, as long as the next request brings the earlier `output` along.
 
-- **What can be added:** Word (`.docx`), Markdown, text, CSV, JSON and logs, up to 50 MB and 2,000 pages each. PDF isn't there yet. Hidden text and deleted text in Word files aren't read, because the person couldn't check an answer that comes from there. A document with nothing to read is refused, with the reason.
+- **What can be added:** PDF, Word (`.docx`), Markdown, text, CSV, JSON and logs, up to 50 MB and the text of 2,000 pages each. Hidden text and deleted text in Word files aren't read, because the person couldn't check an answer that comes from there. A document with nothing to read is refused, with the reason.
+- **PDF files** are read by PDFium, as on the Coordinator (`internal/pdf`). It is compiled to WebAssembly and part of the NODE program, so there is nothing to install on any system. It gets no file, no network and at most 1 GB of memory, and runs in a process of its own that ends after each file or after five minutes. A source has the page. The words that text recognition added to a scan are read; a scan without them is refused, and the answer says why. One of 814 pages takes 8 seconds.
 - **What is kept:** the text in passages of up to 1,200 characters, and not the file. Names and passages are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9).
 - **Removing is for good.** A passage is read from the database at the moment that it is found, so one that was removed is never found again.
 - **How it finds them:** by their words (`internal/documents/words.go`), with BM25. Another form of a word counts too ("cancelled" and "cancel"), and scripts without spaces are searched by pairs of letters. The words are in the memory only, until ten minutes after the last question.
@@ -231,4 +232,4 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646), PDF files as documents (#647), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646), and code in a sandbox (#648).

@@ -48,6 +48,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
@@ -369,11 +370,14 @@ func runDaemon(ctx context.Context, o options) error {
 	// and then becomes llama-server (internal/sandbox). Off only when asked.
 	serverBin := o.ServerBin
 	sandboxLevel := sandbox.Detect(o.EngineSandbox != "off")
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("can't find this program: %w", err)
+	}
+	pdfs := &pdf.Reader{Self: self} // starts this program again too (#647)
 	if sandboxLevel == sandbox.LevelFull || sandboxLevel == sandbox.LevelPartial {
-		self, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("engine sandbox: can't find this program: %w", err)
-		}
+		// It gets its file from the NODE, and needs nothing else.
+		pdfs.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, sandbox.AlonePolicy()) }
 		if p, err := exec.LookPath(serverBin); err == nil {
 			serverBin = p
 		}
@@ -473,6 +477,7 @@ func runDaemon(ctx context.Context, o options) error {
 	defer cancel()
 	if tools != nil {
 		tools.Documents.Meaning = meaning
+		tools.Documents.PDF = pdfs.Read
 		// The questions to the person end when the daemon stops.
 		tools.Desk = agent.NewDesk(runCtx)
 		// The programs with tools that the person added (#646). They run as

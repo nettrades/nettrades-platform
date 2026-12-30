@@ -90,7 +90,7 @@ const Documents = (() => {
         const finds = meaning && (available || meaning.state !== 'absent') && byMeaning(meaning);
         const adds = () => available && action('Add documents…', async () => { await add(); await again(); }, 'btn-primary', { id: 'document-add' });
         const not = !available && h('p', { class: 'bad-text' }, `They can't be used now: ${why}.`);
-        if (!documents.length) return [not, empty('download', 'No documents yet', 'Word files, Markdown and other text. Their text is kept encrypted on this computer; the files stay where they are.', adds()), finds];
+        if (!documents.length) return [not, empty('download', 'No documents yet', 'PDF and Word files, Markdown and other text. Their text is kept encrypted on this computer; the files stay where they are.', adds()), finds];
         return [not, h('div', { class: 'buttons' }, adds()), finds,
             rows(documents.map((d) => h('div', { class: 'row', 'data-document': d.id }, h('div', { class: 'row-what' }, h('strong', {}, revealName(d.name) || 'A document that can\'t be read'),
                 h('p', { class: 'muted' }, d.name ? `${sizeText(d.size)}, added ${new Date(d.added_at).toLocaleDateString()}` : 'It was encrypted with another key, or it is damaged. Remove it, and add the file again.')),
