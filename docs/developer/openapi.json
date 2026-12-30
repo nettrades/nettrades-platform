@@ -899,6 +899,31 @@
         "title": "_APIFormats",
         "type": "object"
       },
+      "_AgentServer": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "args"
+        ],
+        "title": "_AgentServer",
+        "type": "object"
+      },
       "_Approval": {
         "additionalProperties": false,
         "properties": {
@@ -1305,6 +1330,32 @@
       "_NodePolicyRequest": {
         "additionalProperties": false,
         "properties": {
+          "agent_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Changes"
+          },
+          "agent_servers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_AgentServer"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Servers"
+          },
           "agent_tools": {
             "anyOf": [
               {
