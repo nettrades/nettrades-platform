@@ -80,9 +80,22 @@ type Message struct {
 	Model     string    `json:"model,omitempty"` // who wrote an answer
 	Note      string    `json:"note,omitempty"`  // such as "Stopped"
 	Error     bool      `json:"error,omitempty"` // content says what went wrong
+	Sources   []Source  `json:"sources,omitempty"`
+	Cited     bool      `json:"cited,omitempty"` // content has the numbers of the sources
 	Tokens    int       `json:"tokens,omitempty"`
 	PerSecond float64   `json:"per_second,omitempty"`
 	At        time.Time `json:"at"`
+}
+
+// Source is a passage of a document that an answer comes from (#647): where it
+// is, and not what it says.
+type Source struct {
+	Number   int    `json:"number"`
+	Document string `json:"document"`
+	Name     string `json:"name"`
+	Passage  int    `json:"passage"`
+	Page     int    `json:"page,omitempty"`
+	Heading  string `json:"heading,omitempty"`
 }
 
 // What deleting a conversation does now.

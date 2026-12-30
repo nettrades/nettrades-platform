@@ -74,7 +74,7 @@ func (n *run) search(ctx context.Context, it item) (string, error) {
 	if a.Query = strings.TrimSpace(a.Query); a.Query == "" {
 		return "", errors.New("the query is empty")
 	}
-	found, err := n.Runner.Documents.Search(ctx, cut(a.Query, maxQuestion), maxPassages)
+	found, _, err := n.Runner.Documents.Search(ctx, cut(a.Query, maxQuestion), maxPassages)
 	if err != nil {
 		return "", err
 	}

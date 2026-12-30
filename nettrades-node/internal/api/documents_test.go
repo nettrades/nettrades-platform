@@ -12,6 +12,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 )
@@ -76,4 +77,55 @@ func TestTheRoutesOfDocuments(t *testing.T) {
 			t.Errorf("%v without a database: %d %s", c, r.StatusCode, b)
 		}
 	}
+}
+
+type aMeaning struct{ status embedder.Status }
+
+func (m *aMeaning) Status() embedder.Status { return m.status }
+func (m *aMeaning) Get(_ context.Context, site string) error {
+	if site != "huggingface" {
+		return embedder.ErrSite
+	}
+	m.status.State = embedder.StateDownloading
+	return nil
+}
+func (m *aMeaning) Remove(context.Context) error {
+	m.status.State = embedder.StateAbsent
+	return nil
+}
+
+func TestTheModelThatFindsByMeaning(t *testing.T) {
+	db := openDB(t)
+	vault := history.New(db, func(func(string) bool, bool) (string, error) { return strings.Repeat("ab", 32), nil }, func() history.Rules { return history.Rules{} })
+	var forbidden error
+	runner := &agent.Runner{Record: agent.NewRecord(db, t.TempDir()), Allowed: func() error { return forbidden }, Documents: documents.New(db, vault)}
+	d := Deps{Token: tok, Engine: &fakeEngine{}, Downloads: &fakeDL{}, Policy: allFormats(t, true), Agent: runner, BaseCtx: t.Context(),
+		Meaning: &aMeaning{embedder.Status{State: embedder.StateAbsent, Bytes: embedder.FileBytes}},
+		GPUs:    func(context.Context) gpu.Result { return gpu.Result{} }}
+	ts := httptest.NewServer(New(d))
+	defer ts.Close()
+	expect := func(url string, want int, method, path, body, has string) {
+		t.Helper()
+		if r, b := do(t, method, url+path, body, authed); r.StatusCode != want || !strings.Contains(string(b), has) {
+			t.Errorf("%s %s %s: %d %s", method, path, body, r.StatusCode, b)
+		}
+	}
+	const meaning = "/v1/documents/meaning"
+	expect(ts.URL, 201, "POST", "/v1/documents?name=a.txt", "One.", "")
+	expect(ts.URL, 200, "GET", "/v1/documents", "", `"meaning":{"state":"absent","bytes":309855456,"waiting_passages":1}`)
+	expect(ts.URL, 200, "POST", "/v1/documents/search", `{"query":"one"}`, `"by_meaning":false`)
+	for _, bad := range []string{``, `{}`, `{"site":"https://example.org"}`, `{"site":"huggingface","url":"x"}`} {
+		expect(ts.URL, 400, "POST", meaning, bad, "")
+	}
+	expect(ts.URL, 200, "POST", meaning, `{"site":"huggingface"}`, `"state":"downloading"`)
+	forbidden = errors.New("your organisation says no")
+	expect(ts.URL, 403, "POST", meaning, `{"site":"huggingface"}`, "says no")
+	expect(ts.URL, 200, "DELETE", meaning, "", `"state":"absent"`)
+	forbidden = nil
+
+	d.Meaning = nil
+	none := httptest.NewServer(New(d))
+	defer none.Close()
+	expect(none.URL, 200, "GET", "/v1/documents", "", `"meaning":null`)
+	expect(none.URL, 501, "POST", meaning, `{"site":"huggingface"}`, "")
 }

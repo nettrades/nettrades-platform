@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -115,7 +116,7 @@ func TestAConversationIsThereAfterARestart(t *testing.T) {
 	if c.Title != "A day on Mars" || !c.Own || !c.ChangedAt.After(c.CreatedAt) {
 		t.Errorf("the conversation: %+v", c)
 	}
-	if len(m) != 2 || m[1] != answer {
+	if len(m) != 2 || !reflect.DeepEqual(m[1], answer) {
 		t.Errorf("the messages: %+v", m)
 	}
 }
@@ -336,5 +337,20 @@ func TestTheOtherPartsKeepTheirKey(t *testing.T) {
 	s.restart()
 	if _, err := s.Save(ctx, id(1), "a", 0, said("x")); !errors.Is(err, ErrLocked) {
 		t.Fatal(err)
+	}
+}
+
+// A source of an answer is kept with it: where it is in the documents.
+func TestAnAnswerKeepsItsSources(t *testing.T) {
+	s := start(t)
+	m := said("How long?", "Three months [1].")
+	m[1].Cited, m[1].Sources = true, []Source{{Number: 1, Document: "d", Name: "lease.docx", Passage: 2, Heading: "Notice"}}
+	s.save(1, "a", 0, m)
+	_, got, err := s.Get(ctx, id(1))
+	if err != nil || !got[1].Cited || len(got[1].Sources) != 1 || got[1].Sources[0] != m[1].Sources[0] {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if s.inFiles([]byte("lease.docx")) {
+		t.Error("the name of the document can be read in the database")
 	}
 }

@@ -11,6 +11,9 @@
 //	  DELETE /v1/documents/{id}                   for good
 //	  GET    /v1/documents/{id}/passages/{number} what a source leads to
 //	  POST   /v1/documents/search                 {"query", "limit"}
+//	  POST   /v1/documents/meaning                {"site"}: gets the model that
+//	                                              finds them by meaning too
+//	  DELETE /v1/documents/meaning                removes it
 //
 //	An application key can use none of them (keyScopes in api.go). A program
 //	with the scope for agents gets what a model finds, as with the files.
@@ -32,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 )
 
@@ -81,7 +85,19 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 	if err := s.d.Agent.CanSearch(); err != nil {
 		why = err.Error()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"documents": list, "available": why == "", "why": why, "kinds": documents.Kinds,
+	var meaning any // null: this NODE can't
+	if s.d.Meaning != nil {
+		waiting, err := all.Waiting(r.Context())
+		if err != nil {
+			writeDocumentErr(w, err)
+			return
+		}
+		meaning = struct {
+			embedder.Status
+			Waiting int `json:"waiting_passages"`
+		}{s.d.Meaning.Status(), waiting}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"meaning": meaning, "documents": list, "available": why == "", "why": why, "kinds": documents.Kinds,
 		"limits": map[string]int{"documents": documents.MaxDocuments, "passages": documents.MaxPassages, "file_bytes": documents.MaxFile}})
 }
 
@@ -149,10 +165,62 @@ func (s *Server) searchDocuments(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf(`the body is {"query": "..."}, and "limit" from 1 to %d if you like`, documents.MaxFound))
 		return
 	}
-	found, err := all.Search(r.Context(), b.Query, b.Limit)
+	found, meaning, err := all.Search(r.Context(), b.Query, b.Limit)
 	if err != nil {
 		writeDocumentErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"passages": found})
+	writeJSON(w, http.StatusOK, map[string]any{"passages": found, "by_meaning": meaning})
+}
+
+const noMeaning = "this NODE can't find documents by meaning"
+
+// getMeaning downloads the model. Its passages follow by themselves.
+func (s *Server) getMeaning(w http.ResponseWriter, r *http.Request) {
+	all := s.documents(w, true)
+	if all == nil {
+		return
+	}
+	if s.d.Meaning == nil {
+		writeErr(w, http.StatusNotImplemented, noMeaning)
+		return
+	}
+	var b struct {
+		Site string `json:"site"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		writeErr(w, http.StatusBadRequest, embedder.ErrSite.Error())
+		return
+	}
+	switch err := s.d.Meaning.Get(s.d.BaseCtx, b.Site); {
+	case errors.Is(err, embedder.ErrSite):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	default:
+		s.listDocuments(w, r)
+	}
+}
+
+// removeMeaning deletes the model and what it made of the documents.
+func (s *Server) removeMeaning(w http.ResponseWriter, r *http.Request) {
+	all := s.documents(w, false)
+	if all == nil {
+		return
+	}
+	if s.d.Meaning == nil {
+		writeErr(w, http.StatusNotImplemented, noMeaning)
+		return
+	}
+	err := s.d.Meaning.Remove(r.Context())
+	if err == nil {
+		err = all.Forget(r.Context())
+	}
+	if err != nil {
+		writeDocumentErr(w, err)
+		return
+	}
+	s.listDocuments(w, r)
 }

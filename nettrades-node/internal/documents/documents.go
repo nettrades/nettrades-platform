@@ -15,7 +15,6 @@
 package documents
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -77,12 +76,19 @@ type Store struct {
 	db    *store.DB
 	vault Vault
 
-	mu    sync.Mutex
-	words map[string]*words // of each document that was searched
-	timer *time.Timer
+	// Meaning finds passages by what they mean too; nil: by their words only.
+	Meaning Meaning
+	wake    chan struct{}
+
+	mu      sync.Mutex
+	words   map[string]*words      // of each document that was searched
+	vectors map[string][][]float32 // of its first passages
+	timer   *time.Timer
 }
 
-func New(db *store.DB, vault Vault) *Store { return &Store{db: db, vault: vault} }
+func New(db *store.DB, vault Vault) *Store {
+	return &Store{db: db, vault: vault, wake: make(chan struct{}, 1)}
+}
 
 func namePlace(id string) string        { return "document/" + id + "/name" }
 func textPlace(id string, n int) string { return fmt.Sprintf("document/%s/%d", id, n) }
@@ -155,6 +161,7 @@ func (s *Store) Add(ctx context.Context, name string, file []byte) (Document, er
 	if err != nil {
 		return Document{}, err
 	}
+	s.Wake()
 	return d, nil
 }
 
@@ -196,8 +203,10 @@ func (s *Store) List(ctx context.Context) ([]Document, error) {
 // It needs no key.
 func (s *Store) Remove(ctx context.Context, id string) error {
 	err := s.db.Do(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM document_passage WHERE document = ?", id); err != nil {
-			return err
+		for _, table := range []string{"document_vector", "document_passage"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE document = ?", id); err != nil {
+				return err
+			}
 		}
 		r, err := tx.ExecContext(ctx, "DELETE FROM document WHERE id = ?", id)
 		if err != nil {
@@ -213,6 +222,7 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	delete(s.words, id)
+	delete(s.vectors, id)
 	s.mu.Unlock()
 	return s.db.Settle(ctx)
 }
@@ -247,13 +257,30 @@ func (s *Store) open(ctx context.Context, id string, number int, sealed []byte) 
 }
 
 // Search gives the passages that say most about a question, the best first.
-func (s *Store) Search(ctx context.Context, question string, limit int) ([]Passage, error) {
+// meaning: they were looked for by meaning too, and not only by their words.
+func (s *Store) Search(ctx context.Context, question string, limit int) (out []Passage, meaning bool, err error) {
 	limit = min(max(limit, 1), MaxFound)
 	found, err := s.rank(ctx, question)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := []Passage{}
+	if s.Meaning != nil && s.Meaning.Ready() {
+		// When this fails, the words are still a good answer.
+		short, stop := context.WithTimeout(ctx, questionTime)
+		vector, err := s.Meaning.Question(short, question)
+		stop()
+		if err == nil {
+			meant, err := s.nearest(ctx, vector)
+			if err != nil {
+				return nil, false, err
+			}
+			found, meaning = together(found, meant), true
+		}
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+	}
+	out = []Passage{}
 	for _, f := range found {
 		if len(out) == limit {
 			break
@@ -263,11 +290,11 @@ func (s *Store) Search(ctx context.Context, question string, limit int) ([]Passa
 			continue // removed a moment ago
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out, meaning, nil
 }
 
 func (s *Store) rank(ctx context.Context, question string) ([]hit, error) {
@@ -277,9 +304,7 @@ func (s *Store) rank(ctx context.Context, question string) ([]hit, error) {
 		return nil, err
 	}
 	found := rank(s.words, question)
-	slices.SortFunc(found, func(a, b hit) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.document, b.document), cmp.Compare(a.number, b.number))
-	})
+	slices.SortFunc(found, order)
 	return found, nil
 }
 
@@ -290,20 +315,11 @@ func (s *Store) load(ctx context.Context) error {
 	}
 	s.timer.Reset(idle)
 	now := map[string]bool{}
-	err := s.db.Do(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT id FROM document")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			now[id] = true
-		}
-		return rows.Err()
+	err := s.each(ctx, "SELECT id FROM document", nil, func(scan func(...any) error) error {
+		var id string
+		err := scan(&id)
+		now[id] = true
+		return err
 	})
 	if err != nil {
 		return err
@@ -321,20 +337,11 @@ func (s *Store) load(ctx context.Context) error {
 			continue
 		}
 		var sealed [][]byte
-		err := s.db.Do(ctx, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, "SELECT text FROM document_passage WHERE document = ? ORDER BY number", id)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var text []byte
-				if err := rows.Scan(&text); err != nil {
-					return err
-				}
-				sealed = append(sealed, text)
-			}
-			return rows.Err()
+		err := s.each(ctx, "SELECT text FROM document_passage WHERE document = ? ORDER BY number", []any{id}, func(scan func(...any) error) error {
+			var text []byte
+			err := scan(&text)
+			sealed = append(sealed, text)
+			return err
 		})
 		if err != nil {
 			return err
@@ -356,5 +363,5 @@ func (s *Store) load(ctx context.Context) error {
 func (s *Store) forget() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.words = nil
+	s.words, s.vectors = nil, nil
 }

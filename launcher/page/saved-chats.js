@@ -36,6 +36,7 @@
     const toSave = (m) => ({
         role: m.role, content: m.content, at: m.at,
         ...(m.reasoning && { reasoning: m.reasoning }), ...(m.by && m.by.model && { model: m.by.model }),
+        ...(m.sources && m.sources.sources.length && { sources: m.sources.sources, cited: m.sources.cited }),
         ...(m.note && { note: m.note }), ...(m.isError && { error: true }),
         ...(m.speed && { tokens: m.speed.tokens, per_second: m.speed.perSecond }),
     });
@@ -43,6 +44,7 @@
     const fromSaved = (s) => ({
         role: s.role, content: s.content, at: s.at, time: timeText(s.at),
         ...(s.role === 'assistant' && { reasoning: s.reasoning || '' }), ...(s.model && { by: { model: s.model } }),
+        ...(s.sources && { sources: { cited: !!s.cited, sources: s.sources } }),
         ...(s.note && { note: s.note }), ...(s.error && { isError: true }),
         ...(s.tokens && { speed: { tokens: s.tokens, perSecond: s.per_second || 0 } }),
     });
