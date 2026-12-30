@@ -60,6 +60,13 @@ faults:
     replace: "self._pair.in_flight -= 0"
     tests: [tests/test_engine_stats.py]
 
+  - id: an-installation-ends-when-the-engine-answers
+    promise: Phase 6 fails when the engine that it chose answers no question
+    file: scripts/phase-inference.sh
+    find: "        log_error \"Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command.\"\n        exit 1"
+    replace: "        log_error \"Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command.\""
+    tests: [tests/test_ask_engine.py]
+
   - id: a-changed-picture-does-not-stop-the-test-check
     promise: weakened tests are found also when the change has files that are not text
     file: scripts/testing/check_test_changes.py

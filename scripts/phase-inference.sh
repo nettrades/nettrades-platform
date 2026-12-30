@@ -98,8 +98,9 @@ case "$BACKEND" in
         use_engine "http://${V100_IP}:8001/v1"
         ;;
     dynamo)
-        # An administrator starts it (the Compose profile dynamo). Phase 2 has
-        # looked whether it answers, and written the engine that does.
+        # Phase 2 has written the address of the engine that answered there.
+        # shellcheck source=lib/compose-gpu.sh
+        source "$SCRIPT_DIR/lib/compose-gpu.sh"
         log_info "Dynamo is started with its Compose profile. The Coordinator asks: $(env_get LLM_BASE_URL "$ENV_FILE")"
         ;;
     llamacpp)
@@ -108,6 +109,21 @@ case "$BACKEND" in
         use_engine "http://llama-cpp:8080/v1"
         ;;
 esac
+
+# Whichever engine it is: the installation is finished when it answers a
+# question, not when it has been started. A Coordinator without the module
+# "models" has its engines on other computers, which join later.
+modules_on="$(python3 "$SCRIPT_DIR/modules.py" profiles)"
+if [[ ",$modules_on," == *,models,* || "$BACKEND" != "llamacpp" ]]; then
+    log_step "Asking the engine a question (loading a large model takes a few minutes)..."
+    if ! nettrades_compose exec -T -e NETTRADES_ENGINE_WAIT="${NETTRADES_ENGINE_WAIT:-600}" \
+            langgraph-server python3 - < "$SCRIPT_DIR/ask-engine.py"; then
+        log_error "The engine ($BACKEND) doesn't answer, so chats would get no answer either."
+        log_error "What it says: scripts/compose.sh logs --tail 50 llama-cpp   (or docker logs of your engine)"
+        log_error "Another model: NETTRADES_MODEL=qwen3.5-0.8b in front of the installer's command."
+        exit 1
+    fi
+fi
 
 # Trigger the hub configuration to register the dynamo_worker with the correct IP
 # GPU workers are added by the operator, one enrolment token each
