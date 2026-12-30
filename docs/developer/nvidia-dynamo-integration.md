@@ -15,7 +15,7 @@ This document explains how the NETTRADES platform integrates with NVIDIA Dynamo 
 
 ## Overview
 
-NVIDIA Dynamo is the primary inference engine for the NETTRADES platform. It provides:
+NVIDIA Dynamo can answer in place of llama.cpp, the engine that the installation starts. It provides:
 
 - **Distributed inference** across multiple GPU nodes
 - **Disaggregated serving** (prefill/decode separation)
@@ -170,9 +170,9 @@ The system automatically selects the first available backend:
 | Variable | Purpose | Default | Required |
 |---------|--------------|-----------|----------|
 | `DYNAMO_API_KEY` | API key for authentication | None |  ✅ Critical  |
-| `LLM_BASE_URL` | Dynamo API URL | `http://dynamo:8000/v1` |  ⚠️ Optional  |
-| `MODEL_NAME` | Default model | `Qwen2.5-1.5B-Instruct` |  ⚠️ Optional  |
-| `INFERENCE_ENGINE` | Engine selection | `auto` |  ⚠️ Optional  |
+| `LLM_BASE_URL` | The engine that answers. For Dynamo: `http://dynamo:8000/v1` | `http://llama-cpp:8080/v1` |  ⚠️ Optional  |
+| `MODEL_NAME` | The model it starts with | the best one for this computer |  ⚠️ Optional  |
+| `INFERENCE_ENGINE` | `auto` is llama.cpp. `vllm` or `dynamo` also downloads the full weights | `auto` |  ⚠️ Optional  |
 | `VLLM_TARGET_DEVICE` | Target device (cuda or cpu) | `cuda` |  ⚠️ Optional  |
 
 

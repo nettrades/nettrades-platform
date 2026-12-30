@@ -28,6 +28,25 @@ NETTRADES.AI can be deployed in two configurations:
 | **Network** | 100 Mbps | 1 Gbps |
 | **GPU (Optional)** | NVIDIA GPU (RTX 4090, A100, etc.) | 2+ NVIDIA GPUs |
 
+### The model it starts with
+
+The installer chooses the best model of our catalogue that this server runs well. It is the same list and the same rule as in the Launcher (`launcher/model-catalog.json`). What the other services need is taken off first: 6 GB of memory, 2 GB of the graphics card and 60 GB of the disk.
+
+| Server | Model | Download |
+|---|---|---|
+| No graphics card, 16 GB of memory | Qwen3.5 4B | 2.7 GB |
+| No graphics card, 32 GB | Gemma 4 E4B | 5.2 GB |
+| No graphics card, 64 GB | Gemma 4 26B A4B | 14.4 GB |
+| No graphics card, 128 GB | Qwen4 35B A3B | 36.1 GB |
+| Graphics card with 8 GB | Gemma 4 E4B | 5.2 GB |
+| Graphics card with 16 GB | Gemma 4 12B | 7.0 GB |
+| Graphics card with 24 GB | Muse Glimmer 1.5 30B | 15.7 GB |
+
+- **Thinking** is as the maker of the model chose: off for most of ours, because a server without a graphics card would think for minutes. A request can ask for it (`enable_thinking`).
+- **To see the choice for a server:** `scripts/choose-model.py --reserve-ram 6144 --reserve-gpu 2048 --reserve-disk 60000000000`. With a graphics card, add its memory in MiB: `--gpus 16384`.
+- **To choose another one:** `NETTRADES_MODEL=qwen3.5-9b` in the environment of the installer. `scripts/download-model.sh --help` lists the names.
+- **Later:** download it with `scripts/download-model.sh --model NAME --dir deploy/docker/dynamo-data/models`, write its name and file into `MODEL_NAME` and `MODEL_FILE` in `deploy/docker/.env`, and run `docker compose up -d llama-cpp langgraph-server` in `deploy/docker`. An update, `--force` and `--regenerate-secrets` keep the model.
+
 ### Operating System
 
 | OS | Version | Support |

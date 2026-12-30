@@ -148,6 +148,10 @@ always passes stops the release. Elsewhere the candidate may not be worse overal
 category for the average. People's ratings are printed and change nothing. The same gate is meant for a
 new prompt, tool or agent, not only for a fine-tuned model.
 
+`scripts/evals/ask.py` is the small check before that: it asks a running engine the same 36 questions
+each time and says how many were right and how long they took. It shows that a model works on a
+processor or a graphics card, not how good it is.
+
 ### 6. Weekly strengthening
 
 A plan, not yet scheduled. An agent that didn't write the code does this once a week and opens one pull request for each result:

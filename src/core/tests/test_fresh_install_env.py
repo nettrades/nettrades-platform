@@ -97,7 +97,7 @@ def _model_block():
 def _run_model_block(tmp_path, model):
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "MODEL_NAME=fanar-9b\nMODEL_FILE=Fanar-1-9B-Instruct.Q4_K_M.gguf\nOTHER=1\n"
+        "MODEL_NAME=qwen3.5-2b\nMODEL_FILE=Qwen3.5-2B-Q4_K_M.gguf\nOTHER=1\n"
     )
     script = "\n".join(
         [
@@ -130,11 +130,11 @@ def test_nettrades_model_sets_the_model_and_its_file(tmp_path):
 def test_without_nettrades_model_the_template_model_stands(tmp_path):
     r, text = _run_model_block(tmp_path, None)
     assert r.returncode == 0
-    assert "MODEL_NAME=fanar-9b\n" in text
+    assert "MODEL_NAME=qwen3.5-2b\n" in text
 
 
 def test_an_unknown_model_stops_the_install(tmp_path):
     r, text = _run_model_block(tmp_path, "no-such-model")
     assert r.returncode == 1
     assert "no-such-model" in r.stderr
-    assert "MODEL_NAME=fanar-9b\n" in text
+    assert "MODEL_NAME=qwen3.5-2b\n" in text

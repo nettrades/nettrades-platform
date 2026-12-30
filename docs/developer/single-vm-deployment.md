@@ -41,7 +41,7 @@ graph LR
 | `postgres` | none | PostgreSQL 16 with [the databases](database-schema.md) |
 | `valkey` | none | Short-lived data |
 | `openbao`, `openbao-unseal` | none | Keys and passwords of other systems |
-| `llama-cpp` | 127.0.0.1:8080 | Runs the model that comes with the installation. Phase 6 may choose another engine for the graphics cards it finds |
+| `llama-cpp` | 127.0.0.1:8080 | Runs the model that comes with the installation. With `INFERENCE_ENGINE` in `.env` an administrator asks for vLLM or Dynamo |
 | `asr`, `llama-asr` | 127.0.0.1:9000, 8083 | Speech to text for the chat |
 | `prometheus`, `alertmanager`, `grafana` | 127.0.0.1:9090, 9093, 3001 | [Measurements, alerts, dashboards](monitoring.md) |
 

@@ -1,8 +1,7 @@
-"""Phase 2 downloads the Dynamo (vLLM) model only where it can run (#319).
-
-Without an NVIDIA GPU the download (several GB) is skipped, with a message
-that says so and how to force it; INFERENCE_ENGINE=dynamo or --with-dynamo
-force it. The download message names the sites actually tried, and each
+"""Phase 2 downloads the full weights of a model only for an engine that was
+asked for (#319, #618): INFERENCE_ENGINE=vllm or dynamo, or --with-dynamo.
+Otherwise llama.cpp answers, with its own much smaller file, on a graphics card
+too (ADR-024). The download message names the sites actually tried, and each
 method of download-model.sh prints the address it uses.
 """
 
@@ -17,17 +16,11 @@ DEPLOY = REPO / "scripts" / "phase-deploy.sh"
 DOWNLOAD = REPO / "scripts" / "download-model.sh"
 
 
-def _wanted(tmp_path, nvidia: bool, engine="auto", with_dynamo="false"):
-    """Run nettrades_dynamo_model_wanted with or without a working
-    nvidia-smi on PATH; return (wanted, output)."""
-    bin_ = tmp_path / ("gpu" if nvidia else "nogpu")
-    bin_.mkdir(exist_ok=True)
-    if nvidia:
-        f = bin_ / "nvidia-smi"
-        f.write_text("#!/bin/sh\nexit 0\n")
-        f.chmod(0o755)
-    # Only the stub folder and the basic tools: no real nvidia-smi.
-    path = "%s:/usr/bin:/bin" % bin_
+def _wanted(tmp_path, engine="auto", with_dynamo="false"):
+    """nettrades_dynamo_model_wanted on a computer with an NVIDIA card."""
+    f = tmp_path / "nvidia-smi"
+    f.write_text("#!/bin/sh\nexit 0\n")
+    f.chmod(0o755)
     proc = subprocess.run(
         [
             "/bin/bash",
@@ -38,35 +31,46 @@ def _wanted(tmp_path, nvidia: bool, engine="auto", with_dynamo="false"):
             engine,
             with_dynamo,
         ],
-        env={"PATH": path, "HOME": str(tmp_path)},
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path)},
         capture_output=True,
         text=True,
     )
-    return proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.returncode in (0, 1), proc.stderr
+    return proc.returncode == 0
 
 
-def test_no_nvidia_gpu_no_download(tmp_path):
-    if Path("/usr/bin/nvidia-smi").exists() or Path("/bin/nvidia-smi").exists():
-        pytest.skip("this machine has nvidia-smi in /usr/bin")
-    wanted, out = _wanted(tmp_path, nvidia=False)
-    assert not wanted
-    assert "No NVIDIA GPU" in out and "--with-dynamo" in out
+def _engine(asked):
+    lib = REPO / "scripts" / "lib" / "gpu_detect.sh"
+    return subprocess.run(
+        [
+            "/bin/bash",
+            "-c",
+            'source "$1"; select_inference_backend "$2"',
+            "x",
+            lib,
+            asked,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
 
 
-def test_nvidia_gpu_downloads(tmp_path):
-    assert _wanted(tmp_path, nvidia=True)[0]
+@pytest.mark.parametrize("engine", ["", "auto", "llamacpp", "llama.cpp", "none"])
+def test_llama_cpp_answers_and_nothing_more_is_downloaded(tmp_path, engine):
+    """Also with an NVIDIA card: the overlay docker-compose.gpu.yaml uses it."""
+    assert not _wanted(tmp_path, engine)
+    assert _engine(engine) == "llamacpp"
 
 
-@pytest.mark.parametrize("engine, with_dynamo", [("dynamo", "false"), ("auto", "true")])
-def test_forced_without_a_gpu(tmp_path, engine, with_dynamo):
-    if Path("/usr/bin/nvidia-smi").exists():
-        pytest.skip("this machine has nvidia-smi in /usr/bin")
-    assert _wanted(tmp_path, nvidia=False, engine=engine, with_dynamo=with_dynamo)[0]
+@pytest.mark.parametrize("engine", ["vllm", "dynamo"])
+def test_an_engine_that_was_asked_for(tmp_path, engine):
+    assert _wanted(tmp_path, engine)
+    assert _engine(engine) == engine
 
 
-@pytest.mark.parametrize("engine", ["llamacpp", "llama.cpp", "none"])
-def test_another_engine_never_downloads(tmp_path, engine):
-    assert not _wanted(tmp_path, nvidia=True, engine=engine)[0]
+def test_the_option_downloads_the_full_weights(tmp_path):
+    assert _wanted(tmp_path, "auto", "true")
 
 
 def test_phase_deploy_asks_before_both_dynamo_steps():

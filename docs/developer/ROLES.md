@@ -37,6 +37,8 @@ Current vLLM images no longer support these cards. `scripts/deploy-v100-vllm.sh`
 VLLM_PORT=8001 ./scripts/deploy-v100-vllm.sh
 ```
 
+`INFERENCE_ENGINE=vllm` in the environment of the installer does the same during the installation, with the model `deepseek-7b`. Without it llama.cpp uses the cards.
+
 - The port must not be 8000, which is the Coordinator's API.
 - The script makes a key when `DYNAMO_API_KEY` isn't set, and writes it to `~/.nettrades/dynamo-api-key` (mode 600). It names the file and never shows the key.
 - To let the Coordinator use the engine, set `LLM_BASE_URL=http://<address of this computer>:8001/v1` and `DYNAMO_API_KEY` in `deploy/docker/.env`, then run `docker compose up -d langgraph-server` in `deploy/docker`. Inside the container, `localhost` is the container itself, so use the computer's address.

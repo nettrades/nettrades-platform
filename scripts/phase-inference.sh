@@ -3,7 +3,8 @@
 # FILE: scripts/phase-inference.sh
 # =============================================================================
 # PURPOSE:
-#   Phase 6: Hardware-aware inference backend deployment.
+#   Phase 6: the engine that answers: llama.cpp, or the one that INFERENCE_ENGINE
+#   in .env asks for.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -38,9 +39,10 @@ if OWN_MODEL_SERVER="$(nettrades_own_model_server "$ENV_FILE")"; then
 fi
 
 V100_IP=$(detect_primary_ip)
-BACKEND=$(select_inference_backend)
+INFERENCE_ENGINE="${INFERENCE_ENGINE:-$(env_get INFERENCE_ENGINE "$ENV_FILE" || true)}"
+BACKEND=$(select_inference_backend "$INFERENCE_ENGINE")
 
-log_step "Hardware-aware Inference Backend Selection"
+log_step "The engine that answers"
 log_info "Primary LAN IP: $V100_IP"
 log_info "Selected backend: $BACKEND"
 
@@ -66,7 +68,7 @@ use_engine() {
 
 case "$BACKEND" in
     vllm)
-        log_step "Deploying vLLM (Volta SM70 path)"
+        log_step "Deploying vLLM (INFERENCE_ENGINE=vllm)"
         VLLM_PORT=8001 DYNAMO_API_KEY="$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" || true)" \
             bash "$SCRIPT_DIR/deploy-v100-vllm.sh"
 
@@ -96,12 +98,12 @@ case "$BACKEND" in
         use_engine "http://${V100_IP}:8001/v1"
         ;;
     dynamo)
-        log_step "Deploying NVIDIA Dynamo (Ampere+ path)"
-        # Placeholder for future Dynamo deployment
-        log_warning "Dynamo deployment script not yet implemented. Falling back to vLLM."
+        # An administrator starts it (the Compose profile dynamo). Phase 2 has
+        # looked whether it answers, and written the engine that does.
+        log_info "Dynamo is started with its Compose profile. The Coordinator asks: $(env_get LLM_BASE_URL "$ENV_FILE")"
         ;;
     llamacpp)
-        log_step "Deploying llama.cpp (CPU fallback)"
+        log_step "llama.cpp, on the graphics card when there is one"
         # llama.cpp is part of the standard docker stack, already started in Phase 2.
         use_engine "http://llama-cpp:8080/v1"
         ;;
