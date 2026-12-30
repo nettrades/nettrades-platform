@@ -438,7 +438,10 @@ func TestAProgramThatStopsOrIsntThere(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 	e = anEngine(t, step{items: []string{says("Without.")}})
-	out, w := ran(t, r, e, notes(t, askNotes+`,"stream":true}`))
+	out, w := ran(t, r, e, notes(t, askNotes+`,"stream":true,"tool_choice":"required"}`))
+	if _, there := e.asked[0]["tools"]; there || e.asked[0]["tool_choice"] != nil {
+		t.Errorf("the engine takes no empty list of tools: %v", e.asked[0])
+	}
 	if s := w.Body.String(); !strings.Contains(s, "hasn't allowed this program") || !strings.Contains(s, "event: response.completed") || strings.Index(s, "response.created") > strings.Index(s, "mcp_list_tools") {
 		t.Errorf("%+v %s", out, s)
 	}
@@ -528,6 +531,19 @@ func TestOneWayToReadIt(t *testing.T) {
 	for _, odd := range []string{"", "null", "[1]", "{"} {
 		if got := string(plain(json.RawMessage(odd))); got != "{}" {
 			t.Errorf("%q: %s", odd, got)
+		}
+	}
+}
+
+func TestTheEnvironmentOfAProgram(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	folder := filepath.Join(t.TempDir(), "tools")
+	t.Setenv("NT_SECRET_OF_ANOTHER", "x")
+	for before, want := range map[string]string{"a" + sep + "b": "a" + sep + "b" + sep + folder, "": folder} {
+		t.Setenv("PATH", before)
+		got := strings.Join(environment(map[string]string{"TOKEN": "t"}, filepath.Join(folder, "npx")), "\n") + "\n"
+		if !strings.Contains(got, "PATH="+want+"\n") || !strings.Contains(got, "TOKEN=t\n") || strings.Contains(got, "NT_SECRET") {
+			t.Errorf("PATH %q: %s", before, got)
 		}
 	}
 }

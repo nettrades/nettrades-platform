@@ -256,7 +256,10 @@ func (r *Request) step(folders []Folder, tokens int, next bool) []byte {
 		tools = append(tools, must(map[string]any{"type": "function", "name": t.Name, "description": t.Description, "parameters": t.Parameters}))
 	}
 	b["tools"], b["input"], b["stream"], b["max_output_tokens"] = must(tools), must(r.input), must(true), must(tokens)
-	if next {
+	if len(tools) == 0 {
+		delete(b, "tools") // no program could be used; the engine takes no empty list
+	}
+	if next || len(tools) == 0 {
 		delete(b, "tool_choice") // "required" would never let it answer
 	}
 	b["instructions"] = must(strings.TrimSpace(r.instructions(folders)))

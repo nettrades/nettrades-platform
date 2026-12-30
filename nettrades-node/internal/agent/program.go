@@ -131,10 +131,16 @@ func (d *digests) find(command string, args []string, dir string) (program, erro
 var passedOn = []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
 	"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "TEMP", "TMP"}
 
-func environment(own map[string]string) []string {
+// environment is what the program at path gets. Its own folder is the last one
+// of the PATH: npx, for example, needs the node beside it, and a program that
+// is started from the desktop often doesn't have that folder in its PATH.
+func environment(own map[string]string, path string) []string {
 	var out []string
 	for _, name := range passedOn {
-		if v, ok := os.LookupEnv(name); ok {
+		if v, ok := os.LookupEnv(name); ok || name == "PATH" {
+			if name == "PATH" {
+				v = strings.Trim(v+string(os.PathListSeparator)+filepath.Dir(path), string(os.PathListSeparator))
+			}
 			if _, mine := own[name]; !mine {
 				out = append(out, name+"="+v)
 			}

@@ -556,7 +556,7 @@ func (s *Servers) start(ctx context.Context, x row) (*live, error) {
 	var tools []mcp.Tool
 	client = nil
 	if err == nil {
-		client, err = mcp.Start(ctx, mcp.Command{Path: p.Path, Args: x.Args, Env: environment(env), Dir: s.Dir, Name: "NETTRADES", NodeVersion: s.Version}, s.Times)
+		client, err = mcp.Start(ctx, mcp.Command{Path: p.Path, Args: x.Args, Env: environment(env, p.Path), Dir: s.Dir, Name: "NETTRADES", NodeVersion: s.Version}, s.Times)
 	}
 	if err == nil {
 		listing, done := context.WithTimeout(ctx, callTime)
