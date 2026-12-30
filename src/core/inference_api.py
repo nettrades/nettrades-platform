@@ -9,6 +9,8 @@
 #     POST /v1/messages           the same in the Anthropic Messages format,
 #                                 which anthropic_messages.py translates at
 #                                 this edge (#619). Scope "inference".
+#     POST /v1/responses          the same in the OpenAI Responses format
+#                                 (openai_responses.py, #823).
 #     GET  /v1/models             the models this Coordinator can serve, in
 #                                 the OpenAI list shape. Scope "models:read".
 #

@@ -18,7 +18,7 @@ Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 |---|---|
 | Owner | A user makes keys for themselves. A key for a machine belongs to a **service account**, and an administrator makes it. |
 | Workspace | Each key works in one workspace. The default workspace is used unless `workspace_id` names another. The owner must be a member of it. |
-| Scopes | `agents` (the agent routes below), `inference` and `models:read` (the [inference API](inference-api.md)), `review` (the review queue). |
+| Scopes | `agents` (the agent routes below), `inference` and `models:read` (the [inference API](inference-api.md)), `review` (the review queue), `mcp` and `documents:read` (the [MCP server](mcp-server.md)). |
 | Expiry | `expires_in_days`, up to the setting `keys.max_days` (365). Without it, a key gets the longest time allowed. Only when the setting is 0 can a key have no end. |
 | Quotas | Optional, `quota_per_minute` and `quota_per_day` (UTC). |
 
@@ -32,8 +32,10 @@ A key stops working at once when it is revoked, expires, its owner is disabled, 
 | `POST /threads`, `GET /threads/{id}/state`, `POST /threads/{id}/runs`, `POST /runs` | `agents` |
 | `GET /assistants` | `agents` |
 | `POST /v1/chat/completions` | `inference` ([Inference API](inference-api.md)) |
+| `POST /v1/responses` | `inference` ([OpenAI's newer format](inference-api.md#the-openai-responses-format)) |
 | `POST /v1/messages`, `POST /v1/messages/count_tokens` | `inference` ([Anthropic's format](inference-api.md#the-anthropic-messages-format)) |
 | `GET /v1/models` | `models:read` |
+| `POST /mcp` | `mcp`, and the scope of each tool ([MCP server](mcp-server.md)) |
 
 These routes also accept the service key, for services inside the Coordinator. On the agent routes, a run started with a key is in the key's workspace, whatever the request body says. A thread is found only from the workspace that made it; any other workspace gets 404.
 

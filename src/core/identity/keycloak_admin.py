@@ -15,13 +15,17 @@ What it sets up:
     (S256), exact redirect URIs;
   - client `nettrades-launcher`: public, PKCE (S256), loopback redirects
     (RFC 8252). It may ask to stay signed in (offline_access);
+  - client `nettrades-mcp`: public, PKCE (S256), loopback redirects, for the AI
+    programs on people's own computers that connect to the MCP server
+    (routes/mcp.py). Its tokens name that server as their audience and nothing
+    else, so that no other route takes them;
   - client `nettrades-people`: no sign-in flows; with its own secret the
     Coordinator makes accounts for the people it invites, and closes them
     (identity/accounts.py). Its one right is `manage-users` of this realm: it
     can't read or change clients, the realm's settings or identity providers,
     and can't give anybody rights in Keycloak;
-  - an audience mapper on both sign-in clients, so their access tokens
-    carry aud=nettrades-api;
+  - an audience mapper on the sign-in clients: access tokens of the web
+    interface and the Launcher carry aud=nettrades-api;
   - anonymous Dynamic Client Registration refused (no trusted hosts).
 No SPIs, custom providers or Keycloak authorisation services.
 
@@ -58,10 +62,18 @@ REALM = "nettrades"
 API_CLIENT = "nettrades-api"
 UI_CLIENT = "nettrades-ui"
 LAUNCHER_CLIENT = "nettrades-launcher"
+MCP_CLIENT = "nettrades-mcp"
+MCP_AUDIENCE = "nettrades-mcp"
 PEOPLE_CLIENT = "nettrades-people"
 PEOPLE_RIGHT = "manage-users"
 AUDIENCE_MAPPER = "nettrades-api-audience"
 LAUNCHER_REDIRECTS = ["http://127.0.0.1/callback", "http://[::1]/callback"]
+# The paths that MCP clients use, on any port of the person's own computer.
+MCP_REDIRECTS = [
+    f"http://{host}/{path}"
+    for host in ("127.0.0.1", "localhost")
+    for path in ("", "callback", "oauth/callback")
+]
 
 PASSWORD_POLICY = (
     "length(12) and maxLength(128) and notUsername and notEmail and passwordHistory(5)"
@@ -169,6 +181,18 @@ def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str
             "webOrigins": [],
             "attributes": dict(pkce),
         },
+        MCP_CLIENT: {
+            **_CLIENT_COMMON,
+            "clientId": MCP_CLIENT,
+            "name": "AI programs that you connect to NETTRADES",
+            "publicClient": True,
+            "standardFlowEnabled": True,
+            # A person sees which program asks, and agrees.
+            "consentRequired": True,
+            "redirectUris": sorted(MCP_REDIRECTS),
+            "webOrigins": [],
+            "attributes": dict(pkce),
+        },
         PEOPLE_CLIENT: {
             **_CLIENT_COMMON,
             "clientId": PEOPLE_CLIENT,
@@ -198,6 +222,19 @@ AUDIENCE_MAPPER_SPEC = {
     "protocolMapper": "oidc-audience-mapper",
     "config": {
         "included.client.audience": API_CLIENT,
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true",
+    },
+}
+
+
+MCP_AUDIENCE_SPEC = {
+    "name": "nettrades-mcp-audience",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-audience-mapper",
+    "config": {
+        "included.custom.audience": MCP_AUDIENCE,
         "access.token.claim": "true",
         "id.token.claim": "false",
         "introspection.token.claim": "true",
@@ -378,17 +415,17 @@ class KeycloakAdmin:
             self._changed(f"client {cid}: updated")
         return have
 
-    def ensure_audience_mapper(self, client: dict) -> None:
+    def ensure_audience_mapper(
+        self, client: dict, want: dict = AUDIENCE_MAPPER_SPEC
+    ) -> None:
         path = f"/realms/{REALM}/clients/{client['id']}/protocol-mappers/models"
         mappers = self._call("GET", path).json()
-        have = next((m for m in mappers if m.get("name") == AUDIENCE_MAPPER), None)
+        have = next((m for m in mappers if m.get("name") == want["name"]), None)
         if have is None:
-            self._call("POST", path, json=AUDIENCE_MAPPER_SPEC)
-            self._changed(f"client {client['clientId']}: added audience {API_CLIENT}")
-        elif _differs(AUDIENCE_MAPPER_SPEC, have):
-            self._call(
-                "PUT", f"{path}/{have['id']}", json={**have, **AUDIENCE_MAPPER_SPEC}
-            )
+            self._call("POST", path, json=want)
+            self._changed(f"client {client['clientId']}: added its audience")
+        elif _differs(want, have):
+            self._call("PUT", f"{path}/{have['id']}", json={**have, **want})
             self._changed(f"client {client['clientId']}: audience mapper updated")
 
     def client_secret(self, client_id: str) -> str:
@@ -481,6 +518,7 @@ class KeycloakAdmin:
         made = {cid: self.ensure_client(spec) for cid, spec in clients.items()}
         self.ensure_audience_mapper(made[UI_CLIENT])
         self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
+        self.ensure_audience_mapper(made[MCP_CLIENT], MCP_AUDIENCE_SPEC)
         self.ensure_people_right(made[PEOPLE_CLIENT])
         self.refuse_anonymous_registration()
         if not self.changes:

@@ -89,6 +89,18 @@ def streamed(*events):
     return httpx.Response(200, content=api.pieces(*events, usage))
 
 
+def breaks_after(*events):
+    """An answer that has begun when the engine reports an error."""
+
+    class Breaking(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield api.pieces(*events)[: -len("data: [DONE]\n\n")]
+            broken = {"error": {"message": "out of memory", "code": 500}}
+            yield api.pieces(broken)
+
+    return httpx.Response(200, stream=Breaking())
+
+
 def part(n, arguments, name=None, number=None):
     call = {"index": n, "function": {"arguments": arguments}}
     if name:
@@ -327,10 +339,14 @@ def test_a_key_over_its_quota(coordinator):
 
 def test_a_streamed_answer_that_breaks_is_not_a_complete_message(server):
     client, answer, _, dsn = server
-    broken = {"error": {"message": "out of memory", "code": 500}}
-    answer["to"] = lambda _: streamed(piece({"content": "Reve"}), broken)
+    answer["to"] = lambda _: breaks_after(piece({"content": "Reve"}))
+    said = []
     with pytest.raises(anthropic.APIStatusError) as e:
-        read(client)
+        with client.messages.stream(
+            model=MODEL, max_tokens=100, messages=QUESTION
+        ) as stream:
+            said += stream.text_stream
+    assert said == ["Reve"]
     assert e.value.body["error"]["type"] == "api_error"
     assert api.rows_when(dsn, 1, RECORD)[0][0] == "engine_error"
 

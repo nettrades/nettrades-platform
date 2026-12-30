@@ -65,6 +65,26 @@ def test_the_answer_comes_in_pieces(target, make_key):
     assert any(p["choices"] and p["choices"][0].get("finish_reason") for p in pieces)
 
 
+@pytest.mark.scenario("inference.responses")
+def test_the_newer_format_of_openai_gets_an_answer(target, make_key):
+    """The same model in the Responses format, streamed and not."""
+    key, path = make_key()[0], "/v1/responses"
+    question = {"model": "auto", "max_output_tokens": 4, "input": "Say hello."}
+    answer = target.api(key, "POST", path, question, timeout=300)
+    assert answer.status == 200, answer.text[:300]
+    reply = answer.json()
+    assert reply["object"] == "response" and reply["store"] is False
+    assert reply["model"] not in ("", "auto"), "it doesn't say which model answered"
+    assert reply["usage"]["output_tokens"] > 0
+    body = {**question, "stream": True}
+    answer = target.api(key, "POST", path, body, timeout=300)
+    events = [x[7:] for x in answer.text.splitlines() if x.startswith("event: ")]
+    assert events[0] == "response.created"
+    assert events[-1] in ("response.completed", "response.incomplete")
+    earlier = {**question, "previous_response_id": reply["id"]}
+    assert target.api(key, "POST", path, earlier).status == 422
+
+
 @pytest.mark.scenario("inference.messages")
 def test_a_program_made_for_claude_gets_an_answer(target, make_key):
     """The same model in Anthropic's format, streamed and not."""
@@ -131,3 +151,38 @@ def test_bad_requests_get_clear_refusals(target, make_key):
     key, _ = make_key()
     assert target.api(key, "POST", PATH, "{").status == 422
     assert target.api(key, "POST", PATH, {"messages": "x"}).status == 422
+
+
+@pytest.mark.scenario("inference.mcp")
+def test_other_ai_programs_ask_through_mcp(target, make_key):
+    """Off until an administrator turns it on; then a key lists the tools and
+    asks a model."""
+    scopes = ["mcp", "inference", "models:read"]
+    key, setting = make_key(scopes=scopes)[0], "/settings/mcp.enabled"
+    first = {"protocolVersion": "2025-11-25", "capabilities": {}}
+    first["clientInfo"] = {"name": "acceptance", "version": "1"}
+
+    def send(method, params):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        more = {"MCP-Protocol-Version": "2025-11-25"}
+        return target.api(key, "POST", "/mcp", body, timeout=300, headers=more)
+
+    before = target.service_api("GET", "/settings").json()["settings"]
+    was = next(s["value"] for s in before if s["key"] == "mcp.enabled")
+    if not was:
+        assert send("initialize", first).status == 404
+    assert target.service_api("PUT", setting, {"value": 1}).status == 200
+    try:
+        begun = send("initialize", first)
+        assert begun.status == 200, begun.text[:300]
+        assert begun.json()["result"]["protocolVersion"] == "2025-11-25"
+        listed = send("tools/list", {}).json()["result"]["tools"]
+        assert [t["name"] for t in listed] == ["ask_model", "list_models"]
+        asked = {"question": "Say hello.", "max_tokens": 4}
+        answer = send("tools/call", {"name": "ask_model", "arguments": asked})
+        (data,) = (x for x in answer.text.splitlines() if x.startswith("data: "))
+        result = json.loads(data[6:])["result"]
+        assert result["isError"] is False, data[:300]
+        assert result["structuredContent"]["model"]
+    finally:
+        target.service_api("PUT", setting, {"value": was})

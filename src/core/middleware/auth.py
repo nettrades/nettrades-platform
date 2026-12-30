@@ -61,11 +61,28 @@ SELF_AUTHENTICATED_PATHS = frozenset(
 # Where people sign in (routes/sign_in.py): asked before anybody has a token.
 WHERE_TO_SIGN_IN = "/.well-known/oauth-protected-resource"
 
+# The MCP server (routes/mcp.py), and where its clients learn where to sign in.
+MCP = "/mcp"
+WHERE_TO_SIGN_IN_FOR_MCP = WHERE_TO_SIGN_IN + MCP
+
+
+def web_url() -> str:
+    """The address at which people open NETTRADES, or ""."""
+    return os.getenv("NETTRADES_WEB_URL", "").strip().rstrip("/")
+
+
+def challenge(path: str) -> str:
+    """The WWW-Authenticate header of a 401. An MCP client finds the way to
+    sign in from it (RFC 9728)."""
+    if path != MCP or not web_url():
+        return "Bearer"
+    return f'Bearer resource_metadata="{web_url()}/api{WHERE_TO_SIGN_IN_FOR_MCP}"'
+
 
 def _public_paths() -> frozenset:
     extra = os.getenv("AUTH_PUBLIC_PATHS", "")
     # liveness and readiness probes
-    paths = {"/health", "/ready", WHERE_TO_SIGN_IN}
+    paths = {"/health", "/ready", WHERE_TO_SIGN_IN, WHERE_TO_SIGN_IN_FOR_MCP}
     paths.update(p.strip() for p in extra.split(",") if p.strip())
     return frozenset(paths)
 
@@ -122,14 +139,14 @@ def key_matches(presented: Optional[str], expected: str) -> bool:
     return hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
 
 
-async def _deny(send, status: int, detail: str, www_authenticate: bool) -> None:
+async def _deny(send, status: int, detail: str, www_authenticate: str = "") -> None:
     body = json.dumps({"detail": detail}).encode()
     headers = [
         (b"content-type", b"application/json"),
         (b"content-length", str(len(body)).encode()),
     ]
     if www_authenticate:
-        headers.append((b"www-authenticate", b"Bearer"))
+        headers.append((b"www-authenticate", www_authenticate.encode()))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
@@ -209,9 +226,7 @@ class ServiceKeyAuthMiddleware:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1013})
             else:
-                await _deny(
-                    send, 503, "Service authentication is not configured", False
-                )
+                await _deny(send, 503, "Service authentication is not configured")
             return
 
         presented = extract_presented_key(scope.get("headers", []))
@@ -223,7 +238,7 @@ class ServiceKeyAuthMiddleware:
                 await send({"type": "websocket.close", "code": 1008})
             else:
                 await _deny(
-                    send, 403, "application keys are not accepted on this route", False
+                    send, 403, "application keys are not accepted on this route"
                 )
             return
         if (
@@ -238,7 +253,7 @@ class ServiceKeyAuthMiddleware:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             else:
-                await _deny(send, 401, "Missing or invalid API key", True)
+                await _deny(send, 401, "Missing or invalid API key", challenge(path))
             return
 
         await self.app(scope, receive, send)

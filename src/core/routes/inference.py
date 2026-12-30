@@ -5,7 +5,9 @@ GET /v1/models. What happens to a request is described in inference_api.py.
 
 POST /v1/messages takes the same questions in the Anthropic Messages format
 (#619). Only the form differs: anthropic_messages.py rewrites the question
-before anything else is done with it, and the answer at the end.
+before anything else is done with it, and the answer at the end. POST
+/v1/responses does the same for the OpenAI Responses format (#823,
+openai_responses.py).
 
 Each route declares identity.access.require_access with its scope, so an
 application key (#179) reaches it with its scope, workspace and quotas
@@ -36,6 +38,7 @@ import grounding
 import inference_api
 import memories
 import model_rules
+import openai_responses
 import placement
 from identity import access as identity_access
 from routes.conversations import conversation_turn, without_a_record
@@ -464,6 +467,24 @@ async def count_tokens(
     except ClientDisconnect:
         return Response(status_code=400, headers=headers)
     return JSONResponse({"input_tokens": question.tokens}, headers=headers)
+
+
+@router.post("/v1/responses")
+async def responses(
+    request: Request,
+    caller: identity_access.Caller = Depends(_inference),
+):
+    """A question in the OpenAI Responses format, streamed or not (#823)."""
+    asked: dict = {}
+
+    def read(body) -> dict:
+        chat = openai_responses.to_chat(body)
+        asked.update(openai_responses.repeated(body))
+        return chat
+
+    response = await _chat(request, caller, read)
+    record = getattr(request.state, "inference", None)
+    return openai_responses.response_of(response, record, asked)
 
 
 @router.get("/v1/models")

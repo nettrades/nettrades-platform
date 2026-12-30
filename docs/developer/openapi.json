@@ -2036,11 +2036,13 @@
                 "inference",
                 "models:read",
                 "agents",
-                "review"
+                "review",
+                "mcp",
+                "documents:read"
               ],
               "type": "string"
             },
-            "maxItems": 4,
+            "maxItems": 6,
             "minItems": 1,
             "title": "Scopes",
             "type": "array"
@@ -2317,6 +2319,26 @@
         "summary": "Protected Resource",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp": {
+      "get": {
+        "description": "Where a person signs in for an MCP client (RFC 9728).",
+        "operationId": "where_to_sign_in__well_known_oauth_protected_resource_mcp_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Where To Sign In",
+        "tags": [
+          "mcp"
         ]
       }
     },
@@ -6916,6 +6938,26 @@
         ]
       }
     },
+    "/mcp": {
+      "post": {
+        "description": "One request of the Model Context Protocol, as JSON-RPC 2.0.",
+        "operationId": "mcp_mcp_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mcp",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/memories": {
       "delete": {
         "description": "Delete everything that is remembered in this workspace. all=true, so\nthat nobody does it by leaving something out.",
@@ -10305,6 +10347,26 @@
           }
         },
         "summary": "Models",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
+    "/v1/responses": {
+      "post": {
+        "description": "A question in the OpenAI Responses format, streamed or not (#823).",
+        "operationId": "responses_v1_responses_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Responses",
         "tags": [
           "inference"
         ]

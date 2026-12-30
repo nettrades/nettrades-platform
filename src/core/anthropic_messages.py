@@ -35,14 +35,15 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from typing import Any, AsyncIterator, Iterator, Optional
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 
+import chat_answer
 import inference_api
+from chat_answer import event
 from inference_api import BadRequest
 
 # Fields that ask for something which would change the answer and which isn't
@@ -63,19 +64,16 @@ _PICTURE = re.compile(r"image/[a-z0-9.+-]{1,40}")
 
 # Why the model stopped.
 _STOPPED = {
-    "stop": "end_turn",
-    "length": "max_tokens",
-    "tool_calls": "tool_use",
-    "function_call": "tool_use",
-    "content_filter": "refusal",
+    chat_answer.STOP: "end_turn",
+    chat_answer.LENGTH: "max_tokens",
+    chat_answer.CALLS: "tool_use",
+    chat_answer.FILTER: "refusal",
 }
 
 # About what a model's template writes around each message, and once around the
 # tools. Qwen 3.5 adds some 200 tokens when there is a tool.
 _AROUND_A_MESSAGE = 8
 _AROUND_THE_TOOLS = 300
-
-_BROKEN_CALL = "the model wrote a tool call that can't be read; ask again"
 
 
 # -----------------------------------------------------------------------------
@@ -366,225 +364,96 @@ def _head(record, content: list, stop: Optional[str], used: tuple[int, int]) -> 
     }
 
 
-def _used(record) -> tuple[int, int]:
-    return record.prompt_tokens or 0, record.completion_tokens or 0
-
-
-def _why(choice: dict, called: bool) -> tuple[str, Optional[str]]:
-    """The stop reason, and the stop sequence where the engine names it. Some
-    engines say "stop" also when the model calls a tool."""
-    said = choice.get("finish_reason")
-    reason = _STOPPED.get(said, "end_turn") if isinstance(said, str) else "end_turn"
-    if reason == "end_turn" and called:
-        return "tool_use", None
-    word = choice.get("stop_reason")
-    if reason == "end_turn" and isinstance(word, str) and word:
-        return "stop_sequence", word
-    return reason, None
-
-
-def _thought(said: dict) -> str:
-    """What the model thought: engines have two names for it."""
-    thought = said.get("reasoning_content") or said.get("reasoning")
-    return thought if isinstance(thought, str) else ""
-
-
-def _input(arguments: Any) -> Optional[dict]:
-    """What a tool is called with, or None when that can't be read. No
-    arguments at all are an empty object."""
-    if isinstance(arguments, dict):
-        return arguments
-    try:
-        value = json.loads(arguments or "{}")
-    except (TypeError, ValueError, RecursionError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-class Unreadable(Exception):
-    """The engine's answer can't be written as a message."""
-
-
 def message(raw: bytes, record, thinking: bool) -> dict:
-    """A complete chat completion as an Anthropic message."""
-    try:
-        choice = json.loads(raw)["choices"][0]
-        said = choice["message"]
-        calls = [c["function"] for c in said.get("tool_calls") or ()]
-        named = [(c["name"], c.get("arguments")) for c in calls]
-        ids = [c.get("id") for c in said.get("tool_calls") or ()]
-    except (ValueError, LookupError, TypeError, AttributeError):
-        raise Unreadable("the engine could not answer") from None
+    """A complete chat completion as an Anthropic message. Raises
+    chat_answer.Unreadable."""
+    answer = chat_answer.read(raw)
     content: list[dict] = []
-    if thinking and _thought(said):
-        thought = {"type": "thinking", "thinking": _thought(said), "signature": ""}
+    if thinking and answer.thought:
+        thought = {"type": "thinking", "thinking": answer.thought, "signature": ""}
         content.append(thought)
-    if isinstance(said.get("content"), str) and said["content"]:
-        content.append({"type": "text", "text": said["content"]})
-    stop, word = _why(choice, bool(named))
-    for n, (name, arguments) in enumerate(named):
-        given = _input(arguments)
+    if answer.text:
+        content.append({"type": "text", "text": answer.text})
+    for call in answer.calls:
+        given = call.input()
         if given is None:
-            if stop == "max_tokens":
-                break  # cut off in the middle of the call: there is none to run
-            raise Unreadable(_BROKEN_CALL)
-        call = {"type": "tool_use", "id": _call_id(ids[n], record, n)}
-        content.append({**call, "name": name, "input": given})
-    return {**_head(record, content, stop, _used(record)), "stop_sequence": word}
-
-
-def _call_id(given: Any, record, n: int) -> str:
-    """The ID of a tool call. An engine that gives none gets one here, which
-    the answer of the tool then names."""
-    if isinstance(given, str) and given:
-        return given
-    return f"toolu_{record.request_id.removeprefix('req_')}_{n}"
-
-
-def _event(name: str, **more) -> bytes:
-    data = json.dumps({"type": name, **more}, ensure_ascii=False)
-    return f"event: {name}\ndata: {data}\n\n".encode("utf-8", "replace")
+            break  # cut off in the middle of the call: there is none to run
+        block = {"type": "tool_use", "id": call.id_for(record, "toolu_")}
+        content.append({**block, "name": call.name, "input": given})
+    reason, word = answer.why()
+    stop = "stop_sequence" if word else _STOPPED[reason]
+    head = _head(record, content, stop, chat_answer.used(record))
+    return {**head, "stop_sequence": word}
 
 
 class _Writer:
-    """Turns the pieces of a streamed chat completion into events. One block is
-    open at a time: what the model thinks, its text, or a tool call."""
+    """Writes a streamed answer as events. One block is open at a time: what
+    the model thinks, its text, or a tool call."""
 
     def __init__(self, record, thinking: bool, asked: int):
+        self.reader = chat_answer.Reader()
         self._record, self._thinking = record, thinking
         self._asked = asked  # about how many tokens the question has
-        self._begun = self.over = False
-        self._open: Any = None  # "thinking", "text", or the number of a call
+        self._open: Optional[str] = None  # the kind of the open block
         self._blocks = 0
-        self._calls: dict[int, dict] = {}
-        self._last: dict = {}  # the choice that says why the model stopped
 
-    def line(self, line: bytes) -> Iterator[bytes]:
-        if self.over or not line.startswith(b"data:"):
-            return
-        data = line[5:].strip()
-        if data == b"[DONE]":
-            yield from self.end()
-            return
-        try:
-            piece = json.loads(data)
-        except (ValueError, RecursionError):
-            return
-        if not isinstance(piece, dict):
-            return
-        if piece.get("error"):
-            yield self._failed(piece)
-            return
-        if not self._begun:
-            self._begun = True
+    def write(self, kind: str, value: Any) -> Iterator[bytes]:
+        if kind == chat_answer.BEGUN:
             head = _head(self._record, [], None, (self._asked, 0))
-            yield _event("message_start", message=head)
-        choices = piece.get("choices")
-        if not isinstance(choices, list) or not choices:
-            return
-        choice = choices[0] if isinstance(choices[0], dict) else {}
-        said = choice.get("delta")
-        if isinstance(said, dict):
-            yield from self._said(said)
-        if choice.get("finish_reason"):
-            self._last = choice
+            yield event("message_start", message=head)
+        elif kind == chat_answer.THOUGHT and self._thinking:
+            if self._open != kind:
+                block = {"type": "thinking", "thinking": "", "signature": ""}
+                yield from self._begin(kind, block)
+            yield self._more({"type": "thinking_delta", "thinking": value})
+        elif kind == chat_answer.TEXT:
+            if self._open != kind:
+                yield from self._begin(kind, {"type": "text", "text": ""})
+            yield self._more({"type": "text_delta", "text": value})
+        elif kind == chat_answer.CALL:
+            block = {"type": "tool_use", "id": value.id_for(self._record, "toolu_")}
+            yield from self._begin(kind, {**block, "name": value.name, "input": {}})
+        elif kind == chat_answer.ARGUMENTS:
+            yield self._more({"type": "input_json_delta", "partial_json": value})
+        elif kind == chat_answer.FAILED:
+            failed = {"error": value}
+            yield event("error", **error(500, failed, self._record.request_id, True))
+        elif kind == chat_answer.END:
+            yield from self._end()
 
-    def _said(self, said: dict) -> Iterator[bytes]:
-        thought = _thought(said) if self._thinking else ""
-        if thought:
-            block = {"type": "thinking", "thinking": "", "signature": ""}
-            yield from self._in("thinking", block)
-            yield self._more({"type": "thinking_delta", "thinking": thought})
-        text = said.get("content")
-        if isinstance(text, str) and text:
-            yield from self._in("text", {"type": "text", "text": ""})
-            yield self._more({"type": "text_delta", "text": text})
-        for part in said.get("tool_calls") or ():
-            if isinstance(part, dict):
-                yield from self._call(part)
-
-    def _call(self, part: dict) -> Iterator[bytes]:
-        n = part.get("index")
-        n = n if isinstance(n, int) else 0
-        function = part.get("function")
-        function = function if isinstance(function, dict) else {}
-        call = self._calls.setdefault(n, {"name": None, "arguments": "", "sent": 0})
-        call["name"] = call["name"] or function.get("name")
-        call["id"] = call.get("id") or part.get("id")
-        if isinstance(function.get("arguments"), str):
-            call["arguments"] += function["arguments"]
-        if not call["name"]:
-            return  # its name is still to come
-        if n != self._open:
-            if call["sent"]:
-                yield self._failed({"error": {"message": _BROKEN_CALL}})
-                return
-            block = {"type": "tool_use", "id": _call_id(call["id"], self._record, n)}
-            yield from self._in(n, {**block, "name": call["name"], "input": {}})
-        new = call["arguments"][call["sent"] :]
-        if new:
-            call["sent"] += len(new)
-            yield self._more({"type": "input_json_delta", "partial_json": new})
-
-    def _in(self, what: Any, block: dict) -> Iterator[bytes]:
-        """Opens a block, unless it is the one that is open."""
-        if self._open == what:
-            return
+    def _begin(self, kind: str, block: dict) -> Iterator[bytes]:
         yield from self._close()
-        self._open = what
-        yield _event("content_block_start", index=self._blocks, content_block=block)
+        self._open = kind
+        yield event("content_block_start", index=self._blocks, content_block=block)
 
     def _more(self, delta: dict) -> bytes:
-        return _event("content_block_delta", index=self._blocks, delta=delta)
+        return event("content_block_delta", index=self._blocks, delta=delta)
 
     def _close(self) -> Iterator[bytes]:
         if self._open is not None:
-            yield _event("content_block_stop", index=self._blocks)
+            yield event("content_block_stop", index=self._blocks)
             self._open, self._blocks = None, self._blocks + 1
 
-    def _failed(self, piece: dict) -> bytes:
-        self.over = True
-        return _event("error", **error(500, piece, self._record.request_id, True))
-
-    def end(self) -> Iterator[bytes]:
-        """The end of the message, once."""
-        if self.over or not self._begun:
-            return
-        stop, word = _why(self._last, bool(self._calls))
-        whole = all(_input(c["arguments"]) is not None for c in self._calls.values())
-        if not whole and stop != "max_tokens":
-            yield self._failed({"error": {"message": _BROKEN_CALL}})
-            return
+    def _end(self) -> Iterator[bytes]:
         yield from self._close()
-        self.over = True
-        given, written = _used(self._record)
-        yield _event(
+        reason, word = self.reader.answer.why()
+        stop = "stop_sequence" if word else _STOPPED[reason]
+        given, written = chat_answer.used(self._record)
+        yield event(
             "message_delta",
             delta={"stop_reason": stop, "stop_sequence": word},
             usage={"input_tokens": given, "output_tokens": written},
         )
-        yield _event("message_stop")
+        yield event("message_stop")
 
 
-async def events(
+def events(
     pieces: AsyncIterator[bytes], record, thinking: bool, asked: int
 ) -> AsyncIterator[bytes]:
     """A streamed chat completion as Anthropic's events. ``asked``: about how
     many tokens the question has; the end of the message has the engine's own
-    count. A comment line keeps the connection open while the model thinks and
-    the caller didn't ask to read that."""
-    writer = _Writer(record, thinking, asked)
-    told = time.monotonic()
-    async for text in pieces:
-        out = b"".join(e for line in text.splitlines() for e in writer.line(line))
-        quiet = time.monotonic() - told > inference_api.KEEP_ALIVE_SECONDS
-        if not out and (text == inference_api.WAITING or quiet):
-            out = inference_api.WAITING
-        if out:
-            told = time.monotonic()
-            yield out
-    for event in writer.end():
-        yield event
+    count."""
+    return chat_answer.rewrite(pieces, _Writer(record, thinking, asked))
 
 
 # -----------------------------------------------------------------------------
@@ -626,8 +495,7 @@ def error(status: int, body: Any, request_id: str = "", in_stream=False) -> dict
 def _headers(headers) -> dict:
     """The headers of the other format's answer, and the name under which
     Anthropic's libraries look for the request's ID."""
-    own = ("content-length", "content-type")
-    kept = {k.lower(): v for k, v in headers.items() if k.lower() not in own}
+    kept = chat_answer.own_headers(headers)
     request_id = kept.get("x-request-id")
     return {**kept, "request-id": request_id} if request_id else kept
 
@@ -657,7 +525,7 @@ def response_of(response: Response, record, thinking: bool, asked: int) -> Respo
         )
     try:
         answer = message(response.body, record, thinking)
-    except Unreadable as e:
+    except chat_answer.Unreadable as e:
         return refusal(502, str(e), response.headers)
     return JSONResponse(answer, headers=_headers(response.headers))
 

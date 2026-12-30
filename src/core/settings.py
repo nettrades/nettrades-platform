@@ -74,6 +74,7 @@ _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
 _SIGNING_IN = "Signing in"
 _API = "The description of the API"
+_MCP = "Other AI programs (MCP)"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
@@ -260,6 +261,30 @@ SETTINGS = {
             low=0,
             high=3650,
             hint="Keys that are there already keep their end.",
+        ),
+        Setting(
+            "mcp.enabled",
+            _MCP,
+            "People can connect other AI programs to this Coordinator: the"
+            " programs ask your models and search the documents, with the rights"
+            " of the person who signs in to them",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="What a program reads here, it can pass on to the AI service"
+            " that it uses. Tell people which programs they may connect.",
+        ),
+        Setting(
+            "retention.mcp_calls_days",
+            _KEEPING,
+            "What other AI programs did here (MCP): who, with which tool, and"
+            " when. Never the question or the answer.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
         ),
         Setting(
             "api.description_for_everybody",

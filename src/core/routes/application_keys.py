@@ -42,9 +42,9 @@ _confirmed = identity_access.require_principal(recent=True)
 class _Create(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(min_length=1, max_length=application_keys.MAX_NAME)
-    scopes: list[Literal["inference", "models:read", "agents", "review"]] = Field(
-        min_length=1, max_length=4
-    )
+    scopes: list[
+        Literal["inference", "models:read", "agents", "review", "mcp", "documents:read"]
+    ] = Field(min_length=1, max_length=len(application_keys.SCOPES))
     workspace_id: Optional[str] = None
     principal_id: Optional[str] = None
     expires_in_days: Optional[int] = Field(

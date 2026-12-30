@@ -33,6 +33,29 @@ Successful Response
 
 
 
+## GET /.well-known/oauth-protected-resource/mcp
+
+Where To Sign In
+
+Where a person signs in for an MCP client (RFC 9728).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /api/wireguard/owners
 
 Wireguard Owners
@@ -4307,6 +4330,29 @@ Successful Response
 
 
 
+## POST /mcp
+
+Mcp
+
+One request of the Model Context Protocol, as JSON-RPC 2.0.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## DELETE /memories
 
 Forget Everything
@@ -7973,6 +8019,29 @@ Successful Response
 
 Models
 
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /v1/responses
+
+Responses
+
+A question in the OpenAI Responses format, streamed or not (#823).
 
 
 

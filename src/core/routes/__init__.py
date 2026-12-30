@@ -23,6 +23,7 @@ from .jobs import router as jobs_router
 from .key_files import router as key_files_router
 from .knowledge import router as knowledge_router
 from .mail import router as mail_router
+from .mcp import router as mcp_router
 from .memories import router as memories_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router

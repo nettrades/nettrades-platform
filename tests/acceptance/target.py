@@ -199,9 +199,9 @@ class Target:
         browser = Browser(follow=False)
         return browser.ask(method, f"http://{self.address}{path}", **more)
 
-    def api(self, key, method, path, body=None, **more) -> Answer:
+    def api(self, key, method, path, body=None, headers=None, **more) -> Answer:
         """The public API with an application key."""
-        headers = {"Authorization": f"Bearer {key}"}
+        headers = {"Authorization": f"Bearer {key}", **(headers or {})}
         return self.https(method, "/api" + path, headers=headers, body=body, **more)
 
     def accepts(self, port) -> bool:

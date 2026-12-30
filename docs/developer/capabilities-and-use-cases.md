@@ -36,7 +36,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Image generation and editing** | Yes | Open image models on local GPUs as a provider type; content credentials on outputs | C | new |
 | **Video generation** | Yes (some) | Later, through the marketplace's batch capacity (#207) | C, H | new (later) |
 | **Custom assistants, skills, plugins** | Yes | Agent Studio (ADR-042): instructions, tools, knowledge and a model per assistant; shared in the workspace; skills as versioned packages | C | new |
-| **Connectors and MCP** | Yes | Connector Gateway (#267) and MCP: the Coordinator as MCP host and server (ADR-044, #31) | C | planned |
+| **Connectors and MCP** | Yes | Connector Gateway (#267) and MCP: the Coordinator is an [MCP server](mcp-server.md) (#31); as MCP host it is to come (ADR-044) | C | partly |
 | **Agent mode**: browser and computer use | Yes | A browser agent in a sandboxed browser container; computer use on a person's own computer only through the Launcher, with each action shown and approvable | C, N | new |
 | **Desktop agent on local files** | Yes | The Launcher and the NODE: work on folders the person chooses, with a dry-run and undo | N | new |
 | **Scheduled and background tasks** | Yes | The job scheduler (#273) runs assistants on a schedule; results go to notifications (#266) | C | planned |

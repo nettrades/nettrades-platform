@@ -43,8 +43,8 @@ Forty developers each want a key, without filing a ticket.
 | | |
 |---|---|
 | **Decisions** | ADR-044: self-service keys in the Coordinator's user portal, within limits the workspace admin sets; a "Connect an editor or app" page with copy-ready settings; scopes, quotas, revocation, deprovisioning. ADR-034: people sign in through Keycloak. |
-| **Code** | The [inference API](inference-api.md) serves Chat Completions (#26) and Anthropic Messages (#619). People make their own [keys](application-keys.md), with scopes, workspaces and quotas (#179, #369), and the page shows the address for each format. |
-| **Gap** | OpenAI Responses (`/v1/responses`) on the Coordinator. A certificate editors trust: the organisation's CA or a public CA (ADR-044). |
+| **Code** | The [inference API](inference-api.md) serves Chat Completions (#26), Responses (#823) and Anthropic Messages (#619). People make their own [keys](application-keys.md), with scopes, workspaces and quotas (#179, #369), and the page shows the address for each format. |
+| **Gap** | A certificate editors trust: the organisation's CA or a public CA (ADR-044). |
 
 ## Step 3: a large model on pooled spare capacity (AI Fabric)
 

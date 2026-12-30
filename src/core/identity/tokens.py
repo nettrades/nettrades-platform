@@ -102,13 +102,14 @@ class TokenVerifier:
         self._lock = asyncio.Lock()
 
     @classmethod
-    def from_env(cls) -> Optional["TokenVerifier"]:
+    def from_env(cls, audience: str = "") -> Optional["TokenVerifier"]:
         """The verifier configured by NETTRADES_OIDC_*, or None when sign-in
-        is not configured (service keys only)."""
+        is not configured (service keys only). audience: another one than
+        NETTRADES_OIDC_AUDIENCE."""
         issuer = os.environ.get("NETTRADES_OIDC_ISSUER", "").strip()
         if not issuer:
             return None
-        audience = os.environ.get("NETTRADES_OIDC_AUDIENCE", "").strip()
+        audience = audience or os.environ.get("NETTRADES_OIDC_AUDIENCE", "").strip()
         if not audience:
             raise ValueError(
                 "NETTRADES_OIDC_AUDIENCE is required with NETTRADES_OIDC_ISSUER"

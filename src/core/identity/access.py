@@ -55,6 +55,11 @@ request then runs in one workspace of that person: the one it names in
 X-NETTRADES-Workspace, else their only one, else the organisation's default
 one. 403 when they are no member of it, 400 when it has to be named.
 
+The MCP server (routes/mcp.py) takes tokens with an audience of its own
+(verifier_of). A program that a person signed in to for MCP can't use its token
+anywhere else, and the token of the web interface or the Launcher isn't taken
+there.
+
 Sign-in events: the first request of each Keycloak session (sid) is
 recorded as signed_in, or first_signin when an invitation was used.
 Refusals are recorded too, at most REFUSALS_PER_MINUTE per minute so bad
@@ -81,6 +86,7 @@ from identity import principals
 from identity.tokens import TokenError, looks_like_jwt
 from middleware.auth import (
     auth_bypassed,
+    challenge,
     extract_presented_key,
     key_is_weak,
     key_matches,
@@ -177,9 +183,11 @@ def has_role(held, needed) -> bool:
     return "owner" in held or bool(set(held) & set(needed))
 
 
-def _unauthorized(detail: str) -> HTTPException:
+def _unauthorized(request: Request, detail: str) -> HTTPException:
     return HTTPException(
-        status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"}
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": challenge(request.scope.get("path", ""))},
     )
 
 
@@ -245,9 +253,12 @@ def _on_behalf_of(request: Request) -> str:
     return name
 
 
-def require_principal(*roles: str, recent: bool = False):
+def require_principal(
+    *roles: str, recent: bool = False, verifier_of: str = "token_verifier"
+):
     """A dependency that returns the Caller, or answers 401/403. recent: a
-    person must have signed in a short time ago."""
+    person must have signed in a short time ago. verifier_of: which of the
+    app's verifiers checks the token, for a route with an audience of its own."""
     unknown = set(roles) - set(tenancy.TENANT_ROLES)
     if unknown:
         raise ValueError(f"unknown tenant roles: {sorted(unknown)}")
@@ -257,7 +268,7 @@ def require_principal(*roles: str, recent: bool = False):
             return Caller("development", on_behalf_of=_on_behalf_of(request))
         presented = extract_presented_key(request.scope.get("headers", []))
         if not presented:
-            raise _unauthorized("Unauthorized")
+            raise _unauthorized(request, "Unauthorized")
         if application_keys.looks_like_key(presented):
             # Administration is never done with an application key, valid
             # or not (ADR-044): sign in, or use a service identity.
@@ -268,7 +279,7 @@ def require_principal(*roles: str, recent: bool = False):
         if not looks_like_jwt(presented):
             expected = os.environ.get("LANGGRAPH_API_KEY", "")
             if key_is_weak(expected) or not key_matches(presented, expected):
-                raise _unauthorized("Unauthorized")
+                raise _unauthorized(request, "Unauthorized")
             return Caller("service", on_behalf_of=_on_behalf_of(request))
 
         if _header(request, ON_BEHALF_OF_HEADER) is not None:
@@ -276,9 +287,9 @@ def require_principal(*roles: str, recent: bool = False):
                 status_code=403,
                 detail="X-NETTRADES-On-Behalf-Of is for services with the service key",
             )
-        verifier = getattr(request.app.state, "token_verifier", None)
+        verifier = getattr(request.app.state, verifier_of, None)
         if verifier is None:
-            raise _unauthorized("sign-in is not configured")
+            raise _unauthorized(request, "sign-in is not configured")
         pools = getattr(request.app.state, "db", None)
         pool = pools.infra if pools is not None else None
         if pool is None:
@@ -292,7 +303,7 @@ def require_principal(*roles: str, recent: bool = False):
             _logger.info("access token refused: %s", e)
             if _recorder.may_record_refusal():
                 await _record(pool, request, "refused", reason="invalid_token")
-            raise _unauthorized("Unauthorized") from None
+            raise _unauthorized(request, "Unauthorized") from None
 
         try:
             p, first = await principals.principal_for_claims(
@@ -306,7 +317,7 @@ def require_principal(*roles: str, recent: bool = False):
             if _recorder.may_record_refusal():
                 await _record(pool, request, "refused", reason=r.reason)
             if r.status == 401:
-                raise _unauthorized("Unauthorized") from None
+                raise _unauthorized(request, "Unauthorized") from None
             raise HTTPException(status_code=403, detail="not invited") from None
 
         session = (
@@ -364,13 +375,15 @@ async def persons_workspace(request: Request) -> str:
     )
 
 
-def require_access(scope: str, *, people: bool = False):
+def require_access(
+    scope: str, *, people: bool = False, verifier_of: str = "token_verifier"
+):
     """A dependency for public routes: an application key with ``scope``,
     or the service key; with ``people`` also somebody who is signed in.
     Returns the Caller, also kept on request.state."""
     if scope not in application_keys.SCOPES:
         raise ValueError(f"unknown scope {scope!r}")
-    signed_in = require_principal()
+    signed_in = require_principal(verifier_of=verifier_of)
 
     async def dependency(request: Request) -> Caller:
         if auth_bypassed():
@@ -379,7 +392,7 @@ def require_access(scope: str, *, people: bool = False):
             return caller
         presented = extract_presented_key(request.scope.get("headers", []))
         if not presented:
-            raise _unauthorized("Unauthorized")
+            raise _unauthorized(request, "Unauthorized")
         if people and looks_like_jwt(presented):
             caller = replace(
                 await signed_in(request), workspace_id=await persons_workspace(request)
@@ -389,7 +402,7 @@ def require_access(scope: str, *, people: bool = False):
         if not application_keys.looks_like_key(presented):
             expected = os.environ.get("LANGGRAPH_API_KEY", "")
             if key_is_weak(expected) or not key_matches(presented, expected):
-                raise _unauthorized("Unauthorized")
+                raise _unauthorized(request, "Unauthorized")
             caller = Caller("service")
             request.state.caller = caller
             return caller
@@ -404,7 +417,7 @@ def require_access(scope: str, *, people: bool = False):
             k = await application_keys.authenticate(pool, presented, scope)
         except application_keys.Refused as r:
             if r.status == 401:
-                raise _unauthorized("Unauthorized") from None
+                raise _unauthorized(request, "Unauthorized") from None
             raise HTTPException(status_code=r.status, detail=str(r)) from None
         except application_keys.OverQuota as q:
             raise HTTPException(
