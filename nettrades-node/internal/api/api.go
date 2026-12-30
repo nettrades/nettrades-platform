@@ -262,6 +262,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/agent", s.agentState)
 	mux.HandleFunc("PUT /v1/agent", s.agentFolders)
 	mux.HandleFunc("GET /v1/agent/calls", s.agentCalls)
+	mux.HandleFunc("GET /v1/agent/questions", s.agentQuestions)
+	mux.HandleFunc("POST /v1/agent/questions/{id}", s.agentAnswer)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
@@ -854,6 +856,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tools != nil {
+		if k, ok := program(r); ok {
+			tools.Program = k.Name
+		}
 		s.d.Agent.Run(r.Context(), w, tools, agent.Engine{Base: strings.TrimSuffix(base, "/"), Key: s.d.Engine.UpstreamKey()}, caller(r))
 		return
 	}

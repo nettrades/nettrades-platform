@@ -59,12 +59,18 @@ func TestTheAssistantsToolsInTheDaemon(t *testing.T) {
 		allows    string
 		code      int
 		available string
-	}{{allows, 400, `"available":true`}, {"", 403, `"available":false`}} {
+		changes   string
+	}{
+		{allows, 400, `"available":true`, `"changes":{"available":false`},
+		{allows + `,"agent_changes":true`, 400, `"available":true`, `"changes":{"available":true`},
+		{`,"agent_changes":true`, 403, `"available":false`, `"changes":{"available":false`},
+		{"", 403, `"available":false`, `"changes":{"available":false`},
+	} {
 		allows = c.allows
 		ask, stop = runningDaemon(t, dir, &lateLog{})
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			_, rules := ask("GET", "/v1/policy", "")
-			if _, out := ask("GET", "/v1/agent", ""); strings.Contains(rules, `"hybrid"`) && strings.Contains(out, c.available) {
+			if _, out := ask("GET", "/v1/agent", ""); strings.Contains(rules, `"hybrid"`) && strings.Contains(out, c.available) && strings.Contains(out, c.changes) {
 				break
 			}
 			if time.Now().After(deadline) {

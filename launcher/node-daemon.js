@@ -288,7 +288,11 @@ class NodeClient {
         return this.chatStream(requestOf(body), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
     }
     agentState() { return this._r('GET', '/v1/agent'); }
-    agentFolders(folders) { return this._r('PUT', '/v1/agent', { folders }); }
+    // changes: in which of them files may be changed, after asking; left out, that stays as it is.
+    agentFolders(folders, changes) { return this._r('PUT', '/v1/agent', { folders, changes }); }
+    // The changes that wait for the person. The NODE answers when there is something new, or after 25 s.
+    questions(after) { return this._r('GET', `/v1/agent/questions?after=${after}&wait=25`, undefined, 40000); }
+    questionAnswer(id, allow) { return this._r('POST', `/v1/agent/questions/${encodeURIComponent(id)}`, { allow }); }
     agentCalls() { return this._r('GET', '/v1/agent/calls'); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }

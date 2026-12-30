@@ -40,9 +40,17 @@ A model can look things up in folders that you choose, and answer from them: "Wh
 2. Turn on **Look in my files**. The first time, choose one or more folders.
 3. Ask. Above the answer you see what the model searched for and read.
 
-It can list, read and search text files, and nothing else: it can't change, move or send anything, and nothing leaves your computer. It doesn't read PDF or Word files yet. Files whose name begins with a dot, and links, are left out. Your whole home folder can't be chosen; choose a folder in it.
+It can list, read and search text files. It can't move, delete or send anything, and nothing leaves your computer. It doesn't read PDF or Word files yet. Files whose name begins with a dot, and links, are left out. Your whole home folder can't be chosen; choose a folder in it.
 
 A small model can miss something or read it wrong. The answer says which file it used, so you can look yourself.
+
+### Let it change files, too
+
+This is off until you allow it for a folder: **Settings, Privacy**, then **May change files, asks first**. You can then ask, for example, "Change the training budget to 1,500 euro".
+
+The model never changes a file by itself. Each time, the Launcher shows you the file and every line that would go or come. Choose **Allow this change** or **Don't allow**. Without an answer in five minutes, nothing is changed. Read the lines before you allow them, as you would with a change by a colleague: a model can be wrong, and there is no undo.
+
+### Your folders, and what was done
 
 Under **Settings, Privacy** you add or remove folders, and see what was looked at in the last 90 days. In an organisation, its administrator has to allow this first.
 

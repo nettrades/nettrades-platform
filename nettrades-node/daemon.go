@@ -445,11 +445,20 @@ func runDaemon(ctx context.Context, o options) error {
 				return errors.New("your organisation hasn't allowed the assistant to look into folders of this computer")
 			}
 			return nil
+		}, Changes: func() error {
+			if pol == nil || !pol.Effective(time.Now()).AgentChanges {
+				return errors.New("your organisation hasn't allowed the assistant to change files on this computer")
+			}
+			return nil
 		}}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if tools != nil {
+		// The questions to the person end when the daemon stops.
+		tools.Desk = agent.NewDesk(runCtx)
+	}
 	// Work started in the background (the Coordinator link, the engine
 	// check) ends before runDaemon returns: it is cancelled, then waited
 	// for, so nothing runs or logs after the daemon has stopped (#228).

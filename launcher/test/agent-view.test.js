@@ -85,6 +85,12 @@ test('in words', () => {
     assert.strictEqual(endText('stop'), '');
     assert.strictEqual(callText({ caller: 'launcher', tool: 'read_file', decision: 'allowed' }), 'the chat read a file');
     assert.strictEqual(callText({ caller: 'a1', tool: 'search_files', decision: 'refused: x' }), 'another program searched (not allowed)');
+    assert.strictEqual(step('write_file', { path: 'work/a.txt' }), '✏️ Wrote work/a.txt');
+    assert.strictEqual(step('write_file', { path: 'work/a.txt', ok: false }), '✏️ work/a.txt wasn\'t changed');
+    for (const [decision, words] of [['approved', 'changed a file: you allowed it'], ['refused: the person said no to this change; x', 'wanted to change a file: you didn\'t allow it'],
+        ['refused: the person didn\'t answer in time', 'wanted to change a file: nothing was changed'], ['approved, but not possible any more', 'wanted to change a file: nothing was changed']]) {
+        assert.strictEqual(callText({ caller: 'launcher', tool: 'write_file', decision }), `the chat ${words}`);
+    }
     const odd = chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', name: 5, arguments: 'x'.repeat(9), status: 'failed' } });
     assert.deepStrictEqual(odd.step, { tool: '', path: '', text: '', ok: false });
 });

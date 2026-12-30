@@ -206,7 +206,7 @@ is correct for the current code.
 `POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
-`GET|PUT /v1/agent`, `GET /v1/agent/calls` ([the assistant's tools](node-agent.md)),
+`GET|PUT /v1/agent`, `GET /v1/agent/calls`, `GET /v1/agent/questions`, `POST /v1/agent/questions/{id}` ([the assistant's tools](node-agent.md)),
 `GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false

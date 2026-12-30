@@ -60,6 +60,7 @@
             read_file: `📄 Read ${place}`,
             search_files: `🔎 Searched for “${text}”${place && place !== '.' ? ` in ${place}` : ''}`,
         }[tool] || `🔧 ${tool}`;
+        if (tool === 'write_file') return ok ? `✏️ Wrote ${place}` : `✏️ ${place} wasn't changed`;
         return ok ? what : `${what}: not possible`;
     }
 
@@ -71,8 +72,13 @@
     }[why] || '');
 
     const WHO = (caller) => (caller === 'launcher' ? 'the chat' : 'another program');
+    /** What became of a change: the NODE's words for it (change in run.go). */
+    const changeText = (d) => (d === 'approved' ? 'changed a file: you allowed it'
+        : d.startsWith('refused: the person said no') ? 'wanted to change a file: you didn\'t allow it'
+            : 'wanted to change a file: nothing was changed');
     /** A line of the record. */
     function callText(c) {
+        if (c.tool === 'write_file') return `${WHO(c.caller)} ${changeText(String(c.decision))}`;
         const what = { list_files: 'looked into a folder', read_file: 'read a file', search_files: 'searched' }[c.tool] || c.tool;
         return `${WHO(c.caller)} ${what}${c.decision === 'allowed' ? '' : ' (not allowed)'}`;
     }

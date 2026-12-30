@@ -86,6 +86,16 @@ app.whenReady().then(async () => {
     await until('the folder in Settings', "document.querySelector('[aria-label=\"Remove /home/me/reports\"]')");
     await js("document.getElementById('agent-add').click(); 0;");
     await until('another one', "document.querySelector('[aria-label=\"Remove /home/me/notes\"]')");
+    // Changes are off for each folder until the person allows them.
+    const may = "document.querySelector('[aria-label=\"Ask me about changes in /home/me/reports\"]')";
+    checks.changesOffAtFirst = await js(`!${may}.checked`);
+    await js(`${may}.click(); 0;`);
+    await until('that it may', `window.__chatCalls().some((c) => c.name === 'nodeAgentChanges' && c.args[0] === '/home/me/reports' && c.args[1] === true) && ${may}.checked`);
+    await js("window.__chatAgent({ changes: { available: false, why: 'your organisation has not allowed changes' } }); switchTab('home'); switchTab('privacy'); 0;");
+    await until('why it may not', "/Not possible now: your organisation has not allowed changes/.test(document.querySelector('.tab-content.active').textContent)");
+    checks.noBoxThen = await js(`!${may}`);
+    await js("window.__chatAgent({ changes: { available: true, why: '' } }); switchTab('home'); switchTab('privacy'); 0;");
+    await until('the boxes again', may);
     await js("document.querySelector('#agent-record summary').click(); 0;");
     await until('the record', "document.querySelectorAll('#agent-calls li').length === 2");
     checks.theRecord = await js("(() => { const [a, b] = document.querySelectorAll('#agent-calls li'); return /: the chat read a file$/.test(a.textContent) && /: another program searched \\(not allowed\\)$/.test(b.textContent); })()");

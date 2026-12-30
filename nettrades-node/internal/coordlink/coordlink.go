@@ -357,9 +357,10 @@ type heartbeatAnswer struct {
 		// OwnModels is nil when the Coordinator doesn't send it (one from
 		// before #616): it has no rule for the models people run.
 		OwnModels *policy.OwnModels `json:"own_models"`
-		// AgentTools is false when the Coordinator doesn't send it (one from
-		// before #645).
-		AgentTools bool `json:"agent_tools"`
+		// AgentTools and AgentChanges are false when the Coordinator doesn't
+		// send them (one from before #645).
+		AgentTools   bool `json:"agent_tools"`
+		AgentChanges bool `json:"agent_changes"`
 	} `json:"policy"`
 }
 
@@ -475,7 +476,7 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 			own = policy.KnownOwnModels(answer.Policy.OwnModels)
 		}
 		org.OwnModels = &own
-		org.AgentTools = answer.Policy.AgentTools
+		org.AgentTools, org.AgentChanges = answer.Policy.AgentTools, answer.Policy.AgentChanges
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt

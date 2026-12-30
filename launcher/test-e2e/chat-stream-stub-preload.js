@@ -50,17 +50,23 @@ api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 // The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
 const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
-const agent = { available: true, why: '', folders: [] };
+const agent = { available: true, why: '', changes: { available: true, why: '' }, folders: [] };
 const agentNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(agent)), ...more });
 api.nodeAgentGet = () => agentNow();
 api.nodeAgentAdd = () => {
     record('nodeAgentAdd', []);
     if (!toChoose.length) return agentNow({ cancelled: true });
     const path = toChoose.shift();
-    agent.folders.push({ name: path.split('/').pop(), path });
+    agent.folders.push({ name: path.split('/').pop(), path, changes: false });
     return agentNow();
 };
 api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folders = agent.folders.filter((f) => f.path !== path); return agentNow(); };
+api.nodeAgentChanges = (path, on) => { record('nodeAgentChanges', [path, on]); agent.folders.find((f) => f.path === path).changes = on; return agentNow(); };
+// The changes that wait for a yes or no (questions.js).
+let askThem = () => {};
+api.onNodeQuestions = (f) => { askThem = f; return () => {}; };
+api.nodeQuestions = () => Promise.resolve({ success: true, questions: [] });
+api.nodeQuestionAnswer = (id, allow) => { record('nodeQuestionAnswer', [id, allow]); return Promise.resolve(id.startsWith('f') ? { success: false, status: 404 } : { success: true }); };
 api.nodeAgentCalls = () => Promise.resolve({ success: true, data: { calls: [{ at: '2026-12-30T10:00:00Z', caller: 'launcher', tool: 'read_file', decision: 'allowed' }, { at: '2026-12-30T09:00:00Z', caller: '0123456789abcdef', tool: 'search_files', decision: 'refused: x' }] } });
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); if ('chat_delete_days' in body) policy.chats.delete_days = body.chat_delete_days; else Object.assign(policy, body); return Promise.resolve({ success: true, data: policy }); };
@@ -126,6 +132,7 @@ stored('nodeConversationsDelete', () => {
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
+contextBridge.exposeInMainWorld('__questions', (all) => askThem(all));
 contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));

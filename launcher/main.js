@@ -13,6 +13,7 @@
 //     node.js               the NODE's program on this computer
 //     node-rules.js         where models may come from, and what fits
 //     node-models.js        its models        node-chat.js      a chat with one
+//     node-agent.js         folders for one   node-questions.js the changes it asks for
 //     model-search.js       more models       node-settings.js  its settings
 //
 //     server-address.js     where the Coordinator is
@@ -44,7 +45,7 @@ const { startNodeDaemon } = require('./main/node');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
-for (const part of ['node-models', 'node-chat', 'node-chats', 'node-agent', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'join-tokens',
+for (const part of ['node-models', 'node-chat', 'node-chats', 'node-agent', 'node-questions', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'join-tokens',
     'deploy', 'containers', 'backups', 'docker-models', 'computer']) require(`./main/${part}`);
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL

@@ -77,6 +77,9 @@ const REQUESTS = {
     nodeAgentAdd: 'node-agent-add',
     nodeAgentRemove: 'node-agent-remove',
     nodeAgentCalls: 'node-agent-calls',
+    nodeAgentChanges: 'node-agent-changes',
+    nodeQuestions: 'node-questions',
+    nodeQuestionAnswer: 'node-question-answer',
     nodeKeysList: 'node-keys-list',
     nodeKeyCreate: 'node-key-create',
     nodeKeyRevoke: 'node-key-revoke',
@@ -139,6 +142,7 @@ const REQUESTS = {
 const NEWS = {
     onDeployEvent: 'deploy-event',
     onChatText: 'chat-text',
+    onNodeQuestions: 'node-questions',
     onSignIn: 'sign-in',
     onUpdateStatus: 'update-status',
 };
