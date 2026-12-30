@@ -98,6 +98,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -763,7 +764,26 @@ func loopbackURL(u *url.URL) bool {
 // chat forwards an inference request in any of the API formats (Chat
 // Completions, Responses, Messages) to the local engine, which serves all
 // three. The format must be switched on.
+// refusePaused refuses a program while the person has paused NETTRADES: it
+// would start the model again. A question of the person themself is answered.
+func (s *Server) refusePaused(w http.ResponseWriter, r *http.Request) bool {
+	until := s.effective().PausedUntil
+	if _, other := program(r); !other || until == "" {
+		return false
+	}
+	msg := "NETTRADES is paused on this computer until somebody continues it in the Launcher"
+	if end, err := time.Parse(time.RFC3339, until); err == nil {
+		msg = "NETTRADES is paused on this computer until " + end.Local().Format("2 January, 15:04")
+		w.Header().Set("Retry-After", strconv.Itoa(int(end.Sub(s.d.Now()).Seconds())+1))
+	}
+	writeErr(w, http.StatusServiceUnavailable, msg)
+	return true
+}
+
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	if s.refusePaused(w, r) {
+		return
+	}
 	// The formats are for programs. The Launcher's chat with the NODE's own
 	// tools uses this one whatever they are.
 	allows := s.effective().Formats.Allows(policy.FormatForPath(r.URL.Path))

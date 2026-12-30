@@ -18,6 +18,7 @@
 //
 //   unloadView() is how long a model stays loaded without a question, and
 //   awakeView() whether the computer stays awake while the NODE works (#173).
+//   pauseUntil(), pauseText() the pause: what the NODE is told, and what it says (#173).
 //
 //   index.html loads it as a plain script (PolicyView);
 //   the main process and the tests load it through module.exports.
@@ -153,15 +154,35 @@
         return { ok: typeof on === 'boolean', on: typeof on === 'boolean' ? on : null };
     }
 
+    // ─── Pause: the computer is wanted for something else ───
+    const PAUSES = [['hour', 'For 1 hour'], ['tomorrow', 'Until tomorrow, 06:00'], ['resumed', 'Until I continue']];
+
+    /** What the NODE is told for one of PAUSES; null: go on. */
+    function pauseUntil(which, now = new Date()) {
+        if (which === 'hour') return new Date(now.getTime() + 3600000).toISOString();
+        if (which === 'tomorrow') return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 6).toISOString();
+        return which === 'resumed' ? 'resumed' : null;
+    }
+
+    /** until: paused_until of /health. In words, '' when the NODE isn't paused. */
+    function pauseText(until, now = new Date()) {
+        if (until === 'resumed') return 'until you continue';
+        const end = new Date(until || NaN);
+        if (!(end > now)) return '';
+        const time = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return end.toDateString() === now.toDateString() ? `until ${time}` : `until ${end.toLocaleDateString([], { weekday: 'long' })}, ${time}`;
+    }
+
     // The shape of a PUT /v1/policy body: a merge patch. A field left out
     // keeps its value; null removes the local limit; api_formats may name
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake'].includes(k)) return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake', 'paused_until'].includes(k)) return false;
         if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('unload_after_minutes' in b && b.unload_after_minutes !== null && !wholeMinutes(b.unload_after_minutes)) return false;
         if ('stay_awake' in b && b.stay_awake !== null && typeof b.stay_awake !== 'boolean') return false;
+        if ('paused_until' in b && b.paused_until !== null && b.paused_until !== 'resumed' && !(typeof b.paused_until === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(b.paused_until) && !Number.isNaN(Date.parse(b.paused_until)))) return false;
         if ('operational_mode' in b && b.operational_mode !== null && RANK[b.operational_mode] === undefined) return false;
         if ('api_formats' in b && b.api_formats !== null) {
             const f = b.api_formats;
@@ -190,7 +211,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView, PAUSES, pauseUntil, pauseText };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

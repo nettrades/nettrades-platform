@@ -580,6 +580,7 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			return time.Duration(minutes) * time.Minute
 		},
+		Paused: func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" },
 		Logf: logf,
 	}
 	// Only where this program chose how much memory stays free: with
@@ -645,7 +646,10 @@ func runDaemon(ctx context.Context, o options) error {
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used or memory_needed
+				m["model_stopped"] = why // not_used, memory_needed or paused
+			}
+			if pol != nil {
+				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
 			}
 			m["keeps_awake"] = keeper.Holds()
 			// The Coordinator link (#181): enrolled or not, and the last

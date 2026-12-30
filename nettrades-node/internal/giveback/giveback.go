@@ -43,12 +43,16 @@ const (
 	// looksShort: so many looks in a row have to find too little memory. A
 	// program that starts can take a lot of it for a moment only.
 	looksShort = 2
+	// AfterInPause: a model that the person started during a pause is stopped so
+	// long after its last answer.
+	AfterInPause = time.Minute
 )
 
 // Why a model was stopped.
 const (
 	NotUsed      = "not_used"
 	MemoryNeeded = "memory_needed"
+	Paused       = "paused"
 )
 
 // Watch stops the loaded model when its time has come. Its functions are set
@@ -59,7 +63,9 @@ type Watch struct {
 	After  func() time.Duration // without a request; 0: never
 	// GPUs finds the free memory. nil: the memory isn't watched.
 	GPUs func(context.Context) gpu.Result
-	Logf func(string, ...any)
+	// Paused: the person wants the computer for something else. nil: never.
+	Paused func() bool
+	Logf   func(string, ...any)
 
 	Every, Drain time.Duration    // 0: the constants above
 	Now          func() time.Time // nil: time.Now
@@ -75,6 +81,7 @@ type Watch struct {
 	seen  string
 	roomy map[string]bool // the GPUs that had enough free memory since it was loaded
 	short int             // looks in a row that found too little memory
+	pause bool            // the last look found a pause
 }
 
 func (w *Watch) now() time.Time {
@@ -114,7 +121,7 @@ func (w *Watch) Begin(ctx context.Context) (model string, done func(), err error
 	}, nil
 }
 
-// Why says why no model runs now: NotUsed, MemoryNeeded, or "" when one runs
+// Why says why no model runs now: NotUsed, MemoryNeeded, Paused, or "" when one runs
 // or nothing was stopped here.
 func (w *Watch) Why() string {
 	w.mu.Lock()
@@ -146,14 +153,25 @@ func (w *Watch) look(ctx context.Context) {
 	if loaded != w.seen {
 		w.seen, w.roomy, w.short = loaded, map[string]bool{}, 0
 	}
+	paused := w.Paused != nil && w.Paused()
+	begins := paused && !w.pause
+	w.pause = paused
 	if loaded == "" {
+		return
+	}
+	if begins {
+		w.stop(ctx, Paused)
 		return
 	}
 	if w.memoryNeeded(ctx) {
 		w.stop(ctx, MemoryNeeded)
 		return
 	}
-	if after := w.After(); after > 0 {
+	why, after := NotUsed, w.After()
+	if paused {
+		why, after = Paused, AfterInPause
+	}
+	if after > 0 {
 		w.mu.Lock()
 		if w.last.IsZero() {
 			w.last = w.now() // a model that runs, and no request yet
@@ -161,7 +179,7 @@ func (w *Watch) look(ctx context.Context) {
 		unused := w.running == 0 && w.now().Sub(w.last) >= after
 		w.mu.Unlock()
 		if unused {
-			w.stop(ctx, NotUsed)
+			w.stopUnused(ctx, why)
 		}
 	}
 }
@@ -193,12 +211,16 @@ func (w *Watch) memoryNeeded(ctx context.Context) bool {
 	return w.short >= looksShort
 }
 
-// stop stops the model. New requests wait meanwhile. For want of requests it
-// does so only if there is still none; when the memory is needed, the answers
-// that are being written get w.Drain to end.
-func (w *Watch) stop(ctx context.Context, why string) {
+// stop stops the model. New requests wait meanwhile, and the answers that are
+// being written get w.Drain to end. stopUnused does it only if there is still
+// no request.
+func (w *Watch) stop(ctx context.Context, why string) { w.end(ctx, why, false) }
+
+func (w *Watch) stopUnused(ctx context.Context, why string) { w.end(ctx, why, true) }
+
+func (w *Watch) end(ctx context.Context, why string, unused bool) {
 	w.mu.Lock()
-	if why == NotUsed && w.running > 0 {
+	if unused && w.running > 0 {
 		w.mu.Unlock()
 		return
 	}

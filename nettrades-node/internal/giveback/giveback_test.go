@@ -195,3 +195,59 @@ func TestAModelThatCannotBeStoppedIsTriedAgain(t *testing.T) {
 		t.Error("not tried again")
 	}
 }
+
+// The model is stopped when a pause begins. One that the person starts during
+// it stops soon after the answer, and after the pause all is as before.
+func TestAPauseGivesTheMemoryBack(t *testing.T) {
+	x := newWorld(time.Hour)
+	paused := false
+	x.w.Paused = func() bool { return paused }
+	_, done := x.request(t)
+	done()
+	x.look()
+	paused = true
+	x.look()
+	if x.stops != 1 || x.w.Why() != Paused {
+		t.Fatalf("at the beginning: %d, %q", x.stops, x.w.Why())
+	}
+	_, done = x.request(t)
+	x.model = "m.gguf"
+	x.now = x.now.Add(time.Hour)
+	x.look()
+	if x.stops != 1 {
+		t.Fatal("stopped in the middle of an answer")
+	}
+	done()
+	x.now = x.now.Add(AfterInPause - time.Second)
+	x.look()
+	if x.stops != 1 {
+		t.Fatal("stopped too soon")
+	}
+	x.now = x.now.Add(time.Second)
+	x.look()
+	if x.stops != 2 || x.w.Why() != Paused {
+		t.Fatalf("after the answer: %d, %q", x.stops, x.w.Why())
+	}
+	paused, x.model = false, "m.gguf"
+	_, done = x.request(t)
+	done()
+	x.now = x.now.Add(59 * time.Minute)
+	x.look()
+	if x.stops != 2 {
+		t.Fatal("stopped after the pause")
+	}
+}
+
+// A pause that begins in the middle of an answer gives it time to end, and a
+// NODE that starts while it is paused has no model to stop.
+func TestAPauseInTheMiddleOfAnAnswer(t *testing.T) {
+	x := newWorld(0)
+	x.w.Paused = func() bool { return true }
+	_, done := x.request(t)
+	defer done()
+	begun := time.Now()
+	x.look()
+	if x.stops != 1 || time.Since(begun) < x.w.Drain {
+		t.Fatalf("%d after %v", x.stops, time.Since(begun))
+	}
+}

@@ -176,6 +176,8 @@ type Settings struct {
 	// StayAwake: the computer doesn't go to sleep while the NODE works
 	// (internal/awake); unset: yes (#173).
 	StayAwake *bool `json:"stay_awake,omitempty"`
+	// PausedUntil: a time (RFC 3339) or UntilResumed; "": not paused (pause.go).
+	PausedUntil string `json:"paused_until,omitempty"`
 }
 
 // DefaultSettings: no local limits.
@@ -190,6 +192,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", s.MemoryCheck)
 	}
 	if err := checkUnload(s.UnloadAfterMinutes); err != nil {
+		return err
+	}
+	if err := checkPause(s.PausedUntil); err != nil {
 		return err
 	}
 	return checkChatDays(s.ChatDeleteDays)
@@ -343,6 +348,8 @@ type Effective struct {
 	UnloadAfterMinutes int `json:"unload_after_minutes"`
 	// StayAwake: the computer doesn't go to sleep while the NODE works (#173).
 	StayAwake bool `json:"stay_awake"`
+	// PausedUntil is the end of the pause that counts now, or "" (#173).
+	PausedUntil string `json:"paused_until"`
 	// Chats is what counts for the saved chats (#644).
 	Chats Chats `json:"chats"`
 	// OwnModels is which models may run here (#616).
@@ -390,7 +397,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
+			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), PausedUntil: pausedUntil(local, now), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -414,6 +421,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		MemoryCheck:        memoryCheck(local.MemoryCheck, c.MemoryCheck),
 		UnloadAfterMinutes: unloadAfter(local),
 		StayAwake:          stayAwake(local),
+		PausedUntil:        pausedUntil(local, now),
 		Chats:              chatsInForce(local, &chats),
 		OwnModels:          own,
 		AgentTools:         c.AgentTools,
@@ -484,7 +492,9 @@ func memoryCheckAllowed(local, org string) error {
 //   - "unload_after_minutes": minutes without a request until the model
 //     that runs is stopped, 0 for never, null for the default (#173);
 //   - "stay_awake": whether the computer stays awake while the NODE works,
-//     true or false; null for the default, true (#173).
+//     true or false; null for the default, true (#173);
+//   - "paused_until": a time, or "resumed" for a pause without an end; null
+//     ends the pause (#173).
 //
 // Any other field, or a value of the wrong type, is refused.
 type Patch struct {
@@ -501,6 +511,8 @@ type Patch struct {
 	unload     *int
 	awakeSet   bool
 	awake      *bool
+	pauseSet   bool
+	pause      string
 }
 
 // formatKeys are the JSON names of the formats, as in Formats.
@@ -593,6 +605,17 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 				return errors.New("stay_awake must be true, false or null")
 			}
 			p.awake = &stay
+		case "paused_until":
+			p.pauseSet = true
+			if isNull(v) {
+				continue
+			}
+			if err := json.Unmarshal(v, &p.pause); err != nil {
+				return errors.New("paused_until must be a string or null")
+			}
+			if err := checkPause(p.pause); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -649,6 +672,9 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	}
 	if p.awakeSet {
 		next.StayAwake = p.awake
+	}
+	if p.pauseSet {
+		next.PausedUntil = p.pause
 	}
 	switch {
 	case p.formatsNil:

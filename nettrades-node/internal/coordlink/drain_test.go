@@ -9,8 +9,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
 )
 
 // A GPU worker that is stopping sends one heartbeat with "draining": true,
@@ -82,5 +85,37 @@ func TestDrainReportsARefusal(t *testing.T) {
 	}
 	if err := h.Drain(context.Background()); err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("want the Coordinator's refusal, got %v", err)
+	}
+}
+
+// Every beat during a pause says "draining", and the first one after it
+// doesn't (#173).
+func TestAPausedNodeGetsNoNewWork(t *testing.T) {
+	var last atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b Beat
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		last.Store(b.Draining)
+		io.WriteString(w, `{"status":"ok"}`)
+	}))
+	defer srv.Close()
+	store, err := policy.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Heartbeater{
+		Enrolment: Enrolment{CoordinatorURL: srv.URL, NodeKey: "nd-0123456789abcdef", Audience: "nettrades-coordinator", HeartbeatTokenSeconds: 60},
+		Key:       vectorKey(), Client: srv.Client(), Body: func(context.Context) Beat { return Beat{} }, Policy: store,
+	}
+	for _, c := range []struct {
+		until string
+		want  bool
+	}{{"", false}, {policy.UntilResumed, true}, {time.Now().Add(time.Hour).Format(time.RFC3339), true}, {time.Now().Add(-time.Hour).Format(time.RFC3339), false}} {
+		if err := store.SetSettings(policy.Settings{PausedUntil: c.until}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Beat(t.Context()); err != nil || last.Load() != c.want {
+			t.Errorf("%q: %v %v", c.until, last.Load(), err)
+		}
 	}
 }

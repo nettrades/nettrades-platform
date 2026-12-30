@@ -16,7 +16,7 @@ import (
 
 // runningDaemon starts a daemon on dir, and gives a function that asks it and
 // one that stops it.
-func runningDaemon(t *testing.T, dir string, log *lateLog, with ...func(*options)) (ask func(method, path, body string) (int, string), stop func()) {
+func runningDaemon(t *testing.T, dir string, log *lateLog, with ...func(*options)) (ask func(method, path, body string, key ...string) (int, string), stop func()) {
 	t.Helper()
 	out := &lockedBuf{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -54,13 +54,14 @@ func runningDaemon(t *testing.T, dir string, log *lateLog, with ...func(*options
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func(method, path, body string) (int, string) {
+	// With a key it asks as another program does.
+	return func(method, path, body string, key ...string) (int, string) {
 		t.Helper()
 		req, err := http.NewRequest(method, "http://"+line.Addr+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(append(key, string(token))[0]))
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
