@@ -2,7 +2,8 @@
 // FILE: launcher/agent-view.js
 // PURPOSE:
 //   The assistant that looks into the person's folders (#645, ADR-050) and
-//   uses documents (#647) and programs with tools (#646), in words and in the form that the chat reads.
+//   uses documents (#647), code (#648) and programs with tools (#646), in words
+//   and in the form that the chat reads.
 //
 //   The loop and its rules are in the NODE's daemon, which answers as OpenAI's
 //   Responses API does. chunkOf() turns one event of it into a piece of a chat
@@ -19,16 +20,19 @@
 
     const LABEL = 'nettrades'; // the NODE's own tools (internal/agent)
     const DOCUMENTS = 'documents'; // the person's documents (#647)
+    const PYTHON = 'python'; // code that the model writes (#648)
+    const MOST_CODE = 20000; // characters of it that the page shows
     const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     const word = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
 
     /**
      * The request for a chat with tools: { model, messages, ... } as the
      * Responses API has it. use: { files } for the NODE's own, { documents } for
-     * the person's documents, { programs } the names of others.
+     * the person's documents, { code } for the sandbox, { programs } the names
+     * of others.
      */
-    function requestOf({ messages, ...rest }, { files, documents, programs = [] }) {
-        return { ...rest, input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
+    function requestOf({ messages, ...rest }, { files, documents, code, programs = [] }) {
+        return { ...rest, input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [PYTHON] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
     }
 
     /** The passages that a search gave the model: where they are, and not what they say. */
@@ -61,6 +65,7 @@
         try { a = JSON.parse(item.arguments); } catch (_) { /* the model wrote something else */ }
         a = isObj(a) ? a : {};
         if (item.server_label === DOCUMENTS) return { tool: word(item.name), path: '', text: word(a.query), ok: item.status === 'completed', sources: sourcesOf(item) };
+        if (item.server_label === PYTHON) return { tool: word(item.name), path: '', text: '', ok: item.status === 'completed', code: typeof a.code === 'string' ? a.code.slice(0, MOST_CODE) : '' };
         if (word(item.server_label) && item.server_label !== LABEL) return { program: word(item.server_label), tool: word(item.name), ok: item.status === 'completed' };
         return { tool: word(item.name), path: word(a.path), text: word(a.text), ok: item.status === 'completed' };
     }
@@ -101,6 +106,7 @@
             search_documents: `📚 Searched your documents for “${text}”${ok && !sources.length ? ' and found nothing' : ''}`,
             search_files: `🔎 Searched for “${text}”${place && place !== '.' ? ` in ${place}` : ''}`,
         }[tool] || `🔧 ${tool}`;
+        if (tool === 'run_python') return ok ? '🧮 Ran code' : '🧮 Ran code, which failed';
         if (tool === 'write_file') return ok ? `✏️ Wrote ${place}` : `✏️ ${place} wasn't changed`;
         return ok ? what : `${what}: not possible`;
     }
@@ -126,7 +132,7 @@
             const how = { allowed: 'used', approved: 'used, you allowed it:' }[d] || (d.startsWith('refused: the person said no') ? 'wanted to use, you didn\'t allow it:' : 'wanted to use, not done:');
             return `${WHO(c.caller)} ${how} ${program}: ${tool}`;
         }
-        const what = { list_files: 'looked into a folder', read_file: 'read a file', search_files: 'searched', search_documents: 'searched your documents' }[c.tool] || c.tool;
+        const what = { list_files: 'looked into a folder', read_file: 'read a file', search_files: 'searched', search_documents: 'searched your documents', run_python: 'ran code in the sandbox' }[c.tool] || c.tool;
         return `${WHO(c.caller)} ${what}${c.decision === 'allowed' ? '' : ' (not allowed)'}`;
     }
 

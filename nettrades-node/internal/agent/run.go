@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 )
 
 // Why a run ended without being complete.
@@ -68,7 +69,9 @@ type Runner struct {
 	Servers *Servers
 	// Documents are the ones that the person added; nil: none.
 	Documents *documents.Store
-	Client    *http.Client // nil: http.DefaultClient
+	// Python runs code in a sandbox; nil: this NODE can't.
+	Python *python.Runner
+	Client *http.Client // nil: http.DefaultClient
 }
 
 // Engine is where the local model answers.
@@ -128,6 +131,9 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 	lists := n.servers(limited)
 	if n.Request.Documents {
 		n.Tools = append(n.Tools, searchDocuments)
+	}
+	if n.Request.Python {
+		n.Tools = append(n.Tools, runPython)
 	}
 	if ctx.Err() != nil {
 		return // the caller has gone
@@ -336,8 +342,11 @@ func (n *run) call(it item, status, output string, err error) map[string]any {
 	if i := slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name }); i >= 0 && n.Tools[i].server != nil {
 		label, name = n.Tools[i].server.label, n.Tools[i].server.Name
 	}
-	if it.Name == searchDocuments.Name {
+	switch it.Name {
+	case searchDocuments.Name:
 		label = DocumentsLabel
+	case runPython.Name:
+		label = PythonLabel
 	}
 	c := map[string]any{"type": "mcp_call", "id": "mcp_" + it.CallID, "server_label": label, "name": name,
 		"arguments": it.Arguments, "status": status, "output": nil, "error": nil}
@@ -360,6 +369,9 @@ func (n *run) use(ctx context.Context, it item) (string, error) {
 	}
 	if t.Name == searchDocuments.Name {
 		return n.search(ctx, it)
+	}
+	if t.Name == runPython.Name {
+		return n.code(ctx, it)
 	}
 	folders, refused := n.folders(ctx)
 	if refused == nil && t.prepare != nil {

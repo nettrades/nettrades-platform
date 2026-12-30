@@ -69,6 +69,8 @@
 /* What the model looked at in the person's folders. */
 .message .message-steps { margin: 0 0 8px; padding: 0; font-size: 13px; color: var(--muted); list-style: none; overflow-wrap: anywhere; }
 .message .message-steps li { padding: 2px 0; }
+.message-code summary { width: max-content; cursor: pointer; }
+.message-code pre { max-height: 320px; margin: 4px 0 6px; padding: 8px 10px; overflow: auto; color: var(--text); background: var(--hover); border-radius: 6px; white-space: pre; }
 .message .message-sources { margin: 10px 0 0; font-size: 13px; }
 .message .message-sources ul { margin: 2px 0 0; padding: 0; list-style: none; }
 .message .message-sources .btn-plain { padding: 2px 0; font-size: 13px; text-align: start; white-space: normal; overflow-wrap: anywhere; }

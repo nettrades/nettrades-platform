@@ -50,6 +50,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
@@ -65,6 +66,7 @@ type options struct {
 	Addr      string
 	DataDir   string
 	ServerBin string
+	Python    string // python.zip; empty: beside this program
 	TokenFile string // service mode: token lives in this file, not a keychain
 	LogFile   string
 	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
@@ -163,6 +165,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.Addr, "addr", DefaultAddr, "loopback address for the API")
 	fs.StringVar(&o.DataDir, "data-dir", "", "data directory (models/ and logs live here)")
 	fs.StringVar(&o.ServerBin, "server-bin", "", "path to llama-server")
+	fs.StringVar(&o.Python, "python", "", "path to python.zip, for the code that a model writes (default: beside this program)")
 	fs.StringVar(&o.TokenFile, "token-file", "", "keep the API token in this file instead of the OS keychain (service mode)")
 	fs.StringVar(&o.LogFile, "log-file", "", "log file (default: stderr)")
 	fs.BoolVar(&o.Service, "service", false, "running under the Windows SCM")
@@ -375,9 +378,22 @@ func runDaemon(ctx context.Context, o options) error {
 		return fmt.Errorf("can't find this program: %w", err)
 	}
 	pdfs := &pdf.Reader{Self: self} // starts this program again too (#647)
+	// So does the code that a model writes (#648). Python is beside this program.
+	code := &python.Runner{Self: self, Python: filepath.Join(filepath.Dir(self), python.File), Folder: filepath.Join(o.DataDir, "code")}
+	if o.Python != "" {
+		code.Python = o.Python
+	}
+	if err := code.Clear(); err != nil {
+		logf("code: what an earlier run left can't be deleted: %v", err)
+	}
 	if sandboxLevel == sandbox.LevelFull || sandboxLevel == sandbox.LevelPartial {
 		// It gets its file from the NODE, and needs nothing else.
 		pdfs.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, sandbox.AlonePolicy()) }
+		code.Prepare = func(cmd *exec.Cmd, work string) {
+			p := sandbox.AlonePolicy()
+			p.Read, p.Write = append(p.Read, code.Python), append(p.Write, work)
+			sandbox.Wrap(cmd, self, p)
+		}
 		if p, err := exec.LookPath(serverBin); err == nil {
 			serverBin = p
 		}
@@ -458,11 +474,11 @@ func runDaemon(ctx context.Context, o options) error {
 		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
 			switch {
 			case o.Service || isRoot():
-				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders or documents")
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders or documents, or run code")
 			case pol == nil:
 				return errors.New("the settings can't be read, so the assistant's tools can't be used")
 			case !pol.Effective(time.Now()).AgentTools:
-				return errors.New("your organisation hasn't allowed the assistant to look into folders or documents on this computer")
+				return errors.New("your organisation hasn't allowed the assistant to look into folders or documents, or run code, on this computer")
 			}
 			return nil
 		}, Changes: func() error {
@@ -478,6 +494,7 @@ func runDaemon(ctx context.Context, o options) error {
 	if tools != nil {
 		tools.Documents.Meaning = meaning
 		tools.Documents.PDF = pdfs.Read
+		tools.Python = code
 		// The questions to the person end when the daemon stops.
 		tools.Desk = agent.NewDesk(runCtx)
 		// The programs with tools that the person added (#646). They run as

@@ -69,6 +69,12 @@ func (s *Server) mayUseTools(w http.ResponseWriter, r *http.Request, asks *agent
 	if asks.Documents && s.documents(w, true) == nil {
 		return false
 	}
+	if asks.Python {
+		if err := s.d.Agent.CanRun(); err != nil {
+			writeErr(w, http.StatusForbidden, err.Error())
+			return false
+		}
+	}
 	if !asks.Files {
 		return true // a program has rules of its own (agent.Servers)
 	}
@@ -122,6 +128,10 @@ func (s *Server) agentState(w http.ResponseWriter, r *http.Request) {
 			noChanges = err.Error()
 		}
 	}
+	noCode := ""
+	if err := s.d.Agent.CanRun(); err != nil {
+		noCode = err.Error()
+	}
 	type tool struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -133,6 +143,7 @@ func (s *Server) agentState(w http.ResponseWriter, r *http.Request) {
 	l := agent.DefaultLimits
 	writeJSON(w, http.StatusOK, map[string]any{
 		"available": why == "", "why": why, "changes": map[string]any{"available": noChanges == "", "why": noChanges}, "folders": folders, "tools": tools,
+		"python": map[string]any{"available": noCode == "", "why": noCode},
 		"limits": map[string]int{"tool_calls": l.Calls, "output_tokens": l.Tokens, "seconds": l.Seconds},
 	})
 }

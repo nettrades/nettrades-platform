@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/mcp"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
 
@@ -23,6 +24,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "mcp-server" {
 		aServer(os.Args[2])
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == python.Command {
+		os.Exit(python.Main(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	os.Exit(m.Run())
 }
