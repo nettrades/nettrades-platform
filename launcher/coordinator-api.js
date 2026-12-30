@@ -200,13 +200,18 @@ const PASSED_ON = Object.freeze([
     ['POST', 'inference/route-preview'],
 ]);
 
+// What somebody who is signed in asks about themselves, for their own keys
+// (KeysAdmin.mine, #369). In the web interface it is on the list of the page
+// /keys (deploy/docker/nettrades-ui/app/keys.py). The service key is nobody.
+const OWN = Object.freeze([['GET', 'identity/me']]);
+
 /** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */
 async function passOn(deps, { method, path, body } = {}) {
     // The address as the Coordinator will read it: "/a/../b" is "/b" here too,
     // and "//elsewhere/b" is on another computer.
     const url = URL.parse(String(path), 'http://coordinator');
     const known = url && url.origin === 'http://coordinator'
-        && PASSED_ON.some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
+        && [...PASSED_ON, ...(deps.session ? OWN : [])].some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
     if (!known) return { ok: false, error: 'The Launcher does not pass this request on.' };
     // A change of a cluster waits for the Coordinator's look at its engine.
     const waitMs = url.pathname.startsWith('/rpc-clusters/') ? 30_000 : deps.waitMs;

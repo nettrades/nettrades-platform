@@ -10,6 +10,8 @@ With an API key, a program on your computer uses the AI of your organisation: a 
 4. Choose how long the key lasts, and press **Make the key**.
 5. Copy the key and the address into your program.
 
+In the **Launcher** it is the same under **Connect apps**, **Models of your organisation**, once you are signed in to your organisation.
+
 The key is shown only once. If you lose it, revoke it and make a new one.
 
 Make one key for each program. You can then revoke one and the others go on working.
