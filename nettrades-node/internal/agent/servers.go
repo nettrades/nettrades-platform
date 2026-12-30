@@ -348,8 +348,8 @@ func described(t mcp.Tool) ServerTool {
 // Put adds a server, or replaces it. It isn't approved then. A setting with
 // the value nil keeps the value that it has.
 func (s *Servers) Put(ctx context.Context, name, command string, args []string, env map[string]*string) error {
-	if !serverName.MatchString(name) || name == Label {
-		return fmt.Errorf("%w: a name has small letters, digits, - and _, at most 32, and isn't %q", ErrServer, Label)
+	if !serverName.MatchString(name) || name == Label || name == DocumentsLabel {
+		return fmt.Errorf("%w: a name has small letters, digits, - and _, at most 32, and isn't %q or %q", ErrServer, Label, DocumentsLabel)
 	}
 	if err := checkCommand(command, args); err != nil {
 		return err
