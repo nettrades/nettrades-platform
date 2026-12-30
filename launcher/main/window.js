@@ -8,7 +8,6 @@
 'use strict';
 
 const path = require('path');
-const fs = require('fs');
 const { BrowserWindow, nativeTheme, shell } = require('electron');
 const windowGuard = require('../window-guard');
 const { isPermissionAllowed } = require('../permission-policy');
@@ -35,11 +34,9 @@ function createWindow() {
             sandbox: true,
             preload: path.join(__dirname, '..', 'preload.js'),
         },
-        // Linux window/taskbar icon. Windows and macOS take it from the
-        // executable. Only set when the file exists: no icon is in the repo
-        // yet (build-resources/README.md), and a missing path just leaves the
-        // default icon while hiding the mistake.
-        ...(fs.existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
+        // For the window and the taskbar on Linux, and when the Launcher runs
+        // from its source. Windows and macOS take it from the program.
+        icon: WINDOW_ICON,
         title: 'NETTRADES Launcher',
         // What is seen before the page is: --bg of styles/base.css.
         backgroundColor: nativeTheme.shouldUseDarkColors ? '#11141b' : '#f5f6f9',
