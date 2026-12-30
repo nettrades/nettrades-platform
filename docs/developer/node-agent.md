@@ -78,7 +78,7 @@ An approval is a SHA-256 digest. For the program it covers the file, the argumen
 - **`always`** can be chosen only for a tool that says it only reads and stays on this computer. That is the program's own word, so the person decides whether to believe it.
 - **A program runs as the person**, with what they can reach. It isn't in a sandbox. That is why nothing starts without an approval, and why a NODE that runs for the whole computer uses none.
 - **In an organisation**, only the programs that its Coordinator lists in `agent_servers`, with exactly their command and arguments. Without a list there are none.
-- **Settings** such as a token are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9). The program gets them in its environment, with the few names it needs to run and no others. No route gives their values.
+- **Settings** such as a token are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9). The program gets them in its environment, with the few names it needs to run and no others. The program's own folder is the last one of its `PATH`, so `npx`, given with its whole path, finds the `node` beside it. No route gives their values.
 - It starts with the first question that needs it, and stops after ten minutes without one. A call takes two minutes at most. With the program, everything that it started ends.
 - What a tool gives is information for the model, as a file is. It is cut after 12,000 characters.
 

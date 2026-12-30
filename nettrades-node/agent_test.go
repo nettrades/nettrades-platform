@@ -93,3 +93,20 @@ func TestTheAssistantsToolsInTheDaemon(t *testing.T) {
 		stop()
 	}
 }
+
+// A person's home that isn't there would keep every program from starting.
+func TestWhereProgramsAreStarted(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(name, home)
+	}
+	if got := startIn("data"); got != home {
+		t.Errorf("a home: %q", got)
+	}
+	for _, name := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(name, filepath.Join(home, "none"))
+	}
+	if got := startIn("data"); got != "data" {
+		t.Errorf("none: %q", got)
+	}
+}

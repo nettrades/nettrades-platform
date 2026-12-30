@@ -748,10 +748,13 @@ func runDaemon(ctx context.Context, o options) error {
 	return result
 }
 
-// startIn is where the programs with tools are started: the person's home.
+// startIn is where the programs with tools are started: the person's home,
+// when there is one.
 func startIn(or string) string {
 	if home, err := os.UserHomeDir(); err == nil {
-		return home
+		if at, err := os.Stat(home); err == nil && at.IsDir() {
+			return home
+		}
 	}
 	return or
 }
