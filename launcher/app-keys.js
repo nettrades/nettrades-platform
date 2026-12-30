@@ -16,7 +16,7 @@
 //   and the main process hands it to the page without logging it.
 // =============================================================================
 
-const SCOPES = ['inference', 'models:read'];
+const SCOPES = ['inference', 'models:read', 'agents'];
 // Expiry choices offered by the page, in days; 0 means no expiry.
 const EXPIRY_DAYS = [0, 30, 90, 365];
 const ALLOWED_FIELDS = new Set(['name', 'scopes', 'expiresInDays']);

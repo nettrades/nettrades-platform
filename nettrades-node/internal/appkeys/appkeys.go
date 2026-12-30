@@ -11,7 +11,8 @@
 //	- A key is "ntk_" + base64url(32 random bytes), 47 characters. It is
 //	  shown once, when it is created, and never stored: the store keeps only
 //	  its SHA-256 hash and its last 4 characters (to tell keys apart).
-//	- Each key has a name, scopes (ScopeInference, ScopeModelsRead), an
+//	- Each key has a name, scopes (ScopeInference, ScopeAgents,
+//	  ScopeModelsRead), an
 //	  optional expiry and the time it was last used.
 //	- The keys are in the NODE's database (internal/store, #9). Up to
 //	  then they were in a file, keys.json: Open takes them over once and
@@ -51,6 +52,7 @@ import (
 // Scopes a key can hold.
 const (
 	ScopeInference  = "inference"   // POST /v1/chat/completions
+	ScopeAgents     = "agents"      // and the NODE's own tools in a request (#645)
 	ScopeModelsRead = "models:read" // GET /v1/models
 )
 
@@ -69,7 +71,7 @@ var (
 	ErrNotFound = errors.New("appkeys: no such key")
 )
 
-var validScopes = map[string]bool{ScopeInference: true, ScopeModelsRead: true}
+var validScopes = map[string]bool{ScopeInference: true, ScopeAgents: true, ScopeModelsRead: true}
 
 // lastUsedEvery limits how often Verify writes "last used" to disk: at most
 // once a minute per key, not on every request of a busy application. The value in memory is always current.

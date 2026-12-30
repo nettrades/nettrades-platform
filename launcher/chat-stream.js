@@ -4,11 +4,14 @@
 //   Asks for a chat answer and reads it as it is written: from the model on
 //   this computer (node-daemon.js) and from the Coordinator
 //   (main/coordinator-chat.js). Both serve POST /v1/chat/completions, as
-//   OpenAI does. It has no Electron imports; the tests use a real server.
+//   OpenAI does. A chat that may look into folders (#645) is asked at
+//   POST /v1/responses, and agent-view.js reads its events. It has no Electron imports; the tests use a real server.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
+
+const { chunkOf } = require('./agent-view');
 
 // A streamed answer (#347) that sends nothing for this long has stalled.
 const STREAM_IDLE_MS = 60000;
@@ -40,6 +43,7 @@ function reasonOf(text, status) {
  *   onText(piece)  called for each piece of text, in order
  *   onReasoning(piece)  called for each piece of a reasoning model's
  *                  thinking, which comes apart from the answer
+ *   onStep(step)   called for each thing that the assistant looked at
  *   signal         an AbortSignal: aborting ends the request (Stop), so the
  *                  model stops writing
  *   firstMs        the wait for the beginning; allows for a model that has to
@@ -56,7 +60,7 @@ function reasonOf(text, status) {
  * { model, where }. Lines that are not `data:` (comments, other events) and
  * data that is not JSON are skipped.
  */
-function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReasoning = () => {}, signal, firstMs, idleMs = STREAM_IDLE_MS, maxBytes = STREAM_MAX_BYTES, needsEnd = false }) {
+function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReasoning = () => {}, onStep = () => {}, signal, firstMs, idleMs = STREAM_IDLE_MS, maxBytes = STREAM_MAX_BYTES, needsEnd = false }) {
     return new Promise((resolve) => {
         const payload = JSON.stringify({ ...body, stream: true });
         let content = '';
@@ -92,6 +96,13 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
             if (data === '[DONE]') { finish({ success: true, finishReason, speed }); return false; }
             let j;
             try { j = JSON.parse(data); } catch (_) { return true; }
+            if (j && typeof j.type === 'string' && j.type.startsWith('response.')) {
+                j = chunkOf(j) || {};
+                if (j.end) { finish({ success: true, finishReason: j.end, speed }); return false; }
+                if (j.step) { try { onStep(j.step); } catch (_) { /* ignore */ } return true; }
+                // The model wrote something, looked, and writes again.
+                if (j.paragraph) j = content ? { choices: [{ delta: { content: '\n\n' } }] } : {};
+            }
             if (j && j.error) {
                 const m = typeof j.error === 'string' ? j.error : j.error.message;
                 finish({ success: false, error: typeof m === 'string' && m ? m : 'the model stopped with an error' });
