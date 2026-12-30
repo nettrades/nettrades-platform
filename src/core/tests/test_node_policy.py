@@ -43,6 +43,7 @@ DEFAULT = {
     "own_models": {"choice": "any", "models": []},
     "agent_tools": False,
     "agent_changes": False,
+    "agent_servers": [],
 }
 STRICTEST = {
     "api_formats": {"chat_completions": False, "responses": False, "messages": False},
@@ -51,6 +52,7 @@ STRICTEST = {
     "own_models": {"choice": "listed", "models": []},
     "agent_tools": False,
     "agent_changes": False,
+    "agent_servers": [],
 }
 
 FREE_CHATS = {

@@ -21,6 +21,9 @@
 .nodes-models { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; list-style: none; }
 .nodes-digest { font-family: ui-monospace, monospace; font-size: 11px !important; }
 .nodes-pick summary { font-size: 13px; cursor: pointer; }
+.nodes-program { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nodes-program code { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+[name="programs"] summary { font-size: 13px; cursor: pointer; }
 .nodes-another { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 13px; }
 .nodes-another .btn { grid-column: 2; justify-self: start; }
 .nodes-admin input:not([type="checkbox"], [type="radio"]) {

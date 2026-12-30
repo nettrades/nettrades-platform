@@ -14,6 +14,7 @@ module.exports = function nodesStandIn(mark = '') {
         api_formats: { chat_completions: true, responses: false, messages: false }, mode_lapse_seconds: 900, model_source: 'catalogue',
         agent_tools: false,
         agent_changes: false,
+        agent_servers: [{ command: '/opt/old', args: [mark] }],
         own_models: { choice: 'listed', models: [{ name: `Our own ${mark}`, sha256: 'a'.repeat(64) }] },
         changed_by: 'Ada', changed_at: '2026-12-26T10:00:00Z',
     };
