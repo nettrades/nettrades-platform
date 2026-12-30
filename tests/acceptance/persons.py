@@ -1,8 +1,7 @@
 """People at the installed Coordinator: how they sign in and what they send.
 
-The first sign-in uses up the first password, so on a new installation the test
-chooses the next one and keeps it in a file that only its owner can read
-(NETTRADES_ACCEPTANCE_PASSWORD). With that file the tests can run again.
+The first sign-in uses up the first password. The next one is made from it, so
+nothing has to be written down and the tests can run again on the same computer.
 
 LOOK FOR: whose page came back. A sign-in page answers 200 as well.
 """
@@ -11,20 +10,15 @@ LOOK FOR: whose page came back. A sign-in page answers 200 as well.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import os
 import re
 import secrets
 from dataclasses import dataclass
-from pathlib import Path
 
 from target import ROOT, Browser, Secret, fields
 
 ADMIN = "/admin/api/coordinator"  # what the pages of the administration ask
-KEPT = Path(
-    os.environ.get("NETTRADES_ACCEPTANCE_PASSWORD")
-    or Path.home() / ".nettrades-acceptance-password"
-)
 
 
 # -----------------------------------------------------------------------------
@@ -53,15 +47,10 @@ def sign_in(target, email, password, name=("Ada", "Example"), new_password=None)
     return browser
 
 
-def _new_password() -> Secret:
-    return Secret("Aa1!" + secrets.token_urlsafe(24))
-
-
-def _kept_password() -> Secret:
-    password = _new_password()
-    KEPT.touch(mode=0o600)
-    KEPT.write_text(password, encoding="utf-8")
-    return password
+def _next(first) -> Secret:
+    """The password after the first one, the same each time."""
+    made = hashlib.scrypt(first.encode(), salt=b"nettrades", n=2**14, r=8, p=1)
+    return Secret("Aa1!" + made.hex()[:32])
 
 
 def first_administrator(target) -> Browser:
@@ -69,9 +58,11 @@ def first_administrator(target) -> Browser:
     said = target.run("bash", ROOT / "scripts" / "nettrades", "first-sign-in").stdout
     email = re.search(r"^E-mail: +(\S+)", said, re.MULTILINE).group(1)
     password = Secret(re.search(r"^Password: +(\S+)", said, re.MULTILINE).group(1))
-    if KEPT.is_file():
-        password = Secret(KEPT.read_text(encoding="utf-8").strip())
-    return sign_in(target, email, password, new_password=_kept_password)
+    browser = Browser()
+    page = browser.send_form(start(target, browser), username=email, password=password)
+    if "password-new" not in fields(page):  # these tests were here before
+        password = _next(password)
+    return sign_in(target, email, password, new_password=lambda: _next(password))
 
 
 @dataclass
@@ -79,7 +70,6 @@ class Colleague:
     browser: Browser
     email: str
     principal_id: str
-    password: Secret
 
 
 def invite(target, administrator, name) -> Colleague:
@@ -90,16 +80,15 @@ def invite(target, administrator, name) -> Colleague:
         target, administrator, "POST", invitations, {"email": email, "role": "member"}
     )
     assert invited.status == 201, invited.status
-    used = _new_password()
     browser = sign_in(
         target,
         email,
         Secret(invited.json()["first_password"]),
         name,
-        new_password=lambda: used,
+        new_password=lambda: Secret("Aa1!" + secrets.token_urlsafe(24)),
     )
     me = ask(target, browser, "GET", "/ui/experts/identity/me").json()
-    return Colleague(browser, email, me["principal_id"], used)
+    return Colleague(browser, email, me["principal_id"])
 
 
 # -----------------------------------------------------------------------------

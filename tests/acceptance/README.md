@@ -53,9 +53,9 @@ The summary has one line for each result that isn't "passed". It begins with
 not "passed".
 
 With `--changes-data` the first administrator signs in, which uses up the first
-password. The new one is in `~/.nettrades-acceptance-password`, readable for you
-only. The restore test is about the data that it writes itself, but it brings the
-whole system back to the moment of its backup.
+password. The tests make the next one from it, so they can run again. The restore
+test is about the data that it writes itself, but it brings the whole system back
+to the moment of its backup.
 
 ### When a download is blocked
 
