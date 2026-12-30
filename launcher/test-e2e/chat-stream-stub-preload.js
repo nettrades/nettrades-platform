@@ -62,6 +62,22 @@ api.nodeAgentAdd = () => {
 };
 api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folders = agent.folders.filter((f) => f.path !== path); return agentNow(); };
 api.nodeAgentChanges = (path, on) => { record('nodeAgentChanges', [path, on]); agent.folders.find((f) => f.path === path).changes = on; return agentNow(); };
+// The programs with tools (#646): what the NODE would say. __chatPrograms(list) changes them.
+let programs = [];
+api.nodePrograms = () => Promise.resolve({ success: true, data: { servers: JSON.parse(JSON.stringify(programs)) } });
+for (const name of ['Put', 'Remove', 'Check', 'Approve', 'Use']) {
+    api[`nodeProgram${name}`] = (...args) => {
+        record(`nodeProgram${name}`, args);
+        const p = programs.find((x) => x.name === args[0]);
+        if (name === 'Put') programs.push({ name: args[0], command: args[1].command, args: args[1].args, settings: Object.keys(args[1].settings), program: args[1].command, elsewhere: [], on: true, state: 'program', digest: 'program-1', running: false, tools: [] });
+        if (name === 'Remove') programs = programs.filter((x) => x !== p);
+        if (name === 'Approve' && p.state === 'program') Object.assign(p, { state: 'tools', digest: 'tools-1', running: true, tools: JSON.parse(process.env.NT_TEST_TOOLS || '[]') });
+        else if (name === 'Approve') { p.state = 'ready'; for (const t of p.tools) t.use = 'ask'; }
+        if (name === 'Use' && typeof args[1].on === 'boolean') Object.assign(p, { on: args[1].on, state: args[1].on ? 'ready' : 'off' });
+        if (name === 'Use' && args[1].tools) for (const t of p.tools) t.use = args[1].tools[t.name] || t.use;
+        return Promise.resolve({ success: true, data: p });
+    };
+}
 // The changes that wait for a yes or no (questions.js).
 let askThem = () => {};
 api.onNodeQuestions = (f) => { askThem = f; return () => {}; };
@@ -133,6 +149,7 @@ stored('nodeConversationsDelete', () => {
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
 contextBridge.exposeInMainWorld('__questions', (all) => askThem(all));
+contextBridge.exposeInMainWorld('__chatPrograms', (all) => { programs = all; });
 contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));

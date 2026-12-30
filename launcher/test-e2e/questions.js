@@ -26,6 +26,9 @@ const first = question('a');
 const second = question('b', { new: true, runs: true, program: `Editor ${EVIL}`, caller: '0123', path: 'reports/go.sh', place: '/home/me/reports/go.sh', before: '', after: 'echo hi' });
 const third = question('f', { path: 'reports/empty.txt', before: 'x', after: '' });
 
+const use = { server: 'notes', tool: 'add', title: `Add a line ${EVIL}`, description: 'Adds a line\nto your notes', arguments: '{\n  "text": "hi\u202e",\n  "n": 12345678901234567890\n}' };
+const fourth = question('c', { kind: 'tool', tool: 'notes/add', use, path: '', place: '', before: '', after: '' });
+
 app.whenReady().then(async () => {
     const checks = {};
     const { win, js, until, violations } = await open('chat-stream-stub-preload.js');
@@ -82,6 +85,18 @@ app.whenReady().then(async () => {
     await until('that it can be allowed', `!${yes}.disabled`);
     await js(`${yes}.click(); 0;`);
     await until('that it was too late', "/wasn't waiting any more/.test(document.querySelector('.toasts').textContent)");
+
+    // A tool of a program (#646): its words, and what is sent to it, letter for letter.
+    await tell([fourth]);
+    await until('the tool', `/wants to use/.test(${box}.textContent)`);
+    checks.whichTool = await js(`${box}.querySelector('h2').textContent`) === `The model wants to use “Add a line ${EVIL}” of notes`;
+    checks.itsWords = await js(`/The program says about it: Adds a line\\nto your notes/.test(${box}.textContent)`);
+    checks.whatIsSent = await js(`${box}.querySelector('pre').textContent`) === '{\n  "text": "hi⟦U+202E⟧",\n  "n": 12345678901234567890\n}';
+    checks.onlyOnce = await js(`${yes}.textContent === 'Allow this once' && /nothing is done/.test(${box}.textContent)`);
+    await picture('question-tool');
+    await tell([{ ...fourth, id: 'd'.repeat(32), use: { ...use, arguments: '{}' } }]);
+    await until('that nothing is sent', `/Nothing is sent with it/.test(${box}.textContent)`);
+    await tell([]);
     checks.nothingRuns = await js('document.title') !== '1';
     checks.noCspViolation = violations.length === 0;
     finish(checks, { violations });
