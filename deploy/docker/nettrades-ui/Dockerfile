@@ -61,6 +61,7 @@ COPY launcher/nodes-admin.css ./static/
 COPY launcher/model-catalog.json ./static/
 COPY launcher/updates-admin.js ./static/
 COPY launcher/updates-admin.css ./static/
+COPY launcher/egress-view.js ./static/
 COPY launcher/usage-view.js ./static/
 COPY launcher/usage-view.css ./static/
 COPY launcher/experts-admin.js ./static/

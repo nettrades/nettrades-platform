@@ -1143,7 +1143,7 @@ flowchart TB
 ```
 
 * **The AI Router** chooses the engine that may serve a request and answers soonest, and takes the next one when it fails ([AI Router](docs/developer/ai-router.md)).
-* **The operational mode** decides what may leave the organisation. In 100% Sovereign AI nothing does ([Operational mode](docs/user/getting-started.md#switching-the-operational-mode)).
+* **The operational mode** decides what may leave the organisation. In 100% Sovereign AI nothing does ([Operational mode](docs/user/getting-started.md#switching-the-operational-mode)). The same page lists what the Coordinator has sent out ([What leaves the organisation](docs/developer/one-way-out.md)).
 * **NODEs** connect outwards to the Coordinator and work on their own when it is away ([NODE architecture](docs/developer/node-architecture.md)).
 
 [Architecture](docs/developer/architecture.md) describes all of it, and [Capabilities and use cases](docs/developer/capabilities-and-use-cases.md) says what works today and what is planned. The diagrams of the first design, with the workflows of Ask Someone, Good Answer and the GPU marketplace, are on a [page of their own](docs/developer/first-design-diagrams.md).

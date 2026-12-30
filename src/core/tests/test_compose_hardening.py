@@ -224,3 +224,80 @@ def test_pg_isready_checks_over_tcp():
     assert bad == [], "pg_isready must check over TCP (-h 127.0.0.1):\n" + "\n".join(
         bad
     )
+
+
+# ---- Who has a way to the internet ------------------------------------------------
+# Every service that has one, and what it needs it for. A new service stands on
+# networks without a way out, or it is added here with its reason.
+WAY_OUT = {
+    "traefik": "takes requests, and gets certificates for a public name",
+    "langgraph-server": "engines, business systems and mail, through egress.py",
+    "keycloak": "the organisation's own sign-in service",
+    "nettrades-ui": "takes requests from the browser",
+    "connector-gateway": "the business systems that an administrator connected",
+    "clamav": "the signatures of its scanner",
+    "llama-rpc-master": "the NODEs that calculate for it",
+    "alertmanager": "the places that an administrator chose for alerts",
+    "dynamo": "its models, and a port on this computer",
+    # Docker publishes a port only on a network that has a way out.
+    "llama-cpp": "a port on this computer",
+    "asr": "a port on this computer",
+    "llama-asr": "a port on this computer",
+    "prometheus": "a port on this computer",
+    "grafana": "a port on this computer",
+}
+
+
+def _networks(service):
+    return set(service.get("networks") or ["default"])
+
+
+def test_a_container_that_needs_no_internet_has_none(services):
+    networks = yaml.safe_load(COMPOSE.read_text())["networks"]
+    closed = {
+        name for name, network in networks.items() if (network or {}).get("internal")
+    }
+    assert closed == {"inside", "vault", "documents", "embeddings"}
+    way_out = {
+        name
+        for name, service in services.items()
+        if "network_mode" in service or _networks(service) - closed
+    }
+    assert way_out == set(WAY_OUT)
+    for name in ("postgres", "valkey", "infra-migrate"):
+        assert _networks(services[name]) == {"inside"}, name
+    assert {name for name, s in services.items() if "vault" in _networks(s)} == {
+        "openbao",
+        "openbao-unseal",
+        "langgraph-server",
+        "connector-gateway",
+    }
+
+
+def test_no_other_file_of_compose_gives_a_container_a_way_out():
+    gpu = yaml.safe_load((COMPOSE.parent / "docker-compose.gpu.yaml").read_text())
+    assert "networks" not in gpu
+    for name, service in gpu["services"].items():
+        assert not {"networks", "network_mode", "ports"} & set(service), name
+
+
+def test_whoever_needs_a_closed_service_can_reach_it(services):
+    """By its name in the settings, or because it waits for it."""
+    for name, service in services.items():
+        text = yaml.safe_dump({k: v for k, v in service.items() if k != "depends_on"})
+        needs = set(service.get("depends_on") or []) | {
+            other
+            for other in services
+            if re.search(rf"(//|@){re.escape(other)}:\d", text)
+        }
+        for other in needs - {name}:
+            assert _networks(service) & _networks(services[other]), (name, other)
+    scraped = yaml.safe_load((COMPOSE.parent / "prometheus.yml").read_text())
+    for job in scraped["scrape_configs"]:
+        for group in job.get("static_configs") or []:
+            for target in group["targets"]:
+                other = target.split(":")[0]
+                if other in services and other != "prometheus":
+                    assert _networks(services["prometheus"]) & _networks(
+                        services[other]
+                    ), other

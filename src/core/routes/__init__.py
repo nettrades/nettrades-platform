@@ -12,6 +12,7 @@ from .conversation_access import router as conversation_access_router
 from .conversation_rules import router as conversation_rules_router
 from .conversations import router as conversations_router
 from .documents import router as documents_router
+from .egress import router as egress_router
 from .fairness import router as fairness_router
 from .files import router as files_router
 from .first_page import router as first_page_router

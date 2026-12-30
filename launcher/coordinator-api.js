@@ -89,6 +89,7 @@ const INVITATION = 'inv_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
     ['GET', 'audit'],
+    ['GET', 'egress'],
     ['GET', 'first-page'],
     ['PUT', 'first-page'],
     ['GET', 'settings'],

@@ -60,6 +60,13 @@ faults:
     replace: "self._pair.in_flight -= 0"
     tests: [tests/test_engine_stats.py]
 
+  - id: sums-of-what-left-grow-through-the-day
+    promise: what leaves the organisation later on a day is added to the sum of that day
+    file: src/core/egress.py
+    find: "requests = d.requests + excluded.requests"
+    replace: "requests = excluded.requests"
+    tests: [tests/test_egress.py]
+
   - id: a-changed-picture-does-not-stop-the-test-check
     promise: weakened tests are found also when the change has files that are not text
     file: scripts/testing/check_test_changes.py
@@ -80,3 +87,10 @@ faults:
     find: "      tls: # as for the sign-in\n        certResolver: '{{ if ne (env \"ID_HOST\") (env \"DOMAIN\") }}letsencrypt{{ end }}'"
     replace: "      tls: {}"
     tests: [tests/test_web_routes.py]
+
+  - id: a-damaged-backup-is-found-before-anything-changes
+    promise: a restore reads each part of a backup to its end before it changes the data that is there
+    file: scripts/lib/unpack-backup.py
+    find: "    while whole.read(1024 * 1024):\n        pass"
+    replace: "    return"
+    tests: [tests/test_unpack_backup.py]

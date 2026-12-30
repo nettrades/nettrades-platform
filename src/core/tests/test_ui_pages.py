@@ -307,6 +307,7 @@ def test_the_image_shares_files_with_the_launcher():
         "model-catalog.json",
         "updates-admin.js",
         "updates-admin.css",
+        "egress-view.js",
         "usage-view.js",
         "usage-view.css",
         "experts-admin.js",

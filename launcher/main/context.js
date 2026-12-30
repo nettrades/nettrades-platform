@@ -9,12 +9,9 @@
 // =============================================================================
 'use strict';
 
-const path = require('node:path');
 const { ipcMain } = require('electron');
 const windowGuard = require('../window-guard');
-
-const PAGE_FILE = path.join(__dirname, '..', 'index.html');
-const APP_PAGE_URL = windowGuard.appPageUrl(PAGE_FILE);
+const { PAGE_URL: APP_PAGE_URL } = require('../page-protocol');
 
 let mainWindow = null;
 const getWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
@@ -51,4 +48,4 @@ const logInfo = (message) => log('info', console.log, message);
 const logError = (message) => log('error', console.error, message);
 const logSuccess = (message) => log('success', console.log, message);
 
-module.exports = { PAGE_FILE, APP_PAGE_URL, getWindow, setWindow, send, isTrustedSender, registerSafe, logInfo, logError, logSuccess };
+module.exports = { APP_PAGE_URL, getWindow, setWindow, send, isTrustedSender, registerSafe, logInfo, logError, logSuccess };

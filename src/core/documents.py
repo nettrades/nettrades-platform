@@ -21,6 +21,7 @@ from typing import AsyncIterator, Optional
 
 import httpx
 
+import egress
 import file_checks
 from file_checks import Refused
 
@@ -41,11 +42,11 @@ class Unavailable(Exception):
 
 def configure_from(env, *, transport=None) -> None:
     global _client
-    _client = httpx.AsyncClient(
+    _client = egress.Client(
+        installation=True,
         base_url=env.get("NETTRADES_READER_URL") or DEFAULT_URL,
         transport=transport,
         timeout=TIMEOUT,
-        follow_redirects=False,
         trust_env=False,
     )
 

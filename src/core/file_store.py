@@ -43,6 +43,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+import egress
+
 MAGIC = b"NTF1"
 SALT, PREFIX, TAG = 32, 7, 16
 HEADER = len(MAGIC) + SALT + PREFIX
@@ -152,7 +154,8 @@ class Transit:
     async def _call(self, action: str, body: dict) -> dict:
         try:
             token = self._token_file.read_text().strip()
-            async with httpx.AsyncClient(
+            async with egress.Client(
+                installation=True,
                 base_url=self._addr,
                 transport=self._transport,
                 timeout=10,

@@ -12,46 +12,27 @@
 // =============================================================================
 'use strict';
 
-const { pathToFileURL } = require('node:url');
-
-function appPageUrl(indexPath) {
-    return pathToFileURL(indexPath).href;
-}
-
-// True when url is the app page itself (file: URL, same path), ignoring
-// #fragment and ?query. Paths compare decoded, and case-insensitively on
-// Windows, so the check never refuses the real page over encoding.
-function isAppPage(url, appUrl, platform = process.platform) {
-    let a;
-    let b;
+// True when url is the app page itself (app://launcher/index.html, page-protocol.js),
+// ignoring #fragment and ?query. The address is ours, so it is the same on every
+// system, whatever the folder of the Launcher is called.
+function isAppPage(url, appUrl) {
     try {
-        a = new URL(url);
-        b = new URL(appUrl);
+        const a = new URL(url);
+        const b = new URL(appUrl);
+        return a.protocol === b.protocol && a.host === b.host && a.pathname === b.pathname;
     } catch {
         return false;
     }
-    if (a.protocol !== 'file:' || b.protocol !== 'file:' || a.host !== b.host) return false;
-    const norm = (u) => {
-        let p;
-        try {
-            p = decodeURIComponent(u.pathname);
-        } catch {
-            return null;
-        }
-        return platform === 'win32' ? p.toLowerCase() : p;
-    };
-    const pa = norm(a);
-    return pa !== null && pa === norm(b);
 }
 
 // True when an IPC event comes from the main frame of the app window
 // showing the app page.
-function isTrustedSender(event, appWebContents, appUrl, platform = process.platform) {
+function isTrustedSender(event, appWebContents, appUrl) {
     if (!event || !appWebContents || event.sender !== appWebContents) return false;
     const frame = event.senderFrame;
     if (!frame) return false;
     if (appWebContents.mainFrame && frame !== appWebContents.mainFrame) return false;
-    return isAppPage(frame.url, appUrl, platform);
+    return isAppPage(frame.url, appUrl);
 }
 
-module.exports = { appPageUrl, isAppPage, isTrustedSender };
+module.exports = { isAppPage, isTrustedSender };
