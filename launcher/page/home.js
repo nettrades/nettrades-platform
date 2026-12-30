@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, icon, state, views, action, chip, meter, setting, gigabytes, reason, ask, switchTab, showToast, modelStore, chatWith, operationalMode, updateText, restartForUpdate, versionLabel, ModelsView */
+/* global h, fill, icon, state, views, action, chip, meter, setting, gigabytes, reason, ask, switchTab, showToast, modelStore, PolicyView, openDialog, closeDialog, chatWith, operationalMode, updateText, restartForUpdate, versionLabel, ModelsView */
 /* exported homeState */
 
 /**
@@ -19,6 +19,8 @@ function homeState(node, models, coming) {
     const engine = node.data && node.data.engine_check;
     if (!node.success) return { kind: 'bad', title: 'Your AI is not running', text: node.error || 'The program that answers did not start.', does: 'again' };
     if (engine && engine.done && !engine.ok) return { kind: 'bad', title: 'This computer can’t run a model yet', text: engine.error };
+    const pause = PolicyView.pauseText(node.data && node.data.paused_until);
+    if (pause) return { kind: 'warn', title: `Paused ${pause}`, text: 'The memory of the graphics card is free for other programs. Programs that use NETTRADES get no answers now. You can still ask in the chat: the model starts for it, and stops a minute after the answer.', does: 'goOn' };
     const list = models.models || [];
     const nameOf = (file) => { const m = list.find((x) => x.id === file); return (m && m.name) || String(file).replace(/\.gguf$/i, ''); };
     if (models.starting) return { kind: 'warn', title: `Starting ${nameOf(models.starting)}…`, text: 'This can take a minute. You can write your question already.', does: 'chat' };
@@ -46,6 +48,7 @@ views.home = function () {
         chat: () => [action('Start a chat', () => switchTab('chat'), 'btn-primary btn-lg')],
         downloads: () => [action('Show the download', () => switchTab('downloads'), 'btn-primary btn-lg')],
         welcome: () => [action('Get a model', () => window.showWelcome(), 'btn-primary btn-lg'), action('Choose myself', () => switchTab('models'), 'btn-lg')],
+        goOn: () => [action('Continue now', () => pause(null), 'btn-primary btn-lg')],
         again: () => [action('Try again', look, 'btn-primary btn-lg')],
     };
     const hero = h('section', { class: 'hero', 'aria-label': 'How things are' });
@@ -56,6 +59,16 @@ views.home = function () {
     let computer = null;
     let update = null;
     let mode = null;
+
+    async function pause(which) {
+        const r = await ask('nodePolicySet', { paused_until: PolicyView.pauseUntil(which) });
+        if (!r.success) showToast(`Not changed: ${reason(r)}`, 'error', 10000);
+        await look();
+    }
+    /** Three buttons, because a list that does something at once is easy to press by mistake. */
+    const askPause = () => openDialog([h('h2', {}, 'Pause NETTRADES'),
+        h('p', {}, 'For a game, or another program that needs the graphics card. The model stops within some seconds; an answer that is being written has 15 seconds to end.'),
+        h('div', { class: 'buttons' }, PolicyView.PAUSES.map(([which, text]) => action(text, async () => { closeDialog(); await pause(which); })), action('Cancel', closeDialog))], { label: 'Pause NETTRADES' });
 
     function drawHero() {
         const s = homeState(node, modelStore.state, comingModel());
@@ -96,7 +109,7 @@ views.home = function () {
                     meter(g.memory_mb ? (100 * (g.memory_mb - g.free_mb)) / g.memory_mb : 0, `Memory of ${g.model} in use`))),
                 !computer.gpus.length && h('p', { class: 'muted' }, computer.error || 'No graphics card was found. Models run on the processor, which is slower.'),
                 computer.memory_mb && h('p', { class: 'muted' }, `${gigabytes(computer.memory_mb)} of memory`),
-            ] : h('p', { class: 'muted' }, 'Looking…')),
+            ] : h('p', { class: 'muted' }, 'Looking…'), node && node.success && !PolicyView.pauseText(node.data && node.data.paused_until) && action('Pause NETTRADES…', askPause)),
             tile('models', 'Models', h('p', { class: 'muted' }, models === null ? (modelStore.state.error ? 'They could not be read.' : 'Looking…') : models.length ? `${models.length === 1 ? 'One model is' : `${models.length} models are`} on this computer.` : 'None on this computer yet.'),
                 action('Open Models', () => switchTab('models'))),
             enrolled || leads

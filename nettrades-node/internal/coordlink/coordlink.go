@@ -431,12 +431,13 @@ func (h *Heartbeater) Beat(parent context.Context) error { return h.send(parent,
 // marks the worker available again (drain.go in the daemon does this).
 func (h *Heartbeater) Drain(parent context.Context) error { return h.send(parent, true) }
 
-// send signs and posts one heartbeat; draining sets the drain flag.
+// send signs and posts one heartbeat; draining sets the drain flag. A NODE that
+// its person has paused sets it too, and the first beat after the pause doesn't.
 func (h *Heartbeater) send(parent context.Context, draining bool) error {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	beat := h.Body(ctx)
-	beat.Draining = draining
+	beat.Draining = draining || h.Policy != nil && h.Policy.Effective(time.Now()).PausedUntil != ""
 	beat.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	body, _ := json.Marshal(beat)
 	jti := make([]byte, 16)

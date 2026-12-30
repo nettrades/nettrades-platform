@@ -67,7 +67,7 @@ func (s *Store) Learn(ctx context.Context, logf func(string, ...any)) {
 	defer again.Stop()
 	said := ""
 	for {
-		for more := s.Meaning != nil && s.Meaning.Ready(); more && ctx.Err() == nil; {
+		for more := s.Meaning != nil && s.Meaning.Ready(); more && !(s.Paused != nil && s.Paused()) && ctx.Err() == nil; {
 			var err error
 			if more, err = s.learn(ctx); err != nil {
 				if ctx.Err() == nil && err.Error() != said { // once, and not every minute

@@ -73,7 +73,7 @@ All signals are read by the background service (`nettrades-node`) unless noted o
 
 | Mode | Enters when | Work from others (Coordinator) | Requests made on this computer | Engine priority | Power cap (optional) |
 |---|---|---|---|---|---|
-| **Paused** | GPU above the temperature limit; on battery; the user pressed "Pause NETTRADES" | none (requests go to another NODE or wait) | Temperature: none. Battery or Pause: one at a time, as in Shared | low | lowest |
+| **Paused** | GPU above the temperature limit; on battery; the user pressed "Pause NETTRADES" | none (requests go to another NODE or wait) | Temperature: none. Battery: one at a time, as in Shared. Pause: those of the person in the Launcher; other programs are refused, because they would start the model again | low | lowest |
 | **Shared** | the computer is in use, or a signal is unknown | 1 at a time | 1 at a time | low | e.g. 70 % |
 | **Available** | not in use for the idle time (section 5.2) | all slots | all slots | normal | none |
 
@@ -81,7 +81,7 @@ All signals are read by the background service (`nettrades-node`) unless noted o
 
 **Idle boost off.** If an admin turns idle boost off (section 6), the NODE never enters Available. It switches only between Shared and Paused. The safety limits (section 7) stay on whatever the setting.
 
-**Pause** can be chosen for 1 hour, until tomorrow, or until resumed, so a forgotten pause doesn't last for ever.
+**Pause** can be chosen for 1 hour, until tomorrow, or until resumed, so a forgotten pause doesn't last for ever. It stops the model, so that the memory of the GPU is free for a game or another program.
 
 ### 5.1 When someone comes back
 
@@ -299,7 +299,9 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete. #173.
    - **Built:** memory protection, and "unload the model after no requests" ([how](node-architecture.md#a-model-gives-its-memory-back-173)). After memory protection stopped a model, the next request loads it again at once, with as many layers on the GPU as fit beside the other program. The NODE doesn't know yet whether the computer is idle.
    - **Built:** the computer stays awake while the NODE works (section 8, [how](node-architecture.md#the-computer-stays-awake-173)).
-   - **Not built yet:** the modes and their signals, the temperature limit, Pause, "free GPU memory", "keep awake during quiet hours", the check of the engine after waking up, and the status line.
+   - **Built:** Pause, on the Launcher's Home ([how](node-architecture.md#pause-173)).
+   - **Built:** the check of the engine after waking up (section 8, [how](node-architecture.md#a-model-gives-its-memory-back-173)). The next request loads a model that failed it.
+   - **Not built yet:** the modes and their signals, the temperature limit, "free GPU memory", "keep awake during quiet hours", and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

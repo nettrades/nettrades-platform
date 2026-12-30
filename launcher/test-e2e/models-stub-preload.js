@@ -67,7 +67,8 @@ answer('nodeDownloadRemove', (id) => { node.jobs = node.jobs.filter((j) => j.id 
 answer('nodeModelDelete', (file) => { node.files.delete(file); if (node.loaded === file) node.loaded = ''; return yes({ data: { deleted: file } }); });
 answer('nodeLoadModel', (file) => { if (node.startError) return no(node.startError); node.loaded = file; return yes(); });
 answer('nodeUnloadModel', () => { node.loaded = ''; return yes(); });
-answer('nodeStatus', () => yes({ data: {}, address: '127.0.0.1:47800' }));
+answer('nodeStatus', () => yes({ data: { paused_until: node.paused || '' }, address: '127.0.0.1:47800' }));
+answer('nodePolicySet', (body) => { node.paused = body.paused_until; return yes({ data: {} }); });
 
 const keys = [];
 answer('nodeKeysList', () => yes({ data: { keys } }));

@@ -120,6 +120,8 @@ test('Home says how things are, the most urgent first', () => {
     assert.match(page('homeState')(up, { ...one, loaded: 'a.gguf' }, null).text, /^Model A is loaded/);
     assert.deepStrictEqual(home(up, { models: [] }, { name: 'Model B', percent: 5 }), ['warn', 'Model B is on its way', 'downloads']);
     assert.deepStrictEqual(home(up, { models: [] }, null), ['warn', 'Choose your first model', 'welcome']);
+    assert.deepStrictEqual(home({ success: true, data: { ...up.data, paused_until: 'resumed' } }, one, null), ['warn', 'Paused until you continue', 'goOn']);
+    assert.deepStrictEqual(home({ success: true, data: { ...up.data, paused_until: '' } }, one, null), ['good', 'Your AI is ready', 'chat']);
 });
 
 test('Find leads to what a person calls it, also by an old name', () => {
