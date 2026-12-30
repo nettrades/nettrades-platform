@@ -43,3 +43,35 @@ sequenceDiagram
     Odoo-->>LangGraph: Confirms update
     LangGraph-->>User: Sends email/SMS notification
 ```
+
+---
+
+## Posting a job
+
+As a company, you can post job openings to attract candidates.
+
+1. Go to **Jobs** → **Post a Job**.
+2. Fill in the job details:
+   - **Job Title** – Clear, descriptive title
+   - **Description** – Detailed role description
+   - **Required Skills** – List the key skills needed
+   - **Location** – Remote, hybrid, or office location
+   - **Salary Range** – Budget for the role
+3. Click **Post Job**.
+4. The AI will immediately start matching candidates.
+
+> **Tip:** Use clear, specific language in your job description. The AI matches
+> based on keywords and context.
+
+## Finding candidates (AI matching)
+
+Once your job is posted, the AI automatically finds suitable candidates.
+
+1. Go to your job posting.
+2. Click **Match Candidates**.
+3. The AI analyses all applicants and ranks them by relevance.
+4. Review the ranked list. Each candidate shows:
+   - Match score (0–100%)
+   - AI-generated reasoning for the match
+   - Skills comparison
+5. Shortlist candidates or invite them for an interview.
