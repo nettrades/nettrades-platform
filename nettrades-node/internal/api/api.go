@@ -50,6 +50,8 @@
 //                                  used, and the folders they may look into
 //     PUT  /v1/agent               choose the folders (agent.go, #645)
 //     GET  /v1/agent/calls         the record of what the tools did
+//     GET  /v1/documents           the documents for the assistant, and the
+//                                  other routes of documents.go (#647)
 //     GET  /v1/selling/eligibility whether this computer can be sold on the
 //                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
@@ -259,6 +261,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
 	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
+	mux.HandleFunc("GET /v1/documents", s.listDocuments)
+	mux.HandleFunc("POST /v1/documents", s.addDocument)
+	mux.HandleFunc("DELETE /v1/documents/{id}", s.removeDocument)
+	mux.HandleFunc("GET /v1/documents/{id}/passages/{number}", s.documentPassage)
+	mux.HandleFunc("POST /v1/documents/search", s.searchDocuments)
 	mux.HandleFunc("GET /v1/agent", s.agentState)
 	mux.HandleFunc("PUT /v1/agent", s.agentFolders)
 	mux.HandleFunc("GET /v1/agent/calls", s.agentCalls)
@@ -798,7 +805,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "this API format is switched off on this NODE")
 			return
 		}
-		if tools != nil && !s.mayUseTools(w, r, tools.Files) {
+		if tools != nil && !s.mayUseTools(w, r, tools) {
 			return
 		}
 	}

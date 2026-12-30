@@ -32,7 +32,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 - `"stream": true` gives the events of all steps in one stream.
 - `"allowed_tools": ["read_file"]` offers only some of the tools.
 - The caller can have tools of its own beside them. When the model asks for one, the run ends, and goes on with the next request. That request has the earlier `output` in its `input`; `previous_response_id` isn't supported.
-- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
+- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, `documents` is [the documents that the person added](#documents), another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
 
 ## The tools
 
@@ -43,7 +43,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 | `search_files` | names and lines that have a text | 40 places, 20,000 files, 10 seconds, files up to 2 MB |
 | `write_file` | makes a text file, or replaces the text in one, after the person said yes | 200 kB before and after |
 
-When there is more, the answer says so. Only text can be read, not PDF or Word files.
+When there is more, the answer says so. Only text can be read. A Word file can be [added as a document](#documents).
 
 ## A change asks first
 
@@ -84,6 +84,45 @@ An approval is a SHA-256 digest. For the program it covers the file, the argumen
 
 A run can have 60 tools, and a NODE 20 programs.
 
+## Documents
+
+A person can add documents, and a model finds what is in them (#647). They stay on this computer and need no network. This is for people who work with a NODE alone; an organisation's [documents](documents.md) are on its Coordinator.
+
+```json
+{"model": "Qwen3.5-4B-Q4_K_M.gguf", "input": "How long is the notice?",
+ "tools": [{"type": "mcp", "server_label": "documents"}]}
+```
+
+The model gets one tool, `search_documents`, and is told to write the number of a passage after what it says. The call has the passages that it got, each with its number:
+
+```json
+{"type": "mcp_call", "server_label": "documents", "name": "search_documents", "arguments": "{\"query\":\"notice\"}",
+ "status": "completed", "output": "[1] lease.docx, Notice\nThe tenant can cancel three months before.",
+ "nettrades": {"sources": [{"number": 1, "document": "5f0c…", "name": "lease.docx", "passage": 2, "heading": "Notice"}]}}
+```
+
+`GET /v1/documents/{document}/passages/{passage}` gives the text behind a source. A passage keeps its number in a conversation, as long as the next request brings the earlier `output` along.
+
+- **What can be added:** Word (`.docx`), Markdown, text, CSV, JSON and logs, up to 50 MB and 2,000 pages each. PDF isn't there yet. Hidden text and deleted text in Word files aren't read, because the person couldn't check an answer that comes from there. A document with nothing to read is refused, with the reason.
+- **What is kept:** the text in passages of up to 1,200 characters, and not the file. Names and passages are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9).
+- **Removing is for good.** A passage is read from the database at the moment that it is found, so one that was removed is never found again.
+- **How it finds them:** by their words (`internal/documents/words.go`), with BM25. Another form of a word counts too ("cancelled" and "cancel"), and scripts without spaces are searched by pairs of letters. The words are in the memory only, until ten minutes after the last question. Search by meaning is still to come, so a question in other words, or in another language than the document, may find nothing.
+- **When they can be used:** by the rules for files below, except that no folder has to be chosen. The list and removing always work.
+
+Measured with the questions of [XQuAD](https://github.com/google-deepmind/xquad) as [on the Coordinator](documents.md#how-good-it-is): 120 paragraphs as documents, 211 questions in each language.
+
+| | First | First 5 |
+|---|---|---|
+| Average of Arabic, Chinese, English, German, Hindi and Turkish | 92.1 % | 98.4 % |
+| The lowest (Arabic) | 83.9 % | 93.8 % |
+
+```bash
+NETTRADES_XQUAD=/folder/with/the/sets go test -run HowGood -v ./internal/documents
+go test -run xxx -bench Search ./internal/documents
+```
+
+A NODE holds 1,000 documents and 40,000 passages, about 10,000 pages. With 37,500 passages on a desktop computer of 2019, a question takes 12 ms, and the first one after a pause 1.5 s.
+
 ## What they can reach
 
 This is about the NODE's own tools for files.
@@ -121,6 +160,11 @@ GET /v1/agent/calls   the last 500 calls, the newest first
 GET /v1/agent/questions?after=<version>&wait=25
                       {"version", "questions"}: at once, or when there is something new
 POST /v1/agent/questions/{id}   {"allow": true} or {"allow": false}, once
+GET /v1/documents               {"documents", "available", "why", "kinds", "limits"}
+POST /v1/documents?name=lease.docx      the file is the body
+DELETE /v1/documents/{id}
+GET /v1/documents/{id}/passages/{number}
+POST /v1/documents/search       {"query", "limit"}: the passages, the best first
 GET /v1/agent/servers           {"servers"}: the programs with tools, and the state of each: off, forbidden,
                                 program or tools (wait for an approval), ready, broken ("why", "said")
 PUT /v1/agent/servers/{name}    {"command", "args", "settings"}: adds or replaces it, not approved.
@@ -153,4 +197,4 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646), for the documents the Launcher's screen, search by meaning and PDF files (#647), and code in a sandbox (#648).

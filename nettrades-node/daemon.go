@@ -38,6 +38,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/giveback"
@@ -438,11 +439,11 @@ func runDaemon(ctx context.Context, o options) error {
 		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
 			switch {
 			case o.Service || isRoot():
-				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders")
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders or documents")
 			case pol == nil:
 				return errors.New("the settings can't be read, so the assistant's tools can't be used")
 			case !pol.Effective(time.Now()).AgentTools:
-				return errors.New("your organisation hasn't allowed the assistant to look into folders of this computer")
+				return errors.New("your organisation hasn't allowed the assistant to look into folders or documents on this computer")
 			}
 			return nil
 		}, Changes: func() error {
@@ -450,7 +451,7 @@ func runDaemon(ctx context.Context, o options) error {
 				return errors.New("your organisation hasn't allowed the assistant to change files on this computer")
 			}
 			return nil
-		}}
+		}, Documents: documents.New(saved, chats)}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)

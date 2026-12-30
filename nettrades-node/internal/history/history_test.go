@@ -304,3 +304,37 @@ func TestSecretsOfAnotherPart(t *testing.T) {
 		t.Errorf("at another place: %q", text)
 	}
 }
+
+// Deleting every conversation takes nothing from the other parts of the NODE:
+// what they encrypted is still readable after a restart, and with another key
+// it isn't.
+func TestTheOtherPartsKeepTheirKey(t *testing.T) {
+	s := start(t)
+	sealed, err := s.Seal(ctx, []byte("hush"), "document/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	if _, err := s.DeleteAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	right := s.keychain
+	other := secrets.FileStore{Path: filepath.Join(t.TempDir(), "key")}
+	if err := other.Set(strings.Repeat("ab", 32)); err != nil {
+		t.Fatal(err)
+	}
+	s.keychain = other
+	if text, err := s.Open(ctx, sealed, "document/1"); !errors.Is(err, ErrLocked) {
+		t.Fatalf("with another key: %q %v", text, err)
+	}
+	s.keychain = right
+	if text, err := s.Open(ctx, sealed, "document/1"); err != nil || string(text) != "hush" {
+		t.Fatalf("%q %v", text, err)
+	}
+	// From now on it is the one that counts again.
+	s.keychain = other
+	s.restart()
+	if _, err := s.Save(ctx, id(1), "a", 0, said("x")); !errors.Is(err, ErrLocked) {
+		t.Fatal(err)
+	}
+}

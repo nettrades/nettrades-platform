@@ -207,6 +207,7 @@ is correct for the current code.
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
 `GET|PUT /v1/agent`, `GET /v1/agent/calls`, `GET /v1/agent/questions`, `POST /v1/agent/questions/{id}`, `GET /v1/agent/servers`, `PUT|DELETE /v1/agent/servers/{name}`, `POST …/check`, `POST …/approve`, `PUT …/use` ([the assistant's tools](node-agent.md)),
+`GET|POST /v1/documents`, `DELETE /v1/documents/{id}`, `GET …/passages/{number}`, `POST /v1/documents/search` ([documents](node-agent.md#documents)),
 `GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
@@ -252,6 +253,8 @@ on this computer. Nothing sends them anywhere.
   the first conversation. When the keychain doesn't give it, the answer is 503
   with the reason, and the next request asks again. No new key is made
   as long as there are conversations. Deleting all of them works without the key.
+  The same key encrypts [documents](node-agent.md#documents) and the settings of
+  programs with tools, and stays the key for them.
 - Deleting is real: SQLite overwrites the text (`secure_delete`), and its log is
   emptied before the daemon answers. Copies that a backup program made aren't
   reached; without the key they can't be read.
