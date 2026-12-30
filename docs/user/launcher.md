@@ -56,6 +56,23 @@ Under **Settings, Privacy** you add or remove folders, and see what was looked a
 
 It isn't possible while NETTRADES runs as a service of the whole computer on Windows.
 
+## Ask your documents
+
+A model on this computer can answer from your contracts, handbooks and notes, and shows you where it found the answer.
+
+1. Choose a model that can use tools. For the others, the next step isn't there.
+2. Above the chat, turn on **Use my documents**. The first time, choose the files.
+3. Ask. Numbers such as [1] in the answer lead to the list under it. Press an entry to read what the document says there.
+
+You can add Word files (`.docx`), Markdown, text, CSV and JSON, up to 50 MB each. PDF files can't be added yet. **Settings, Documents** shows what you added, and removes it.
+
+- Nothing leaves this computer, and it works without the internet. The text is kept encrypted; your files stay where they are.
+- When a file changes, add it again and remove the old one.
+- A document is found by its words, also in another form. To ask in other words, or in another language than the document, turn on **Find by meaning too** in **Settings, Documents**. It downloads a small model once (310 MB), which then works on this computer.
+- A model can be wrong. Check what matters in the passage itself.
+
+In an organisation, this is possible only when your administrator allows it.
+
 ## Let a model use other programs
 
 Some programs offer tools that a model can use: to look into a calendar, ask a database, or add a line to a list. Such a program is called an **MCP server**. NETTRADES comes with none, and doesn't install any: the program, and what it needs, has to be on your computer already.

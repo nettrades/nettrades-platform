@@ -32,7 +32,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 - `"stream": true` gives the events of all steps in one stream.
 - `"allowed_tools": ["read_file"]` offers only some of the tools.
 - The caller can have tools of its own beside them. When the model asks for one, the run ends, and goes on with the next request. That request has the earlier `output` in its `input`; `previous_response_id` isn't supported.
-- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
+- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, `documents` is [the documents that the person added](#documents), another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
 
 ## The tools
 
@@ -43,7 +43,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 | `search_files` | names and lines that have a text | 40 places, 20,000 files, 10 seconds, files up to 2 MB |
 | `write_file` | makes a text file, or replaces the text in one, after the person said yes | 200 kB before and after |
 
-When there is more, the answer says so. Only text can be read, not PDF or Word files.
+When there is more, the answer says so. Only text can be read. A Word file can be [added as a document](#documents).
 
 ## A change asks first
 
@@ -84,6 +84,73 @@ An approval is a SHA-256 digest. For the program it covers the file, the argumen
 
 A run can have 60 tools, and a NODE 20 programs.
 
+## Documents
+
+A person can add documents, and a model finds what is in them (#647). They stay on this computer and need no network. This is for people who work with a NODE alone; an organisation's [documents](documents.md) are on its Coordinator.
+
+```json
+{"model": "Qwen3.5-4B-Q4_K_M.gguf", "input": "How long is the notice?",
+ "tools": [{"type": "mcp", "server_label": "documents"}]}
+```
+
+The model gets one tool, `search_documents`, and is told to write the number of a passage after what it says. The call has the passages that it got, each with its number:
+
+```json
+{"type": "mcp_call", "server_label": "documents", "name": "search_documents", "arguments": "{\"query\":\"notice\"}",
+ "status": "completed", "output": "[1] lease.docx, Notice\nThe tenant can cancel three months before.",
+ "nettrades": {"sources": [{"number": 1, "document": "5f0c…", "name": "lease.docx", "passage": 2, "heading": "Notice"}]}}
+```
+
+`GET /v1/documents/{document}/passages/{passage}` gives the text behind a source. A passage keeps its number in a conversation, as long as the next request brings the earlier `output` along.
+
+- **What can be added:** Word (`.docx`), Markdown, text, CSV, JSON and logs, up to 50 MB and 2,000 pages each. PDF isn't there yet. Hidden text and deleted text in Word files aren't read, because the person couldn't check an answer that comes from there. A document with nothing to read is refused, with the reason.
+- **What is kept:** the text in passages of up to 1,200 characters, and not the file. Names and passages are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9).
+- **Removing is for good.** A passage is read from the database at the moment that it is found, so one that was removed is never found again.
+- **How it finds them:** by their words (`internal/documents/words.go`), with BM25. Another form of a word counts too ("cancelled" and "cancel"), and scripts without spaces are searched by pairs of letters. The words are in the memory only, until ten minutes after the last question.
+- **And by their meaning,** when the person gets the model for it: a passage in other words than the question, or in another language. See [below](#documents-by-meaning).
+- **When they can be used:** by the rules for files below, except that no folder has to be chosen. The list and removing always work.
+
+Measured with the questions of [XQuAD](https://github.com/google-deepmind/xquad) as [on the Coordinator](documents.md#how-good-it-is): 120 paragraphs as documents, 211 questions in each language.
+
+| | First | First 5 |
+|---|---|---|
+| Average of Arabic, Chinese, English, German, Hindi and Turkish | 92.1 % | 98.4 % |
+| The lowest (Arabic) | 83.9 % | 93.8 % |
+
+```bash
+NETTRADES_XQUAD=/folder/with/the/sets go test -run HowGood -v ./internal/documents
+go test -run xxx -bench Search ./internal/documents
+```
+
+A NODE holds 1,000 documents and 40,000 passages, about 10,000 pages. With 37,500 passages on a desktop computer of 2019, a question takes 12 ms, and the first one after a pause 1.5 s.
+
+### Documents by meaning
+
+The model is [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), as on the Coordinator: 310 MB, from Hugging Face or ModelScope. The NODE has its address and its SHA-256 (`internal/embedder`), and it is in a folder of its own, `document-search`. It isn't there until somebody asks for it, and everything works without it.
+
+- **On the processor,** in a second engine with the same reduced rights as the first. It takes half of the threads, with a low priority, so the model that answers keeps the graphics card. It needs 1.5 GB of free memory to start, uses about half of that, and ends ten minutes after the last use.
+- **In the background.** Passages are read for it eight at a time, the newest document first, and it goes on after a restart. Until then a passage is found by its words.
+- **The vectors are encrypted,** as the text is, because they say what a text is about. Removing a document removes them, and removing the model removes them all.
+- **Both lists together** give the answer, with the weights that were measured for the Coordinator. When the engine doesn't answer, the words alone do; `by_meaning` in the answer of a search says so.
+
+The same questions as above, by words and meaning:
+
+| Questions | Documents | First | First 5 |
+|---|---|---|---|
+| English | English | 95.3 % | 100 % |
+| German | German | 96.7 % | 99.5 % |
+| Arabic | Arabic | 89.6 % | 99.5 % |
+| German | English | 84.8 % | 100 % |
+| Arabic | English | 89.6 % | 99.1 % |
+
+```bash
+NETTRADES_XQUAD=/folder/with/the/sets NETTRADES_MEANING=/folder/with/the/model \
+  NETTRADES_LLAMA_SERVER=/path/to/llama-server go test -run HowGood -v ./internal/documents
+go test -run xxx -bench Meaning ./internal/documents
+```
+
+On the same computer it reads about five passages a second, so a contract of ten pages takes some seconds, and 1,000 pages about 15 minutes. Comparing a question with 37,300 passages takes 38 ms, and the first time after a pause 0.35 s more.
+
 ## What they can reach
 
 This is about the NODE's own tools for files.
@@ -121,6 +188,15 @@ GET /v1/agent/calls   the last 500 calls, the newest first
 GET /v1/agent/questions?after=<version>&wait=25
                       {"version", "questions"}: at once, or when there is something new
 POST /v1/agent/questions/{id}   {"allow": true} or {"allow": false}, once
+GET /v1/documents               {"documents", "available", "why", "kinds", "limits", "meaning"}.
+                                "meaning": {"state": "absent", "downloading" or "ready", "bytes",
+                                "downloaded_bytes", "waiting_passages", "why"}, or null: this NODE can't
+POST /v1/documents?name=lease.docx      the file is the body
+DELETE /v1/documents/{id}
+GET /v1/documents/{id}/passages/{number}
+POST /v1/documents/search       {"query", "limit"}: {"passages", the best first, "by_meaning"}
+POST /v1/documents/meaning      {"site": "huggingface" or "modelscope"}: gets the model
+DELETE /v1/documents/meaning    removes it, or ends its download
 GET /v1/agent/servers           {"servers"}: the programs with tools, and the state of each: off, forbidden,
                                 program or tools (wait for an approval), ready, broken ("why", "said")
 PUT /v1/agent/servers/{name}    {"command", "args", "settings"}: adds or replaces it, not approved.
@@ -149,8 +225,10 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - Settings, Privacy has the folders and the record.
 - Settings, Programs with tools (`page/programs.js`) adds and approves [other programs](#programs-with-tools-mcp). `tool-programs.js` reads a pasted command or `mcpServers` block. Before a program runs for the first time, and again after a change, a window of the operating system shows its file and arguments (`main/node-programs.js`), so the page can't start one by itself. A command that doesn't fit in that window can't be allowed there.
 - "Use my programs" above the chat sends their names with the question. The page gets which tool was used, and neither what was sent nor what came back.
-- What was looked at isn't saved with the chat; the answer itself is.
+- "Use my documents" above the chat (`page/documents.js`) sends `documents: true`. Files come from the operating system's own window (`main/node-documents.js`). The page gets the sources of an answer; the text of a passage only when the person opens it. When the answer has none of the numbers, all passages that the model got are listed, and it says so.
+- Settings, Documents has "Find by meaning too": it gets the model from the site that the person chose in Settings, Models, and follows the download.
+- What was looked at isn't saved with the chat; the answer and its sources are.
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).
+The Coordinator's list of allowed programs (#646), PDF files as documents (#647), and code in a sandbox (#648).

@@ -55,9 +55,9 @@ func caller(r *http.Request) string {
 
 const noAgent = "the assistant's tools can't be used: the NODE's database isn't available"
 
-// mayUseTools answers the request itself when it may not use the tools. files:
-// it wants those that look into folders.
-func (s *Server) mayUseTools(w http.ResponseWriter, r *http.Request, files bool) bool {
+// mayUseTools answers the request itself when it may not use the tools
+// that it asks for.
+func (s *Server) mayUseTools(w http.ResponseWriter, r *http.Request, asks *agent.Request) bool {
 	if k, ok := program(r); ok && !slices.Contains(k.Scopes, appkeys.ScopeAgents) {
 		writeErr(w, http.StatusForbidden, "this application key doesn't allow the NODE's own tools")
 		return false
@@ -66,7 +66,10 @@ func (s *Server) mayUseTools(w http.ResponseWriter, r *http.Request, files bool)
 		writeErr(w, http.StatusServiceUnavailable, noAgent)
 		return false
 	}
-	if !files {
+	if asks.Documents && s.documents(w, true) == nil {
+		return false
+	}
+	if !asks.Files {
 		return true // a program has rules of its own (agent.Servers)
 	}
 	if err := s.d.Agent.Allowed(); err != nil {

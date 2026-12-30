@@ -25,7 +25,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,8 +35,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
 )
 
 const (
@@ -270,35 +270,11 @@ func text(root *os.Root, inside string, limit int64) (string, error) {
 	return asText(b)
 }
 
-// asText understands UTF-8, and UTF-16 as Windows programs write it. Bytes
-// that aren't UTF-8 are taken for single letters of Western Europe.
 func asText(b []byte) (string, error) {
-	var order binary.ByteOrder
-	switch {
-	case bytes.HasPrefix(b, []byte{0xff, 0xfe}):
-		order = binary.LittleEndian
-	case bytes.HasPrefix(b, []byte{0xfe, 0xff}):
-		order = binary.BigEndian
+	if all, ok := documents.Text(b); ok {
+		return all, nil
 	}
-	if order != nil {
-		units := make([]uint16, 0, len(b)/2)
-		for i := 2; i+1 < len(b); i += 2 {
-			units = append(units, order.Uint16(b[i:]))
-		}
-		return string(utf16.Decode(units)), nil
-	}
-	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
-	if bytes.IndexByte(b, 0) >= 0 {
-		return "", errNotText
-	}
-	if utf8.Valid(b) {
-		return string(b), nil
-	}
-	letters := make([]rune, len(b))
-	for i, c := range b {
-		letters[i] = rune(c)
-	}
-	return string(letters), nil
+	return "", errNotText
 }
 
 func readFile(_ context.Context, folders []Folder, raw json.RawMessage) (string, error) {

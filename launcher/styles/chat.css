@@ -69,6 +69,10 @@
 /* What the model looked at in the person's folders. */
 .message .message-steps { margin: 0 0 8px; padding: 0; font-size: 13px; color: var(--muted); list-style: none; overflow-wrap: anywhere; }
 .message .message-steps li { padding: 2px 0; }
+.message .message-sources { margin: 10px 0 0; font-size: 13px; }
+.message .message-sources ul { margin: 2px 0 0; padding: 0; list-style: none; }
+.message .message-sources .btn-plain { padding: 2px 0; font-size: 13px; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.passage-text { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-files { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .chat-files .btn-plain { max-width: 220px; padding: 0 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-files[hidden] { display: none; }

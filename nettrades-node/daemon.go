@@ -38,6 +38,8 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/giveback"
@@ -325,6 +327,10 @@ func runDaemon(ctx context.Context, o options) error {
 	if len(o.ExtraEnv) > 0 {
 		scfg.Env = append(os.Environ(), o.ExtraEnv...)
 	}
+	// The second engine, for the search by meaning (#647, internal/embedder),
+	// may read its own model only.
+	meaningDir := filepath.Join(o.DataDir, "document-search")
+	meaningCfg := scfg
 	// The memory check before a model loads (#102, memory_check.go). The
 	// setting in force comes from the policy, which is opened below: until
 	// then (and if it can't be read) the default, Balanced, applies.
@@ -384,6 +390,12 @@ func runDaemon(ctx context.Context, o options) error {
 		}
 		pol := sandbox.EnginePolicy(serverBin, absModels, absRun)
 		scfg.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, pol) }
+		absMeaning, err := filepath.Abs(meaningDir)
+		if err != nil {
+			return fmt.Errorf("engine sandbox: %w", err)
+		}
+		forMeaning := sandbox.EnginePolicy(serverBin, absMeaning, absRun)
+		meaningCfg.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, forMeaning) }
 	}
 	logf("engine sandbox: %s", sandboxLevel)
 	eng := engine.New(engine.Config{
@@ -395,6 +407,10 @@ func runDaemon(ctx context.Context, o options) error {
 		Allowed: own.allowed,
 	})
 	dl := models.NewDownloader(modelsDir)
+	meaningDL := models.NewDownloader(meaningDir)
+	meaning := embedder.New(engine.Config{
+		ServerBin: serverBin, ModelsDir: meaningDir, ReadyWithin: o.ReadyWithin, Logf: logf, Super: meaningCfg, RunDir: filepath.Join(o.DataDir, "run"),
+	}, meaningDL, hostsafety.AvailableRAM)
 
 	// The NODE's database (#9). Without it the models still answer, but
 	// nothing is saved, and application keys (#178) are switched off, never
@@ -438,11 +454,11 @@ func runDaemon(ctx context.Context, o options) error {
 		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
 			switch {
 			case o.Service || isRoot():
-				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders")
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders or documents")
 			case pol == nil:
 				return errors.New("the settings can't be read, so the assistant's tools can't be used")
 			case !pol.Effective(time.Now()).AgentTools:
-				return errors.New("your organisation hasn't allowed the assistant to look into folders of this computer")
+				return errors.New("your organisation hasn't allowed the assistant to look into folders or documents on this computer")
 			}
 			return nil
 		}, Changes: func() error {
@@ -450,12 +466,13 @@ func runDaemon(ctx context.Context, o options) error {
 				return errors.New("your organisation hasn't allowed the assistant to change files on this computer")
 			}
 			return nil
-		}}
+		}, Documents: documents.New(saved, chats)}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if tools != nil {
+		tools.Documents.Meaning = meaning
 		// The questions to the person end when the daemon stops.
 		tools.Desk = agent.NewDesk(runCtx)
 		// The programs with tools that the person added (#646). They run as
@@ -557,6 +574,9 @@ func runDaemon(ctx context.Context, o options) error {
 			link.Run(runCtx)
 		})
 	}
+	if tools != nil {
+		background.Go(func() { tools.Documents.Learn(runCtx, logf) })
+	}
 	// Conversations whose time has come are removed: now, every hour, and
 	// when the person has changed the time.
 	tidy := make(chan struct{}, 1)
@@ -594,7 +614,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// download of a model (#173). On a GPU worker the work isn't seen here.
 	keeper := &awake.Keeper{
 		Busy: func() bool {
-			return back.Busy() || slices.ContainsFunc(dl.List(), func(j models.Job) bool { return j.State == models.StateRunning })
+			return back.Busy() || slices.ContainsFunc(append(dl.List(), meaningDL.List()...), func(j models.Job) bool { return j.State == models.StateRunning })
 		},
 		Wanted: func() bool { return pol == nil || pol.Effective(time.Now()).StayAwake },
 		Logf:   logf,
@@ -603,7 +623,7 @@ func runDaemon(ctx context.Context, o options) error {
 	handler := api.New(api.Deps{
 		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Conversations: conversations, Policy: pol, Agent: tools,
+		Keys: keys, Conversations: conversations, Policy: pol, Agent: tools, Meaning: meaning,
 		ModelAllowed: func(name string) (bool, bool) {
 			path, err := eng.ModelPath(name)
 			if err != nil {
@@ -684,6 +704,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// Downloads that didn't finish the last time. The address is open now,
 	// so no other daemon is working in this data directory.
 	dl.Recover()
+	meaningDL.Recover()
 	// Check the engine in the background so the "listening" line is not
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
@@ -742,11 +763,14 @@ func runDaemon(ctx context.Context, o options) error {
 	if err := eng.Close(engCtx); err != nil && result == nil {
 		result = fmt.Errorf("stopping llama-server: %w", err)
 	}
+	if err := meaning.Close(engCtx); err != nil && result == nil {
+		result = fmt.Errorf("stopping the engine of the document search: %w", err)
+	}
 	if err := <-httpDone; err != nil {
 		logf("HTTP drain incomplete (%v); closing remaining connections", err)
 		_ = srv.Close()
 	}
-	if !dl.WaitTimeout(downloadStopBudget) {
+	if !dl.WaitTimeout(downloadStopBudget) || !meaningDL.WaitTimeout(downloadStopBudget) {
 		logf("downloads did not stop within %s", downloadStopBudget)
 	}
 	logf("nettrades-node stopped")

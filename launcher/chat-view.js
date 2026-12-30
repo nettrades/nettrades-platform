@@ -26,7 +26,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, Programs */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, Documents, Programs, AgentView */
 (function (root) {
     'use strict';
 
@@ -162,15 +162,15 @@
             select: make('select'), clear: button('New chat', 'btn btn-secondary', 'Start again with an empty chat. This one stays in the list', fresh),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
-            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), programs: Programs.control(() => chosen().tools),
+            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), programs: Programs.control(() => chosen().tools),
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
-        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); ui.files.draw(); ui.programs.draw(); draw(); });
+        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); ui.files.draw(); ui.documents.draw(); ui.programs.draw(); draw(); });
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, ui.think, ui.files.el, ui.programs.el, temperature(), ui.clear);
+        controls.append(model, ui.think, ui.files.el, ui.documents.el, ui.programs.el, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -308,6 +308,7 @@
         ui.select.value = state.selectedModel;
         drawThinking();
         ui.files.draw();
+        ui.documents.draw();
     }
 
     function drawThinking() {
@@ -390,6 +391,7 @@
         setText(p.note, msg.writing && !msg.content && !msg.reasoning && !msg.steps ? msg.waiting : msg.note || '');
         if (msg.reasoning) thinking(p, msg);
         if (msg.steps) ChatFiles.steps(p, msg.steps);
+        if (msg.sources && !msg.writing) Documents.sources(p, msg.sources);
         if (msg.by) setText(p.by, byText(msg.by));
         if (msg.speed) setText(p.speed, `${msg.speed.tokens} tokens, ${msg.speed.perSecond.toFixed(1)} per second`);
         // What can be done with a message.
@@ -540,9 +542,12 @@
         const body = { model, messages };
         if (state.temperature !== null) body.temperature = state.temperature;
         if (ui.files.on()) body.files = true;
+        if (ui.documents.on()) body.documents = true;
         if (ui.programs.on().length) body.programs = ui.programs.on();
         if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
         try { finish(msg, await asWritten(msg, (id) => window.api.nodeChatStream(id, body))); } finally { clearTimeout(slow); }
+        const found = AgentView.sourcesIn(msg.content, msg.steps);
+        if (found.sources.length) msg.sources = found;
     }
 
     /** Shows an answer as it is written, and gives the whole of it: what ask(id) returns. */
