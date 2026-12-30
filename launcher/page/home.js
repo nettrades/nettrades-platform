@@ -103,6 +103,11 @@ views.home = function () {
         const { models } = modelStore.state;
         const enrolled = node && node.data && node.data.coordinator && node.data.coordinator.enrolled;
         const leads = mode && mode.scope === 'organisation';
+        const updateWords = updateText(update);
+        const updateActions = [];
+        if (update && update.next) updateActions.push(action('Look at it', () => switchTab('updates'), 'btn-primary'));
+        if (update && update.downloaded) updateActions.push(action('Restart now', restartForUpdate, 'btn-primary'));
+        else if (!update || !update.next) updateActions.push(action('Update settings', () => switchTab('updates')));
         fill(tiles,
             tile('chip', 'This computer', computer ? [
                 computer.gpus.map((g) => h('div', { class: 'gpu' }, h('span', {}, g.model), h('span', { class: 'muted' }, `${gigabytes(g.memory_mb - g.free_mb)} of ${gigabytes(g.memory_mb)} used`),
@@ -117,8 +122,8 @@ views.home = function () {
                     action('Open the web interface', async () => window.api.openExternal(await window.api.getServerUrl())), leads && action('Look after it', () => switchTab('org-models')))
                 : tile('organisation', 'For a team', h('p', { class: 'muted' }, 'One AI for several people, with accounts, documents and a web address of your own. It runs on this computer or on a server.'),
                     action('See how', () => switchTab('deploy'))),
-            tile('refresh', 'Updates', update ? h('p', { class: 'muted' }, updateText(update).state || updateText(update).mode) : h('p', { class: 'muted' }, 'Looking…'),
-                update && update.downloaded ? action('Restart now', restartForUpdate, 'btn-primary') : update && update.status === 'waiting' ? action('Look at it', () => switchTab('updates'), 'btn-primary') : action('Update settings', () => switchTab('updates'))));
+            tile('refresh', 'Updates', update ? h('p', { class: 'muted' }, [updateWords.state, updateWords.next].filter(Boolean).join(' ') || updateWords.mode) : h('p', { class: 'muted' }, 'Looking…'),
+                ...updateActions));
     }
 
     const draw = () => { drawHero(); drawAttention(); drawTiles(); };
@@ -127,10 +132,22 @@ views.home = function () {
         await Promise.all([put('nodeStatus', (r) => { node = r; state.node = r; }), put('computerState', (r) => { computer = r.gpus ? r : { gpus: [], error: reason(r) }; }),
             put('updateStateGet', (r) => { update = r.success ? r : { status: 'error', error: reason(r) }; }), put('operationalModeGet', (r) => { mode = r; })]);
     }
+    let stopWatchingUpdate = null;
+    async function lookUpdate() {
+        if (!page.isConnected) {
+            if (stopWatchingUpdate) stopWatchingUpdate();
+            stopWatchingUpdate = null;
+            return;
+        }
+        const r = await ask('updateStateGet');
+        update = r.success ? r : { status: 'error', error: reason(r) };
+        if (page.isConnected) drawTiles();
+    }
     // Drawn again with each change of the models or of the update, as long as
     // it is on the screen.
     const off = modelStore.watch(() => { if (page.isConnected) { drawHero(); drawTiles(); } else if (page.dataset.shown) off(); });
     page.lookAgain = look;
+    stopWatchingUpdate = window.api.onUpdateStatus(lookUpdate);
     draw();
     queueMicrotask(() => { page.dataset.shown = 'yes'; look(); });
     return page;
