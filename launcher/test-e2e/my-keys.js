@@ -45,6 +45,7 @@ app.whenReady().then(async () => {
     await submit();
     await until('the new key', says(key));
     checks.withItsAddress = await js(says('https://ai.example.org/api/v1'));
+    checks.andTheOneForAnthropic = await js(`[...${card}.querySelectorAll('*')].some((e) => !e.children.length && e.textContent.trim() === 'https://ai.example.org/api')`);
     checks.asked = JSON.stringify((await js('stand.asked()')).filter(([m]) => m === 'POST').at(-1)).includes('"name":"Editor"');
     if (process.env.SHOTS) {
         await js(`${card}.scrollIntoView(); 0;`);

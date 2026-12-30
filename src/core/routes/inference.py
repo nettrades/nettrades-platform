@@ -3,6 +3,12 @@
 """The OpenAI-compatible inference API (#26): POST /v1/chat/completions and
 GET /v1/models. What happens to a request is described in inference_api.py.
 
+POST /v1/messages takes the same questions in the Anthropic Messages format
+(#619). Only the form differs: anthropic_messages.py rewrites the question
+before anything else is done with it, and the answer at the end. POST
+/v1/responses does the same for the OpenAI Responses format (#823,
+openai_responses.py).
+
 Each route declares identity.access.require_access with its scope, so an
 application key (#179) reaches it with its scope, workspace and quotas
 checked; the service key also works, and so does the access token of somebody
@@ -25,12 +31,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
+import anthropic_messages
 import conversations
 import engine_errors
 import grounding
 import inference_api
 import memories
 import model_rules
+import openai_responses
 import placement
 from identity import access as identity_access
 from routes.conversations import conversation_turn, without_a_record
@@ -122,13 +130,19 @@ async def chat_completions(
     request: Request,
     caller: identity_access.Caller = Depends(_inference),
 ):
+    return await _chat(request, caller)
+
+
+async def _chat(request: Request, caller, check=None) -> Response:
+    """The answer to a chat completion. ``check`` reads the body of another
+    format (inference_api.read_body)."""
     started = time.monotonic()
     request_id = inference_api.new_request_id()
     headers = {"X-Request-Id": request_id, "Cache-Control": "no-store"}
 
     try:
         body = await inference_api.read_body(
-            request.stream(), request.headers.get("content-length")
+            request.stream(), request.headers.get("content-length"), check
         )
     except inference_api.BadRequest as e:
         return JSONResponse(
@@ -150,6 +164,7 @@ async def chat_completions(
         stream=stream,
         started=started,
     )
+    request.state.inference = record  # for an answer in another format
     pool = _pool(request)
     turn = None
     try:
@@ -395,6 +410,81 @@ async def _answer(
         media_type="text/event-stream",
         headers={**timed(), "X-Accel-Buffering": "no"},
     )
+
+
+# The Anthropic Messages format (#619). Its routes have a router of their own,
+# so that a refused key is answered in that format too.
+messages_router = APIRouter(tags=["inference"], route_class=anthropic_messages.Route)
+
+
+class _Question:
+    """A question in Anthropic's format, read as a chat completion."""
+
+    def __init__(self, counting: bool = False):
+        self._counting = counting
+        self.shows_thinking = False
+        self.tokens = 0  # about how many it has
+
+    def read(self, body) -> dict:
+        chat = anthropic_messages.to_chat(body, counting=self._counting)
+        self.shows_thinking = anthropic_messages.shows_thinking(body)
+        self.tokens = anthropic_messages.tokens_of(chat)
+        return chat
+
+
+@messages_router.post("/v1/messages")
+async def messages(
+    request: Request,
+    caller: identity_access.Caller = Depends(_inference),
+):
+    """A question in the Anthropic Messages format, streamed or not."""
+    question = _Question()
+    response = await _chat(request, caller, question.read)
+    return anthropic_messages.response_of(
+        response,
+        getattr(request.state, "inference", None),
+        question.shows_thinking,
+        question.tokens,
+    )
+
+
+@messages_router.post("/v1/messages/count_tokens")
+async def count_tokens(
+    request: Request,
+    caller: identity_access.Caller = Depends(_inference),
+):
+    """About how many tokens a question has, rather too many than too few. No
+    engine is asked, because each model counts in its own way and which one answers is
+    decided only when the question is asked."""
+    question = _Question(counting=True)
+    headers = {"X-Request-Id": inference_api.new_request_id()}
+    try:
+        await inference_api.read_body(
+            request.stream(), request.headers.get("content-length"), question.read
+        )
+    except inference_api.BadRequest as e:
+        return anthropic_messages.refusal(e.status, e.message, headers)
+    except ClientDisconnect:
+        return Response(status_code=400, headers=headers)
+    return JSONResponse({"input_tokens": question.tokens}, headers=headers)
+
+
+@router.post("/v1/responses")
+async def responses(
+    request: Request,
+    caller: identity_access.Caller = Depends(_inference),
+):
+    """A question in the OpenAI Responses format, streamed or not (#823)."""
+    asked: dict = {}
+
+    def read(body) -> dict:
+        chat = openai_responses.to_chat(body)
+        asked.update(openai_responses.repeated(body))
+        return chat
+
+    response = await _chat(request, caller, read)
+    record = getattr(request.state, "inference", None)
+    return openai_responses.response_of(response, record, asked)
 
 
 @router.get("/v1/models")

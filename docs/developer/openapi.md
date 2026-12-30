@@ -7966,10 +7966,81 @@ Successful Response
 
 
 
+## POST /v1/messages
+
+Messages
+
+A question in the Anthropic Messages format, streamed or not.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /v1/messages/count_tokens
+
+Count Tokens
+
+About how many tokens a question has, rather too many than too few. No
+engine is asked, because each model counts in its own way and which one answers is
+decided only when the question is asked.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /v1/models
 
 Models
 
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /v1/responses
+
+Responses
+
+A question in the OpenAI Responses format, streamed or not (#823).
 
 
 

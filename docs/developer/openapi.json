@@ -10293,6 +10293,46 @@
         ]
       }
     },
+    "/v1/messages": {
+      "post": {
+        "description": "A question in the Anthropic Messages format, streamed or not.",
+        "operationId": "messages_v1_messages_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Messages",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
+    "/v1/messages/count_tokens": {
+      "post": {
+        "description": "About how many tokens a question has, rather too many than too few. No\nengine is asked, because each model counts in its own way and which one answers is\ndecided only when the question is asked.",
+        "operationId": "count_tokens_v1_messages_count_tokens_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Count Tokens",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
     "/v1/models": {
       "get": {
         "operationId": "models_v1_models_get",
@@ -10307,6 +10347,26 @@
           }
         },
         "summary": "Models",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
+    "/v1/responses": {
+      "post": {
+        "description": "A question in the OpenAI Responses format, streamed or not (#823).",
+        "operationId": "responses_v1_responses_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Responses",
         "tags": [
           "inference"
         ]

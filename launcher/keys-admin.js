@@ -29,7 +29,7 @@
     // What a key is for, in words, and the scopes that it needs. only: the scope
     // that no other use has.
     const USES = [
-        { scopes: ['inference', 'models:read'], name: 'Use the AI models', about: 'For programs that work with the API of OpenAI: editors, scripts and other tools.' },
+        { scopes: ['inference', 'models:read'], name: 'Use the AI models', about: 'For programs that work with the API of OpenAI or Anthropic: editors, scripts and other tools.' },
         { scopes: ['agents'], name: 'Run agents', about: 'For programs that start the agents of this Coordinator.' },
         { scopes: ['mcp', 'inference', 'models:read', 'documents:read'], only: 'mcp', name: 'Connect an AI program (MCP)', about: 'For AI programs that speak the Model Context Protocol. They can ask the models and search the documents of the workspace. Their address ends in /api/mcp. An administrator turns this on under Settings.' },
     ];
@@ -103,7 +103,7 @@
             }))];
             el.replaceChildren(
                 h('strong', {}, `The key “${key.name}”. It is shown only now, so put it into the program or a password manager.`),
-                ...line('Key', key.key), ...(at ? line('Address (base URL)', at) : []),
+                ...line('Key', key.key), ...(at ? [...line('Address (base URL) for the OpenAI format', at), ...line('Address (base URL) for the Anthropic format', at.replace(/\/v1$/, ''))] : []),
                 h('div', { class: 'keys-buttons' }, button('Hide', () => el.replaceChildren()), copied));
             el.scrollIntoView({ block: 'nearest' });
         };

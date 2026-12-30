@@ -32,6 +32,8 @@ A key stops working at once when it is revoked, expires, its owner is disabled, 
 | `POST /threads`, `GET /threads/{id}/state`, `POST /threads/{id}/runs`, `POST /runs` | `agents` |
 | `GET /assistants` | `agents` |
 | `POST /v1/chat/completions` | `inference` ([Inference API](inference-api.md)) |
+| `POST /v1/responses` | `inference` ([OpenAI's newer format](inference-api.md#the-openai-responses-format)) |
+| `POST /v1/messages`, `POST /v1/messages/count_tokens` | `inference` ([Anthropic's format](inference-api.md#the-anthropic-messages-format)) |
 | `GET /v1/models` | `models:read` |
 | `POST /mcp` | `mcp`, and the scope of each tool ([MCP server](mcp-server.md)) |
 

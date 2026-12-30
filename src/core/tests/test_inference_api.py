@@ -1108,5 +1108,8 @@ def test_the_inference_routes_need_their_scopes():
                     scopes[(sorted(route.methods)[0], route.path)] = dep.call.scope
     assert scopes == {
         ("POST", "/v1/chat/completions"): "inference",
+        ("POST", "/v1/messages"): "inference",
+        ("POST", "/v1/messages/count_tokens"): "inference",
+        ("POST", "/v1/responses"): "inference",
         ("GET", "/v1/models"): "models:read",
     }
