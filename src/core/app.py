@@ -168,6 +168,7 @@ from routes import (
     routing_router,
     runs_router,
     service_accounts_router,
+    service_desk_router,
     settings_router,
     sign_in_router,
     threads_router,
@@ -687,6 +688,7 @@ app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(backups_router)
 app.include_router(model_store_router)
+app.include_router(service_desk_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)

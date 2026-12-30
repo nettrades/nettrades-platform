@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ServicesAdmin, SettingsList, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -110,6 +110,8 @@ if (document.querySelector('[data-tab=conversations]')) {
 }
 const storePanel = ModelsAdmin.panel({ call: askCoordinator }); // (#617)
 byId('tab-store').append(storePanel);
+const servicesPanel = ServicesAdmin.panel({ call: askCoordinator }); // (#778)
+byId('tab-services').append(servicesPanel);
 const networkPanel = WireGuardAdmin.panel({ call: askCoordinator }); // (#626)
 byId('tab-network').append(networkPanel);
 const backupsPanel = BackupsAdmin.panel({ call: askCoordinator }); // (#636)
@@ -144,32 +146,6 @@ async function fill(id, build, quiet = false) {
     } catch (e) {
         byId(id).replaceChildren(note(e.message, 'failed'));
     }
-}
-
-const loadContainers = () => fill('containers-list', async () => {
-    const { containers } = await ask('/admin/api/containers');
-    if (!containers.length) return note('No containers found.');
-    return containers.map((c) => {
-        const running = c.state === 'running';
-        const action = (what, label, look) => h('button', { class: `btn btn-small ${look}`, click: () => containerAction(what, c.service) }, label);
-        return h('div', { class: 'container-row' },
-            h('div', {}, h('strong', {}, c.name), h('span', { class: 'hint' }, ` · ${c.service}`), h('div', { class: 'hint' }, c.status)),
-            h('div', { class: 'row' },
-                pill(running, c.state + (c.health ? ` · ${c.health}` : '')),
-                running ? action('stop', '⏹ Stop', 'btn-secondary') : action('start', '▶️ Start', 'btn-primary'),
-                action('restart', '🔄 Restart', 'btn-secondary')));
-    });
-});
-
-async function containerAction(action, service) {
-    if (!confirm(`Are you sure you want to ${action} ${service}?`)) return;
-    byId('containers-list').replaceChildren(note(`Performing ${action} on ${service}…`));
-    try {
-        await ask(`/admin/api/containers/${action}/${encodeURIComponent(service)}`, {});
-    } catch (e) {
-        appendLog(`[ERROR] ${action} ${service}: ${e.message}`);
-    }
-    setTimeout(loadContainers, 1500);
 }
 
 const loadNodes = () => fill('nodes-list', async () => {
@@ -434,17 +410,13 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); return loadRatings(); }, store: storePanel.refresh, network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); return loadRatings(); }, store: storePanel.refresh, network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, services: servicesPanel.refresh, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,
     'cluster-start': () => switchCluster('start'),
     'cluster-stop': () => switchCluster('stop'),
-    'test-voice': () => test('the ASR service', '/admin/api/voice/test'),
-    'save-voice': async () => {
-        await ask('/admin/api/voice/config', { service_url: byId('asr-url').value, model: byId('asr-model').value });
-        appendLog('[SUCCESS] Voice config saved.');
-    },
+    'test-voice': () => test('the speech service', '/admin/api/voice/test'),
 };
 
 /** Does something, and writes in the log why it failed. */

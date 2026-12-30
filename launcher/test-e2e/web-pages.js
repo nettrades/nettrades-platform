@@ -38,6 +38,7 @@ const backupsStandIn = require('./backups-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
+const servicesStandIn = require('./services-stand-in');
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
 
@@ -63,6 +64,7 @@ const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
     ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
     '/admin/api/coordinator/model-store': modelsStandIn(EVIL).answer('GET')[0],
+    '/admin/api/coordinator/service-desk': servicesStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/api/wireguard/screen': wireguardStandIn(EVIL).answer('GET', '/api/wireguard/screen')[0],
     '/admin/api/coordinator/backups': backupsStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
@@ -79,9 +81,6 @@ const LISTS = {
         { domain: 'router_policy', action: 'change', target: 'organisation', detail: { previous: { attempts: 2, failover: true }, now: { attempts: 3, failover: true } }, changed_by: 'service', changed_by_name: '', changed_at: '2026-12-24T10:00:00Z' },
         { domain: 'node', action: 'enrol', target: `nd-1 ${EVIL}`, detail: { role: EVIL }, changed_by: 'x', changed_by_name: '', changed_at: '2026-12-23T10:00:00Z' },
     ] },
-    '/admin/api/containers': { error: null, containers: [
-        { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
-        { name: 'asr', service: 'asr', state: 'exited', status: 'Exited (1)', health: '' }] },
     '/admin/api/nodes': { nodes: [{ hostname: EVIL, role: 'worker', is_healthy: true, vram_total_mb: 16384, gpu_count: 0, last_heartbeat: '2026-12-24T10:00:00Z' }] },
     '/admin/api/cluster': cluster({}),
     '/admin/api/routing': { events: [{ ts: '2026-12-24T10:00:00Z', event: 'failover_tier2', track: 'dynamo', detail: EVIL }] },
@@ -414,12 +413,12 @@ app.whenReady().then(async () => {
     checks.themeIsKept = await p.js('document.documentElement.dataset.theme') === theme;
     checks.adminName = await p.js("document.querySelector('.header strong').textContent.startsWith('ada <img')");
     const shows = {
-        containers: "document.querySelectorAll('.container-row').length === 2 && document.querySelector('.container-row strong').textContent.startsWith('postgres <img')",
+        services: "document.querySelector('.services-admin').textContent.includes('another <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
         cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
-        voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
+        voice: "document.getElementById('asr-url').textContent === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",
         models: "document.querySelectorAll('.model-rule-card').length === 4",
@@ -437,15 +436,6 @@ app.whenReady().then(async () => {
     const press = (what) => p.js(`${what}.click(); 0;`);
     const log = "document.getElementById('log-terminal').textContent";
     const posts = () => asked.filter((a) => a.startsWith('POST '));
-    await press("document.querySelector('[data-tab=containers]')");
-    await p.until('the containers', shows.containers);
-    await press("document.querySelector('.container-row .btn')"); // "Are you sure?": no
-    checks.nothingWithoutAYes = posts().length === 0;
-    await p.js('window.confirm = () => true; 0;');
-    await press("document.querySelector('.container-row .btn')");
-    await p.until('the containers again', shows.containers);
-    checks.stopsTheRightOne = posts().join() === 'POST /admin/api/containers/stop/postgres';
-
     // The RPC cluster: started by its own id, and watched while it loads.
     const list = "document.getElementById('cluster-list').textContent";
     const seen = (id) => `document.getElementById('${id}').getClientRects().length > 0`;

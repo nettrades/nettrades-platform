@@ -42,6 +42,7 @@
     <script defer src="/static/mail-admin.js"></script>
     <script defer src="/static/cluster-admin.js"></script>
     <script defer src="/static/models-admin.js"></script>
+    <script defer src="/static/services-admin.js"></script>
     <script defer src="/static/wireguard-admin.js"></script>
     <script defer src="/static/backups-admin.js"></script>
     <script defer src="/static/conversations-admin.js"></script>
@@ -74,8 +75,8 @@
         {% if is_admin %}
         <button class="nav-item" data-tab="experts">🙋 Experts</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
-        <button class="nav-item" data-tab="containers">🐳 Containers</button>
         {% endif %}
+        <button class="nav-item" data-tab="services">🧩 Services</button>
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
         <button class="nav-item" data-tab="cluster">🕸️ Cluster</button>
         <button class="nav-item" data-tab="routing">🧭 Routing</button>
@@ -143,16 +144,8 @@
             </div>
         </div>
 
-        <!-- ── Containers ── -->
-        <div class="tab-content" id="tab-containers">
-            <div class="card">
-                <div class="card-head">
-                    <h3>🐳 Containers</h3>
-                    <button class="btn btn-secondary" data-do="containers">🔄 Refresh</button>
-                </div>
-                <div id="containers-list"></div>
-            </div>
-        </div>
+        <!-- ── Services of the server (services-admin.js) ── -->
+        <div class="tab-content" id="tab-services"></div>
 
         <!-- ── Nodes ── -->
         <div class="tab-content" id="tab-nodes">
@@ -254,25 +247,16 @@
             <div class="card">
                 <h3>🎤 Voice &amp; Speech</h3>
                 <p class="hint">
-                    The chat microphone uses the ASR microservice. Default model:
-                    <strong>Audar-ASR-V1-Flash</strong> (Arabic + English + 30 languages).
+                    The microphone in the chat uses the speech service at
+                    <strong id="asr-url">{{ asr_service_url }}</strong>. The test
+                    says whether it answers, and with which model.
                 </p>
-                <div class="form-group">
-                    <label for="asr-url">ASR Service URL</label>
-                    <input type="text" id="asr-url" value="{{ asr_service_url }}">
-                </div>
-                <div class="form-group">
-                    <label for="asr-model">Model</label>
-                    <select id="asr-model">
-                        <option value="audar-asr">Audar-ASR-V1-Flash (Arabic + English)</option>
-                        <option value="sensevoice-q8">SenseVoice q8 (Chinese/English)</option>
-                        <option value="qwen3-asr-0.6b">Qwen3-ASR-0.6B (52 languages)</option>
-                    </select>
-                </div>
-                <div class="row">
-                    <button class="btn btn-primary" data-do="test-voice">Test Connection</button>
-                    <button class="btn btn-secondary" data-do="save-voice">Save</button>
-                </div>
+                <p class="hint">
+                    To use another one, set <code>ASR_SERVICE_URL</code> in
+                    <code>deploy/docker/.env</code> on the server and run
+                    <code>./scripts/nettrades start</code> there.
+                </p>
+                <button class="btn btn-primary" data-do="test-voice">Test it</button>
             </div>
         </div>
 
