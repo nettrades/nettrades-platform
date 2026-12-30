@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,18 +15,10 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 )
 
-// The tests start this test program again, as the NODE starts itself.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case sandbox.Command:
-			fmt.Fprintln(os.Stderr, sandbox.Main(os.Args[2:]))
-			os.Exit(70)
-		case Command:
-			os.Exit(Main(os.Args[2:], os.Stdin, os.Stdout))
-		}
-	}
-	os.Exit(m.Run())
+	code := m.Run()
+	pythontest.Clean()
+	os.Exit(code)
 }
 
 // room is for the runs at the same time: each takes half a gigabyte.
@@ -38,11 +29,7 @@ func aRunner(t *testing.T) *Runner {
 	t.Parallel()
 	room <- struct{}{}
 	t.Cleanup(func() { <-room })
-	zip := pythontest.Zip(t)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	zip, self := pythontest.Zip(t), pythontest.Program(t)
 	r := &Runner{Self: self, Python: zip, Folder: filepath.Join(t.TempDir(), "runs")}
 	if level := sandbox.Detect(true); level == sandbox.LevelFull || level == sandbox.LevelPartial {
 		r.Prepare = func(cmd *exec.Cmd, work string) {

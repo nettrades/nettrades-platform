@@ -17,10 +17,6 @@ const askCode = `{"model":"m","input":"How much is it?","tools":[{"type":"mcp","
 
 func withCode(t *testing.T) (*Runner, string) {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	folder := t.TempDir()
 	for name, text := range map[string]string{"sales.csv": "city,amount\nWien,10\nLinz,20.5\n", ".hidden": "SECRET"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
@@ -28,7 +24,7 @@ func withCode(t *testing.T) (*Runner, string) {
 		}
 	}
 	r := &Runner{Record: NewRecord(serverDB(t), t.TempDir()), Allowed: func() error { return nil },
-		Python: &python.Runner{Self: self, Python: pythontest.Zip(t), Folder: filepath.Join(t.TempDir(), "runs")}}
+		Python: &python.Runner{Self: pythontest.Program(t), Python: pythontest.Zip(t), Folder: filepath.Join(t.TempDir(), "runs")}}
 	if err := r.Record.Choose(t.Context(), []string{folder}); err != nil {
 		t.Fatal(err)
 	}
