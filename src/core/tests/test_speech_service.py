@@ -34,6 +34,9 @@ def speech(monkeypatch, tmp_path):
     got, answer = [], {"status": 200, "json": {"text": "language English Hello."}}
 
     def engine(request):
+        if request.url.path == "/v1/models":
+            name = "/models/new/New-ASR-Q8_0.gguf"
+            return httpx.Response(200, json={"data": [{"id": name}]})
         got.append(request)
         return httpx.Response(answer["status"], json=answer["json"])
 
@@ -66,6 +69,13 @@ def test_what_is_no_recording_is_refused_and_not_sent_on(speech):
     assert _say(client, b"").status_code == 400
     assert _say(client, b"a letter").status_code == 400
     assert got == []
+
+
+def test_the_model_that_runs_is_named(speech):
+    """The engine is asked: a setting could say something else."""
+    client, _, _ = speech
+    said = client.get("/health")
+    assert said.status_code == 200 and said.json()["model"] == "New-ASR-Q8_0"
 
 
 def test_a_failing_engine_is_named(speech):

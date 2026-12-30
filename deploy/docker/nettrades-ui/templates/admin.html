@@ -45,6 +45,7 @@
     <script defer src="/static/mail-admin.js"></script>
     <script defer src="/static/cluster-admin.js"></script>
     <script defer src="/static/models-admin.js"></script>
+    <script defer src="/static/speech-admin.js"></script>
     <script defer src="/static/services-admin.js"></script>
     <script defer src="/static/wireguard-admin.js"></script>
     <script defer src="/static/backups-admin.js"></script>
@@ -261,6 +262,10 @@
                 </p>
                 <button class="btn btn-primary" data-do="test-voice">Test it</button>
             </div>
+            {% if own_speech %}
+            <!-- speech-admin.js; another service has a model of its own -->
+            <div id="speech-models"></div>
+            {% endif %}
         </div>
 
         <!-- ── Settings ── -->

@@ -3,7 +3,8 @@
 # PURPOSE:
 #   The models on the Coordinator's server, for its administrator (#617), on the
 #   tables of migration 0051: which are there, download one of the Launcher's
-#   catalogue, pause it and go on, and delete one.
+#   catalogue, pause it and go on, delete one, and choose the model that the
+#   speech service uses (#779, deploy/docker/speech-models.json).
 #
 #   WHO DOES WHAT. The Coordinator can only read the models.
 #   scripts/model-console.py runs on the server and comes for the orders
@@ -31,7 +32,7 @@ import notifications
 import server_orders
 from server_orders import Conflict, Invalid
 
-ORDERS = ("get", "pause", "go_on", "cancel", "delete")
+ORDERS = ("get", "pause", "go_on", "cancel", "delete", "speech")
 SILENT_AFTER = dt.timedelta(minutes=15)
 LINK = "/admin?tab=store"
 _desk = server_orders.Desk("nettrades_model_store")
@@ -49,6 +50,8 @@ def _is_report(report: dict) -> bool:
             for m in report["catalogue"]
         )
         and (going is None or isinstance(going["state"], str))
+        and isinstance(report["speech"]["on"], bool)
+        and all(isinstance(m["id"], str) for m in report["speech"]["models"])
     )
 
 
@@ -65,6 +68,13 @@ async def _clusters(cur) -> dict[str, str]:
     return {row["model_file"]: row["names"] for row in await cur.fetchall()}
 
 
+def _report(row: dict) -> Optional[dict]:
+    """The server's last report. One from before an update can lack a part; the
+    next one comes within a minute."""
+    report = row["report"]
+    return report if report and "speech" in report else None
+
+
 def _of(report: Optional[dict], file: Any) -> Optional[dict]:
     models = (report or {}).get("models", [])
     return next((m for m in models if m["file"] == file), None)
@@ -75,7 +85,7 @@ async def overview(pool) -> dict:
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         row, clusters = await _desk.row(cur), await _clusters(cur)
-    report, at = row["report"], row["reported_at"]
+    report, at = _report(row), row["reported_at"]
     for model in (report or {}).get("models", []):
         model["cluster"] = clusters.get(model["file"])
     now = dt.datetime.now(dt.timezone.utc)
@@ -100,6 +110,16 @@ def _why_not(report: dict, what: str, model: Any, clusters: dict) -> str:
             return "one model is downloaded at a time"
         if _of(report, known["file"]):
             return "this model is on the server already"
+    elif what == "speech":
+        speech = report["speech"]
+        if model not in [m["id"] for m in speech["models"]]:
+            raise Invalid("this model isn't in the list")
+        if going:
+            return "one model is downloaded at a time"
+        if not speech["on"]:
+            return "speech to text is turned off on the server"
+        if model == speech["model"]:
+            return "the speech service uses this model already"
     elif what == "delete":
         there = _of(report, model)
         if there is None:
@@ -113,6 +133,8 @@ def _why_not(report: dict, what: str, model: Any, clusters: dict) -> str:
             raise Invalid(f"{what} needs no model")
         if not going:
             return "nothing is being downloaded"
+        if going["state"] == "starts":
+            return "its files are here, and the speech service starts with them"
         if what == "pause" and going["state"] != "runs":
             return "the download has stopped already"
         if what == "go_on" and going["state"] == "runs":
@@ -127,7 +149,7 @@ async def ask(pool, what: Any, *, model: Any = None, changed_by: str) -> None:
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         row = await _desk.row(cur, lock=True)
-        report = row["report"]
+        report = _report(row)
         if report is None:
             raise Conflict("the model program of the server hasn't come yet")
         if row["asked"]:
@@ -160,7 +182,11 @@ async def _tell(cur, before: Optional[dict], going: Optional[dict]) -> None:
         cur,
         kind="job_failed",
         severity="warning",
-        title="A model wasn't downloaded",
+        title=(
+            "The speech service didn't start with the new model"
+            if going.get("code") == "speech_fails"
+            else "A model wasn't downloaded"
+        ),
         body=str(going.get("name") or going.get("model") or "")[:200],
         link=LINK,
         roles=["admin"],

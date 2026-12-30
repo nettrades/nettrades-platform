@@ -4549,7 +4549,8 @@ Successful Response
 Order
 
 An order for the server's next visit, within a minute. get needs the id of
-a model of the catalogue, delete a file on the server.
+a model of the catalogue, delete a file on the server, speech the id of a
+speech model.
 
 
 

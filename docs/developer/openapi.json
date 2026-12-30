@@ -6956,7 +6956,7 @@
         ]
       },
       "post": {
-        "description": "An order for the server's next visit, within a minute. get needs the id of\na model of the catalogue, delete a file on the server.",
+        "description": "An order for the server's next visit, within a minute. get needs the id of\na model of the catalogue, delete a file on the server, speech the id of a\nspeech model.",
         "operationId": "order_model_store_orders_post",
         "requestBody": {
           "content": {

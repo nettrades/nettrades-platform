@@ -16,6 +16,7 @@
 #       modules.py tidy              stop services of those that are off
 #       modules.py is-on NAME        exit code 0 when it is on
 #       modules.py known LIST        exit code 0 when there are such modules
+#       modules.py fetch NAME        get the model files of a module, if it has some
 #       modules.py catalogue         the setups and the modules, as JSON
 #       modules.py overview          what is installed here, as JSON, for the
 #                                    Launcher's Deploy tab: the address, whether
@@ -240,14 +241,46 @@ def missing(names):
     return lacks
 
 
+# ── The speech model ────────────────────────────────────────────────────────
+def speech_models():
+    """The models that the speech service can use; the first is there at first."""
+    text = (FILES / "speech-models.json").read_text(encoding="utf-8")
+    return {m["id"]: m for m in json.loads(text)}
+
+
+def speech_settings(model):
+    """The lines of .env that choose this model. Each has a folder of its own."""
+    return {
+        "ASR_MODEL_FILE": f"{model['id']}/{model['model']['filename']}",
+        "ASR_PROJECTOR_FILE": f"{model['id']}/{model['projector']['filename']}",
+    }
+
+
+def speech_now():
+    """These lines as they are, with the values of docker-compose.yaml for the
+    ones that are empty."""
+    first = speech_settings(next(iter(speech_models().values())))
+    return {key: read_env(key) or value for key, value in first.items()}
+
+
+def speech_model():
+    """The model that is chosen, or None when .env names files of one's own."""
+    now = speech_now()
+    chosen = (m for m in speech_models().values() if speech_settings(m) == now)
+    return next(chosen, None)
+
+
 # ── The commands ────────────────────────────────────────────────────────────
 def fetch_model(name):
     """The model files of a module, where it has some."""
     models = folder() / "dynamo-data"
+    speech = speech_model() if name == "speech" else None
+    if name == "speech" and speech is None:
+        return  # files of one's own: whoever chose them brings them
     wanted = {
         "models": (read_env("MODEL_NAME") or "qwen3.5-2b", models / "models"),
         "documents": ("embeddinggemma-2", models / "embedder"),
-        "speech": ("audar-asr", models / "models"),
+        "speech": (speech and speech["id"], models / "models"),
     }
     if name not in wanted:
         return
@@ -382,6 +415,8 @@ def main(arguments=None):
     asking.add_argument("names", nargs=1, metavar="NAME")
     checking = commands.add_parser("known", help="whether there are such modules")
     checking.add_argument("list", metavar="NAME,NAME")
+    fetching = commands.add_parser("fetch", help="get the model files of a module")
+    fetching.add_argument("names", nargs=1, metavar="NAME")
     commands.add_parser("catalogue", help="the setups and the modules, as JSON")
     commands.add_parser("overview", help="what is installed here, as JSON")
     given = sys.argv[1:] if arguments is None else arguments
@@ -401,6 +436,8 @@ def main(arguments=None):
             print(",".join([*on(), *others()]))
         elif options.command == "known":
             known(split(options.list))
+        elif options.command == "fetch":
+            fetch_model(known(options.names)[0])
         elif options.command == "services":
             print(" ".join(s for n in on() for s in modules()[n]["services"]))
         elif options.command == "is-on":

@@ -27,7 +27,15 @@ log = logging.getLogger("asr")
 
 LLAMA_ASR_URL = os.getenv("LLAMA_ASR_URL", "http://llama-asr:8081")
 
-app = FastAPI(title="NETTRADES ASR (Audar proxy)", version="1.0.1")
+app = FastAPI(title="NETTRADES speech to text", version="1.1.0")
+
+
+async def _model(client: httpx.AsyncClient) -> str:
+    """The model that the engine runs, by the name of its file."""
+    r = await client.get(f"{LLAMA_ASR_URL}/v1/models")
+    r.raise_for_status()
+    name = os.path.basename(r.json()["data"][0]["id"])
+    return name.removesuffix(".gguf")
 
 
 @app.get("/health")
@@ -35,8 +43,9 @@ async def health():
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             r = await client.get(f"{LLAMA_ASR_URL}/health")
-        if r.status_code == 200:
-            return {"status": "ok", "backend": "llama.cpp", "model": "audar-asr"}
+            if r.status_code == 200:
+                model = await _model(client)
+                return {"status": "ok", "backend": "llama.cpp", "model": model}
     except Exception:
         pass
     return JSONResponse(
@@ -139,7 +148,7 @@ async def transcribe(file: UploadFile = File(...)):
                 pass
 
     files = {"file": ("audio.wav", wav_data, "audio/wav")}
-    data = {"model": "audar-asr", "language": "auto"}
+    data = {"language": "auto"}
 
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -153,9 +162,9 @@ async def transcribe(file: UploadFile = File(...)):
 
         body = resp.json()
         text = (body.get("text") or "").strip()
-        # Audar emits a language-tag prefix ("Arabic<asr_text>"). Strip it.
+        # Some models emit a language-tag prefix ("Arabic<asr_text>"). Strip it.
         text = re.sub(r"^\s*language\s+[A-Za-z]+\s*(?:<asr_text>)?\s*", "", text)
-        return JSONResponse({"text": text, "model": "audar-asr"})
+        return JSONResponse({"text": text})
 
     except httpx.TimeoutException:
         raise HTTPException(504, "ASR request timed out")

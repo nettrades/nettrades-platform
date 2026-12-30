@@ -88,7 +88,8 @@ The Coordinator takes these from the [WireGuard](wireguard.md) interface of the 
 | `NETTRADES_LOCAL_QUEUE_TARGET` | Requests at once from which the NODEs count as busy, so the [AI Router](ai-router.md) uses a registered engine first | `4` |
 | `NETTRADES_MAX_CHAT_BODY_MB` | The largest request of the [inference API](inference-api.md), pictures included | `32` |
 | `NETTRADES_LOCAL_INFERENCE_HOSTS` | Your own engines whose host names have dots, comma-separated. Every other name with dots counts as outside, which 100% Sovereign AI doesn't allow | empty |
-| `ASR_SERVICE_URL`, `ASR_MODEL` | Speech to text for the chat's microphone. `qwen3-asr-0.6b` knows 52 languages | `sensevoice-q8` |
+| `ASR_SERVICE_URL` | The service that turns the recordings of the chat's microphone into text | `http://asr:9000` |
+| `ASR_MODEL_FILE`, `ASR_PROJECTOR_FILE` | The two files of its model, in `dynamo-data/models`. The page **Voice & Speech** [writes them](models-on-the-server.md#the-speech-model) | the first model of `speech-models.json` |
 
 ## Background work and files
 
