@@ -1,12 +1,12 @@
-# Getting Started – User Guide
+# Getting Started
 
-# Welcome to NETTRADES
+## Welcome to NETTRADES
 
-NETTRADES gives you sovereign AI. Your data stays on your hardware.
+NETTRADES gives you sovereign AI: the models run on your own computer, and your questions and files stay there. If your computer belongs to an organisation, it can use the organisation's AI too.
 
-1. **Download the App:** Get the Launcher for Windows, Mac, or Linux from our website.
+1. **Download the App:** Get the Launcher for Windows, Mac or Linux from [nettrades.ai](https://nettrades.ai).
 2. **First Run:** Open the Launcher. The welcome shows your graphics card, your memory, and where your questions and files go.
-3. **Pick a Model:** The welcome suggests the best of our recommended models for your computer, and says who made it and what it is good at. Press **Download and start**, or **Choose another model**. You can hide the welcome while the model downloads. If other programs are using much of the memory, it says so; close them before you start the model.
+3. **Pick a Model:** The welcome suggests the best of our recommended models for your computer, and says who made it and what it is good at. Press **Download and start**, or **Choose another model**. You can hide the welcome while the model downloads; **Downloads** in the menu shows how far it is. If other programs are using much of the memory, it says so; close them before you start the model.
 4. **Chat:** The chat opens as soon as the model is here. Ask a question. On a computer on its own, all processing happens on that computer. If your organisation connected it to its Coordinator, the administrator there sets the mode, and the welcome says what it means.
 
 *Need help? See the [FAQ](faq.md).*
@@ -40,8 +40,8 @@ Even the best model can be wrong. Check facts, sums and names that matter.
 
 **Models** shows what is on your computer and what you can get. Each model says how it runs on your computer, for example "Runs well on this computer" or "Too large for this computer".
 
-- **Get one:** press **Download**. The bar at the bottom shows on every screen how far it is. You can pause it, and it goes on where it stopped, also after a restart. When the model is here, press **Chat**.
-- **Look for another one:** type a word, such as "code", to filter our tested models. Press Enter to search Hugging Face too; only then are your words sent there. Of the versions of a model, the best one for your computer comes first.
+- **Get one:** press **Download**. **Downloads** in the menu shows on every screen how far it is. You can pause it, and it goes on where it stopped, also after a restart. When the model is here, press **Chat**.
+- **Look for another one:** type a word, such as "code", to filter our tested models. Press Enter to search Hugging Face too; only then are your words sent there. **Settings** can switch that search off. Of the versions of a model, the best one for your computer comes first.
 - **If a download fails,** the Launcher says why and offers the other site. It is the same file, and the Launcher checks that it is.
 - **Make room:** open **Details** and press **Delete from this computer**. You can download it again later.
 
@@ -61,7 +61,7 @@ The first command installs the NODE. It asks for your password only when a syste
 |---|---|
 | `nettrades-node status` | Says whether the NODE runs, which graphics cards it has and which model is loaded |
 | `nettrades-node models` | Lists the models on this computer, and those you can get |
-| `nettrades-node get qwen3.5-4b` | Downloads this model. Press Ctrl+C to pause; the same command goes on. `--from modelscope` takes it from the other site |
+| `nettrades-node get qwen3.5-4b` | Downloads this model. Press Ctrl+C to pause; the same command goes on. `nettrades-node get --from modelscope qwen3.5-4b` takes it from the other site |
 | `nettrades-node ask --model qwen3.5-4b "..."` | Asks this model. Without a question, it reads one from a file or another program: `nettrades-node ask < question.txt` |
 | `./scripts/install-node.sh` | Run it again to update the NODE |
 | `./scripts/install-node.sh --uninstall` | Removes the program. Your models and settings stay, and it says where |
@@ -119,160 +119,54 @@ The line under an answer names the model that wrote it. You can attach pictures,
 
 Without signing in, a conversation is only in this browser.
 
----
+### Your account in an organisation
 
-## 1. Creating Your Account in the NETTRADES.AI Hub
+On your own computer you need no account. An organisation with a Coordinator gives you one:
 
-This part walks you through creating your account on NETTRADES.AI, setting up your profile, and taking your first actions there.
+1. An administrator invites you, and tells you the address and your first password. You can't sign up by yourself.
+2. Sign in there within 7 days and choose your own password. If your organisation uses its own sign-in, such as Microsoft Entra ID or Google Workspace, you use that instead.
+3. What you see depends on the role that you were given.
 
-1. Go to [NETTRADES.AI](https://nettrades.ai) and click **Sign Up**.
-2. Choose your account type:
-   - **Company** – If you're hiring or posting projects
-   - **Freelancer** – If you're offering services
-   - **Job Seeker** – If you're looking for employment
-   - **Researcher** – If you're seeking research partners
-3. Enter your email and password.
-4. Verify your email address (check your inbox).
-5. Complete your profile – we'll guide you through it.
+[People and roles](people-and-roles.md) has the rest, for administrators too.
 
-> **💡 Tip:** You can also sign up using your **LinkedIn** or **GitHub** account for faster onboarding.
-
----
-
-## 2. Completing Your Profile
-
-Your profile determines how the AI matches you with opportunities. The more complete your profile, the better the matches.
-
-### For Job Seekers
-
-1. Upload your CV (PDF or DOCX). The AI will automatically extract:
-   - Skills
-   - Work experience
-   - Education
-   - Summary
-2. Add your LinkedIn or GitHub profile.
-3. Set your preferred job types (remote, hybrid, on-site).
-4. Add your desired salary range.
-
-### For Freelancers
-
-1. Complete your skills and portfolio.
-2. Set your hourly rate.
-3. Add examples of your work.
-4. Set your availability (Full-Time, Part-Time, Unavailable).
-
-### For Companies
-
-1. Add your company details (name, logo, website).
-2. Set your hiring preferences.
-3. Create your company profile.
-
-> **💡 Tip:** Your profile completeness is shown as a percentage. Aim for 100% to get the best AI matches.
-
----
-
-## 3. Posting a Job
-
-As a company, you can post job openings to attract candidates.
-
-1. Go to **Jobs** → **Post a Job**.
-2. Fill in the job details:
-   - **Job Title** – Clear, descriptive title
-   - **Description** – Detailed role description
-   - **Required Skills** – List the key skills needed
-   - **Location** – Remote, hybrid, or office location
-   - **Salary Range** – Budget for the role
-3. Click **Post Job**.
-4. The AI will immediately start matching candidates.
-
-> **💡 Tip:** Use clear, specific language in your job description. The AI matches based on keywords and context.
-
----
-
-## 4. Finding Candidates (AI Matching)
-
-Once your job is posted, the AI automatically finds suitable candidates.
-
-1. Go to your job posting.
-2. Click the **Match Candidates** button.
-3. The AI analyses all applicants and ranks them by relevance.
-4. Review the ranked list – each candidate shows:
-   - Match score (0-100%)
-   - AI-generated reasoning for the match
-   - Skills comparison
-5. Shortlist candidates or invite them for an interview.
-
----
-
-## 5. Asking an expert ("Ask Someone")
+### Asking an expert ("Ask Someone")
 
 Need a second opinion? Ask a colleague who knows the subject:
 
-1. Press **🙋 Ask an expert** under an answer in the chat.
+1. Press **🙋 Ask an expert** under an answer in the chat, or **🙋** under your own question.
 2. Choose the subject, and add what the expert should know.
 3. The answer appears in the same conversation.
 
 The form says who sees your question. The [guide](ask-someone.md) has the rest.
 
----
-
-## 6. Sharing or Renting GPUs
-
-### Sharing Your GPU
-
-If you have idle GPU capacity:
-
-1. Go to **GPU Manager** → **Share GPU**.
-2. Download the GPU agent installer.
-3. Run the installer on your GPU machine.
-4. The agent auto-detects your GPU and registers it with the network.
-5. Set your sharing schedule (e.g., only at night).
-6. Start earning tokens!
-
-> **💡 Tip:** You can continue using your GPU while sharing – the agent runs in the background.
-
-### Renting GPU Capacity
-
-If you need GPU power for inference or fine-tuning:
-
-1. Go to **GPU Manager** → **Rent GPU**.
-2. Choose your requirements:
-   - GPU type (NVIDIA, AMD, etc.)
-   - Memory required
-   - Duration
-3. The AI finds the best available GPU in the network.
-4. Pay with tokens or with your credit card.
-5. Your job runs on the distributed network.
-
----
-
-## 7. Did the answer help?
+### Did the answer help?
 
 Press **👍** or **👎** under an answer of the AI or of an expert. After 👎 you can say why. It shows your organisation which model helps people, and helps to choose the expert who is asked next. Only the rating is sent, and nobody sees who gave it. See [Did it help?](ask-someone.md#did-it-help)
 
----
+### Finding your way in the Launcher
 
-## 8. Finding your way in the Launcher
+**Ctrl+K**, or **⌘K** on a Mac, finds every screen and setting by a word. [What each screen does](launcher.md) shows them all.
 
-**Ctrl+K** finds every screen and setting by a word. [What each screen does](launcher.md) shows them all.
+## What is planned
 
----
+These aren't there yet. The pages say what they will be and what an earlier prototype did:
 
-## What's Next?
+- [Job matching and freelancing](job-matching.md)
+- [The GPU marketplace](gpu-marketplace.md)
 
-| If you're... | Start here |
-|--------------|------------|
-| **A company** | [Job Matching Guide →](job-matching.md) |
-| **A freelancer** | [Job Matching Guide →](job-matching.md) |
-| **A job seeker** | [Job Matching Guide →](job-matching.md) |
-| **An expert** | [Ask Someone Guide →](ask-someone.md) |
-| **A GPU provider** | [GPU Marketplace Guide →](gpu-marketplace.md) |
-| **A developer** | [Developer Documentation →](../developer/index.md) |
+The [roadmap](../developer/STRATEGIC-ROADMAP.md) has the order of what comes next.
 
----
+## What's next?
 
-## Need Help?
+| You want to | Start here |
+|---|---|
+| Know every screen of the Launcher | [The Launcher](launcher.md) |
+| Ask a colleague who knows the subject | [Ask Someone](ask-someone.md) |
+| Invite people and give them roles | [People and roles](people-and-roles.md) |
+| Connect the system your organisation works with | [Connect your ERP or CRM](business-systems.md) |
+| Build on the platform | [Developer documentation](../developer/index.md) |
 
-- **Video tutorials**: Coming soon
-- **FAQ**: Check the FAQ section (coming soon)
-- **Support**: Contact us at [support@nettrades.ai](mailto:support@nettrades.ai)
+## Need help?
+
+- The [FAQ](faq.md) answers common questions.
+- Write to [support@nettrades.ai](mailto:support@nettrades.ai).

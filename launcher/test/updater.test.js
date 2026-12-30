@@ -125,7 +125,38 @@ test('a person is asked before a new major version, and only then (#602)', () =>
     assert.strictEqual(mainSrc.match(/autoUpdater\.downloadUpdate\(\)/g).length, 1);
     const found = mainSrc.slice(mainSrc.indexOf("autoUpdater.on('update-available'"));
     assert.match(found.slice(0, found.indexOf('\n    });')), /askFirst\([\s\S]*return;[\s\S]*download\(version\)/);
-    assert.match(mainSrc.slice(mainSrc.indexOf("registerSafe('update-approve'")).slice(0, 300), /status !== 'waiting' \|\| version !== updateState\.version/);
+    assert.match(mainSrc.slice(mainSrc.indexOf("registerSafe('update-approve'")).slice(0, 500), /version !== updateState\.next/);
+    assert.doesNotMatch(mainSrc.slice(mainSrc.indexOf("registerSafe('update-approve'")).slice(0, 500), /status !== 'waiting'/);
+});
+
+test('the newest release of the installed major excludes drafts, pre-releases and malformed tags', () => {
+    const releases = [
+        { tag_name: 'v1.4.0' },
+        { tag_name: 'v1.5.0' },
+        { tag_name: 'v1.10.0' },
+        { tag_name: 'v2.0.0' },
+        { tag_name: 'v1.11.0', draft: true },
+        { tag_name: 'v1.12.0', prerelease: true },
+        { tag_name: 'not-a-version' },
+        { tag_name: '1.13.0' },
+    ];
+    assert.strictEqual(up.newestOf(releases, '1.4.0'), '1.10.0');
+    assert.strictEqual(up.newestOf(releases, '1.10.0'), null);
+    assert.strictEqual(up.newestOf(null, '1.4.0'), null);
+    assert.strictEqual(up.newestOf(releases, 'v1.4.0'), null);
+    assert.strictEqual(up.askFirst({ current: '1.4.0', version: '2.0.0', approved: 2 }), false);
+});
+
+test('the release list uses the public endpoint and reports HTTP or response errors', async () => {
+    let request;
+    const releases = await up.releaseList(async (url, options) => {
+        request = { url, options };
+        return { ok: true, json: async () => [{ tag_name: 'v1.5.0' }] };
+    });
+    assert.strictEqual(request.url, up.RELEASES_API);
+    assert.deepStrictEqual(releases, [{ tag_name: 'v1.5.0' }]);
+    await assert.rejects(up.releaseList(async () => ({ ok: false, status: 403 })), /HTTP 403/);
+    await assert.rejects(up.releaseList(async () => ({ ok: true, json: async () => ({}) })), /invalid list/);
 });
 
 test('the notice timer only sends the notice', () => {

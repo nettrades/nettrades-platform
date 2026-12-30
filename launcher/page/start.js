@@ -18,9 +18,9 @@ function tellUpdate({ notice, status, version }) {
 }
 
 /** A new major version, once. */
-function tellMajor({ status, version, tell }) {
-    if (status !== 'waiting' || !tell) return;
-    showToast(`NETTRADES ${versionLabel(version)} is there. It is a new major version, so you decide.`, 'info', 3600_000, ['Look at it', () => switchTab('updates')], 'Later');
+function tellMajor({ next, tell }) {
+    if (!next || !tell) return;
+    showToast(`NETTRADES ${versionLabel(next)} is there. It is a new major version, so you decide.`, 'info', 3600_000, ['Look at it', () => switchTab('updates')], 'Later');
 }
 
 /** Says when the Coordinator had to answer from another place than usual. */

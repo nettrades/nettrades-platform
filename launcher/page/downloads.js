@@ -30,13 +30,14 @@ function updateText(u) {
                 : u.status === 'waiting' ? `Version ${version} is there. It is a new major version, so something can work differently. It comes only when you say so.`
                 : u.status === 'checking' ? 'Looking for a new version…' : u.status === 'uptodate' ? `Up to date${when}.`
                     : u.status === 'error' ? `The last try failed: ${u.error || 'unknown error'}${when}.` : '',
+        next: u.next && u.next !== u.version ? `Version ${u.next} is there too. It is a new major version, so something can work differently. It comes only when you say so.` : '',
     };
 }
 
 /** What a person can do about a new major version. */
 const majorButtons = (u, after = () => {}) => [
-    action(`Get version ${u.version}`, async () => {
-        const r = await ask('updateApprove', u.version);
+    action(`Get version ${u.next}`, async () => {
+        const r = await ask('updateApprove', u.next);
         showToast(r.success ? 'It is on its way. You can go on working.' : `Not done: ${reason(r)}`, r.success ? 'success' : 'error', 9000);
         await after();
     }, 'btn-primary'),
@@ -59,8 +60,8 @@ views.downloads = function () {
     page.draw = () => {
         const rows = [];
         const u = launcherUpdate;
-        if (u && u.status === 'waiting') rows.push(line('refresh', `NETTRADES Launcher ${versionLabel(u.version)}`, h('p', {}, updateText(u).state), majorButtons(u)));
-        else if (u && (u.downloaded || u.status === 'downloading')) {
+        if (u && u.next) rows.push(line('refresh', `NETTRADES Launcher ${versionLabel(u.next)}`, h('p', {}, 'A new major version, so something can work differently. It comes only when you say so. Until then, the updates of your version go on.'), majorButtons(u)));
+        if (u && (u.downloaded || u.status === 'downloading')) {
             rows.push(line('refresh', `NETTRADES Launcher ${versionLabel(u.version)}`, [h('p', {}, updateText(u).state), u.status === 'downloading' && meter(u.percent || 0, 'Update of the Launcher')],
                 u.downloaded && action('Restart now', restartForUpdate, 'btn-primary')));
         }
@@ -85,7 +86,7 @@ function drawDownloads() {
     const updating = launcherUpdate && launcherUpdate.status === 'downloading' ? { percent: launcherUpdate.percent || 0 } : null;
     const now = model || updating;
     if (now) menuNote('downloads', `${Math.round(now.percent)}%`, meter(now.percent, 'Download'));
-    else menuNote('downloads', deployRun && deployRun.running ? '…' : '', (modelStore.state.ready.length > 0 || (launcherUpdate && (launcherUpdate.downloaded || launcherUpdate.status === 'waiting'))) ? h('span', { class: 'nav-dot', title: 'Something is ready' }) : null);
+    else menuNote('downloads', deployRun && deployRun.running ? '…' : '', (modelStore.state.ready.length > 0 || (launcherUpdate && (launcherUpdate.downloaded || launcherUpdate.next))) ? h('span', { class: 'nav-dot', title: 'Something is ready' }) : null);
 }
 
 /** Called once, when the page starts. */
