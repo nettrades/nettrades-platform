@@ -5,7 +5,7 @@
 # "untested: reason" is allowed. max_untested counts those and only goes down.
 # "Unit tests" as a reason means that nothing uses the part on an installed
 # platform yet.
-max_untested: 43
+max_untested: 33
 
 services:
   traefik: [front-door.https, front-door.certificate, front-door.ports]
@@ -41,8 +41,8 @@ routes:
 api:
   /v1: [inference.answer, inference.streaming, inference.quota]
   /application-keys: [person.key, inference.key-rights]
-  /identity: [data.backup-restore, person.sign-in]
-  /conversations: [person.chat]
+  /identity: [data.backup-restore, person.sign-in, use.somebody-leaves]
+  /conversations: [person.chat, use.kept-apart]
   /nodes: [node.life]
   /first-page: [front-door.first-page]
   /metrics: [front-door.closed-paths]
@@ -51,7 +51,7 @@ api:
   /operational-mode: [inference.key-rights]
   /node-policy: [inference.key-rights]
   /inference-providers: [inference.key-rights]
-  /audit: [inference.key-rights]
+  /audit: [inference.key-rights, use.settings]
   /.well-known: "untested: unit tests"
   /api: "untested: needs a second computer in the WireGuard network"
   /assistants: "untested: unit tests"
@@ -59,7 +59,7 @@ api:
   /cluster: "untested: needs two computers with GPUs"
   /connections: "untested: unit tests"
   /conversation-access: "untested: unit tests"
-  /conversation-rules: "untested: unit tests"
+  /conversation-rules: [use.keeping-rules]
   /documents: [person.documents]
   /egress: [outside.nothing-left]
   /files: [person.documents]
@@ -67,26 +67,26 @@ api:
   /inference: "untested: unit tests"
   /invoke: "untested: unit tests"
   /jobs: "untested: unit tests"
-  /knowledge: "untested: unit tests"
+  /knowledge: [use.ask-an-expert]
   /mail: "untested: needs a mail server"
   /model-store: [host.models]
-  /model-rules: "untested: unit tests"
-  /notifications: "untested: unit tests"
-  /ratings: "untested: unit tests"
+  /model-rules: [use.model-rules]
+  /notifications: [use.ask-an-expert]
+  /ratings: [use.ask-an-expert, use.usage]
   /recovery-kit: "untested: unit tests"
-  /review-fields: "untested: unit tests"
-  /reviews: "untested: unit tests"
+  /review-fields: [use.ask-an-expert]
+  /reviews: [use.ask-an-expert]
   /router-policy: "untested: unit tests"
   /routing: "untested: unit tests"
   /rpc-clusters: "untested: needs two computers with GPUs"
   /rpc-models: "untested: needs two computers with GPUs"
   /runs: "untested: unit tests"
   /service-desk: [host.services]
-  /settings: "untested: unit tests"
+  /settings: [use.settings]
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
-  /usage: "untested: unit tests"
-  /workspaces: "untested: unit tests"
+  /usage: [use.usage]
+  /workspaces: [use.kept-apart]
 
 profiles:
   coordinator: [host.services, host.firewall, host.checkout-clean, data.install-again]
