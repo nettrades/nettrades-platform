@@ -4,8 +4,9 @@
 //   The organisation's rules for its NODEs (#616, #310, #184;
 //   src/core/node_policy.py): which models people may run on their computers,
 //   where the computers get models, whether a model may look into people's
-//   folders (#645), which formats they answer in, and what happens to one that can't reach the Coordinator. In the Launcher under
-//   Organisation and in the Coordinator's admin console; the image of the web
+//   folders (#645), which programs with tools they may add (#646), which
+//   formats they answer in, and what happens to one that can't reach the
+//   Coordinator. In the Launcher under Organisation and in the Coordinator's admin console; the image of the web
 //   pages holds a copy of this file, nodes-admin.css and dom.js.
 //
 //   It asks the Coordinator through call(method, path, body), as
@@ -61,6 +62,9 @@
         return '';
     }
 
+    /** One program as a text, to compare and to show: quotes where a part has a space. */
+    const commandOf = ({ command, args }) => [command, ...args].map((w) => (/[\s"']/.test(w) || !w ? `"${w}"` : w)).join(' ');
+
     /** What a change means for the people, before it is saved: only what takes something away. */
     function consequences(before, after) {
         const said = [];
@@ -71,6 +75,8 @@
         }
         if (before.agent_changes && !after.agent_changes) said.push('Models can\'t change files on these computers any more.');
         if (before.agent_tools && !after.agent_tools) said.push('Models stop looking into folders on these computers.');
+        const gone = before.agent_servers.filter((p) => !after.agent_servers.some((q) => JSON.stringify(q) === JSON.stringify(p)));
+        if (gone.length) said.push(`Models can't use ${gone.map((p) => `“${commandOf(p)}”`).join(', ')} any more. A program that runs is stopped within a minute.`);
         const off = FORMATS.filter(([key]) => before.api_formats[key] && !after.api_formats[key]).map(([, name]) => name);
         if (off.length) said.push(`Programs that use ${off.join(' or ')} on these computers get no answer any more.`);
         return said;
@@ -134,6 +140,30 @@
                     h('div', { class: 'nodes-another' }, h('label', { for: name.id }, 'Name'), name, h('label', { for: digest.id }, 'SHA-256'), digest, button('Add', add)));
             }
 
+            // ── The programs with tools ──
+            let programs = saved.agent_servers;
+            const allowed = h('ul', { class: 'nodes-models' });
+            const drawPrograms = () => allowed.replaceChildren(...(programs.length ? programs.map((p) => h('li', { class: 'nodes-program' }, h('code', {}, commandOf(p)),
+                button('Remove', () => { programs = programs.filter((q) => q !== p); drawPrograms(); say('Save to use it.'); }))) : [h('li', { class: 'nodes-hint' }, 'None. A model uses no other program.')]));
+            /** The parts one by one: a NODE compares each of them. */
+            function program() {
+                const n = ++id;
+                const command = h('input', { type: 'text', id: `nodes-command-${n}`, maxlength: 4096, autocomplete: 'off', spellcheck: 'false' });
+                const args = h('textarea', { id: `nodes-args-${n}`, rows: 3, spellcheck: 'false' });
+                const add = () => {
+                    const p = { command: command.value.trim(), args: args.value.split('\n').map((a) => a.replace(/\r$/, '')).filter(Boolean) };
+                    if (!p.command) return say('Give the command: a whole path, or the name of a program.', true);
+                    if (programs.some((q) => JSON.stringify(q) === JSON.stringify(p))) return say('This one is in the list already.', true);
+                    programs = [...programs, p];
+                    command.value = ''; args.value = '';
+                    drawPrograms();
+                    return say('It is in the list. Save to use it.');
+                };
+                return h('details', {}, h('summary', {}, 'Allow a program'),
+                    h('p', { class: 'nodes-hint' }, 'It counts only with exactly this command and these arguments, so choose an exact version where there is one. Every computer gets this list: no passwords here. People give those on their own computer.'),
+                    h('div', { class: 'nodes-another' }, h('label', { for: command.id }, 'Command'), command, h('label', { for: args.id }, 'Arguments, one on each line'), args, button('Add', add)));
+            }
+
             // ── The rest ──
             const minutes = h('input', { type: 'number', name: 'lapse', min: 1, max: 1440, required: true, value: Math.max(1, Math.round(saved.mode_lapse_seconds / 60)) });
             // A model that may not look into folders can't change files in them.
@@ -146,6 +176,7 @@
                 own_models: { choice: chosen('own_models'), models: chosen('own_models') === 'any' ? [] : models.filter((m) => ticked.has(m.sha256)) },
                 agent_tools: looks.checked,
                 agent_changes: looks.checked && changes.checked,
+                agent_servers: programs,
             });
             const asking = h('div', {});
             const keep = button('Save', () => form.requestSubmit(), 'primary');
@@ -162,7 +193,7 @@
                 const body = wanted();
                 const wrong = wrongWith(body.own_models);
                 if (wrong) return say(wrong, true);
-                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models', 'agent_tools', 'agent_changes'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
+                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models', 'agent_tools', 'agent_changes', 'agent_servers'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
                 if (same) return say('Nothing is different.');
                 const means = consequences(saved, body);
                 if (!means.length) return send(body);
@@ -181,6 +212,9 @@
                         h('span', {}, 'A model may look into folders', h('small', {}, 'People can choose folders on their computer that a model there may list, read and search. Nothing leaves the computer.'))),
                     h('label', { class: 'nodes-tick' }, changes,
                         h('span', {}, 'It may also change files, and asks first', h('small', {}, 'People can allow this for a folder. The Launcher then shows them each change to a text file, and it is made only when they say yes.')))),
+                h('fieldset', { name: 'programs' }, h('legend', {}, 'Programs with tools'),
+                    h('p', { class: 'nodes-hint' }, 'Programs that a model may use on people\'s computers (MCP servers). Each person adds one themselves, and approves it and its tools. It runs as that person.'),
+                    allowed, program()),
                 h('fieldset', { name: 'formats' }, h('legend', {}, 'Formats in which programs may ask'),
                     h('p', { class: 'nodes-hint' }, 'The computer\'s own models answer. Nothing is sent to OpenAI or Anthropic.'),
                     FORMATS.map(([key, name]) => h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: key, checked: saved.api_formats[key] }), h('span', {}, name)))),
@@ -188,6 +222,7 @@
                     h('label', {}, 'After ', minutes, ' minutes without the Coordinator, a computer uses only your organisation\'s own computing.')),
                 h('div', { class: 'nodes-buttons' }, keep), asking);
             drawModels();
+            drawPrograms();
             inside.replaceChildren(form, ...(saved.changed_at ? [h('p', { class: 'nodes-hint' }, `Last change: ${new Date(saved.changed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)] : []));
         }
 

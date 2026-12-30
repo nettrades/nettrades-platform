@@ -628,10 +628,11 @@ Two sources decide what is in force (`internal/policy`):
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
   "responses", "messages"}, "mode_lapse_seconds", "model_source",
-  "own_models", "agent_tools", "agent_changes", "chats"}}`.
+  "own_models", "agent_tools", "agent_changes", "agent_servers",
+  "chats"}}`.
   The administrator sets it under **Nodes** in the admin console, or under
   **Organisation, Rules for computers** in the Launcher (`launcher/nodes-admin.js`).
-  Both use `PUT /node-policy` (migrations 0005, 0010, 0046, 0057 and 0058),
+  Both use `PUT /node-policy` (migrations 0005, 0010, 0046 and 0057 to 0059),
   and `chats` with the [rules for conversations](conversation-rules.md#chats-on-a-node).
   The NODE keeps the last one it received in `coordinator-policy.json`, so
   it still applies after a restart without contact. A stored policy that
@@ -642,7 +643,10 @@ Two sources decide what is in force (`internal/policy`):
   the folders that the person there chose (#645). It is `false` until an
   administrator allows it. `agent_changes` says whether it may also propose
   changes to text files there; each one is made only after the person said yes
-  to it. It is `false` at first too, and counts only with `agent_tools`. A NODE
+  to it. It is `false` at first too, and counts only with `agent_tools`.
+  `agent_servers` lists the programs with tools (MCP servers) that people may
+  add there (#646): at most 20, each `{"command", "args"}`, and a program with
+  any other argument isn't in it. It is empty at first, which means none. A NODE
   that no organisation runs has no such rules.
 
 Stricter wins:

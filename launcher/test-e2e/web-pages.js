@@ -809,6 +809,11 @@ app.whenReady().then(async () => {
     checks.noChangesWithoutLooking = await p.js(`${nod}.querySelector('input[name=agent_changes]').disabled`);
     await press(`${nod}.querySelector('input[name=agent_tools]')`);
     await press(`${nod}.querySelector('input[name=agent_changes]')`);
+    const allowed = `${nod}.querySelector('[name=programs]')`;
+    checks.programsAreText = await p.js(`${allowed}.querySelector('code').textContent.startsWith('/opt/old') && !${allowed}.querySelector('img')`);
+    await press(`${allowed}.querySelector('.nodes-program button')`);
+    await p.js(`${allowed}.querySelector('details').open = true; ${allowed}.querySelector('input').value = ' npx '; ${allowed}.querySelector('textarea').value = '-y\\nour notes@1.2.3\\n'; 0;`);
+    await press(labelled(allowed, 'Add'));
     await press(labelled(nod, 'Save'));
     await p.until('what it means', `${nod}.querySelector('.nodes-question')?.textContent.includes('not chosen here stops')`);
     checks.nodeRulesAskFirst = nodeRules.asked.length === 0;
@@ -823,8 +828,9 @@ app.whenReady().then(async () => {
     await p.js(`${nod}.querySelector('[name=lapse]').value = '61'; 0;`);
     await press(labelled(nod, 'Save'));
     await p.until('why not', `${nodSaid}.startsWith('Not saved: too long <img')`);
-    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds, x.agent_tools, x.agent_changes]))
-        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900, true, true], [{ choice: 'any', models: [] }, 'cache', 3660, true, true]]);
+    const programs = [{ command: 'npx', args: ['-y', 'our notes@1.2.3'] }];
+    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds, x.agent_tools, x.agent_changes, x.agent_servers]))
+        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900, true, true, programs], [{ choice: 'any', models: [] }, 'cache', 3660, true, true, programs]]);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");
