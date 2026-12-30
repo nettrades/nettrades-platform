@@ -182,7 +182,7 @@ def test_what_a_person_wants_to_be_remembered_and_forgotten(target, person):
         return _ask(target, person, method, path, body, headers=here)
 
     def allow(allowed):
-        path = f"/api/coordinator/workspaces/{workspace}/memory"
+        path = f"/admin/api/coordinator/workspaces/{workspace}/memory"
         said = _ask(target, person, "PUT", path, {"allowed": allowed})
         assert said.status == 200, said.text[:300]
 
