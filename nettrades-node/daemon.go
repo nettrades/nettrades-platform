@@ -581,7 +581,7 @@ func runDaemon(ctx context.Context, o options) error {
 			return time.Duration(minutes) * time.Minute
 		},
 		Paused: func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" },
-		Logf: logf,
+		Logf:   logf,
 	}
 	// Only where this program chose how much memory stays free: with
 	// --llama-arg a model may fill the GPU, and on a GPU worker rpc-server does.

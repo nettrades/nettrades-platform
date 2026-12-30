@@ -13,7 +13,9 @@ func TestAPauseOfTheNode(t *testing.T) {
 	dir := t.TempDir()
 	putModels(t, dir+"/models", map[string]string{"m.gguf": "x"})
 	ask, _ := runningDaemon(t, dir, &lateLog{}, func(*options) {})
-	chat := func(as ...string) (int, string) { return ask("POST", "/v1/chat/completions", `{"model":"m.gguf"}`, as...) }
+	chat := func(as ...string) (int, string) {
+		return ask("POST", "/v1/chat/completions", `{"model":"m.gguf"}`, as...)
+	}
 	if code, out := chat(); code != 200 {
 		t.Fatalf("a chat: %d %s", code, out)
 	}
