@@ -550,7 +550,7 @@ if command -v ufw &>/dev/null; then
     done < <(ssh_ports_in_use)
     ufw_ensure 80 tcp 'HTTP' || ufw_rules_ok=false
     ufw_ensure 443 tcp 'HTTPS' || ufw_rules_ok=false
-    ufw_ensure 51820 udp 'WireGuard (internal)' || ufw_rules_ok=false
+    ufw_ensure 51820 udp 'WireGuard (NODEs and GPU workers)' || ufw_rules_ok=false
     ufw_ensure 51821 udp 'WireGuard (admin VPN)' || ufw_rules_ok=false
     if [[ "$ufw_ssh_ok" == true && "$ufw_rules_ok" == true ]]; then
         log_success "UFW rules ensured"

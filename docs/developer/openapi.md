@@ -80,6 +80,11 @@ Wireguard Peers Conf
 
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| network | string | False |  |
 
 
 ### Responses
@@ -91,6 +96,20 @@ Successful Response
 
 
 string
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -7762,6 +7781,7 @@ exactly one of the two.
 |-------|------|-------------|
 | allowed_ips |  |  |
 | name | string |  |
+| network |  |  |
 | node_key |  |  |
 | principal_id |  |  |
 | public_key | string |  |
