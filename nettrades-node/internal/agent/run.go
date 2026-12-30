@@ -39,6 +39,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
 )
 
 // Why a run ended without being complete.
@@ -64,7 +66,9 @@ type Runner struct {
 	Desk *Desk
 	// Servers are the programs with tools that the person added; nil: none.
 	Servers *Servers
-	Client  *http.Client // nil: http.DefaultClient
+	// Documents are the ones that the person added; nil: none.
+	Documents *documents.Store
+	Client    *http.Client // nil: http.DefaultClient
 }
 
 // Engine is where the local model answers.
@@ -85,6 +89,7 @@ type run struct {
 	ended   bool
 	refused bool // the person said no to a change, or didn't answer
 	clock   *clock
+	cited   map[string][]Source // by call
 }
 
 type usage struct {
@@ -121,6 +126,9 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 	n.clock.run()
 	defer n.clock.pause()
 	lists := n.servers(limited)
+	if n.Request.Documents {
+		n.Tools = append(n.Tools, searchDocuments)
+	}
 	if ctx.Err() != nil {
 		return // the caller has gone
 	}
@@ -328,12 +336,18 @@ func (n *run) call(it item, status, output string, err error) map[string]any {
 	if i := slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name }); i >= 0 && n.Tools[i].server != nil {
 		label, name = n.Tools[i].server.label, n.Tools[i].server.Name
 	}
+	if it.Name == searchDocuments.Name {
+		label = DocumentsLabel
+	}
 	c := map[string]any{"type": "mcp_call", "id": "mcp_" + it.CallID, "server_label": label, "name": name,
 		"arguments": it.Arguments, "status": status, "output": nil, "error": nil}
 	if err != nil {
 		c["error"] = err.Error()
 	} else if status == "completed" {
 		c["output"] = output
+	}
+	if found := n.cited[it.CallID]; len(found) > 0 {
+		c["nettrades"] = map[string]any{"sources": found}
 	}
 	return c
 }
@@ -343,6 +357,9 @@ func (n *run) use(ctx context.Context, it item) (string, error) {
 	t := n.Tools[slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name })]
 	if t.server != nil {
 		return n.outside(ctx, it, t.server)
+	}
+	if t.Name == searchDocuments.Name {
+		return n.search(ctx, it)
 	}
 	folders, refused := n.folders(ctx)
 	if refused == nil && t.prepare != nil {

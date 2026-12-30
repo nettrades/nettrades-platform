@@ -80,9 +80,22 @@ type Message struct {
 	Model     string    `json:"model,omitempty"` // who wrote an answer
 	Note      string    `json:"note,omitempty"`  // such as "Stopped"
 	Error     bool      `json:"error,omitempty"` // content says what went wrong
+	Sources   []Source  `json:"sources,omitempty"`
+	Cited     bool      `json:"cited,omitempty"` // content has the numbers of the sources
 	Tokens    int       `json:"tokens,omitempty"`
 	PerSecond float64   `json:"per_second,omitempty"`
 	At        time.Time `json:"at"`
+}
+
+// Source is a passage of a document that an answer comes from (#647): where it
+// is, and not what it says.
+type Source struct {
+	Number   int    `json:"number"`
+	Document string `json:"document"`
+	Name     string `json:"name"`
+	Passage  int    `json:"passage"`
+	Page     int    `json:"page,omitempty"`
+	Heading  string `json:"heading,omitempty"`
 }
 
 // What deleting a conversation does now.
@@ -356,15 +369,7 @@ func (s *Store) unlocked(ctx context.Context, create bool) (cipher.AEAD, error) 
 	if err != nil {
 		return nil, fmt.Errorf("%w (%v)", ErrLocked, err)
 	}
-	raw, err := hex.DecodeString(key)
-	if err != nil || len(raw) != 32 {
-		return nil, ErrLocked
-	}
-	block, err := aes.NewCipher(raw)
-	if err != nil {
-		return nil, err
-	}
-	seal, err := cipher.NewGCM(block)
+	seal, err := sealer(key)
 	if err != nil {
 		return nil, err
 	}
@@ -378,6 +383,42 @@ func (s *Store) unlocked(ctx context.Context, create bool) (cipher.AEAD, error) 
 	}
 	s.cipher = seal
 	return seal, nil
+}
+
+func sealer(key string) (cipher.AEAD, error) {
+	raw, err := hex.DecodeString(key)
+	if err != nil || len(raw) != 32 {
+		return nil, ErrLocked
+	}
+	block, err := aes.NewCipher(raw)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// again finds the key when no conversation has it any more (DeleteAll) but
+// something of another part of the NODE has. It is the one that opens that.
+func (s *Store) again(ctx context.Context, sealed []byte, place string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var seal cipher.AEAD
+	var text []byte
+	key, err := s.key(func(k string) bool {
+		var err error
+		if seal, err = sealer(k); err == nil {
+			text, err = decrypt(seal, sealed, "other", place)
+		}
+		return err == nil
+	}, false)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%v)", ErrLocked, err)
+	}
+	if err := s.db.Do(ctx, func(tx *sql.Tx) error { return store.SetNote(ctx, tx, keyNote, fingerprint(key)) }); err != nil {
+		return nil, err
+	}
+	s.cipher = seal
+	return text, nil
 }
 
 // fingerprint tells keys apart, and says nothing about the key.
@@ -401,6 +442,9 @@ func (s *Store) Open(ctx context.Context, sealed []byte, place string) ([]byte, 
 	seal, err := s.unlocked(ctx, false)
 	if err != nil {
 		return nil, err
+	}
+	if seal == nil {
+		return s.again(ctx, sealed, place)
 	}
 	return decrypt(seal, sealed, "other", place)
 }

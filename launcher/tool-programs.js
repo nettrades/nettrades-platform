@@ -20,7 +20,7 @@
     const { revealName } = root.TextChanges || require('./text-changes');
     const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-    const isName = (v) => typeof v === 'string' && NAME.test(v) && v !== 'nettrades';
+    const isName = (v) => typeof v === 'string' && NAME.test(v) && !['nettrades', 'documents'].includes(v);
 
     /** Any text as a name that the NODE takes. */
     const nameFrom = (text) => {
