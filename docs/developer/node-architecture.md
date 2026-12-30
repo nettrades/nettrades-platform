@@ -708,9 +708,13 @@ On a NODE alone the person chooses. `own_models` is the organisation's choice fo
 The rule is enforced twice:
 - **The Launcher** (`launcher/model-source.js`) asks the daemon's policy before each download. It refuses what the source doesn't allow, with the organisation's rule as the message. The Models screen hides those download buttons and shows "Set by your organisation".
   Hugging Face model search (#308) is `internet` too: its search, file list and download each ask first, so under `catalogue` or `cache` nothing is sent to Hugging Face and the search box shows the organisation's rule instead of results.
-- **The daemon** refuses every download from the internet under `cache` (403), whoever asks.
+- **The daemon** gets nothing from the internet under `cache`, whoever asks. A download goes to the Coordinator then; without a link to one, or without a SHA-256, it is refused (403).
 
-Downloads from the Coordinator's model cache come with the cache itself (ADR-048 decision 5). Until then, `cache` means this computer downloads no models.
+**The Coordinator comes first (#617).** An enrolled NODE asks its Coordinator before any site, under every one of the three (`internal/models/source.go`):
+- The place is chosen again for each attempt: the Coordinator when it has the model, otherwise the site, if the organisation allows it. So a download can begin at one place and go on at another. The SHA-256 of the whole file decides.
+- When the Coordinator serves many computers at once, the NODE waits for its turn. That doesn't count as a failed attempt.
+- `GET /v1/models/coordinator` lists what the Coordinator has. `POST /v1/models/download` with `{"coordinator": true, "filename", "sha256"}` gets one from there only.
+- The Models screen shows these models with the others (`launcher/coordinator-models.js`): one more place for a model of our catalogue, and an entry for any other.
 
 `GET /v1/models` adds each model's context length and tool support, read
 from the GGUF metadata (`internal/gguf`), so editors can choose which models
@@ -833,4 +837,4 @@ The following are not implemented:
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
 - Host-safety modes and settings (#173 to #175).
-- Discovery, pairing codes, fleet tokens and the model cache (ADR-048).
+- Discovery, pairing codes and fleet tokens (ADR-048).
