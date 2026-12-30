@@ -1,7 +1,7 @@
 # The speech service (app.py). Pinned, as in nettrades-connectors and
 # nettrades-reader; Dependabot proposes new versions. starlette comes with
 # FastAPI and is named here so that each build takes the same one.
-fastapi==0.168.4
+fastapi==0.169.0
 starlette==1.11.2
 uvicorn==0.58.0
 python-multipart==0.0.37
