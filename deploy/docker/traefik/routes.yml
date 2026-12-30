@@ -1,0 +1,83 @@
+# =============================================================================
+# FILE: deploy/docker/traefik/routes.yml
+# PURPOSE:
+#   Which service answers which address. Traefik takes HTTPS on port 443 and
+#   reads this file. A service that isn't here can't be reached from outside,
+#   and Traefik needs no access to Docker to know them.
+#
+#   A CHANGE is taken over at once, without a restart. Traefik fills in
+#   {{ env "..." }} from its own environment (docker-compose.yaml), so a
+#   setting that is used here has to be there too.
+#
+#   PRIORITY. The rule with the highest number that fits an address wins.
+#
+#   ADMINISTRATION STAYS INSIDE. Monitoring, the engines and Keycloak's own
+#   administration have a port on the server itself, and no address here
+#   (docs/developer/single-vm-deployment.md).
+#
+# Tested with the real Traefik by src/core/tests/test_web_routes.py.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+http:
+  routers:
+    # The Coordinator's API. Its measurements are for the server only.
+    langgraph-api:
+      rule: "PathPrefix(`/api`) && !PathPrefix(`/api/metrics`)"
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [langgraph-strip, langgraph-headers]
+      service: langgraph-api
+
+    # The sign-in. Above the pages: without a domain name it has the same
+    # address as they.
+    keycloak:
+      rule: 'Host(`{{ env "ID_HOST" }}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))'
+      priority: 110
+      entryPoints: [websecure]
+      tls:
+        # A name on the internet gets the certificate of Let's Encrypt. An
+        # address in a network of your own (ID_HOST is DOMAIN there, see
+        # scripts/lib/web-address.sh) keeps the one that Traefik makes itself,
+        # and nobody outside is asked.
+        certResolver: '{{ if ne (env "ID_HOST") (env "DOMAIN") }}letsencrypt{{ end }}'
+      service: keycloak
+
+    # The pages that people see.
+    nettrades-ui:
+      rule: 'Host(`{{ env "DOMAIN" }}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/reading`) || Path(`/developer`) || Path(`/documents`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))'
+      priority: 100
+      entryPoints: [websecure]
+      tls: # as for the sign-in
+        certResolver: '{{ if ne (env "ID_HOST") (env "DOMAIN") }}letsencrypt{{ end }}'
+      service: nettrades-ui
+
+    # Everything else: the first page, or "not found" in our own words.
+    nettrades-first:
+      rule: "PathPrefix(`/`)"
+      priority: 10
+      entryPoints: [websecure]
+      service: nettrades-ui
+
+  middlewares:
+    # The API expects /health, not /api/health.
+    langgraph-strip:
+      stripPrefix:
+        prefixes: [/api]
+    # So that the API knows the address that people use.
+    langgraph-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+          X-Forwarded-Host: '{{ env "DOMAIN" }}'
+
+  services:
+    langgraph-api:
+      loadBalancer:
+        servers: [{url: "http://langgraph-server:8000"}]
+    keycloak:
+      loadBalancer:
+        servers: [{url: "http://keycloak:8080"}]
+    nettrades-ui:
+      loadBalancer:
+        servers: [{url: "http://nettrades-ui:8000"}]

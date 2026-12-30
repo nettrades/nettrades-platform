@@ -99,12 +99,8 @@ services:
   traefik:
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     command:
-      - --providers.docker=true
-      - --providers.docker.endpoint=unix:///var/run/docker.sock
-      - --providers.docker.exposedbydefault=false
-      # Traefik is only on "web". Several services are on "internal" too, and
-      # without this Traefik may pick that address, which it cannot reach.
-      - --providers.docker.network=web
+      # Which service answers which address: traefik/routes.yml
+      - --providers.file.directory=/etc/traefik/routes
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       # Redirect all HTTP traffic to HTTPS
@@ -114,21 +110,31 @@ services:
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
       - --certificatesresolvers.letsencrypt.acme.email=${ADMIN_EMAIL}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      # Which names get a certificate of Let's Encrypt: traefik/routes.yml
       - --entrypoints.websecure.http.tls=true
-      - --entrypoints.websecure.http.tls.certresolver=letsencrypt
       - --accesslog
+      # The version is ours to choose: it asks nobody for a newer one
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
    #   - --api.insecure=true        #   REMOVE IN PRODUCTION
    #   - --log.level=DEBUG          #   REMOVE IN PRODUCTION
       - "--log.level=INFO"
+    environment:
+      # Used by traefik/routes.yml
+      - DOMAIN=${DOMAIN}
+      - ID_HOST=${NETTRADES_ID_HOST:-id.${DOMAIN}}
     ports:
       # On every address of this computer, or on the one in WEB_BIND_IP.
       - "${WEB_BIND_IP:+${WEB_BIND_IP}:}80:80"
       - "${WEB_BIND_IP:+${WEB_BIND_IP}:}443:443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # The folder, not the file: an update puts a new file in its place
+      - ./traefik:/etc/traefik/routes:ro
       - ./traefik-data:/letsencrypt
     networks:
       - web
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     logging:
       driver: json-file
@@ -344,23 +350,6 @@ services:
       - ./secrets/provider:/run/provider:ro
       # What it shows the Connector Gateway (#267).
       - ./secrets/gateway-key:/run/gateway:ro
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      # Router rule for /api – strip prefix because FastAPI serves at root
-      - traefik.http.routers.langgraph-api.rule=PathPrefix(`/api`) && !PathPrefix(`/api/metrics`)
-      - traefik.http.routers.langgraph-api.priority=100
-      - traefik.http.routers.langgraph-api.service=langgraph-api@docker
-      - traefik.http.routers.langgraph-api.entrypoints=web,websecure
-      - traefik.http.routers.langgraph-api.tls=true
-      - traefik.http.services.langgraph-api.loadbalancer.server.port=8000
-      # stripPrefix is REQUIRED – FastAPI app expects /health, not /api/health
-      - traefik.http.middlewares.langgraph-strip.stripprefix.prefixes=/api
-      # Headers help LangGraph detect the proxy correctly
-      - traefik.http.middlewares.langgraph-headers.headers.customrequestheaders.X-Forwarded-Proto=https
-      - traefik.http.middlewares.langgraph-headers.headers.customrequestheaders.X-Forwarded-Host=${DOMAIN}
-      # Apply both middlewares: strip first, then headers
-      - traefik.http.routers.langgraph-api.middlewares=langgraph-strip,langgraph-headers
     healthcheck:
       # /ready: up AND its databases answer (issue #23); /health is liveness only.
       test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
@@ -526,15 +515,6 @@ services:
         condition: service_healthy
       infra-migrate:
         condition: service_completed_successfully
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      - traefik.http.routers.keycloak.rule=Host(`${NETTRADES_ID_HOST:-id.${DOMAIN}}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
-      # Above the pages: without a domain name it has the same address as they.
-      - traefik.http.routers.keycloak.priority=110
-      - traefik.http.routers.keycloak.entrypoints=websecure
-      - traefik.http.routers.keycloak.tls=true
-      - traefik.http.services.keycloak.loadbalancer.server.port=8080
     security_opt:
       - no-new-privileges:true
     logging:
@@ -597,19 +577,6 @@ services:
     depends_on:
       - langgraph-server
       - valkey
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=web
-      - "traefik.http.routers.nettrades-ui.rule=Host(`${DOMAIN}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/reading`) || Path(`/developer`) || Path(`/documents`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))"
-      - traefik.http.routers.nettrades-ui.priority=100
-      - traefik.http.routers.nettrades-ui.entrypoints=websecure
-      - traefik.http.routers.nettrades-ui.tls=true
-      # The first page (app/first.py), and whatever no other rule takes
-      - traefik.http.routers.nettrades-first.rule=PathPrefix(`/`)
-      - traefik.http.routers.nettrades-first.priority=10
-      - traefik.http.routers.nettrades-first.entrypoints=websecure
-      - traefik.http.routers.nettrades-first.tls=true
-      - traefik.http.services.nettrades-ui.loadbalancer.server.port=8000
     security_opt:
       - no-new-privileges:true
     logging:
@@ -839,10 +806,6 @@ services:
       - "8000"
       - "--discovery-backend"
       - "file"
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.dynamo.rule=Host(`dynamo.${DOMAIN}`)
-      - traefik.http.services.dynamo.loadbalancer.server.port=8000
     depends_on:
       - postgres
       - valkey
@@ -980,10 +943,6 @@ services:
       - '--web.config.file=/etc/prometheus/web.yml'
     environment:
       - PROMETHEUS_PASSWORD=${PROMETHEUS_PASSWORD}
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.prometheus.rule=Host(`prometheus.${DOMAIN}`)
-      - traefik.http.services.prometheus.loadbalancer.server.port=9090
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1051,10 +1010,6 @@ services:
       - GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED=true
       - GF_SECURITY_DISABLE_GRAVATAR=true
       - GF_SNAPSHOTS_EXTERNAL_ENABLED=false
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.grafana.rule=Host(`grafana.${DOMAIN}`)
-      - traefik.http.services.grafana.loadbalancer.server.port=3000
     depends_on:
       - prometheus
     security_opt:

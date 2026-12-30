@@ -35,13 +35,16 @@ def parts(repo: Path = REPO) -> dict:
     compose = yaml.safe_load(
         (repo / "deploy/docker/docker-compose.yaml").read_text(encoding="utf-8")
     )["services"]
-    labels = "\n".join(str(service.get("labels") or "") for service in compose.values())
+    # {{ env "DOMAIN" }} is Traefik's, and stands inside quotes: YAML all the same.
+    routes = yaml.safe_load(
+        (repo / "deploy/docker/traefik/routes.yml").read_text(encoding="utf-8")
+    )
     api = json.loads((repo / "docs/developer/openapi.json").read_text(encoding="utf-8"))
     setup = (repo / "scripts/nettrades-setup.sh").read_text(encoding="utf-8")
     profiles = setup[setup.index("PROFILES (CLI)") : setup.index("OPTIONS (CLI)")]
     return {
         "services": set(compose),
-        "routes": set(re.findall(r"traefik\.http\.routers\.([\w-]+)\.rule", labels)),
+        "routes": set(routes["http"]["routers"]),
         "api": {"/" + path.split("/")[1] for path in api["paths"]},
         "profiles": set(re.findall(r"^ {4}([a-z0-9-]+) +: ", profiles, re.MULTILINE)),
     }

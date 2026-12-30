@@ -85,10 +85,13 @@ def test_the_coordinator_has_no_way_to_docker(services):
     assert not any("docker.sock" in v or "docker-compose" in v for v in vols)
 
 
-def test_metrics_is_not_routed_through_traefik(services):
-    labels = services["langgraph-server"]["labels"]
-    rule = [l for l in labels if "routers.langgraph-api.rule" in l][0]
-    assert "!PathPrefix(`/api/metrics`)" in rule
+def _routes():
+    text = (REPO / "deploy/docker/traefik/routes.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["http"]["routers"]
+
+
+def test_metrics_is_not_routed_through_traefik():
+    assert "!PathPrefix(`/api/metrics`)" in _routes()["langgraph-api"]["rule"]
 
 
 def test_langgraph_only_exposes_metrics_without_a_key(services):
@@ -100,19 +103,22 @@ def test_langgraph_only_exposes_metrics_without_a_key(services):
     assert env == ["AUTH_PUBLIC_PATHS=/metrics"]
 
 
-def test_no_service_declares_a_label_twice(services):
-    """The last one would silently win, such as one of two middleware lists."""
-    for name, service in services.items():
-        keys = [label.split("=")[0] for label in service.get("labels") or []]
-        assert len(keys) == len(set(keys)), (name, keys)
-
-
-def test_traefik_uses_the_network_it_is_on(services):
-    """It is on "web" only, so for a service that is on "internal" too it has
-    to be told which of the two addresses it can reach."""
+def test_the_entrance_knows_its_routes_from_a_file(services):
+    """No service gives itself an address with a label, and no container can
+    speak to Docker."""
     traefik = services["traefik"]
     assert traefik["networks"] == ["web"]
-    assert "--providers.docker.network=web" in traefik["command"]
+    assert "--providers.file.directory=/etc/traefik/routes" in traefik["command"]
+    assert not [option for option in traefik["command"] if "providers.docker" in option]
+    for name, service in services.items():
+        assert not service.get("labels"), name
+        assert not any("docker.sock" in volume for volume in _vols(service)), name
+
+
+def test_only_these_have_an_address_outside():
+    """Administration and engines have a port on the server itself."""
+    leads_to = {route["service"] for route in _routes().values()}
+    assert leads_to == {"langgraph-api", "keycloak", "nettrades-ui"}
 
 
 def test_ui_requires_login_for_chat_by_default(services):
