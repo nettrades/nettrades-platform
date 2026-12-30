@@ -65,7 +65,13 @@ MODEL_SOURCE_DEFAULT = "catalogue"
 OWN_MODELS = ("any", "listed", "fixed")
 OWN_MODELS_MAX = 200
 ANY_MODEL = {"choice": "any", "models": []}
-_KEYS = {"api_formats", "mode_lapse_seconds", "model_source", "own_models", "agent_tools"}
+_KEYS = {
+    "api_formats",
+    "mode_lapse_seconds",
+    "model_source",
+    "own_models",
+    "agent_tools",
+}
 _CAN_BE_LEFT_OUT = {"own_models", "agent_tools"}
 
 # What NODEs do with chats while the rule can't be read: a person's delete
