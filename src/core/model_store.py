@@ -3,7 +3,7 @@
 # PURPOSE:
 #   The models on the Coordinator's server, for its administrator (#617), on the
 #   tables of migration 0051: which are there, download one of the Launcher's
-#   catalogue, pause it and go on, and delete one.
+#   catalogue or one found on Hugging Face, pause it and go on, and delete one.
 #
 #   WHO DOES WHAT. The Coordinator can only read the models.
 #   scripts/model-console.py runs on the server and comes for the orders
@@ -11,7 +11,9 @@
 #   catalogue comes with its report, so there is one, launcher/model-catalog.json.
 #
 #   100% SOVEREIGN AI. Nothing is downloaded unless an administrator asks for it
-#   here, and it is recorded who did.
+#   here, and it is recorded who did. The same goes for a search: its words go
+#   to Hugging Face, from the server's program, once for each time that somebody
+#   presses Search.
 #
 #   DELETING. A model that a cluster or an engine of the server is set to is not
 #   deleted. That is looked at twice: when it is asked for, and when the server
@@ -22,6 +24,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import secrets
 from typing import Any, Optional
 
@@ -31,7 +34,12 @@ import notifications
 import server_orders
 from server_orders import Conflict, Invalid
 
-ORDERS = ("get", "pause", "go_on", "cancel", "delete")
+ORDERS = ("search", "files", "get", "pause", "go_on", "cancel", "delete")
+_PART = r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}"
+REPO = re.compile(f"{_PART}/{_PART}")
+# A file of a repository, as in scripts/model-console.py.
+FOUND = re.compile(rf"{_PART}/{_PART}/([A-Za-z0-9][A-Za-z0-9._-]{{0,200}}\.gguf)")
+MAX_WORDS = 100
 SILENT_AFTER = dt.timedelta(minutes=15)
 LINK = "/admin?tab=store"
 _desk = server_orders.Desk("nettrades_model_store")
@@ -91,21 +99,28 @@ async def overview(pool) -> dict:
         "reported_at": at and at.isoformat(),
         "report": report,
         "result": row["result"],
-        "asked": await server_orders.shown(pool, row, "model"),
+        "asked": await server_orders.shown(pool, row, "model", "words"),
     }
 
 
 def _why_not(report: dict, what: str, model: Any, clusters: dict) -> str:
     """Why the order can't be done now, or nothing."""
     going = report["download"]
-    if what == "get":
+    if what == "search":
+        if model is not None:
+            raise Invalid("search needs words and no model")
+    elif what == "files":
+        if not isinstance(model, str) or not REPO.fullmatch(model):
+            raise Invalid("model must be a repository, such as owner/name")
+    elif what == "get":
         known = next((m for m in report["catalogue"] if m["id"] == model), None)
-        if known is None:
-            raise Invalid("this model isn't in the catalogue")
+        found = FOUND.fullmatch(model) if isinstance(model, str) else None
+        if known is None and found is None:
+            raise Invalid("this is no model of the catalogue and no file of a search")
         if going:
             return "one model is downloaded at a time"
-        if _of(report, known["file"]):
-            return "this model is on the server already"
+        if _of(report, known["file"] if known else found[1]):
+            return "a model with this file name is on the server already"
     elif what == "delete":
         there = _of(report, model)
         if there is None:
@@ -126,10 +141,24 @@ def _why_not(report: dict, what: str, model: Any, clusters: dict) -> str:
     return ""
 
 
-async def ask(pool, what: Any, *, model: Any = None, changed_by: str) -> None:
+def _words(what: str, words: Any) -> dict:
+    if what != "search":
+        if words is not None:
+            raise Invalid(f"{what} needs no words")
+        return {}
+    words = " ".join(words.split()) if isinstance(words, str) else ""
+    if not 1 <= len(words) <= MAX_WORDS or not words.isprintable():
+        raise Invalid(f"words must be 1 to {MAX_WORDS} characters")
+    return {"words": words}
+
+
+async def ask(
+    pool, what: Any, *, model: Any = None, words: Any = None, changed_by: str
+) -> None:
     """The order for the server's next visit."""
     if what not in ORDERS:
         raise Invalid("what must be one of: " + ", ".join(ORDERS))
+    more = _words(what, words)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         row = await _desk.row(cur, lock=True)
@@ -140,9 +169,9 @@ async def ask(pool, what: Any, *, model: Any = None, changed_by: str) -> None:
             raise Conflict("the server has an order already")
         if why := _why_not(report, what, model, await _clusters(cur)):
             raise Conflict(why)
-        order = {"id": secrets.token_hex(8), "what": what, "model": model}
+        order = {"id": secrets.token_hex(8), "what": what, "model": model, **more}
         await _desk.ask(cur, order, changed_by)
-        target = model or report["download"]["model"]
+        target = model or more.get("words") or report["download"]["model"]
         await _desk.record(cur, what, target, {}, changed_by)
 
 

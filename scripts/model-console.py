@@ -7,7 +7,9 @@
 #   Coordinator which models are in deploy/docker/dynamo-data/models, takes at
 #   most one order with it, and does what the order says:
 #
-#     get      download a model of the Launcher's catalogue
+#     search   look for models on Hugging Face
+#     files    the files of one of them, with size and checksum
+#     get      download a model of the Launcher's catalogue, or one of those files
 #     pause    stop the download, and keep what is there
 #     go_on    go on with it
 #     cancel   stop it, and remove what is there of it
@@ -15,12 +17,18 @@
 #
 #   WHY THIS WAY. The Coordinator runs in a container that can only read the
 #   models, and it has no way to the server. So this program comes to it, as the
-#   one for backups does (backup-console.py). An order names a model of the
-#   catalogue or a file in the folder, never an address or a place.
+#   one for backups does (backup-console.py). An order has words to look for, or
+#   names a model of the catalogue, a file of a repository or a file in the
+#   folder: never an address, a checksum or a place.
 #
-#   A DOWNLOAD comes from Hugging Face or, when that fails, from ModelScope: the
-#   same file, at a fixed commit, with one pinned SHA-256. It gets its name only
-#   when the checksum is right. It goes on where it was after a pause, a lost
+#   A SEARCH asks Hugging Face, for GGUF models that need no account there. What
+#   is downloaded then comes from there too: at the commit that the repository
+#   has at that moment, with the SHA-256 that Hugging Face says for the file.
+#   After a search the program stays for a while, so the next answer is quick.
+#
+#   A DOWNLOAD OF THE CATALOGUE comes from Hugging Face or, when that fails, from
+#   ModelScope: the same file, at a fixed commit, with one pinned SHA-256. Every
+#   file gets its name only when its checksum is right. A download goes on where it was after a pause, a lost
 #   connection or a restart of the server. Nothing is downloaded that an
 #   administrator didn't ask for.
 #
@@ -48,6 +56,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -67,6 +76,19 @@ SITES = (
         "https://www.modelscope.cn/models/{repo}/resolve/{commit}/{filename}",
     ),
 )
+# The search (the Launcher's is launcher/hf-search.js, with the same rules).
+API = "https://huggingface.co/api/models"
+_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}"
+REPO = re.compile(f"{_NAME}/{_NAME}")
+FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.gguf")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+FOUND = 30  # repositories of one search
+FILES = 100  # files of one repository
+MAX_ANSWER = 2 * 1024 * 1024
+ANSWER_SECONDS = 15
+STAY_SECONDS = 180  # after a search: somebody is reading, and will go on
+STAY_VISIT_SECONDS = 3
 ASK_SECONDS = 60
 VISIT_SECONDS = 10  # between two visits while there is work
 SILENT_SECONDS = 60  # a site that sends nothing for so long is left
@@ -172,6 +194,111 @@ def _env():
 
 
 # -----------------------------------------------------------------------------
+# Models that aren't in the catalogue
+# -----------------------------------------------------------------------------
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def asked(path):
+    """What Hugging Face answers, as JSON."""
+    request = urllib.request.Request(API + path, headers={"User-Agent": "nettrades"})
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=ANSWER_SECONDS) as answer:
+            raw = answer.read(MAX_ANSWER + 1)
+        if len(raw) > MAX_ANSWER:
+            raise Failed("no_search", "the answer is too long")
+        return json.loads(raw)
+    except urllib.error.HTTPError as e:
+        raise Failed("no_search", f"HTTP {e.code}") from None
+    except (OSError, ValueError) as e:
+        why = getattr(e, "reason", None) or type(e).__name__
+        raise Failed("no_search", str(why)[:300]) from None
+
+
+def licence_of(meta):
+    tags = meta.get("tags") or []
+    names = [t[8:] for t in tags if isinstance(t, str) and t.startswith("license:")]
+    return names[0][:60] if names else ""
+
+
+def search(words):
+    """Repositories with GGUF files that need no account, the most used first."""
+    if not isinstance(words, str) or not 1 <= len(words) <= 100:
+        raise Failed("unknown_order")
+    about = ("downloads", "likes", "tags", "gated", "private")
+    query = [("search", words), ("filter", "gguf"), ("sort", "downloads")]
+    query += [("limit", FOUND), *(("expand[]", a) for a in about)]
+    found = asked("?" + urllib.parse.urlencode(query))
+    return [
+        {
+            "repo": m["id"],
+            "downloads": int(m.get("downloads") or 0),
+            "licence": licence_of(m),
+        }
+        for m in found[:FOUND]
+        if REPO.fullmatch(m["id"])
+        and m.get("gated") is False
+        and m.get("private") is False
+    ]
+
+
+def files_of(repo):
+    """The models of a repository that are one file, at its commit of now."""
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
+        raise Failed("unknown_model")
+    meta = asked(f"/{repo}")
+    if meta.get("gated") is not False or meta.get("private") is not False:
+        raise Failed("needs_account")
+    commit = meta["sha"]
+    if not COMMIT.fullmatch(commit):
+        raise Failed("no_search", "no commit")
+    out = []
+    for f in asked(f"/{repo}/tree/{commit}"):
+        name, held = f.get("path", ""), f.get("lfs") or {}
+        # A part of a model, and what a model needs beside it to see, are no
+        # models of their own.
+        if (
+            FILE.fullmatch(name)
+            and not PART.search(name[: -len(".gguf")])
+            and "mmproj" not in name.lower()
+            and SHA256.fullmatch(held.get("oid", ""))
+            and int(held.get("size", 0)) > 0
+        ):
+            out.append({"file": name, "bytes": held["size"], "sha256": held["oid"]})
+    out.sort(key=lambda f: f["bytes"])
+    return {"commit": commit, "licence": licence_of(meta), "files": out[:FILES]}
+
+
+def model_of(name):
+    """What is needed to download it. name: the id of a model of the catalogue,
+    or <repository>/<file>."""
+    known = catalogue().get(name)
+    if known or not isinstance(name, str) or name.count("/") != 2:
+        return known
+    repo, file = name.rsplit("/", 1)
+    there_now = files_of(repo)
+    found = next((f for f in there_now["files"] if f["file"] == file), None)
+    return found and {
+        "id": name,
+        "name": file[: -len(".gguf")],
+        "repo": repo,
+        "filename": file,
+        "commits": {"huggingface": there_now["commit"]},
+        "sha256": found["sha256"],
+        "approx_size_bytes": found["bytes"],
+    }
+
+
+def coming():
+    """The model that is being downloaded: of the catalogue, or as it was found."""
+    going = _kept("download.json", None) or {}
+    return going.get("found") or catalogue().get(going.get("model"))
+
+
+# -----------------------------------------------------------------------------
 # Work that takes long: a download, or a checksum
 # -----------------------------------------------------------------------------
 class OnlyHttps(urllib.request.HTTPRedirectHandler):
@@ -271,6 +398,8 @@ class Download(Work):
         while self.have < self.size:
             before = self.have
             for site, address in SITES:
+                if site not in self.model["commits"]:
+                    continue
                 self.room()
                 url = address.format(**self.model, commit=self.model["commits"][site])
                 try:
@@ -327,17 +456,24 @@ def do(order, work):
     only begins or ends here (download.json); next_work() runs it."""
     what, model = order.get("what"), order.get("model")
     result = {"id": order["id"], "what": what, "model": model, "ok": True}
+    if "words" in order:
+        result["words"] = order["words"]
     now_on = _kept("download.json", None)
     try:
-        if what == "get":
-            known = catalogue().get(model)
-            if known is None:
-                raise Failed("unknown_model")
+        if what == "search":
+            result["found"] = search(order.get("words"))
+        elif what == "files":
+            result |= files_of(model)
+        elif what == "get":
             if now_on:
                 raise Failed("busy")
+            known = model_of(model)
+            if known is None:
+                raise Failed("unknown_model")
             if (MODELS / known["filename"]).exists():
                 raise Failed("name_taken", known["filename"])
-            _keep("download.json", {"model": model})
+            found = {} if model in catalogue() else {"found": known}
+            _keep("download.json", {"model": model, **found})
         elif what in ("pause", "go_on", "cancel"):
             if not now_on:
                 raise Failed("no_download")
@@ -350,7 +486,7 @@ def do(order, work):
                 _keep("download.json", None)
             else:
                 paused = {"paused": True} if what == "pause" else {}
-                _keep("download.json", {"model": now_on["model"], **paused})
+                _keep("download.json", {**_which(now_on), **paused})
         elif what == "delete":
             files = there().get(model)
             if not files:
@@ -368,11 +504,15 @@ def do(order, work):
     return result | {"at": now()}
 
 
+def _which(going):
+    return {k: going[k] for k in ("model", "found") if k in going}
+
+
 def next_work():
     """The download that isn't complete, or a file without a checksum."""
     going = _kept("download.json", None)
     if going and not going.get("paused") and not going.get("code"):
-        model = catalogue().get(going["model"])
+        model = coming()
         if model:
             return Download(model)
         _keep("download.json", {**going, "code": "unknown_model"})
@@ -393,8 +533,8 @@ def ended(work):
             unreadable.add(work.file)
     elif work.failed:
         code, detail = work.failed.code, work.failed.detail
-        now_on = {"model": work.model["id"], "code": code, "detail": detail}
-        _keep("download.json", now_on)
+        now_on = _which(_kept("download.json", {"model": work.model["id"]}))
+        _keep("download.json", {**now_on, "code": code, "detail": detail})
     elif work.done:
         _keep("download.json", None)
         shutil.rmtree(MODELS / COMING, ignore_errors=True)
@@ -407,7 +547,7 @@ def download(work):
     going = _kept("download.json", None)
     if not going:
         return None
-    model = catalogue().get(going["model"], {})
+    model = coming() or {}
     runs = isinstance(work, Download)
     part = MODELS / COMING / f"{model.get('sha256')}.part"
     have = work.have if runs else part.stat().st_size if part.exists() else 0
@@ -476,7 +616,7 @@ def ask(said):
 
 
 def visit(work):
-    """One visit to the Coordinator, and what it orders."""
+    """One visit to the Coordinator, and what it orders. Returns what it was."""
     # What the last order did, if the Coordinator was away at its end. Else it
     # would give the same order again.
     answer = ask(report(work, _kept("result.json", None)))
@@ -484,7 +624,7 @@ def visit(work):
     order = answer.get("order")
     if order:
         _keep("result.json", do(order, work))
-    return bool(order)
+    return order["what"] if order else None
 
 
 def main():
@@ -500,23 +640,32 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return 0  # the last one is still at work
-    work, silent = None, None
+    work, silent, until = None, None, 0
     while True:
         try:
             again, silent = visit(work), None
+            if again in ("search", "files"):
+                until = time.monotonic() + STAY_SECONDS
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as e:
-            again, silent = False, e  # a download goes on without the Coordinator
+            again, silent, until = (
+                None,
+                e,
+                0,
+            )  # a download goes on without the Coordinator
         if work and not work.is_alive():
             ended(work)
-            work, again = None, True
+            work, again = None, "ended"
         if work is None:
             work = next_work()
             if work:
                 work.start()
-            elif not again:
+            elif not again and time.monotonic() >= until:
                 break
+        stays = STAY_VISIT_SECONDS if time.monotonic() < until else VISIT_SECONDS
         if work:
-            work.join(1 if again else VISIT_SECONDS)
+            work.join(1 if again else stays)
+        elif not again:
+            time.sleep(stays)
     if silent:
         print(f"model-console: {silent}", file=sys.stderr)
     return 1 if silent else 0

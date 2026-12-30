@@ -3,7 +3,7 @@
 // PURPOSE:
 //   A stand-in for src/core/routes/model_store.py and the server's program
 //   behind it, for the screens' tests: two models on the server, one of them in
-//   use, and two to download. come() is the server's visit. mark is put into
+//   use, two to download, and one that a search finds. come() is the server's visit. mark is put into
 //   every text that comes from elsewhere.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -24,6 +24,8 @@ module.exports = function modelsStandIn(mark = '') {
             folder: '/srv/nettrades/models', free_bytes: 60e9, download: null,
         },
     };
+    const found = [{ repo: `example/Found${mark}`, downloads: 12345, licence: `mit${mark}` }];
+    const files = [{ file: `found-small${mark}.gguf`, bytes: 1.5e9, sha256: 'a'.repeat(64) }, { file: 'found-huge.gguf', bytes: 90e9, sha256: 'b'.repeat(64) }, { file: 'used.gguf', bytes: 5.7e9, sha256: 'e'.repeat(64) }];
     let order = null;
     let count = 0;
     function answer(method, body) {
@@ -32,7 +34,7 @@ module.exports = function modelsStandIn(mark = '') {
         if (method === 'DELETE') now.asked = null;
         if (method === 'POST') {
             order = sent;
-            now.asked = { what: sent.what, model: sent.model || null, by: `Ada ${mark}`, at: now.reported_at };
+            now.asked = { what: sent.what, model: sent.model || null, words: sent.words || null, by: `Ada ${mark}`, at: now.reported_at };
         }
         return [now];
     }
@@ -42,6 +44,8 @@ module.exports = function modelsStandIn(mark = '') {
         if (now.asked) {
             now.asked = null;
             now.result = { id: String(count += 1), what: order.what, model: order.model || null, ok: true };
+            if (order.what === 'search') Object.assign(now.result, { words: order.words, found: order.words === 'nothing' ? [] : found });
+            if (order.what === 'files') Object.assign(now.result, { licence: 'mit', files });
             if (order.what === 'get') report.download = { model: order.model, name: 'Small 4B', bytes: 0, size: 2.7e9, state: 'runs', code: null, detail: '', speed: null };
             if (order.what === 'pause') report.download.state = 'paused';
             if (order.what === 'go_on') report.download.state = 'runs';

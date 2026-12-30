@@ -33,6 +33,7 @@ class ModelOrder(BaseModel):
 
     what: str = Field(max_length=20)
     model: Optional[str] = Field(default=None, max_length=400)
+    words: Optional[str] = Field(default=None, max_length=400)
 
 
 async def _said(request: Request, caller: identity_access.Caller) -> dict:
@@ -67,10 +68,15 @@ async def order(
     body: ModelOrder,
     caller: identity_access.Caller = Depends(_admin),
 ):
-    """An order for the server's next visit, within a minute. get needs the id of
-    a model of the catalogue, delete a file on the server."""
+    """An order for the server's next visit, within a minute. search needs words,
+    files a repository (owner/name), get the id of a model of the catalogue or a
+    file of a repository (owner/name/file.gguf), delete a file on the server."""
     work = model_store.ask(
-        infra_pool(request), body.what, model=body.model, changed_by=caller.changed_by
+        infra_pool(request),
+        body.what,
+        model=body.model,
+        words=body.words,
+        changed_by=caller.changed_by,
     )
     return await _done(request, caller, work)
 

@@ -44,6 +44,8 @@
 .connections-admin .backups-tick { display: flex; align-items: baseline; gap: 8px; }
 .connections-admin .connections-buttons > .btn, .connections-admin .connections-row > .btn { flex: none; width: auto; }
 .models-admin progress { display: block; width: 100%; max-width: 24em; margin: 4px 0; accent-color: var(--blue, #4a8aff); }
+.models-admin [hidden] { display: none; }
+.models-admin .models-search { justify-content: start; margin-bottom: 12px; }
 .wireguard-admin .wireguard-settings {
     margin: 0; padding: 10px 12px; overflow-x: auto; font-size: 12px; user-select: all;
     border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;

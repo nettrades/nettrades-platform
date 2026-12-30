@@ -13,15 +13,25 @@ admin console, or in the Launcher under **Organisation**.
   computer too. The page says how large it is, its licence, and whether your GPU
   workers can hold it. **Pause**, **Go on** and **Cancel it** are beside the
   progress.
+- **Other models:** search Hugging Face for a word, press **Show versions**, and
+  download the one that fits. Beside each is its size, the licence, and whether
+  your GPU workers can hold it. The first answer can take a minute, because the
+  server comes once a minute; after that it stays for three minutes and answers
+  within seconds.
 - **Delete** asks first. A model that a cluster or an engine of the server is set
   to can't be deleted.
 
-Operators and auditors see the page without the buttons. Who asked for a model
-and who deleted one is in the [record of changes](changes-and-audit.md).
+Operators and auditors see the page without the buttons. Who searched for
+what, asked for a model or deleted one is in the [record of changes](changes-and-audit.md).
 
-Nothing is downloaded unless an administrator asks for it, in every
-operational mode. The server asks only Hugging Face and,
-when that fails, ModelScope, both over HTTPS.
+Nothing is downloaded or searched for unless an administrator asks for it, in
+every operational mode. The server asks only Hugging Face and, when a download of
+the catalogue fails, ModelScope, both over HTTPS. A search sends the words that
+the administrator typed, and nothing about the organisation or its models.
+
+NETTRADES has tried the models of the catalogue, and none of the others. A search
+leaves out models that need an account on Hugging Face, and models in several
+files. Both can be copied into the folder.
 
 ## Without internet
 
@@ -35,8 +45,14 @@ The Coordinator runs in a container that can only read the models.
 `scripts/model-console.py` runs on the server once a minute
 (`nettrades-model-console.timer`, or cron without systemd), tells the Coordinator
 what is there, and takes at most one order with it. An order names a model of the
-catalogue or a file in the folder, never an address or a place.
+catalogue, a file of a repository on Hugging Face or a file in the folder, never
+an address, a checksum or a place.
 
+- A file that was found is downloaded at the commit that its repository has at that
+  moment, with the SHA-256 that Hugging Face says for it. A later change of the
+  repository doesn't change a download that goes on.
+- An answer to a search has 15 seconds and 2 MB at most, and is never fetched from
+  another address.
 - A download is written to `.download` in the same folder and gets its name only
   when its SHA-256 is right. It never replaces a file.
 - It goes on where it was after a pause, a lost line or a restart of the server.
@@ -54,10 +70,10 @@ files.
 | Route | What it does | Role (signed in) |
 |---|---|---|
 | `GET /model-store` | The models on the server, the catalogue, the download, and what the last order did | admin, operator or auditor |
-| `POST /model-store/orders` | An order for the server's next visit: `{"what": "get", "model": "<id in the catalogue>"}`, `{"what": "delete", "model": "<file>"}`, or `pause`, `go_on`, `cancel`. `202`; `409` with the reason when it can't be done now | admin |
+| `POST /model-store/orders` | An order for the server's next visit: `{"what": "search", "words": "<up to 100 characters>"}`, `{"what": "files", "model": "<owner/name>"}`, `{"what": "get", "model": "<id in the catalogue>"}` or `"<owner/name/file.gguf>"`, `{"what": "delete", "model": "<file>"}`, or `pause`, `go_on`, `cancel`. `202`; `409` with the reason when it can't be done now | admin |
 | `DELETE /model-store/orders` | Take back an order that the server hasn't come for | admin |
 
 ## Not built yet
 
-Searching for other models here, and NODEs that get their models from this folder
+NODEs that get their models from this folder
 ([#617](https://github.com/nettrades/nettrades-platform/issues/617)).
