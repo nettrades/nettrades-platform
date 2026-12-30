@@ -115,7 +115,7 @@ func TestTheLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := aRunner(t)
-			if name != "many files" { // a slow disk needs the time of the product for them
+			if name == "time" { // the others reach their own limit within the product's time, also on a slow disk
 				r.Seconds = 3
 			}
 			got, err := r.Run(t.Context(), c.code, nil)
