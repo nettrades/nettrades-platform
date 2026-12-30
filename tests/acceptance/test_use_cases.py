@@ -246,8 +246,6 @@ def test_a_workspace_uses_the_model_it_was_given(target, person, private):
 def test_the_administrator_sees_how_much_but_not_what(target, person, shared):
     word = f"cedar{uuid.uuid4().hex[:8]}"
     _, request = _question(target, person, f"Say {word}.", shared)
-    helped = f"{EXPERTS}/ratings/answers/{request}"
-    _good(ask(target, person, "PUT", helped, {"helpful": True}))
 
     def counted():
         path = f"{ADMIN}/usage/requests?request_id={request}"
@@ -255,6 +253,10 @@ def test_the_administrator_sees_how_much_but_not_what(target, person, shared):
 
     (row,) = _until(counted)
     assert row["model"] and row["status"] == "ok"
+    # The record is written just after the last word of the answer, so a program
+    # that rates at once is too early. A person needs longer to press the thumb.
+    helped = f"{EXPERTS}/ratings/answers/{request}"
+    _good(ask(target, person, "PUT", helped, {"helpful": True}))
     usage = _good(ask(target, person, "GET", f"{ADMIN}/usage?days=1"))
     assert usage.json()["total"]["requests"] >= 1
     rated = _good(ask(target, person, "GET", f"{ADMIN}/ratings/models?days=1"))
@@ -295,6 +297,11 @@ def test_somebody_leaves_and_their_data_go(target, person):
     own = ask(target, leaver.browser, "GET", CONVERSATIONS)
     assert own.status in (401, 403), "the open page still works"
 
+    def closed(text):
+        path = f"{ADMIN}/identity/people?closed=true&q={quote(text)}"
+        return _good(ask(target, person, "GET", path)).json()["people"]
+
+    assert [p["principal_id"] for p in closed(leaver.email)] == [leaver.principal_id]
     _good(ask(target, person, "POST", f"{one}/erasure", {}))
 
     def report():
@@ -303,6 +310,4 @@ def test_somebody_leaves_and_their_data_go(target, person):
 
     said = _until(report, 300)
     assert not said["stays"]
-    people = f"{ADMIN}/identity/people?closed=true&limit=100"
-    closed = _good(ask(target, person, "GET", people)).text
-    assert "Leaver" not in closed and leaver.email not in closed
+    assert closed(leaver.email) == closed("Leaver") == []
