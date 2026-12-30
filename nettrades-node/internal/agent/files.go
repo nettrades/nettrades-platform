@@ -12,7 +12,8 @@
 //	  all, also not to a place inside.
 //	- Names that begin with a dot are left out: settings and keys of programs
 //	  are there.
-//	- Nothing is written, and only ordinary files are opened.
+//	- Nothing is written here (change.go does), and only ordinary files are
+//	  opened.
 //	- Every answer has a limit, and says so when there is more.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -50,20 +51,24 @@ const (
 	searchTime    = 10 * time.Second
 )
 
-// Tool is something the model can ask for. This package has only tools that
-// read; one that changes something needs the person's answer first (ADR-050
-// decision 3) and has no place here yet.
+// Tool is something the model can ask for. One that reads has run. One that
+// changes something has prepare instead: the person sees the change first, and
+// it is made only when they say yes (ADR-050 decision 3).
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
 	run         func(ctx context.Context, folders []Folder, arguments json.RawMessage) (string, error)
+	prepare     func(folders []Folder, arguments json.RawMessage) (*Change, error)
+	server      *serverTool // it comes from a program that the person added (servers.go)
 }
 
 // Folder is a chosen folder. Name is what the model knows it by.
 type Folder struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// Changes: files in it may be changed, after asking each time.
+	Changes bool `json:"changes"`
 }
 
 // Tools are the tools that there are.
@@ -85,6 +90,12 @@ var Tools = []Tool{
 		Description: "Finds text files that have a piece of text in their name or in a line. Capitals and small letters are the same.",
 		Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"The text to find, as it stands in the file"},"path":{"type":"string","description":"The folder to search in; every folder if left out"}},"required":["text"],"additionalProperties":false}`),
 		run:         searchFiles,
+	},
+	{
+		Name:        "write_file",
+		Description: "Makes a text file, or replaces all of the text in one. The person sees the change first and can say no.",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"The file, for example reports/2026/june.txt"},"content":{"type":"string","description":"The whole new text of the file, also the parts that stay as they are"}},"required":["path","content"],"additionalProperties":false}`),
+		prepare:     prepareWrite,
 	},
 }
 

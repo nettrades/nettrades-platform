@@ -21,11 +21,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,7 +74,7 @@ func NewRecord(db *store.DB, dataDir string) *Record {
 
 // Folders are the chosen ones, with a name of its own for each.
 func (r *Record) Folders(ctx context.Context) ([]Folder, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT path FROM agent_folder ORDER BY added_at, path")
+	rows, err := r.db.QueryContext(ctx, "SELECT path, changes FROM agent_folder ORDER BY added_at, path")
 	if err != nil {
 		return nil, fmt.Errorf("agent: %w", err)
 	}
@@ -81,7 +83,8 @@ func (r *Record) Folders(ctx context.Context) ([]Folder, error) {
 	used := map[string]bool{}
 	for rows.Next() {
 		var p string
-		if err := rows.Scan(&p); err != nil {
+		var changes bool
+		if err := rows.Scan(&p, &changes); err != nil {
 			return nil, fmt.Errorf("agent: %w", err)
 		}
 		// The name is also a part of a path that the model writes.
@@ -91,31 +94,56 @@ func (r *Record) Folders(ctx context.Context) ([]Folder, error) {
 			name = fmt.Sprintf("%s-%d", base, n)
 		}
 		used[name] = true
-		out = append(out, Folder{Name: name, Path: p})
+		out = append(out, Folder{Name: name, Path: p, Changes: changes})
 	}
 	return out, rows.Err()
 }
 
-// Choose replaces the chosen folders.
+// Choose replaces the chosen folders. One that was chosen before keeps whether
+// its files may be changed; in a new one they may not.
 func (r *Record) Choose(ctx context.Context, paths []string) error {
 	if len(paths) > MaxFolders {
 		return fmt.Errorf("%w: there can be %d", ErrFolder, MaxFolders)
 	}
-	real := make([]string, len(paths))
-	for i, p := range paths {
-		var err error
-		if real[i], err = r.check(p); err != nil {
+	real := make([]string, 0, len(paths))
+	for _, p := range paths {
+		at, err := r.check(p)
+		if err != nil {
 			return err
+		}
+		if !slices.Contains(real, at) {
+			real = append(real, at)
 		}
 	}
 	return r.db.Do(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_folder"); err != nil {
+		stay, _ := json.Marshal(real)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_folder WHERE path NOT IN (SELECT value FROM json_each(?))", string(stay)); err != nil {
 			return err
 		}
 		for i, p := range real {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO agent_folder (path, added_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+			if _, err := tx.ExecContext(ctx, "INSERT INTO agent_folder (path, added_at) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET added_at = excluded.added_at",
 				p, r.now().UnixMilli()+int64(i)); err != nil {
 				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Change says in which of the chosen folders files may be changed, after asking
+// the person each time: in these and no others.
+func (r *Record) Change(ctx context.Context, paths []string) error {
+	return r.db.Do(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE agent_folder SET changes = 0"); err != nil {
+			return err
+		}
+		for _, p := range paths {
+			done, err := tx.ExecContext(ctx, "UPDATE agent_folder SET changes = 1 WHERE path = ?", where(p))
+			if err != nil {
+				return err
+			}
+			if n, err := done.RowsAffected(); err != nil || n == 0 {
+				return fmt.Errorf("%w: %q isn't one of the chosen folders", ErrFolder, p)
 			}
 		}
 		return nil

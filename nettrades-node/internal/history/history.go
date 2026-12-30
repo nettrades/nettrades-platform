@@ -386,6 +386,25 @@ func fingerprint(key string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// Seal encrypts a text of another part of the NODE with the same key, for a
+// place that begins with the name of that part.
+func (s *Store) Seal(ctx context.Context, text []byte, place string) ([]byte, error) {
+	seal, err := s.unlocked(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	return encrypt(seal, text, "other", place)
+}
+
+// Open gives back what Seal encrypted for this place.
+func (s *Store) Open(ctx context.Context, sealed []byte, place string) ([]byte, error) {
+	seal, err := s.unlocked(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	return decrypt(seal, sealed, "other", place)
+}
+
 // encrypt seals a text for one place in one conversation.
 func encrypt(seal cipher.AEAD, text []byte, id, place string) ([]byte, error) {
 	nonce := make([]byte, seal.NonceSize(), seal.NonceSize()+len(text)+seal.Overhead())

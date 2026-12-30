@@ -231,19 +231,27 @@ views.privacy = page('Privacy', 'Where your questions and files may go. Nothing 
             h('p', { class: 'muted' }, 'Selling is off, and nobody can turn it on yet. It comes with the marketplace.'))];
 });
 
+/** Whether files in a folder may be changed, after asking each time. */
+function mayChange(f, changed) {
+    const box = h('input', { type: 'checkbox', 'aria-label': `Ask me about changes in ${f.path}`, change: async () => changed(await ask('nodeAgentChanges', f.path, box.checked)) });
+    box.checked = f.changes;
+    return h('label', { class: 'may-change', title: 'The model may then propose to make or change text files here. You see each change, and it is made only when you allow it.' }, box, 'May change files, asks first');
+}
+
 /** The folders of the assistant (#645), and what it did there. */
 async function folderRows(again) {
     const r = await ask('nodeAgentGet');
     if (!r.success) return h('p', { class: 'bad-text' }, `They can't be shown now: ${reason(r)}`);
-    const { available, why, folders } = r.data;
+    const { available, why, folders, changes = {} } = r.data;
     const changed = async (a) => {
         if (!a.success) showToast(`Not changed: ${reason(a)}`, 'error', 9000);
         await again();
     };
     return rows(
-        setting('In the chat', available ? 'Turn on “Look in my files” above a chat. The model can then list, read and search the text files in these folders. It can\'t change anything, and nothing leaves this computer. Files whose name begins with a dot, and links, are left out.' : `Not possible now: ${why}.`,
+        setting('In the chat', available ? 'Turn on “Look in my files” above a chat. The model can then list, read and search the text files in these folders. It changes nothing, unless you allow that for a folder below; then it shows you each change first and asks. Nothing leaves this computer. Files whose name begins with a dot, and links, are left out.' : `Not possible now: ${why}.`,
             available && action('Add a folder…', async () => changed(await ask('nodeAgentAdd')), '', { id: 'agent-add' })),
-        folders.map((f) => setting(f.name, f.path, action('Remove', async () => changed(await ask('nodeAgentRemove', f.path)), '', { 'aria-label': `Remove ${f.path}` }))),
+        folders.length > 0 && available && !changes.available && setting('Changing files', `Not possible now: ${changes.why || 'this NODE is too old for it'}.`),
+        folders.map((f) => setting(f.name, f.path, changes.available && mayChange(f, changed), action('Remove', async () => changed(await ask('nodeAgentRemove', f.path)), '', { 'aria-label': `Remove ${f.path}` }))),
         h('div', { class: 'row' }, ChatFiles.record()));
 }
 

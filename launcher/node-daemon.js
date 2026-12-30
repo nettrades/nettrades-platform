@@ -281,15 +281,28 @@ class NodeClient {
     chatStream(body, opts = {}) {
         return chatStream(this.addr, this.token, body, { firstMs: this.chatTimeoutMs, httpImpl: this.httpImpl || http, ...opts });
     }
-    // The same chat, which may look into the folders that the person chose
-    // (#645). Between two steps the model reads what was found, without a
+    // The same chat with tools: files, the folders that the person chose
+    // (#645); programs, the names of programs with tools (#646). Between two steps the model reads what was found, without a
     // word, so a silence may last as long as the first one.
-    agentStream(body, opts = {}) {
-        return this.chatStream(requestOf(body), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
+    agentStream(body, use, opts = {}) {
+        return this.chatStream(requestOf(body, use), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
     }
     agentState() { return this._r('GET', '/v1/agent'); }
-    agentFolders(folders) { return this._r('PUT', '/v1/agent', { folders }); }
+    // changes: in which of them files may be changed, after asking; left out, that stays as it is.
+    agentFolders(folders, changes) { return this._r('PUT', '/v1/agent', { folders, changes }); }
+    // The changes that wait for the person. The NODE answers when there is something new, or after 25 s.
+    questions(after) { return this._r('GET', `/v1/agent/questions?after=${after}&wait=25`, undefined, 40000); }
+    questionAnswer(id, allow) { return this._r('POST', `/v1/agent/questions/${encodeURIComponent(id)}`, { allow }); }
     agentCalls() { return this._r('GET', '/v1/agent/calls'); }
+    // The programs with tools (#646). To see its tools, one is started first,
+    // which can take the NODE's 90 seconds and two minutes for the list.
+    programs() { return this._r('GET', '/v1/agent/servers'); }
+    _program(method, name, rest, body, ms) { return this._r(method, `/v1/agent/servers/${encodeURIComponent(name)}${rest}`, body, ms); }
+    programPut(name, what) { return this._program('PUT', name, '', what); }
+    programRemove(name) { return this._program('DELETE', name, '', undefined, 30000); }
+    programCheck(name) { return this._program('POST', name, '/check', undefined, 240000); }
+    programApprove(name, digest) { return this._program('POST', name, '/approve', { digest }, 240000); }
+    programUse(name, what) { return this._program('PUT', name, '/use', what, 30000); }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {

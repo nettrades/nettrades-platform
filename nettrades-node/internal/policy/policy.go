@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -273,6 +274,12 @@ type Org struct {
 	// AgentTools: people may let the assistant look into folders of their
 	// computer (#645). Not said is no.
 	AgentTools bool `json:"agent_tools,omitempty"`
+	// AgentChanges: the assistant may also change files there, after asking
+	// the person each time. Not said is no.
+	AgentChanges bool `json:"agent_changes,omitempty"`
+	// AgentServers are the programs with tools that people may add for the
+	// assistant (#646): just these commands. Not said is none.
+	AgentServers []AgentServer `json:"agent_servers,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -343,12 +350,31 @@ type Effective struct {
 	// AgentTools: the assistant may look into the folders that the person
 	// chose (#645). An organisation has to allow it.
 	AgentTools bool `json:"agent_tools"`
-	ModeLapsed bool `json:"mode_lapsed"`
-	Enrolled   bool `json:"enrolled"`
+	// AgentChanges: and change files there, after asking each time.
+	AgentChanges bool `json:"agent_changes"`
+	// AgentServers are the programs with tools that there may be (#646); nil:
+	// any, which only a NODE without an organisation has.
+	AgentServers []AgentServer `json:"agent_servers"`
+	ModeLapsed   bool          `json:"mode_lapsed"`
+	Enrolled     bool          `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
 	Organisation *OrgView `json:"organisation,omitempty"`
+}
+
+// AgentServer is a program that the organisation allows: the command and its
+// arguments, just as they have to be on the NODE.
+type AgentServer struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+// ServerAllowed says whether a program with tools may be used.
+func (e Effective) ServerAllowed(command string, args []string) bool {
+	return e.AgentServers == nil || slices.ContainsFunc(e.AgentServers, func(a AgentServer) bool {
+		return a.Command == command && slices.Equal(a.Args, args)
+	})
 }
 
 // ceiling is the Coordinator's limit for an enrolled NODE.
@@ -364,7 +390,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, Local: local}
+			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -391,6 +417,8 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		Chats:              chatsInForce(local, &chats),
 		OwnModels:          own,
 		AgentTools:         c.AgentTools,
+		AgentChanges:       c.AgentTools && c.AgentChanges,
+		AgentServers:       append([]AgentServer{}, c.AgentServers...),
 		ModeLapsed:         lapsed,
 		Enrolled:           true,
 		Local:              local,

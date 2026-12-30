@@ -13,6 +13,9 @@
 //	- It ends at once when the caller has gone. When the tools are turned off
 //	  while it runs, the next call isn't made.
 //	- Each call is written down before it runs (record.go).
+//	- A change is made only when the person has said yes to it (desk.go). The
+//	  time that they take doesn't count. After a no, the run asks for no other
+//	  change.
 //	- The caller sees one answer: the events of all steps in one stream, and
 //	  each call as an item "mcp_call", as OpenAI's Responses API has it.
 //	- Only the local engine is asked. Nothing leaves this computer.
@@ -54,6 +57,13 @@ type Runner struct {
 	// Allowed says why the tools can't be used now; nil: they can. It is
 	// asked before every call.
 	Allowed func() error
+	// Changes says why files can't be changed now; nil: they can, where the
+	// person allowed it. It counts besides Allowed.
+	Changes func() error
+	// Desk is where the person is asked. Without one nothing is changed.
+	Desk *Desk
+	// Servers are the programs with tools that the person added; nil: none.
+	Servers *Servers
 	Client  *http.Client // nil: http.DefaultClient
 }
 
@@ -73,6 +83,8 @@ type run struct {
 	calls   int
 	open    []int // calls that the caller saw begin, and that weren't made
 	ended   bool
+	refused bool // the person said no to a change, or didn't answer
+	clock   *clock
 }
 
 type usage struct {
@@ -103,20 +115,28 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 	id := make([]byte, 12)
 	_, _ = rand.Read(id)
 	n := &run{Runner: r, Request: req, id: hex.EncodeToString(id), caller: caller, started: time.Now(), out: events{w: w, on: req.Stream}}
-	limited, stop := context.WithTimeout(ctx, time.Duration(req.limits.Seconds)*time.Second)
-	defer stop()
+	limited, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	n.clock = &clock{left: time.Duration(req.limits.Seconds) * time.Second, end: func() { stop(errTime) }}
+	n.clock.run()
+	defer n.clock.pause()
+	lists := n.servers(limited)
+	if ctx.Err() != nil {
+		return // the caller has gone
+	}
 	for step := 0; ; step++ {
 		folders, err := n.folders(limited)
 		if err != nil {
 			n.fail(err.Error())
 			return
 		}
-		got, err := n.ask(limited, engine, n.step(folders, req.limits.Tokens-n.usage.Output, step > 0), step == 0)
+		got, err := n.ask(limited, engine, n.step(folders, req.limits.Tokens-n.usage.Output, step > 0), lists)
+		lists = nil
 		var refused *refusal
 		switch {
 		case ctx.Err() != nil:
 			return // the caller has gone
-		case errors.Is(limited.Err(), context.DeadlineExceeded):
+		case errors.Is(context.Cause(limited), errTime):
 			n.end("incomplete", ReasonTime, nil)
 			return
 		case errors.As(err, &refused) && step == 0:
@@ -139,7 +159,19 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 	}
 }
 
+// CanChange says why files can't be changed now; nil: they can, in a folder
+// where the person allowed it.
+func (r *Runner) CanChange() error {
+	if r.Changes == nil || r.Desk == nil {
+		return errors.New("this NODE can't ask you, so the assistant can't change files")
+	}
+	return r.Changes()
+}
+
 func (n *run) folders(ctx context.Context) ([]Folder, error) {
+	if !n.Files {
+		return nil, nil
+	}
 	if err := n.Allowed(); err != nil {
 		return nil, err
 	}
@@ -147,7 +179,63 @@ func (n *run) folders(ctx context.Context) ([]Folder, error) {
 	if err == nil && len(folders) == 0 {
 		err = errors.New("no folder is chosen any more")
 	}
+	if n.CanChange() != nil {
+		for i := range folders {
+			folders[i].Changes = false
+		}
+	}
 	return folders, err
+}
+
+// maxOffered tools of programs in one run: each takes room that the answer needs.
+const maxOffered = 60
+
+// servers starts the programs that the request asks for, and adds their tools.
+// The caller gets a list for each, as OpenAI's Responses API has it; one that
+// doesn't work has an error there, and the run goes on without it.
+func (n *run) servers(ctx context.Context) []json.RawMessage {
+	lists := []json.RawMessage{} // never nil: this is the first step
+	n.Tools = slices.Clone(n.Tools)
+	offered := 0
+	for _, w := range n.Request.servers {
+		tools, err := n.Servers.tools(ctx, w.name)
+		if err == nil && w.only != nil {
+			tools = slices.DeleteFunc(tools, func(t Tool) bool { return !slices.Contains(w.only, t.server.Name) })
+		}
+		if offered += len(tools); err == nil && offered > maxOffered {
+			err = fmt.Errorf("there are more than %d tools in this request; turn some off", maxOffered)
+		}
+		list := map[string]any{"type": "mcp_list_tools", "id": "mcpl_" + n.id + "_" + w.name, "server_label": w.name, "tools": []any{}, "error": nil}
+		if err != nil {
+			list["error"] = err.Error()
+		} else {
+			shown := []map[string]any{}
+			for _, t := range tools {
+				shown = append(shown, map[string]any{"name": t.server.Name, "description": t.Description, "input_schema": t.Parameters})
+			}
+			list["tools"] = shown
+			n.Tools = append(n.Tools, tools...)
+		}
+		lists = append(lists, must(list))
+	}
+	return lists
+}
+
+var errTime = errors.New("the time of the run is over")
+
+// clock is the time of a run. It stands still while the person is asked.
+type clock struct {
+	left  time.Duration
+	since time.Time
+	timer *time.Timer
+	end   func()
+}
+
+func (c *clock) run() { c.since, c.timer = time.Now(), time.AfterFunc(c.left, c.end) }
+
+func (c *clock) pause() {
+	c.timer.Stop()
+	c.left = max(c.left-time.Since(c.since), 0)
 }
 
 // again takes the answer of a step, makes the calls that the model asked for,
@@ -236,7 +324,11 @@ func (n *run) isMine(name string) bool {
 
 // call is a call as the caller sees it.
 func (n *run) call(it item, status, output string, err error) map[string]any {
-	c := map[string]any{"type": "mcp_call", "id": "mcp_" + it.CallID, "server_label": Label, "name": it.Name,
+	label, name := Label, it.Name
+	if i := slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name }); i >= 0 && n.Tools[i].server != nil {
+		label, name = n.Tools[i].server.label, n.Tools[i].server.Name
+	}
+	c := map[string]any{"type": "mcp_call", "id": "mcp_" + it.CallID, "server_label": label, "name": name,
 		"arguments": it.Arguments, "status": status, "output": nil, "error": nil}
 	if err != nil {
 		c["error"] = err.Error()
@@ -248,23 +340,125 @@ func (n *run) call(it item, status, output string, err error) map[string]any {
 
 // use makes one call. It is written down first, also when it isn't allowed.
 func (n *run) use(ctx context.Context, it item) (string, error) {
+	t := n.Tools[slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name })]
+	if t.server != nil {
+		return n.outside(ctx, it, t.server)
+	}
 	folders, refused := n.folders(ctx)
+	if refused == nil && t.prepare != nil {
+		return n.change(ctx, it, t, folders)
+	}
 	decision := "allowed"
 	if refused != nil {
 		decision = "refused: " + refused.Error()
 	}
-	if err := n.Record.Add(ctx, Call{Run: n.id, Caller: n.caller, Tool: it.Name, Arguments: Digest([]byte(it.Arguments)), Decision: decision}); err != nil {
-		return "", errors.New("the call can't be recorded now, so it wasn't made")
+	if err := n.write(ctx, it, decision); err != nil {
+		return "", err
 	}
 	if refused != nil {
 		return "", refused
 	}
-	t := n.Tools[slices.IndexFunc(n.Tools, func(t Tool) bool { return t.Name == it.Name })]
 	return t.run(ctx, folders, json.RawMessage(it.Arguments))
 }
 
-// ask sends one step to the engine, and its events to the caller.
-func (n *run) ask(ctx context.Context, engine Engine, body []byte, first bool) (*answer, error) {
+// write writes a call down. A run whose caller has gone is written down too.
+func (n *run) write(ctx context.Context, it item, decision string) error {
+	if err := n.Record.Add(context.WithoutCancel(ctx), Call{Run: n.id, Caller: n.caller, Tool: it.Name, Arguments: Digest([]byte(it.Arguments)), Decision: decision}); err != nil {
+		return errors.New("the call can't be recorded now, so it wasn't made")
+	}
+	return nil
+}
+
+var errAfterNo = errors.New("the person has said no already, or didn't answer, so this was NOT done either. Tell the person that nothing was changed")
+
+// askFirst asks the person, and writes down a no.
+func (n *run) askFirst(ctx context.Context, it item, q Question) error {
+	q.Run, q.Caller, q.Program = n.id, n.caller, n.Program
+	n.clock.pause()
+	err := errNobody
+	if n.Desk != nil {
+		err = n.Desk.Ask(ctx, q, n.out.still)
+	}
+	n.clock.run()
+	if err != nil {
+		n.refused = true
+		return errors.Join(err, n.write(ctx, it, "refused: "+err.Error()))
+	}
+	return nil
+}
+
+// outside makes a call of a tool of a program that the person added. They say
+// yes to each one, unless they allowed this tool without asking.
+func (n *run) outside(ctx context.Context, it item, t *serverTool) (string, error) {
+	arguments := json.RawMessage(strings.TrimSpace(it.Arguments))
+	if len(arguments) == 0 {
+		arguments = json.RawMessage("{}")
+	}
+	it.Name = t.label + "/" + t.Name // for the record
+	var object map[string]json.RawMessage
+	if json.Unmarshal(arguments, &object) != nil || object == nil {
+		return "", errors.Join(errors.New("the arguments aren't right: they have to be a JSON object"), n.write(ctx, it, "refused: it isn't possible"))
+	}
+	asks, x, err := n.Servers.asks(ctx, t)
+	if err != nil {
+		return "", errors.Join(err, n.write(ctx, it, "refused: "+err.Error()))
+	}
+	decision := "allowed"
+	if asks {
+		if n.refused {
+			return "", errors.Join(errAfterNo, n.write(ctx, it, "refused: after an earlier no"))
+		}
+		use := &Use{Server: t.label, Tool: t.Name, Title: t.Title, Description: t.Description, Arguments: indented(arguments)}
+		if err := n.askFirst(ctx, it, Question{Tool: it.Name, Kind: "tool", Use: use}); err != nil {
+			return "", err
+		}
+		// The person took their time: is all of it still as it was?
+		if _, x, err = n.Servers.asks(ctx, t); err != nil {
+			return "", errors.Join(err, n.write(ctx, it, "approved, but not possible any more"))
+		}
+		decision = "approved"
+	}
+	if err := n.write(ctx, it, decision); err != nil {
+		return "", err
+	}
+	return n.Servers.call(ctx, t, x, arguments)
+}
+
+// change makes a call that changes something, after the person has said yes to
+// just this change. The record says what they answered.
+func (n *run) change(ctx context.Context, it item, t Tool, folders []Folder) (string, error) {
+	c, err := t.prepare(folders, json.RawMessage(it.Arguments))
+	switch {
+	case err != nil:
+		// The reason can have names in it, which the record doesn't keep.
+		return "", errors.Join(err, n.write(ctx, it, "refused: it isn't possible"))
+	case c.nothing():
+		return "The file has this text already.", n.write(ctx, it, "nothing to change")
+	case n.refused:
+		return "", errors.Join(errAfterNo, n.write(ctx, it, "refused: after an earlier no"))
+	}
+	if err := n.askFirst(ctx, it, Question{Tool: t.Name, Kind: "file", Change: *c}); err != nil {
+		return "", err
+	}
+	// The person took their time. Everything has to be as it was then.
+	if folders, err = n.folders(ctx); err == nil {
+		var now *Change
+		if now, err = t.prepare(folders, json.RawMessage(it.Arguments)); err == nil && !now.same(c) {
+			err = errChanged
+		}
+	}
+	if err != nil {
+		return "", errors.Join(err, n.write(ctx, it, "approved, but not possible any more"))
+	}
+	if err := n.write(ctx, it, "approved"); err != nil {
+		return "", err
+	}
+	return c.do()
+}
+
+// ask sends one step to the engine, and its events to the caller. The first
+// one has the lists of tools; the others have none.
+func (n *run) ask(ctx context.Context, engine Engine, body []byte, lists []json.RawMessage) (*answer, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, engine.Base+"/v1/responses", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -286,10 +480,16 @@ func (n *run) ask(ctx context.Context, engine Engine, body []byte, first bool) (
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &refusal{resp.StatusCode, b}
 	}
-	if first {
+	if lists != nil {
 		begun := map[string]any{"id": "resp_" + n.id, "object": "response", "created_at": n.started.Unix(), "status": "in_progress", "output": []any{}}
 		n.out.send("response.created", map[string]any{"response": begun})
 		n.out.send("response.in_progress", map[string]any{"response": begun})
+		for _, list := range lists {
+			at := len(n.output)
+			n.output = append(n.output, list)
+			n.out.send("response.output_item.added", map[string]any{"output_index": at, "item": list})
+			n.out.send("response.output_item.done", map[string]any{"output_index": at, "item": list})
+		}
 	}
 	lines := bufio.NewScanner(resp.Body)
 	lines.Buffer(make([]byte, 64<<10), maxEvent)
@@ -406,6 +606,17 @@ type events struct {
 	on    bool
 	begun bool
 	n     int
+}
+
+// still is a line that means nothing, so the caller sees that the run goes on.
+func (e *events) still() {
+	if !e.begun {
+		return
+	}
+	fmt.Fprint(e.w, ": waiting for the person\n\n")
+	if f, ok := e.w.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func (e *events) send(kind string, fields map[string]any) {

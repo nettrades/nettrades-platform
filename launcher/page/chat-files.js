@@ -37,7 +37,7 @@ const ChatFiles = (() => {
         } });
         const names = action('', () => switchTab('privacy'), 'btn-plain', { title: 'Which folders these are, and what was looked at' });
         const el = h('span', { class: 'chat-files' },
-            h('label', { title: 'The model may list, read and search the text files in folders that you choose. It can\'t change anything, and nothing leaves this computer.' }, 'Look in my files ', box), names);
+            h('label', { title: 'The model may list, read and search the text files in folders that you choose. It changes nothing unless you allowed that in Settings, and then it asks you each time. Nothing leaves this computer.' }, 'Look in my files ', box), names);
         function draw() {
             el.hidden = !can();
             box.checked = wanted;

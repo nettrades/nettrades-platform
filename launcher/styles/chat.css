@@ -118,3 +118,28 @@
 .md .md-left { text-align: left; }
 .md .md-center { text-align: center; }
 .md .md-right { text-align: right; }
+
+/* A change that waits for a yes or no (page/questions.js). It lies over everything, but takes nothing away. */
+.questions { position: fixed; right: 20px; bottom: 20px; z-index: 70; display: flex; flex-direction: column; gap: 10px; width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 40px); padding: 20px; background: var(--panel); border: 1px solid var(--edge); border-inline-start: 4px solid var(--warning); border-radius: 14px; box-shadow: var(--shadow); }
+.questions h2 { font-size: 17px; overflow-wrap: anywhere; }
+.questions p { overflow-wrap: anywhere; }
+.questions .buttons { align-items: center; }
+.questions .buttons .muted { font-size: 13px; }
+.change { min-height: 60px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code); border: 1px solid var(--border); border-radius: var(--radius-small); }
+.change > div { padding: 2px 12px; }
+.change-gone { color: var(--danger); background: var(--tint-bad); }
+.change-new { color: var(--success); background: var(--tint-good); }
+.change-skip { font-family: system-ui, sans-serif; color: var(--muted); }
+.may-change { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
+
+/* Programs with tools (page/programs.js), and their words about themselves. */
+.tool-says { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-schema { max-height: 260px; margin-top: 6px; padding: 8px 12px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code); border: 1px solid var(--border); border-radius: var(--radius-small); }
+.questions pre.change { margin: 0; padding: 8px 12px; }
+.program > * + *, .program-form > * + * { margin-top: 12px; }
+.program-command { font-size: 13px; overflow-wrap: anywhere; }
+.program-tools > .rows { margin-top: 10px; }
+.program details > summary { font-size: 13px; cursor: pointer; }
+.program-form { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-small); }
+.program-form label { display: grid; gap: 4px; font-size: 13px; }
+#program-text { width: 100%; resize: vertical; }
