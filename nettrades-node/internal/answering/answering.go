@@ -348,12 +348,11 @@ type frames struct {
 }
 
 func (f *frames) send(kind byte, content []byte) error {
-	b := make([]byte, 5, 5+len(content))
-	b[0] = kind
+	b := append([]byte{kind, 0, 0, 0, 0}, content...)
 	binary.BigEndian.PutUint32(b[1:], uint32(len(content)))
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	_, err := f.w.Write(append(b, content...))
+	_, err := f.w.Write(b)
 	return err
 }
 
