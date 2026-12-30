@@ -262,6 +262,13 @@ services:
       # The largest request of the inference API, in MB (32 without a value).
       - NETTRADES_MAX_CHAT_BODY_MB=${NETTRADES_MAX_CHAT_BODY_MB:-}
       - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
+      # The private networks (docs/developer/wireguard.md); empty: as the
+      # server's interface says.
+      - NETTRADES_WG_SUBNET=${NETTRADES_WG_SUBNET:-}
+      - NETTRADES_WG_SERVER_ADDRESS=${NETTRADES_WG_SERVER_ADDRESS:-}
+      - NETTRADES_WG_SERVER_PUBLIC_KEY=${NETTRADES_WG_SERVER_PUBLIC_KEY:-}
+      - NETTRADES_WG_ENDPOINT=${NETTRADES_WG_ENDPOINT:-}
+      - NETTRADES_WG_NODES_SUBNET=${NETTRADES_WG_NODES_SUBNET:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # LANGGRAPH_API_URL is used for URL generation (workaround for #7390)
       - LANGGRAPH_API_URL=https://${DOMAIN}/api
@@ -1201,35 +1208,24 @@ services:
         max-file: 3
 
   # =============================================================================
-  # 22. WIREGUARD - Internal VPN for Microservices
+  # 22. WIREGUARD - two networks, on the server itself and not in a container
   # =============================================================================
-  # This WireGuard instance provides secure communication between platform
-  # microservices. It uses a different port (51820) than the Admin VPN (51821)
-  # and a separate subnet (10.10.11.0/24) to avoid routing conflicts.
+  # Two interfaces, each with a key, a port and a subnet of its own, so that a
+  # computer never gets into the administrators' network:
+  #
+  #   wg0       51821/udp  10.10.10.0/24  the devices of the people who
+  #                                       administer the server. Made by
+  #                                       phase-system.sh.
+  #   wg-nodes  51820/udp  10.100.0.0/16  NODEs and GPU workers. There while the
+  #                                       setting wireguard.computers is on.
+  #
+  # scripts/wireguard-console.py makes and tends both once a minute, and gets the
+  # devices from the Coordinator (docs/developer/wireguard.md). In a container,
+  # WireGuard would need the right to change the server's network.
+  #
+  # Between the services in this file no tunnel is needed: they are on one
+  # computer, and the networks below say who can reach whom.
   # =============================================================================
-  # wireguard-internal:
-  #   image: linuxserver/wireguard
-  #   container_name: wireguard-internal
-  #   cap_add:
-  #     - NET_ADMIN
-  #   environment:
-  #     - PUID=1000
-  #     - PGID=1000
-  #     - TZ=UTC
-  #     - SERVERURL=${DOMAIN}
-  #     - SERVERPORT=${WG_INTERNAL_PORT:-51820}
-  #     - PEERS=1
-  #     - PEERDNS=8.8.8.8
-  #     - INTERNAL_SUBNET=${WG_INTERNAL_SUBNET:-10.0.0.0/16}
-  #   volumes:
-  #     - /etc/wireguard-internal:/config
-  #     - /lib/modules:/lib/modules:ro
-  #   ports:
-  #     - "${WG_INTERNAL_PORT:-51820}:${WG_INTERNAL_PORT:-51820}/udp"
-  #   sysctls:
-  #     - net.ipv4.conf.all.src_valid_mark=1
-  #     - net.ipv4.ip_forward=1
-  #   restart: unless-stopped
 
   # =========================================================================
   # OPENBAO — secret store for operator secrets (ADR-020)

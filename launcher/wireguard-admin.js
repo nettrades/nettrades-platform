@@ -12,6 +12,8 @@
 //   minute, so the page looks again until it is done. It looks as the
 //   connections do (connections-admin.css). The image of the web pages holds a
 //   copy of this file and dom.js.
+//   NODEs and GPU workers can have a second network of their own. An
+//   administrator switches it on and off here.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -32,6 +34,7 @@
         no_file: 'The private network isn\'t set up on the server. Phase 0 of the installation does it.',
         no_wireguard: 'The server\'s system has no WireGuard. Linux has it since version 5.6.',
         not_made: 'The server couldn\'t start the private network with its settings in /etc/wireguard/admin/wg0.conf.',
+        port_taken: 'Another program on the server uses the UDP port of this network.',
         no_answer: 'WireGuard on the server gave an error. “journalctl -u nettrades-wireguard-console” there says which one.',
     };
 
@@ -76,6 +79,7 @@
     /** How a device is: [text, whether to look at it]. */
     function state(peer, now = Date.now()) {
         if (peer.state === 'waits') return ['⏳ The server adds it within a minute', false];
+        if (peer.state === 'off') return ['Can\'t connect: the network for computers is off', false];
         if (peer.state === 'refused') return [`⚠️ Not added: the address ${peer.address} belongs to a device that somebody added on the server itself. Remove this one and add it again.`, true];
         if (!peer.seen) return ['Never connected yet', false];
         const at = Date.parse(peer.seen);
@@ -88,6 +92,14 @@
         if (!has.reported_at) return `The server hasn't said anything about its private network yet. It does so within a minute after an installation or an update. If it doesn't, look at the server: “${TIMER}”.`;
         if (has.silent) return `The server doesn't say anything about its private network any more, since ${new Date(has.reported_at).toLocaleString()}. What you change here counts when it does again. ${look}`;
         return has.running ? '' : WHY[has.why] || WHY.no_answer;
+    }
+
+    /** The network for computers, in a sentence: [text, whether to look at it]. */
+    function second({ on, running, why, count, subnet }) {
+        const computers = count === 1 ? 'one computer' : `${count} computers`;
+        if (!on) return [count ? `Off. ${count === 1 ? 'One computer has' : `${count} computers have`} an address in it and can't connect.` : 'Off.', false];
+        if (why) return [why === 'not_made' ? 'The server couldn\'t start it. “journalctl -u nettrades-wireguard-console” there says why.' : WHY[why] || WHY.no_answer, true];
+        return [running ? `On, with ${count ? computers : 'no computer yet'}: ${subnet}, UDP port 51820.` : '⏳ The server makes it within a minute.', false];
     }
 
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
@@ -119,6 +131,7 @@
         let asking = ''; // the device that somebody is asked about
         let looked = 0;
         const inside = h('div', { class: 'backups-inside' });
+        const computers = h('div', { class: 'wireguard-computers' });
         const adding = h('div', {});
         const list = h('div', {});
         const status = h('p', { class: 'connections-status', role: 'status' });
@@ -134,7 +147,7 @@
             let turn = 0;
             const name = h('input', { type: 'text', required: true, maxlength: 100, placeholder: 'For example: Laptop' });
             const found = h('ul', { class: 'wireguard-owners' });
-            const choose = (one) => { owner = one; who.value = one.name; found.replaceChildren(); who.setCustomValidity(''); };
+            const choose = (one) => { owner = one; works.checked = has.computers.on && Boolean(one.node_key); showNetwork(); who.value = one.name; found.replaceChildren(); who.setCustomValidity(''); };
             const who = h('input', { type: 'search', required: true, autocomplete: 'off', placeholder: 'Name of a person or a NODE', input: async () => {
                 owner = null;
                 turn += 1;
@@ -150,6 +163,9 @@
             const there = h('input', { type: 'radio', name: 'wireguard-key', change: () => showKey() });
             const key = h('input', { type: 'text', maxlength: 44, minlength: 44, spellcheck: 'false', autocomplete: 'off' });
             const keyField = field('Its public key', key, 'A NODE shows it with “sudo nettrades-node wireguard key”.');
+            // Which network: a person's device, or a computer that works for the Coordinator.
+            const works = h('input', { type: 'checkbox', change: () => showNetwork() });
+            const showNetwork = () => { at.value = (works.checked ? has.computers.endpoint : has.endpoint) || ''; };
             const showKey = () => { keyField.hidden = here.checked; key.required = there.checked; };
             const at = h('input', { type: 'text', required: true, maxlength: 260, value: has.endpoint || '', placeholder: 'coordinator.example:51821' });
             showKey();
@@ -160,10 +176,10 @@
                 const pair = here.checked ? await keyPair() : { mine: '', open: key.value.trim() };
                 if (!pair) { say('This browser can\'t make the key. Use a newer one, or make the key on the device and choose “The device has a key already”.', true); return; }
                 const { principal_id: person, node_key: node } = owner;
-                const r = await call('POST', '/api/wireguard/users', { name: name.value.trim(), public_key: pair.open, ...(node ? { node_key: node } : { principal_id: person }) });
+                const r = await call('POST', '/api/wireguard/users', { name: name.value.trim(), public_key: pair.open, network: works.checked ? 'computers' : 'people', ...(node ? { node_key: node } : { principal_id: person }) });
                 if (!r.ok) { say(`Not added: ${failure(r)}`, true); return; }
                 say('');
-                const text = settings({ mine: pair.mine, address: r.data.address, endpoint: at.value.trim(), node: Boolean(node), server: r.data.server });
+                const text = settings({ mine: pair.mine, address: r.data.address, endpoint: at.value.trim(), node: Boolean(node) || works.checked, server: r.data.server });
                 adding.replaceChildren(shownOnce(text, r.data.name, pair.mine, close));
                 adding.querySelector('strong').focus();
                 until = Date.now() + LOOK_FOR;
@@ -171,12 +187,38 @@
             };
             adding.replaceChildren(h('form', { class: 'connections-form', submit },
                 field('Name of the device', name), field('Who uses it', who, 'For a computer that hasn\'t joined yet: the person who looks after it.'), found,
+                has.computers.on && h('label', {}, works, 'It is a NODE or a GPU worker: it goes into the network for computers'),
                 h('fieldset', {}, h('legend', {}, 'Its key'),
                     h('label', {}, here, 'Make one now, in this window. The Coordinator never gets the private half.'),
                     h('label', {}, there, 'The device has a key already')),
                 keyField, field('Address of the server, from where the device is', at, 'A name or an IP address, and the port. That UDP port must reach the server.'),
                 h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Add it'), button('Cancel', close))));
             name.focus();
+        }
+
+        // ─── The network for computers ───
+        async function turn(on) {
+            const r = await call('PUT', '/settings/wireguard.computers', { value: on ? 1 : 0 });
+            asking = '';
+            until = Date.now() + LOOK_FOR;
+            say(r.ok ? '' : `Not changed: ${failure(r)}`, !r.ok);
+            adding.replaceChildren(); // its fields depend on it
+            await load();
+        }
+
+        function showComputers() {
+            const its = has.computers;
+            if (!its) { computers.replaceChildren(); return; } // a Coordinator from before
+            const [text, bad] = second(its);
+            const off = () => (its.count ? ask() : turn(false));
+            const ask = () => { asking = 'computers'; showComputers(); computers.querySelector('button').focus(); };
+            computers.replaceChildren(
+                h('strong', {}, 'A network of their own for NODEs and GPU workers'),
+                h('p', { class: 'connections-hint' }, 'For computers that the Coordinator reaches over the internet, or over a network that others use too. They come into it and not into the network of the people\'s devices. In a network of your own it isn\'t needed, and answers are a little faster without it.'),
+                h('p', { class: bad ? 'connections-look' : '' }, asking === 'computers' ? `Switch it off? ${its.count === 1 ? 'One computer' : `${its.count} computers`} can't connect then. They connect again when you switch it on.` : text),
+                ...(!has.may_switch ? [] : [h('div', { class: 'connections-buttons' }, ...(asking === 'computers'
+                    ? [button('Keep it on', () => { asking = ''; showComputers(); }), button('Switch it off', () => turn(false), 'danger')]
+                    : [its.on ? button('Switch it off', off) : button('Switch it on', () => turn(true))]))]));
         }
 
         // ─── The devices ───
@@ -195,7 +237,7 @@
             }
             const [text, bad] = state(peer);
             return h('li', { class: 'connections-row' },
-                h('span', {}, h('strong', {}, peer.name), h('small', {}, `${peer.is_node ? '🖥️' : '👤'} ${peer.belongs_to} · ${peer.address}`), h('small', { class: bad ? 'connections-look' : '' }, text)),
+                h('span', {}, h('strong', {}, peer.name), h('small', {}, `${peer.is_node || peer.network === 'computers' ? '🖥️' : '👤'} ${peer.belongs_to} · ${peer.address}`), h('small', { class: bad ? 'connections-look' : '' }, text)),
                 has.may_change && button('Remove', () => { asking = peer.peer_id; show(); [...list.querySelectorAll('button')].find((b) => b.textContent === 'Keep it').focus(); }));
         }
 
@@ -212,6 +254,7 @@
                     more > 0 && h('p', { class: 'connections-hint' }, `${more} more. Type a part of the name to find them.`),
                     has.by_hand > 0 && h('p', { class: 'connections-hint' }, `${has.by_hand === 1 ? 'One more device was' : `${has.by_hand} more devices were`} added on the server itself. They stay as they are, and only the server can remove them.`),
                 ].filter(Boolean));
+            showComputers();
             if (!has.may_change) adding.replaceChildren();
             else if (!adding.firstChild) adding.replaceChildren(button('Add a device', form, 'primary'));
         }
@@ -226,7 +269,8 @@
             if (!r.ok) { inside.replaceChildren(h('p', { class: 'failed' }, failure(r))); return; }
             has = r.data;
             show();
-            const busy = !has.reported_at || has.leaving || has.peers.some((p) => p.state === 'waits');
+            const its = has.computers || {};
+            const busy = !has.reported_at || has.leaving || (!its.why && Boolean(its.on) !== Boolean(its.running)) || has.peers.some((p) => p.state === 'waits');
             if (busy && Date.now() < until) waiting = setTimeout(() => { if (box.offsetParent) load(); }, LOOK_AGAIN);
         }
 
@@ -240,12 +284,12 @@
         const box = h('section', { class: 'connections-admin wireguard-admin card' },
             h('h3', {}, 'Private network'),
             h('p', { class: 'connections-hint' }, 'WireGuard, an encrypted way to the Coordinator\'s server over the internet, for a person\'s device or a NODE. In one building it isn\'t needed.'),
-            inside, adding, status, search, list);
+            inside, adding, status, search, list, computers);
         box.refresh = refresh;
         return box;
     }
 
-    const api = { WHY, keyPair, panel, settings, state, trouble };
+    const api = { WHY, keyPair, panel, second, settings, state, trouble };
     root.WireGuardAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

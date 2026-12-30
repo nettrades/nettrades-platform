@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { webcrypto } = require('node:crypto');
-const { WHY, keyPair, settings, state, trouble } = require('../wireguard-admin');
+const { WHY, keyPair, second, settings, state, trouble } = require('../wireguard-admin');
 
 const SERVER = { server_public_key: 'S=', subnet: '10.10.10.0/24' };
 
@@ -60,4 +60,15 @@ test('what is wrong with the network as a whole', () => {
     assert.match(trouble({ ...well, silent: true }), /any more/);
     assert.equal(trouble({ ...well, running: false, why: 'no_wireguard' }), WHY.no_wireguard);
     assert.equal(trouble({ ...well, running: false, why: 'something new' }), WHY.no_answer);
+});
+
+test('the network for computers, in a sentence', () => {
+    const well = { on: true, running: true, why: null, count: 2, subnet: '10.100.0.0/16' };
+    assert.deepEqual(second(well), ['On, with 2 computers: 10.100.0.0/16, UDP port 51820.', false]);
+    assert.match(second({ ...well, count: 0 })[0], /no computer yet/);
+    assert.match(second({ ...well, running: false })[0], /within a minute/);
+    assert.deepEqual(second({ ...well, running: false, why: 'port_taken' }), [WHY.port_taken, true]);
+    assert.equal(second({ ...well, on: false, count: 0 })[0], 'Off.');
+    assert.match(second({ ...well, on: false })[0], /2 computers have an address in it and can't connect/);
+    assert.match(state({ state: 'off' })[0], /is off/);
 });

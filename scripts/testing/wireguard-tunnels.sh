@@ -12,7 +12,10 @@
 #     2. one is removed: it isn't answered any more, and the other one's
 #        connection goes on without a new handshake;
 #     3. the server restarts (its interface is gone): the same devices are there
-#        again while the Coordinator is still away.
+#        again while the Coordinator is still away;
+#     4. the network for computers is switched on: a computer connects in it, and
+#        can't use the address of a device of the people. Off, it isn't answered;
+#        on again, it is, with the settings that it has.
 #
 # USAGE:   scripts/testing/wireguard-tunnels.sh        (needs Docker, and a Linux
 #          kernel with WireGuard)
@@ -109,5 +112,44 @@ answered two || fail "after a restart the device isn't answered"
 if answered one; then fail "after a restart the removed device is back"; fi
 say "3. after a restart the same devices are there, before the Coordinator is"
 
+# The computer gets its settings when the server has said what its key is.
+second() { echo "{\"peers\": [$(peer two 3)], \"remove\": [], \"computers\": $1}" | install -m 644 /dev/stdin /work/home/answer.json; }
+second '{"address": "10.100.0.1/16", "peers": [], "remove": []}'
+console
+NODES="$(wg show wg-nodes public-key)"
+[[ "$NODES" != "$SERVER" ]] || fail "both networks have the same key"
+wg genkey > /work/node.key
+wg pubkey < /work/node.key > /work/node.pub
+ip netns add node
+ip link add cable3 type veth peer name eth0 netns node
+ip address add 192.0.2.6/31 dev cable3
+ip link set cable3 up
+ip -n node address add 192.0.2.7/31 dev eth0
+ip -n node link set eth0 up
+ip -n node link add wg0 type wireguard
+ip netns exec node wg set wg0 private-key /work/node.key peer "$NODES" endpoint 192.0.2.6:51820 allowed-ips 10.100.0.0/16,10.10.10.0/24
+ip -n node address add 10.100.0.2/16 dev wg0
+ip -n node link set wg0 up
+ip -n node route add 10.10.10.0/24 dev wg0
+second "{\"address\": \"10.100.0.1/16\", \"peers\": [{\"key\": \"$(cat /work/node.pub)\", \"allowed\": [\"10.100.0.2/32\"]}], \"remove\": []}"
+console
+from_node() { ip netns exec node ping -c 1 -W 3 "$@" >/dev/null; }
+from_node 10.100.0.1 || fail "the computer isn't answered"
+answered two || fail "the people's device lost its connection"
+ip -n node address add 10.10.10.3/32 dev wg0
+if from_node -I 10.10.10.3 10.10.10.1; then fail "the computer can use the address of a person's device"; fi
+cp /work/home/answer.json /work/home/on.json
+second null
+console
+if from_node 10.100.0.1; then fail "it is answered though the network is off"; fi
+install -m 644 /work/home/on.json /work/home/answer.json
+console
+for _ in {1..10}; do
+    if from_node 10.100.0.1; then break; fi
+done
+from_node 10.100.0.1 || fail "on again, the computer isn't answered"
+say "4. a computer has a network of its own, off and on again"
+
+if grep -qF -f /work/home/.nettrades/wireguard-console/wg-nodes.key /work/home/report.json; then fail "the report has the second private key"; fi
 if grep -qF -f /work/server.key /work/home/report.json; then fail "the report has the private key"; fi
 echo "PASSED"

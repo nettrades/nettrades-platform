@@ -64,6 +64,7 @@ The Coordinator takes these from the [WireGuard](wireguard.md) interface of the 
 | `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | the interface's network, or `10.10.10.0/24` |
 | `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the interface's, or the first of the subnet |
 | `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | the interface's key, and `DOMAIN` with its port |
+| `NETTRADES_WG_NODES_SUBNET` | The [network for NODEs and GPU workers](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers): a private IPv4 network, /16 to /30, apart from the one above | `10.100.0.0/16` |
 
 ## Modules
 
