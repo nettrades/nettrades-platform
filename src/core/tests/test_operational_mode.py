@@ -232,8 +232,9 @@ def test_a_pin_the_mode_no_longer_allows_is_dropped(monkeypatch, mode, pinned, k
 def _bridge_route(monkeypatch, mode):
     """Run bridge_route() in ``mode`` and return the state and every URL it
     tried to reach, through the one way out or httpx (the hardware query is faked)."""
-    import egress
     import httpx
+
+    import egress
 
     urls = []
 

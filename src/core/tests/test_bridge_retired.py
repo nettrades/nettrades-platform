@@ -17,10 +17,11 @@ import asyncio
 import re
 from pathlib import Path
 
-import egress
 import httpx
 import numpy as np
 import pytest
+
+import egress
 
 REPO = Path(__file__).resolve().parents[3]
 CORE = REPO / "src" / "core"
