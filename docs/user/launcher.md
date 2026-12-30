@@ -73,6 +73,22 @@ You can add PDF and Word files (`.docx`), Markdown, text, CSV and JSON, up to 50
 
 In an organisation, this is possible only when your administrator allows it.
 
+## Let a model calculate
+
+A model is good with words and often wrong with numbers. It can write a small program for them instead, and answer with the result: "What is 3.4 % of 128,750 over seven years?"
+
+1. Choose a model that can use tools. For the others, the next step isn't there.
+2. Above the chat, turn on **Calculate with code**.
+3. Ask. **Show the code** above the answer shows what was run.
+
+The program runs in a closed place on this computer: it can't reach the internet, your files or other programs, and it is stopped after 30 seconds. There is nothing to install.
+
+To work with a table, such as a CSV file, turn on **Look in my files** as well. The program then gets a copy of the file, and the original stays as it is.
+
+A model can still write the wrong program. For a figure that matters, look at the code or calculate it a second way.
+
+In an organisation, this is possible only when your administrator allows it.
+
 ## Let a model use other programs
 
 Some programs offer tools that a model can use: to look into a calendar, ask a database, or add a line to a list. Such a program is called an **MCP server**. NETTRADES comes with none, and doesn't install any: the program, and what it needs, has to be on your computer already.

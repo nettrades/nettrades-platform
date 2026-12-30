@@ -346,7 +346,7 @@ func (n *run) call(it item, status, output string, err error) map[string]any {
 	case searchDocuments.Name:
 		label = DocumentsLabel
 	case runPython.Name:
-		label = PythonLabel
+		label = CodeLabel
 	}
 	c := map[string]any{"type": "mcp_call", "id": "mcp_" + it.CallID, "server_label": label, "name": name,
 		"arguments": it.Arguments, "status": status, "output": nil, "error": nil}

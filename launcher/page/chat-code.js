@@ -23,7 +23,7 @@ const ChatCode = (() => {
         const el = h('span', { class: 'chat-files' }, h('label', { title: 'The model writes small programs to calculate, count and work through tables, and they run on this computer. They are shut off from your files, your programs and the internet. With “Look in my files” on, they get copies of the files that the question needs.' }, 'Calculate with code ', box));
         async function possible() {
             const r = await ask('nodeAgentGet');
-            const code = r.success && r.data.python;
+            const code = r.success && r.data.code;
             if (code && code.available) return true;
             showToast(`Not possible: ${!r.success ? reason(r) : code ? code.why : 'this NODE is too old for it. Update it first, in Settings, Updates'}`, 'error', 9000);
             return false;

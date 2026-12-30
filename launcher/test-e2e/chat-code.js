@@ -36,10 +36,10 @@ app.whenReady().then(async () => {
     checks.notForEveryModel = await js(`!${box}.checkVisibility()`);
     await js("(() => { const s = document.getElementById('chat-model'); s.value = 'node:known.gguf'; s.dispatchEvent(new Event('change')); })()");
     checks.offAtFirst = await js(`${box}.checkVisibility() && !${box}.checked`);
-    await js(`window.__chatAgent({ python: { available: false, why: 'not on this computer' } }); ${box}.click(); 0;`);
+    await js(`window.__chatAgent({ code: { available: false, why: 'not on this computer' } }); ${box}.click(); 0;`);
     await until('why not', '/Not possible: not on this computer/.test(document.body.textContent)');
     checks.staysOff = await js(`!${box}.checked`);
-    await js(`window.__chatAgent({ python: { available: true, why: '' } }); ${box}.click(); 0;`);
+    await js(`window.__chatAgent({ code: { available: true, why: '' } }); ${box}.click(); 0;`);
     await until('that it is on', `${box}.checked`);
 
     await ask('How much?', 1);

@@ -341,7 +341,7 @@ func Main(args []string, in io.Reader, out io.Writer) int {
 	// fault. The process has nothing to tidy up, so it ends at once.
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() { os.Exit(endedTime) })
 	_, err = r.InstantiateModule(ctx, ready, wazero.NewModuleConfig().
-		WithArgs("python", "-I", "-S", "-B", "-c", begin, string(code)).
+		WithArgs(Command, "-I", "-S", "-B", "-c", begin, string(code)).
 		WithEnv("PYTHONHOME", "/").
 		WithStdout(out).WithStderr(out).
 		WithFSConfig(wazero.NewFSConfig().WithFSMount(whole, "/").WithDirMount(args[1], "/work")).

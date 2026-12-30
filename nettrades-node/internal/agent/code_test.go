@@ -12,7 +12,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python/pythontest"
 )
 
-const askCode = `{"model":"m","input":"How much is it?","tools":[{"type":"mcp","server_label":"python"}]}`
+const askCode = `{"model":"m","input":"How much is it?","tools":[{"type":"mcp","server_label":"code"}]}`
 
 func withCode(t *testing.T) (*Runner, string) {
 	t.Helper()
@@ -62,7 +62,7 @@ func TestTheModelRunsCode(t *testing.T) {
 			t.Errorf("%d: %q", i, said)
 		}
 	}
-	if !strings.Contains(w.Body.String(), `"server_label":"python"`) || !strings.Contains(e.steps()[0]["instructions"].(string), "run_python") {
+	if !strings.Contains(w.Body.String(), `"server_label":"code"`) || !strings.Contains(e.steps()[0]["instructions"].(string), "run_python") {
 		t.Fatalf("%s", w.Body)
 	}
 	made, err := r.Record.Calls(t.Context())
@@ -102,7 +102,7 @@ func TestWhenNoCodeRuns(t *testing.T) {
 	if err := r.CanRun(); !errors.Is(err, python.ErrMissing) {
 		t.Fatal(err)
 	}
-	if _, err := Parse([]byte(strings.Replace(askCode, `"python"`, `"python","allowed_tools":["other"]`, 1))); err == nil {
+	if _, err := Parse([]byte(strings.Replace(askCode, `"code"`, `"code","allowed_tools":["other"]`, 1))); err == nil {
 		t.Fatal("another tool was taken")
 	}
 }

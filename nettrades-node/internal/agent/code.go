@@ -29,8 +29,8 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 )
 
-// PythonLabel is the server_label of the tool for code.
-const PythonLabel = "python"
+// CodeLabel is the server_label of the tool for code.
+const CodeLabel = "code"
 
 const maxGiven = 10 // files for one piece of code
 

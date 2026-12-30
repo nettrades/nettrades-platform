@@ -143,7 +143,7 @@ func (s *Server) agentState(w http.ResponseWriter, r *http.Request) {
 	l := agent.DefaultLimits
 	writeJSON(w, http.StatusOK, map[string]any{
 		"available": why == "", "why": why, "changes": map[string]any{"available": noChanges == "", "why": noChanges}, "folders": folders, "tools": tools,
-		"python": map[string]any{"available": noCode == "", "why": noCode},
+		"code":   map[string]any{"available": noCode == "", "why": noCode},
 		"limits": map[string]int{"tool_calls": l.Calls, "output_tokens": l.Tokens, "seconds": l.Seconds},
 	})
 }

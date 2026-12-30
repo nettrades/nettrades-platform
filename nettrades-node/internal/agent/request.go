@@ -113,8 +113,8 @@ func Parse(body []byte, servers ...string) (*Request, error) {
 			r.theirs = append(r.theirs, raw)
 			continue
 		}
-		if t.Label != Label && t.Label != DocumentsLabel && t.Label != PythonLabel && !slices.Contains(servers, t.Label) {
-			return nil, fmt.Errorf("this NODE has no tools with the server_label %q; its own are %q, %q and %q", t.Label, Label, DocumentsLabel, PythonLabel)
+		if t.Label != Label && t.Label != DocumentsLabel && t.Label != CodeLabel && !slices.Contains(servers, t.Label) {
+			return nil, fmt.Errorf("this NODE has no tools with the server_label %q; its own are %q, %q and %q", t.Label, Label, DocumentsLabel, CodeLabel)
 		}
 		if a := string(bytes.TrimSpace(t.Approval)); a != "" && a != "null" && a != `"never"` {
 			return nil, errors.New(`the person is asked on this computer, by its own rules; leave require_approval out, or send "never"`)
@@ -131,7 +131,7 @@ func Parse(body []byte, servers ...string) (*Request, error) {
 			r.Documents = r.Documents || only == nil || len(only) > 0
 			continue
 		}
-		if t.Label == PythonLabel {
+		if t.Label == CodeLabel {
 			if len(only) > 0 && !slices.Equal(only, []string{runPython.Name}) {
 				return nil, fmt.Errorf("Python has one tool, %q", runPython.Name)
 			}
@@ -240,7 +240,7 @@ func (r *Request) read() error {
 				r.numbers[s.key()] = s.Number
 			}
 		}
-		if i.Label != Label && i.Label != DocumentsLabel && i.Label != PythonLabel && i.Label != "" {
+		if i.Label != Label && i.Label != DocumentsLabel && i.Label != CodeLabel && i.Label != "" {
 			i.Name = callName(i.Label, i.Name)
 		}
 		var output, failed string

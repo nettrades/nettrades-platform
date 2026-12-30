@@ -20,7 +20,7 @@
 
     const LABEL = 'nettrades'; // the NODE's own tools (internal/agent)
     const DOCUMENTS = 'documents'; // the person's documents (#647)
-    const PYTHON = 'python'; // code that the model writes (#648)
+    const CODE = 'code'; // code that the model writes (#648)
     const MOST_CODE = 20000; // characters of it that the page shows
     const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     const word = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
@@ -32,7 +32,7 @@
      * of others.
      */
     function requestOf({ messages, ...rest }, { files, documents, code, programs = [] }) {
-        return { ...rest, input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [PYTHON] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
+        return { ...rest, input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [CODE] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
     }
 
     /** The passages that a search gave the model: where they are, and not what they say. */
@@ -65,7 +65,7 @@
         try { a = JSON.parse(item.arguments); } catch (_) { /* the model wrote something else */ }
         a = isObj(a) ? a : {};
         if (item.server_label === DOCUMENTS) return { tool: word(item.name), path: '', text: word(a.query), ok: item.status === 'completed', sources: sourcesOf(item) };
-        if (item.server_label === PYTHON) return { tool: word(item.name), path: '', text: '', ok: item.status === 'completed', code: typeof a.code === 'string' ? a.code.slice(0, MOST_CODE) : '' };
+        if (item.server_label === CODE) return { tool: word(item.name), path: '', text: '', ok: item.status === 'completed', code: typeof a.code === 'string' ? a.code.slice(0, MOST_CODE) : '' };
         if (word(item.server_label) && item.server_label !== LABEL) return { program: word(item.server_label), tool: word(item.name), ok: item.status === 'completed' };
         return { tool: word(item.name), path: word(a.path), text: word(a.text), ok: item.status === 'completed' };
     }

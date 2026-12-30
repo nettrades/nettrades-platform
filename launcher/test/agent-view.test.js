@@ -109,8 +109,8 @@ test('in words', () => {
 });
 
 test('code that the model ran', () => {
-    assert.deepStrictEqual(requestOf({ messages: [] }, { code: true }).tools, [{ type: 'mcp', server_label: 'python' }]);
-    const done = (status, code) => chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', server_label: 'python', name: 'run_python', arguments: JSON.stringify({ code }), status, output: 'SECRET' } }).step;
+    assert.deepStrictEqual(requestOf({ messages: [] }, { code: true }).tools, [{ type: 'mcp', server_label: 'code' }]);
+    const done = (status, code) => chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', server_label: 'code', name: 'run_python', arguments: JSON.stringify({ code }), status, output: 'SECRET' } }).step;
     assert.deepStrictEqual(done('completed', 'print(1)'), { tool: 'run_python', path: '', text: '', ok: true, code: 'print(1)' });
     assert.strictEqual(done('completed', 7).code, '');
     assert.strictEqual(done('completed', 'x'.repeat(30000)).code.length, 20000);

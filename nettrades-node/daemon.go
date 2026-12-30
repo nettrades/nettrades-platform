@@ -165,7 +165,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.Addr, "addr", DefaultAddr, "loopback address for the API")
 	fs.StringVar(&o.DataDir, "data-dir", "", "data directory (models/ and logs live here)")
 	fs.StringVar(&o.ServerBin, "server-bin", "", "path to llama-server")
-	fs.StringVar(&o.Python, "python", "", "path to python.zip, for the code that a model writes (default: beside this program)")
+	fs.StringVar(&o.Python, "python-zip", "", "path to python.zip, for the code that a model writes (default: beside this program)")
 	fs.StringVar(&o.TokenFile, "token-file", "", "keep the API token in this file instead of the OS keychain (service mode)")
 	fs.StringVar(&o.LogFile, "log-file", "", "log file (default: stderr)")
 	fs.BoolVar(&o.Service, "service", false, "running under the Windows SCM")
