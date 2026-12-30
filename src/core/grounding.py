@@ -87,7 +87,7 @@ def taken_from(body: dict) -> Optional[dict]:
     return {"file_ids": file_ids, "limit": limit}
 
 
-def _text(message: dict) -> str:
+def text_of(message: dict) -> str:
     content = message.get("content")
     if isinstance(content, str):
         return content
@@ -100,7 +100,7 @@ def _text(message: dict) -> str:
 
 def question_of(messages: list[dict]) -> str:
     """What is looked for: the last question, and the one before a short one."""
-    asked = [t for m in messages if m["role"] == "user" and (t := _text(m).strip())]
+    asked = [t for m in messages if m["role"] == "user" and (t := text_of(m).strip())]
     if not asked:
         return ""
     if len(asked) > 1 and len(asked[-1]) < SHORT:
@@ -120,12 +120,12 @@ def _quoted(passages: list[dict]) -> str:
     return "\n\n".join(texts)
 
 
-def with_passages(messages: list[dict], passages: list[dict]) -> list[dict]:
-    """The conversation with the passages in its last question, and the rules
-    in its system message."""
+def with_quotation(messages: list[dict], quoted: str, rules: str) -> list[dict]:
+    """The conversation with a quotation in its last question, and what the
+    model is told about it in its system message."""
     messages = list(messages)
     last = max(n for n, m in enumerate(messages) if m["role"] == "user")
-    question, quoted = messages[last], _quoted(passages)
+    question = messages[last]
     if isinstance(question.get("content"), str):
         content: Any = f"{quoted}\n\n{question['content']}"
     else:  # a list of parts: text and pictures
@@ -136,10 +136,14 @@ def with_passages(messages: list[dict], passages: list[dict]) -> list[dict]:
     if first["role"] in ("system", "developer") and isinstance(
         first.get("content"), str
     ):
-        messages[0] = {**first, "content": f"{first['content']}\n\n{RULES}"}
+        messages[0] = {**first, "content": f"{first['content']}\n\n{rules}"}
     else:
-        messages.insert(0, {"role": "system", "content": RULES})
+        messages.insert(0, {"role": "system", "content": rules})
     return messages
+
+
+def with_passages(messages: list[dict], passages: list[dict]) -> list[dict]:
+    return with_quotation(messages, _quoted(passages), RULES)
 
 
 async def ground(pool, body: dict, asked: dict, workspace_id: str) -> list[dict]:

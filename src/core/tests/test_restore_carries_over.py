@@ -97,8 +97,8 @@ def record(action, target, detail, by, table="conversation"):
     )
 
 
-def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
-    s = stack
+def with_migrations(s):
+    """Makes the database, and returns what applies the migrations of a range."""
     compose = s.dd / "docker-compose.yaml"
     text = compose.read_text().replace("volumes:\n  postgres", MIGRATE + "  postgres")
     # The migrations need pgvector.
@@ -114,6 +114,12 @@ def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
     s.psql("CREATE DATABASE nettrades_infra", db="postgres")
     for role in ("app", "migrate", "workspace_scope"):
         s.psql(f"CREATE ROLE nettrades_{role} NOLOGIN", db="postgres")
+    return migrate
+
+
+def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
+    s = stack
+    migrate = with_migrations(s)
     # The backup is of an older version, without rules, holds and accesses.
     migrate(1, 40)
     s.psql(
@@ -221,3 +227,40 @@ def test_what_was_decided_since_the_backup_still_counts(stack, tmp_path):
     assert r.returncode == 0 and "the backup is of another installation" in out, out
     assert ids(deleted) == set()
     assert s.psql("SELECT mode FROM nettrades_operational_mode") == "cloud"
+
+
+def test_what_was_to_be_forgotten_is_forgotten_again(stack, tmp_path):
+    s = stack
+    with_migrations(s)(1, 9999)
+    memory = [ident("mem", n) for n in range(1, 6)]
+
+    def remembered(n, who, workspace=HOME, when="now()"):
+        return (
+            "INSERT INTO nettrades_memory (principal_id, workspace_id, memory_id,"
+            f" key_id, sealed, mark, source, created_at) VALUES ('{who}',"
+            f" '{workspace}', '{memory[n - 1]}', '{ident('fky', 1)}', 'x',"
+            f" decode('{n:064d}', 'hex'), 'person', {when});\n"
+        )
+
+    s.psql(
+        BEFORE
+        + people(MIA, ROB)
+        + f"INSERT INTO nettrades_file_key (key_id, tenant_id, wrapped) VALUES ('{ident('fky', 1)}', '{ident('tnt', 1)}', '{'x' * 20}');"  # fmt: skip
+        + remembered(1, MIA)
+        + remembered(2, MIA, LAW)
+        + remembered(3, ROB)
+        + remembered(4, ROB)
+        # Written after Mia had everything forgotten, by the clock of then.
+        + remembered(5, MIA, when="now() + interval '1 day'")
+    )
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    here = {"workspace_id": HOME, "memories": 1}
+    s.psql(record("forget", MIA, here, MIA) + record("forget", memory[2], here, ROB))
+    r = s.script("restore.sh", str(only_backup(bk)), "--auto")
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+    assert r.returncode == 0, out
+    assert "memories deleted again: 2" in out
+    left = s.psql("SELECT memory_id FROM nettrades_memory ORDER BY 1").split("\n")
+    assert left == [memory[1], memory[3], memory[4]]

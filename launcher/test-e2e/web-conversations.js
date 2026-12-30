@@ -80,6 +80,7 @@ function answer({ method, url, pathname, body, json, stream, res }) {
         say({ choices: [], nettrades: { conversation: { ...about, kept } } });
         return out.end('data: [DONE]\n\n');
     }
+    if (pathname === '/ui/conversations/memories') return json({ allowed: false, wanted: false, on: false, memories: [] });
     const [, of, more] = /^\/ui\/conversations\/conversations(?:\/([^/]+))?(\/.*)?$/.exec(pathname) || [];
     if (!pathname.startsWith('/ui/conversations/')) return false;
     const nothing = () => { res.writeHead(204); res.end(); };

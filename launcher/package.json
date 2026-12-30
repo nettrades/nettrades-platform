@@ -65,6 +65,8 @@
     "test:web-cluster": "electron test-e2e/web-cluster.js",
     "test:web-models": "electron test-e2e/web-models.js",
     "test:web-services": "electron test-e2e/web-services.js",
+    "test:web-memory": "electron test-e2e/web-memory.js",
+    "test:web-session-rating": "electron test-e2e/web-session-rating.js",
     "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
     "test:web-sign-in-again": "electron test-e2e/web-sign-in-again.js",

@@ -69,12 +69,13 @@ PREFIXES = (
     "cnv",
     "hld",
     "acs",
+    "mem",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs)_[0-9A-HJKMNP-TV-Z]{26}$"
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem)_[0-9A-HJKMNP-TV-Z]{26}$"
 )
 
 
