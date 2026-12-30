@@ -6,7 +6,7 @@ With an API key, a program on your computer uses the AI of your organisation: a 
 
 1. Open the chat and press **🔑 My API keys** in the sidebar.
 2. Press **New key** and give it a name that says where you use it, for example "Editor on my laptop".
-3. Leave **Use the AI models** ticked. Tick **Run agents** only for a program that starts agents.
+3. Leave **Use the AI models** ticked. Tick **Run agents** only for a program that starts agents, and **Connect an AI program (MCP)** only for [a program that speaks MCP](connect-ai-programs.md).
 4. Choose how long the key lasts, and press **Make the key**.
 5. Copy the key and the address into your program.
 

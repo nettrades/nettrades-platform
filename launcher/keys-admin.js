@@ -26,10 +26,12 @@
 (function (root) {
     'use strict';
 
-    // What a key is for, in words, and the scopes that it needs.
+    // What a key is for, in words, and the scopes that it needs. only: the scope
+    // that no other use has.
     const USES = [
         { scopes: ['inference', 'models:read'], name: 'Use the AI models', about: 'For programs that work with the API of OpenAI: editors, scripts and other tools.' },
         { scopes: ['agents'], name: 'Run agents', about: 'For programs that start the agents of this Coordinator.' },
+        { scopes: ['mcp', 'inference', 'models:read', 'documents:read'], only: 'mcp', name: 'Connect an AI program (MCP)', about: 'For AI programs that speak the Model Context Protocol. They can ask the models and search the documents of the workspace. Their address ends in /api/mcp. An administrator turns this on under Settings.' },
     ];
     const DAY = 24 * 3600 * 1000;
     const SOON = 14; // days before the end from which it stands out
@@ -49,7 +51,7 @@
 
     /** What a key may do, in words. */
     function uses(scopes) {
-        const said = USES.filter((u) => u.scopes.some((s) => scopes.includes(s))).map((u) => u.name);
+        const said = USES.filter((u) => (u.only ? scopes.includes(u.only) : u.scopes.some((s) => scopes.includes(s)))).map((u) => u.name);
         return said.length ? said.join(', ') : scopes.join(', ');
     }
 
@@ -120,7 +122,7 @@
         const said = teller();
         const submit = async (e) => {
             e.preventDefault();
-            const scopes = ticks.filter(([tick]) => tick.checked).flatMap(([, use]) => use.scopes);
+            const scopes = [...new Set(ticks.filter(([tick]) => tick.checked).flatMap(([, use]) => use.scopes))];
             if (!scopes.length) return said.say('Choose what the key is for.', true);
             const body = { name: name.value.trim(), scopes, workspace_id: place.value };
             if (Number(long.value)) body.expires_in_days = Number(long.value);

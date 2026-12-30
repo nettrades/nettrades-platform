@@ -29,6 +29,7 @@ test('a key lasts no longer than the administrator allows', () => {
 
 test('what a key is for is said in words', () => {
     assert.equal(uses(['inference', 'models:read', 'agents']), 'Use the AI models, Run agents');
+    assert.equal(uses(['mcp', 'documents:read']), 'Connect an AI program (MCP)');
     assert.equal(uses(['review']), 'review');
 });
 

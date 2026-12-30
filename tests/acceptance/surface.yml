@@ -39,6 +39,7 @@ routes:
   keycloak: [person.sign-in]
 
 api:
+  /mcp: [inference.mcp]
   /v1: [inference.answer, inference.streaming, inference.quota]
   /application-keys: [person.key, inference.key-rights]
   /identity: [data.backup-restore, person.sign-in, use.somebody-leaves]
@@ -103,4 +104,5 @@ profiles:
 general:
   - host.secret-files
   - inference.bad-requests
+  - inference.mcp
   - outside.no-way-out

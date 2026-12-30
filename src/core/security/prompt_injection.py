@@ -56,6 +56,8 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 #
 # A conversation that a person uploads (routes/conversations.py) has a limit of
 # its own, and is kept as it was written.
+#
+# The MCP server (routes/mcp.py) has a limit of its own, and its tools only read.
 OWN_BODY = frozenset(
     {
         "/v1/chat/completions",
@@ -63,6 +65,7 @@ OWN_BODY = frozenset(
         "/documents/read",
         "/first-page",
         "/conversations/upload",
+        "/mcp",
     }
 )
 

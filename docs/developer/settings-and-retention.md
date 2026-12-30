@@ -41,6 +41,8 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `notifications.check_seconds` | How often an open web page looks for new [notifications](notifications.md), in seconds | 60 | 15–3600 |
 | `feedback.ask_days` | How often a person is asked [how a session went](expert-review.md#how-a-session-went), in days; 0 is never | 14 | 0–365 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
+| `mcp.enabled` | Whether people can connect [other AI programs](mcp-server.md) to this Coordinator | 0 (no) | 0–1 |
+| `retention.mcp_calls_days` | How long the records of [what those programs did](mcp-server.md#records) are kept, in days | 365 | 30–3650 |
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
@@ -57,7 +59,7 @@ The first three and the records of files grow with every person and request, so 
 - Dropping a month takes about 0.1 seconds with 2 million records in it. It leaves nothing to clean up.
 - A month goes when all of it is older than the setting. So a record can stay up to a month longer.
 - A record is always stored, also when its month isn't there yet: it waits in a default partition until the job makes the month.
-- `nettrades_keep_months()` does the work in the database. The Coordinator's own account can neither create nor drop a table. The function does it for these four tables only, and never for what is younger than 30 days.
+- `nettrades_keep_months()` does the work in the database. The Coordinator's own account can neither create nor drop a table. The function does it for the tables of events only, and never for what is younger than 30 days.
 
 ## How large a file can be
 

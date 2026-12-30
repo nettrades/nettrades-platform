@@ -299,6 +299,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
         [
             ("POST", "/v1/chat/completions"),
             ("GET", "/v1/models"),
+            # with a token of another audience
+            ("POST", "/mcp"),
+            ("DELETE", "/mcp"),
             ("POST", "/runs"),
             ("GET", "/nodes"),
             ("GET", "/routing/events"),

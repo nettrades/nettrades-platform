@@ -126,6 +126,7 @@ from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
 from identity import erasure as identity_erasure
+from identity import keycloak_admin
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -160,6 +161,7 @@ from routes import (
     key_files_router,
     knowledge_router,
     mail_router,
+    mcp_router,
     memories_router,
     metrics_router,
     model_rules_router,
@@ -196,6 +198,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
     WHERE_TO_SIGN_IN,
+    WHERE_TO_SIGN_IN_FOR_MCP,
     auth_bypassed,
     extract_presented_key,
     key_is_weak,
@@ -204,7 +207,13 @@ from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddlewa
 
 # /health, /ready and /metrics must always be reachable by the container
 # orchestrator. Keep in step with middleware/auth.py _public_paths().
-PUBLIC_PATHS = {"/health", "/ready", "/metrics", WHERE_TO_SIGN_IN}
+PUBLIC_PATHS = {
+    "/health",
+    "/ready",
+    "/metrics",
+    WHERE_TO_SIGN_IN,
+    WHERE_TO_SIGN_IN_FOR_MCP,
+}
 
 # Administration routes accept the service key or a Keycloak access token
 # (#261, identity/access.py). Reading needs one of READ_ROLES, changing
@@ -450,6 +459,10 @@ async def lifespan(app: FastAPI):
     # realm's keys. Not configured -> service key only. A wrong setting
     # stops the start, so it is noticed.
     app.state.token_verifier = identity_tokens.TokenVerifier.from_env()
+    # Tokens for the MCP server name another audience (routes/mcp.py).
+    app.state.mcp_token_verifier = identity_tokens.TokenVerifier.from_env(
+        audience=keycloak_admin.MCP_AUDIENCE
+    )
     if app.state.token_verifier is None:
         logger.info(
             "sign-in not configured (NETTRADES_OIDC_ISSUER unset): service key only"
@@ -672,6 +685,8 @@ app.include_router(assistants_router, dependencies=[Depends(_agents)])
 # The OpenAI-compatible inference API (#26): each route declares
 # require_access with its own scope (inference, models:read).
 app.include_router(inference_router)
+# Other AI programs, over the Model Context Protocol (#31)
+app.include_router(mcp_router)
 
 # WireGuard peers (#265): each route declares require_principal with its
 # roles, so a signed-in administrator or operator, or the service key, may

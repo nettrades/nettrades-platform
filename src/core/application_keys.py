@@ -17,7 +17,8 @@
 #     - Each key has one owner (a principal: a user, or a service account for
 #       machines), one workspace, its scopes, an optional expiry and optional
 #       request quotas per minute and per day (UTC).
-#     - Scopes: inference, models:read, agents, review. Administration is
+#     - Scopes: inference, models:read, agents, review, mcp (the MCP server,
+#       mcp_server.py) and documents:read (its search). Administration is
 #       never one of them: administration routes refuse every application
 #       key (identity.access and middleware.auth).
 #
@@ -70,7 +71,7 @@ import tenancy
 _logger = logging.getLogger(__name__)
 
 PREFIX = "ntk_c_"
-SCOPES = ("inference", "models:read", "agents", "review")
+SCOPES = ("inference", "models:read", "agents", "review", "mcp", "documents:read")
 MAX_NAME = 100
 MAX_DAYS = 3650  # ten years
 MAX_PER_MINUTE = 1_000_000

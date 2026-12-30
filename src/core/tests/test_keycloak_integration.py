@@ -266,6 +266,77 @@ def test_code_without_pkce_is_refused(configured):
 
 
 @docker_required
+@pytest.mark.parametrize(
+    "redirect", ["http://127.0.0.1:43127/callback", "http://localhost:5000/"]
+)
+def test_an_mcp_program_gets_a_token_for_mcp_only(configured, redirect):
+    """The person agrees first; the token names the MCP server and not the API,
+    whatever the program asks for."""
+    from identity.keycloak_admin import MCP_AUDIENCE
+
+    base = configured["base"]
+    email, password = f"{secrets.token_hex(4)}@example.org", secrets.token_urlsafe(20)
+    a = _admin(configured, *configured["glass"])
+    a.ensure_person(email, password)
+    person = a.person_by_email(email)
+    person |= {"requiredActions": [], "firstName": "Ida", "lastName": "Test"}
+    path = f"/realms/nettrades/users/{person['id']}"
+    a._call("PUT", path, json=person)
+    password += "aA1!"
+    first = {"type": "password", "value": password, "temporary": False}
+    a._call("PUT", f"{path}/reset-password", json=first)
+    a.close()
+
+    realm = f"{base}/realms/nettrades/protocol/openid-connect"
+    verifier, challenge = _pkce()
+    asked = {
+        "client_id": "nettrades-mcp",
+        "response_type": "code",
+        "redirect_uri": redirect,
+        "scope": "openid email profile offline_access",
+        "state": "s",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "resource": "https://ai.example.org/api/mcp",
+        "audience": "nettrades-api",
+    }
+    browser = _Browser()
+    to, seen = browser.go(
+        str(httpx.URL(f"{realm}/auth", params=asked)),
+        [{"username": email, "password": password}, {"accept": "Yes"}],
+    )
+    assert ["accept"] in seen and to.startswith(redirect), (seen, to[:300])
+    data = {
+        "grant_type": "authorization_code",
+        "code": parse_qs(urlparse(to).query)["code"][0],
+        "redirect_uri": redirect,
+        "client_id": "nettrades-mcp",
+        "code_verifier": verifier,
+    }
+    r = httpx.post(f"{realm}/token", data=data, timeout=ANSWER_SECONDS)
+    assert r.status_code == 200, r.text
+    audience = _claims(r.json()["access_token"])["aud"]
+    assert audience == MCP_AUDIENCE and r.json()["refresh_token"]
+
+
+@docker_required
+def test_an_mcp_program_elsewhere_gets_no_code(configured):
+    """A sign-in ends on the person's own computer or nowhere."""
+    _, challenge = _pkce()
+    params = {
+        "client_id": "nettrades-mcp",
+        "response_type": "code",
+        "scope": "openid",
+        "redirect_uri": "https://elsewhere.example/callback",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    auth = f"{configured['base']}/realms/nettrades/protocol/openid-connect/auth"
+    r = httpx.get(auth, params=params, timeout=ANSWER_SECONDS)
+    assert r.status_code == 400 and "location" not in r.headers
+
+
+@docker_required
 def test_sign_in_with_pkce_then_call_node_policy(configured, monkeypatch, pg_database):
     import asyncio
 

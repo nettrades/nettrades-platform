@@ -697,6 +697,8 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
             ("GET", "/assistants"),
             ("POST", "/v1/chat/completions"),
             ("GET", "/v1/models"),
+            ("POST", "/mcp"),
+            ("DELETE", "/mcp"),
         ]
     )
     # And these are the only ones that somebody who is signed in can use too:
@@ -708,7 +710,9 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
         if access.accepts_application_key(r) and access.accepts_signin(r)
     )
     assert both == [
+        ("DELETE", "/mcp"),
         ("GET", "/v1/models"),
+        ("POST", "/mcp"),
         ("POST", "/runs"),
         ("POST", "/v1/chat/completions"),
     ]

@@ -132,6 +132,7 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET /identity/service-accounts` | yes | admin or auditor |
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
+| `POST /mcp`, with a token for the [MCP server](mcp-server.md) only | yes, and application keys | any, in a workspace they are a member of |
 | `GET /v1/models`, `POST /v1/chat/completions`, `POST /runs` | yes, and application keys | any, in a workspace they are a member of |
 | `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key. With `keys.people_may_make` off, only an admin makes keys |
 

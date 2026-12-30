@@ -39,6 +39,7 @@ BY_MONTH = {
     "nettrades_file_change": "retention.file_changes_days",
     "nettrades_review_change": "retention.review_changes_days",
     "nettrades_conversation_change": "retention.conversation_changes_days",
+    "nettrades_mcp_call": "retention.mcp_calls_days",
 }
 
 

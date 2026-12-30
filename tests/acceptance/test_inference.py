@@ -110,3 +110,38 @@ def test_bad_requests_get_clear_refusals(target, make_key):
     key, _ = make_key()
     assert target.api(key, "POST", PATH, "{").status == 422
     assert target.api(key, "POST", PATH, {"messages": "x"}).status == 422
+
+
+@pytest.mark.scenario("inference.mcp")
+def test_other_ai_programs_ask_through_mcp(target, make_key):
+    """Off until an administrator turns it on; then a key lists the tools and
+    asks a model."""
+    scopes = ["mcp", "inference", "models:read"]
+    key, setting = make_key(scopes=scopes)[0], "/settings/mcp.enabled"
+    first = {"protocolVersion": "2025-11-25", "capabilities": {}}
+    first["clientInfo"] = {"name": "acceptance", "version": "1"}
+
+    def send(method, params):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        more = {"MCP-Protocol-Version": "2025-11-25"}
+        return target.api(key, "POST", "/mcp", body, timeout=300, headers=more)
+
+    before = target.service_api("GET", "/settings").json()["settings"]
+    was = next(s["value"] for s in before if s["key"] == "mcp.enabled")
+    if not was:
+        assert send("initialize", first).status == 404
+    assert target.service_api("PUT", setting, {"value": 1}).status == 200
+    try:
+        begun = send("initialize", first)
+        assert begun.status == 200, begun.text[:300]
+        assert begun.json()["result"]["protocolVersion"] == "2025-11-25"
+        listed = send("tools/list", {}).json()["result"]["tools"]
+        assert [t["name"] for t in listed] == ["ask_model", "list_models"]
+        asked = {"question": "Say hello.", "max_tokens": 4}
+        answer = send("tools/call", {"name": "ask_model", "arguments": asked})
+        (data,) = (x for x in answer.text.splitlines() if x.startswith("data: "))
+        result = json.loads(data[6:])["result"]
+        assert result["isError"] is False, data[:300]
+        assert result["structuredContent"]["model"]
+    finally:
+        target.service_api("PUT", setting, {"value": was})
