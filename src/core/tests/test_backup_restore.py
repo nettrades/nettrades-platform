@@ -489,3 +489,31 @@ def test_a_setting_that_is_not_clear_makes_no_backup(stack, tmp_path):
     r = s.script("backup.sh", "--auto", "--output-dir", str(tmp_path / "b"))
     assert r.returncode != 0 and "BACKUP_ENCRYPT" in r.stdout + r.stderr
     assert not list((tmp_path / "b").glob("nettrades-backup-*"))
+
+
+def test_a_damaged_volume_stops_the_restore_before_it_starts(stack, tmp_path):
+    """The archive around it is whole, so only reading the volume finds it."""
+    s = stack
+    seed(s)
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    whole = only_backup(bk)
+    s.app("echo v2 > /data/state.txt")
+
+    parts = tmp_path / "parts"
+    with tarfile.open(whole) as t:
+        t.extractall(parts, filter="data")
+    (volume,) = parts.glob("*/volumes/app_data.tar.gz")
+    volume.write_bytes(volume.read_bytes()[:-9])
+    damaged = tmp_path / whole.name
+    with tarfile.open(damaged, "w:gz") as t:
+        t.add(volume.parent.parent, volume.parent.parent.name)
+
+    r = s.script("restore.sh", str(damaged), "--auto")
+    out = r.stdout + r.stderr
+    assert r.returncode == 1 and "app_data.tar.gz" in out
+    assert "Nothing was changed" in out
+    # Nothing was stopped, and what is there is as it was.
+    assert s.app("cat /data/state.txt") == "v2"
+    assert not list(tmp_path.glob("pre-restore-*"))

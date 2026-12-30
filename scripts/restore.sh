@@ -16,6 +16,9 @@
 #     backups copied empty look-alike volumes) is left as it is.
 #   - OpenBao gets the snapshot of the backup, in an empty volume. The unseal
 #     key of the backup's installation opens it.
+#   - Every part of the backup is read to its end and checked before anything
+#     changes (lib/unpack-backup.py): only what backup.sh writes, nothing
+#     damaged, and not more than the disks can hold.
 #   - An encrypted backup (.tar.gz.gpg) is opened with the key on this computer,
 #     or with the one in the recovery kit.
 #   - What was decided since the backup still counts: conversations that people
@@ -267,9 +270,11 @@ if [[ -n "$RECOVERY_KIT" ]]; then
 fi
 
 log_step "Extracting backup..."
+BACKUP_PATH=""
+checked_unpack() { python3 "$SCRIPT_DIR/lib/unpack-backup.py" unpack "$TEMP_DIR" > "$TEMP_DIR/where"; }
 unpack() {
     if [[ "$BACKUP_FILE" != *.gpg ]]; then
-        tar xzf "$BACKUP_FILE" -C "$TEMP_DIR"
+        checked_unpack < "$BACKUP_FILE"
         return
     fi
     # The kit is the one that belongs to the backup, so its key goes first.
@@ -284,17 +289,17 @@ unpack() {
         exit 1
     fi
     command -v gpg >/dev/null || { log_error "Opening it needs gpg: sudo apt install gpg. Nothing was changed."; exit 1; }
-    if ! backup_decrypt "$key" < "$BACKUP_FILE" | tar xzf - -C "$TEMP_DIR"; then
+    if ! backup_decrypt "$key" < "$BACKUP_FILE" | checked_unpack; then
         log_error "The key doesn't open this backup: it belongs to another one, or the file is damaged. Nothing was changed."
         exit 1
     fi
 }
 if ! unpack; then
-    log_error "The backup archive is damaged or incomplete: $BACKUP_FILE"
+    log_error "The backup can't be used (the reason is above): $BACKUP_FILE. Nothing was changed."
     exit 1
 fi
-BACKUP_PATH=$(find "$TEMP_DIR" -maxdepth 1 -type d -name "nettrades-backup-*" | head -1)
-if [[ -z "$BACKUP_PATH" ]]; then
+BACKUP_PATH="$(< "$TEMP_DIR/where")"
+if [[ ! -d "$BACKUP_PATH" ]]; then
     log_error "Invalid backup format: could not find backup directory"
     exit 1
 fi
@@ -305,11 +310,42 @@ if [[ ! -s "$DUMP" ]] || ! grep -q "PostgreSQL database cluster dump" "$DUMP"; t
     exit 1
 fi
 [[ -f "$BACKUP_PATH/metadata.txt" ]] && { log_info "Backup metadata:"; head -12 "$BACKUP_PATH/metadata.txt"; }
-log_success "Backup extracted (format $FORMAT)"
+log_step "Checking the data in the backup..."
+VOLUMES="$TEMP_DIR/volumes.tsv" # name, bytes when unpacked, entries
+if ! python3 "$SCRIPT_DIR/lib/unpack-backup.py" check "$BACKUP_PATH" > "$VOLUMES"; then
+    log_error "The backup can't be used (the reason is above). Nothing was changed."
+    exit 1
+fi
+log_success "Backup extracted and checked (format $FORMAT)"
 
 PROJECT="$(compose_project)"
 if [[ -z "$PROJECT" ]]; then
     log_error "Cannot read the Compose project from $COMPOSE_FILE"
+    exit 1
+fi
+
+# What this version has a place for, also for modules that are off.
+KNOWN_VOLUMES=$'\n'"$(docker_compose -f "$COMPOSE_FILE" --profile '*' config --volumes 2>/dev/null)"$'\n'
+has_place() { [[ "$KNOWN_VOLUMES" == *$'\n'"$1"$'\n'* || -n "$(volume_for_key "$PROJECT" "$1")" ]]; }
+
+# The disk that holds Docker's volumes needs room for the restored ones. Those
+# that are there now go first, so their space counts as free.
+need=0 gives=0
+while IFS=$'\t' read -r key bytes entries; do
+    [[ "$entries" != 0 && "$key" != "$PG_VOLUME_KEY" ]] || continue
+    if ! has_place "$key"; then
+        log_warning "This version of NETTRADES has no volume $key. It stays in the backup file and isn't restored."
+        continue
+    fi
+    need=$(( need + bytes ))
+    vol=$(volume_for_key "$PROJECT" "$key")
+    [[ -n "$vol" ]] || continue
+    used=$(in_volume "$vol:/data:ro" du -sk /data < /dev/null | cut -f1) || used=0
+    gives=$(( gives + ${used:-0} * 1024 ))
+done < "$VOLUMES"
+free=$(df -PB1 "$(docker_cmd info -f '{{.DockerRootDir}}' 2>/dev/null)" 2>/dev/null | awk 'NR==2{print $4}') || free=""
+if [[ -n "$free" ]] && (( need > free + gives )); then
+    log_error "The data needs $(numfmt --to=iec "$need") on Docker's disk, and $(numfmt --to=iec $(( free + gives ))) are free there. Nothing was changed."
     exit 1
 fi
 STAMP=$(date +%Y%m%d_%H%M%S)
@@ -409,10 +445,11 @@ for vol_file in "$BACKUP_PATH"/volumes/*.tar.gz; do
     if [[ "$key" == "$PG_VOLUME_KEY" ]]; then
         continue  # restored from the dump below
     fi
-    if ! grep -qv '^\./$' < <(tar tzf "$vol_file"); then
+    if ! awk -F'\t' -v key="$key" '$1 == key && $3 > 0 {found = 1} END {exit !found}' "$VOLUMES"; then
         log_warning "  $key is empty in this backup: current contents kept"
         continue
     fi
+    has_place "$key" || continue # said above
     vol=$(volume_for_key "$PROJECT" "$key")
     if [[ -z "$vol" ]]; then
         vol="${PROJECT}_${key}"
