@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
@@ -64,9 +65,13 @@ func (f *fakeEngine) Status() supervisor.Status {
 }
 
 type fakeDL struct {
-	last  models.Job
-	calls []string // "pause j1", "resume j1", "remove j1"
-	err   error    // what those three answer
+	last   models.Job
+	asked  models.Request // of the last Start
+	has    []coordlink.Model
+	away   error // why the Coordinator doesn't answer
+	linked bool
+	calls  []string // "pause j1", "resume j1", "remove j1"
+	err    error    // what those three answer
 }
 
 func (f *fakeDL) List() []models.Job { return []models.Job{f.last} }
@@ -84,8 +89,15 @@ func (f *fakeDL) Remove(_ context.Context, id string) error {
 	return f.err
 }
 
+func (f *fakeDL) Connected() bool                                   { return f.linked }
+func (f *fakeDL) Offers(context.Context) ([]coordlink.Model, error) { return f.has, f.away }
+
 func (f *fakeDL) Start(_ context.Context, r models.Request) (models.Job, error) {
-	if !strings.HasPrefix(r.URL, "https://") {
+	f.asked = r
+	if r.Coordinator && f.away != nil {
+		return models.Job{}, f.away
+	}
+	if !r.Coordinator && !strings.HasPrefix(r.URL, "https://") {
 		return models.Job{}, io.ErrUnexpectedEOF
 	}
 	f.last = models.Job{ID: "j1", Filename: r.Filename, State: models.StateRunning}
