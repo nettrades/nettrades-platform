@@ -8566,6 +8566,16 @@ null: as a wider rule says.
 | responses | boolean |  |
 
 
+## _AgentServer
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| args | array |  |
+| command | string |  |
+
+
 ## _Approval
 
 
@@ -8738,6 +8748,9 @@ null: as a wider rule says.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| agent_changes |  |  |
+| agent_servers |  |  |
+| agent_tools |  |  |
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |

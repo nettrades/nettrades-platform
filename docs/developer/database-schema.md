@@ -36,7 +36,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_egress_day`, `nettrades_egress_counted` | The same added up by day, target, purpose and data class, never by person; and up to which moment they are counted (#623) | Shipped (0053) |
 | `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
-| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010), which models people may run (#616, 0046); a record per change | Shipped (0005, 0010, 0046) |
+| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010), which models people may run (#616, 0046), whether a model may look into chosen folders (#645, 0057) and propose changes to files there (#645, 0058), which programs with tools people may add (#646, 0059); a record per change | Shipped (0005, 0010, 0046, 0057, 0058, 0059) |
 | `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |
 | `nettrades_inference_provider_change` | One record per provider change | Shipped (0006) |
 | `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
