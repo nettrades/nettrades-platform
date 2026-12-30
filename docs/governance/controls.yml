@@ -124,7 +124,12 @@ areas:
       - id: one-way-out
         says: Every request that leaves the installation takes one way out, and is recorded
         owasp: [ASI02, ASI10]
-        issue: 623
+        tests:
+          - src/core/tests/test_egress.py::test_every_connection_goes_through_egress
+          - src/core/tests/test_egress.py::test_the_record_comes_before_the_request
+          - src/core/tests/test_egress.py::test_without_a_reason_or_a_database_nothing_leaves
+          - src/core/tests/test_egress.py::test_the_mode_keeps_everything_inside
+          - tests/acceptance/test_what_left.py::test_a_service_that_needs_no_internet_has_no_way_to_it
 
   - name: What models and agents get to read and do
     controls:

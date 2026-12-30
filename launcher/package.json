@@ -315,6 +315,7 @@
       "semver": "^7.8.6"
     },
     "app-builder-lib": {
+      "semver": "^7.8.6",
       "tar": "^8.0.2",
       "minimatch": "^11.0.8"
     },
