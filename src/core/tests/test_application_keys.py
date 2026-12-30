@@ -696,6 +696,8 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
             ("POST", "/runs"),
             ("GET", "/assistants"),
             ("POST", "/v1/chat/completions"),
+            ("POST", "/v1/messages"),
+            ("POST", "/v1/messages/count_tokens"),
             ("GET", "/v1/models"),
         ]
     )
@@ -711,4 +713,6 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
         ("GET", "/v1/models"),
         ("POST", "/runs"),
         ("POST", "/v1/chat/completions"),
+        ("POST", "/v1/messages"),
+        ("POST", "/v1/messages/count_tokens"),
     ]

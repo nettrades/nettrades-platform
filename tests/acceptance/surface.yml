@@ -39,7 +39,7 @@ routes:
   keycloak: [person.sign-in]
 
 api:
-  /v1: [inference.answer, inference.streaming, inference.quota]
+  /v1: [inference.answer, inference.streaming, inference.messages, inference.quota]
   /application-keys: [person.key, inference.key-rights]
   /identity: [data.backup-restore, person.sign-in, use.somebody-leaves]
   /conversations: [person.chat, use.kept-apart]

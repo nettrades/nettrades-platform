@@ -59,6 +59,8 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 OWN_BODY = frozenset(
     {
         "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/messages/count_tokens",
         "/files",
         "/documents/read",
         "/first-page",

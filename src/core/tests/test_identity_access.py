@@ -298,6 +298,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
     assert got == sorted(
         [
             ("POST", "/v1/chat/completions"),
+            ("POST", "/v1/messages"),
+            ("POST", "/v1/messages/count_tokens"),
             ("GET", "/v1/models"),
             ("POST", "/runs"),
             ("GET", "/nodes"),

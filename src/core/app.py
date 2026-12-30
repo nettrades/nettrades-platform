@@ -177,7 +177,7 @@ from routes import (
     wireguard_router,
     workspaces_router,
 )
-from routes.inference import finish_cleanups
+from routes.inference import finish_cleanups, messages_router
 from security.prompt_injection import PromptInjectionMiddleware
 
 # -----------------------------------------------------------------------------
@@ -669,6 +669,7 @@ app.include_router(assistants_router, dependencies=[Depends(_agents)])
 # The OpenAI-compatible inference API (#26): each route declares
 # require_access with its own scope (inference, models:read).
 app.include_router(inference_router)
+app.include_router(messages_router)
 
 # WireGuard peers (#265): each route declares require_principal with its
 # roles, so a signed-in administrator or operator, or the service key, may

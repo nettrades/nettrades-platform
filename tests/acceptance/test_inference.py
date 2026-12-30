@@ -65,6 +65,27 @@ def test_the_answer_comes_in_pieces(target, make_key):
     assert any(p["choices"] and p["choices"][0].get("finish_reason") for p in pieces)
 
 
+@pytest.mark.scenario("inference.messages")
+def test_a_program_made_for_claude_gets_an_answer(target, make_key):
+    """The same model in Anthropic's format, streamed and not."""
+    key, path = make_key()[0], "/v1/messages"
+    answer = target.api(key, "POST", path, CHAT, timeout=300)
+    assert answer.status == 200, answer.text[:300]
+    reply = answer.json()
+    assert (reply["type"], reply["role"]) == ("message", "assistant")
+    assert reply["model"] not in ("", "auto"), "it doesn't say which model answered"
+    assert reply["usage"]["output_tokens"] > 0
+    body = {**CHAT, "stream": True}
+    answer = target.api(key, "POST", path, body, timeout=300)
+    events = [x[7:] for x in answer.text.splitlines() if x.startswith("event: ")]
+    assert events[0] == "message_start" and events[-1] == "message_stop"
+    # A tool that has to run at Anthropic is refused, not left out.
+    tools = [{"type": "web_search_20260318", "name": "web_search"}]
+    refused = target.api(key, "POST", path, {**CHAT, "tools": tools})
+    assert refused.status == 400
+    assert refused.json()["error"]["type"] == "invalid_request_error"
+
+
 @pytest.mark.scenario("inference.key-rights")
 @pytest.mark.parametrize(
     ("method", "path"),

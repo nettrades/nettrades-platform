@@ -6,6 +6,9 @@
 #
 #     POST /v1/chat/completions   OpenAI Chat Completions, streamed (SSE) or
 #                                 not. Scope "inference".
+#     POST /v1/messages           the same in the Anthropic Messages format,
+#                                 which anthropic_messages.py translates at
+#                                 this edge (#619). Scope "inference".
 #     GET  /v1/models             the models this Coordinator can serve, in
 #                                 the OpenAI list shape. Scope "models:read".
 #
@@ -153,10 +156,15 @@ def max_body_mb() -> int:
     return int(raw) if raw.isdecimal() and int(raw) > 0 else MAX_BODY_MB
 
 
-async def read_body(pieces: AsyncIterator[bytes], declared: Optional[str]) -> dict:
+async def read_body(
+    pieces: AsyncIterator[bytes],
+    declared: Optional[str],
+    check: Optional[Callable[[Any], dict]] = None,
+) -> dict:
     """The body of a request, read from its pieces and checked. Raises
     BadRequest, or TooLarge as soon as that is known: from the length that
-    the caller declared, or once too much has arrived."""
+    the caller declared, or once too much has arrived. ``check`` is
+    check_body(), or that of another format (anthropic_messages.py)."""
     most = max_body_mb()
     too_large = TooLarge(f"the request is larger than {most} MB")
     if declared and declared.isdecimal() and int(declared) > most << 20:
@@ -170,7 +178,7 @@ async def read_body(pieces: AsyncIterator[bytes], declared: Optional[str]) -> di
         body = json.loads(read)
     except (ValueError, RecursionError):
         raise BadRequest("the body is not valid JSON") from None
-    return check_body(body)
+    return (check or check_body)(body)
 
 
 def check_body(body: Any) -> dict:
@@ -734,7 +742,7 @@ class Exchange:
                 # is passed on: OpenAI clients close the stream as soon as
                 # they read it, often before the engine's stream is read to
                 # its end.
-                record.status = "ok"
+                self._complete()
             if text:
                 yield text
             if events.error is not None:
@@ -756,7 +764,7 @@ class Exchange:
             failure = refused(*events.error)
             record.status = "engine_error"
         if failure is None or events.done:
-            record.status = "ok"
+            self._complete()
             return
         self.broke = True
         engine = self._tried()
@@ -765,6 +773,14 @@ class Exchange:
         if back_soon:
             failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         yield error_event(failure.error)
+
+    def _complete(self) -> None:
+        """The engine has ended its streamed answer as it should. How many
+        tokens it was is known before the end of the answer is passed on: in
+        Anthropic's format, the end says it."""
+        self.record.status = "ok"
+        self.record.usage(self._events.usage)
+        self.record.estimate(self.prompt_tokens, self._events.pieces)
 
     def said(self) -> list[bytes]:
         """The events of the answer up to now."""
