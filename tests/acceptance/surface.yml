@@ -81,6 +81,7 @@ api:
   /rpc-clusters: "untested: needs two computers with GPUs"
   /rpc-models: "untested: needs two computers with GPUs"
   /runs: "untested: unit tests"
+  /service-desk: [host.services]
   /settings: "untested: unit tests"
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"

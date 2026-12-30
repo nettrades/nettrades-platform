@@ -6744,6 +6744,101 @@ Successful Response
 
 
 
+## GET /service-desk
+
+Read Services
+
+How each service is, what can be asked for it, and what the last order
+did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /service-desk/orders
+
+Take Back
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /service-desk/orders
+
+Order
+
+An order for the server's next visit, within a minute: restart, start or
+stop one service. Its "may" says which of them are possible.
+
+
+
+
+### Request Body
+
+[ServiceOrder](#serviceorder)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /settings
 
 List Settings
@@ -7831,6 +7926,16 @@ null: as a wider rule says.
 |-------|------|-------------|
 | limit | integer |  |
 | question | string |  |
+
+
+## ServiceOrder
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| service | string |  |
+| what | string |  |
 
 
 ## SharingBody

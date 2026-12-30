@@ -44,6 +44,43 @@ def test_the_api_is_ready(target):
     assert target.service_api("GET", "/ready").status == 200
 
 
+@pytest.mark.scenario("host.services")
+def test_the_server_reports_its_services(target):
+    """The administrator sees on the web console what the test above sees here."""
+    for _ in range(50):
+        said = target.service_api("GET", "/service-desk").json()
+        if said["server"] and not said["silent"]:
+            break
+        time.sleep(3)
+    assert said["server"] and not said["silent"], "the server doesn't report"
+    there = {s["service"]: s for s in said["services"]}
+    assert there["postgres"]["state"] == "running"
+    assert there["postgres"]["may"] == ["restart"], "nobody could start it again"
+
+
+@pytest.mark.scenario("host.services")
+@pytest.mark.changes_data
+def test_a_service_is_started_again_from_the_console(target):
+    """From the order to the result, through the program on the server."""
+
+    def look():
+        said = target.service_api("GET", "/service-desk").json()
+        return said, {s["service"]: s for s in said["services"]}["valkey"]["since"]
+
+    _, before = look()
+    order = {"what": "restart", "service": "valkey"}
+    r = target.service_api("POST", "/service-desk/orders", order)
+    assert r.status == 202, r.text
+    for _ in range(80):
+        time.sleep(3)
+        said, since = look()
+        if said["asked"] is None:
+            break
+    assert said["asked"] is None, "the server didn't come for the order"
+    assert said["result"]["ok"], said["result"]
+    assert since != before
+
+
 @pytest.mark.scenario("host.models")
 def test_the_server_reports_its_models(target):
     """A program of the server comes to the Coordinator once a minute."""
