@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -49,7 +49,8 @@ const modePanel = ModeSwitch.panel({
         return { success: true };
     },
 });
-byId('tab-mode').append(modePanel);
+const leftPanel = EgressView.panel({ call: askCoordinator, exportAt: '/admin/api/egress/export' }); // (#623)
+byId('tab-mode').append(modePanel, leftPanel);
 
 // -----------------------------------------------------------------------------
 // Which model answers: the same panel as in the Launcher (model-rule.js)
@@ -433,7 +434,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, store: storePanel.refresh, network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); return loadRatings(); }, store: storePanel.refresh, network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

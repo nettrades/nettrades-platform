@@ -38,6 +38,7 @@ const backupsStandIn = require('./backups-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
+const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
@@ -314,6 +315,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (/^\/audit\/(check|explain)$/.test(pathname.slice(passedOn.length))) return json(...recordCheck(method, pathname.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
+        if (pathname === `${passedOn}/egress`) return json(egressStandIn(EVIL));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname === `${passedOn}/conversation-access`) return json({ access: [], max_days: 90, may_change: true });
         if (pathname.startsWith(`${passedOn}/conversation-rules`)) return json(...keeping.answer(method, url.slice(passedOn.length), body));
@@ -714,6 +716,18 @@ app.whenReady().then(async () => {
     checks.theTokenIsGone = await p.js(`!document.documentElement.outerHTML.includes('${JOIN}')`);
     await press(labelled(joins, 'Revoke'));
     await p.until('that it is revoked', `${joins}.textContent.includes('Token 5 is revoked.') && ${joins}.querySelectorAll('li').length === 1`);
+
+    // What has left the organisation, below the mode.
+    await press("document.querySelector('[data-tab=mode]')");
+    const gone = "document.querySelector('.egress-view')";
+    await p.until('what has left', `${gone}.querySelectorAll('.usage-table').length === 2`);
+    checks.whatLeftIsText = await p.js(`${harmless} && ${gone}.textContent.includes('1,204 requests have left') && ${gone}.textContent.includes('api.example.org <img')`);
+    checks.whatLeftIsAFile = await p.js(`${gone}.querySelector('a[download]').getAttribute('href') === '/admin/api/egress/export?days=30'`);
+    if (process.env.SHOTS) {
+        await p.js(`${gone}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/egress-view.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
 
     // How much the models are used.
     await press("document.querySelector('[data-tab=usage]')");

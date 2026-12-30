@@ -214,6 +214,7 @@ _INVITATION = r"inv_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
     ("GET", r"audit"),
+    ("GET", r"egress"),
     ("GET", r"first-page"),
     ("PUT", r"first-page"),
     ("GET", r"settings"),
@@ -320,6 +321,13 @@ NODE_TOKENS = [
 ]
 # Whether the record of changes is as it was written (static/audit-check.js).
 AUDIT = [("GET", r"audit/check"), ("POST", r"audit/(check|explain)")]
+
+
+@router.get("/api/egress/export")
+async def hand_over_what_left(request: Request, user=Depends(require_console)):
+    """What has left the organisation, by the day, as a file (egress-view.js)."""
+    only = [("GET", r"egress/export")]
+    return await coordinator.pass_on(request, "egress/export", only, max_body=0)
 
 
 @router.get("/api/audit/export")

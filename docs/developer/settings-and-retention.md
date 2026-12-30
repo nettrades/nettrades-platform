@@ -28,7 +28,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 |---|---|---|---|
 | `retention.requests_days` | Requests to the models: who asked which model, when, how long it took. Never the question or the answer | 365 | 30–3650 |
 | `retention.signins_days` | Sign-ins and refused sign-ins, with the address | 365 | 30–3650 |
-| `retention.egress_days` | Questions to the connected [business systems](connector-architecture.md): who, when, how it went | 365 | 30–3650 |
+| `retention.egress_days` | What has [left the organisation](one-way-out.md) and questions to its [business systems](connector-architecture.md): who, when, how it went; and their sums by day | 365 | 30–3650 |
 | `retention.notifications_days` | Notifications | 90 | 1–3650 |
 | `retention.job_runs_days` | Runs of the background jobs | 30 | 7–365 |
 | `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |

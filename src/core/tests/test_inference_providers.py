@@ -32,6 +32,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+import egress
 import inference_providers as ip
 import schema_migrate as sm
 
@@ -180,9 +181,11 @@ def run(dsn, coro_fn):
     async def main():
         pool = AsyncConnectionPool(dsn, min_size=1, max_size=2, open=False)
         await pool.open()
+        egress.configure(pool)  # as when the service starts
         try:
             return await coro_fn(pool)
         finally:
+            egress.configure(None)
             await pool.close()
 
     return asyncio.run(main())

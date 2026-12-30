@@ -159,6 +159,7 @@ nav:
       - Inference API: developer/inference-api.md
       - Background Jobs: developer/background-jobs.md
       - Changes and Audit: developer/changes-and-audit.md
+      - What Leaves the Organisation: developer/one-way-out.md
       - Settings and Retention: developer/settings-and-retention.md
       - Notifications: developer/notifications.md
       - Fairness Checks: developer/fairness.md

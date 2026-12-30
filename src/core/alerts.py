@@ -29,6 +29,7 @@ from typing import Any, Optional
 import httpx
 from psycopg.rows import dict_row
 
+import egress
 import jobs
 import notifications
 import platform_modules
@@ -62,8 +63,8 @@ async def _active() -> list[dict]:
     # The silenced ones too: they aren't over.
     asked = {"active": "true", "silenced": "true", "inhibited": "false"}
     try:
-        async with httpx.AsyncClient(
-            base_url=_url, transport=_transport, timeout=TIMEOUT
+        async with egress.Client(
+            installation=True, base_url=_url, transport=_transport, timeout=TIMEOUT
         ) as client:
             r = await client.get("/api/v2/alerts", params=asked)
             r.raise_for_status()

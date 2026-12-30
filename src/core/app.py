@@ -99,6 +99,7 @@ import conversations
 import db
 import document_search
 import documents
+import egress
 import embeddings
 import files
 import inference_providers
@@ -146,6 +147,7 @@ from routes import (
     conversation_rules_router,
     conversations_router,
     documents_router,
+    egress_router,
     fairness_router,
     files_router,
     first_page_router,
@@ -387,6 +389,8 @@ async def lifespan(app: FastAPI):
     # The operational mode is read from nettrades_infra (issue #185), and so
     # is the rest of the NODEs' policy (issue #184).
     operational_mode.configure(pools.infra)
+    # What leaves the organisation is recorded there (#623), or stays.
+    egress.configure(pools.infra)
     node_policy.configure(pools.infra)
     # RPC clusters (#24): the scheduler and the supervisor read them here.
     cluster_store.configure(pools.infra)
@@ -570,6 +574,8 @@ async def lifespan(app: FastAPI):
             logger.warning(f"Error finishing streamed requests: {e}")
 
         ml_models.clear()
+        await egress.stop()
+        egress.configure(None)
         operational_mode.configure(None)
         node_policy.configure(None)
         cluster_store.configure(None)
@@ -708,6 +714,7 @@ app.include_router(workspaces_router)
 app.include_router(fairness_router)
 # How much the models are used (#272): each route declares require_principal.
 app.include_router(usage_router)
+app.include_router(egress_router)
 # The updates of this Coordinator (#602): each route declares require_principal.
 app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares

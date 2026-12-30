@@ -29,6 +29,7 @@ from typing import Optional
 import httpx
 import numpy as np
 
+import egress
 import platform_modules
 
 MODEL = "embeddinggemma-2"
@@ -57,8 +58,12 @@ def configure_from(env, *, transport=None) -> None:
     if not platform_modules.on("documents", env):
         url = ""
     _client = (
-        httpx.AsyncClient(
-            base_url=url, transport=transport, timeout=TIMEOUT, trust_env=False
+        egress.Client(
+            installation=True,
+            base_url=url,
+            transport=transport,
+            timeout=TIMEOUT,
+            trust_env=False,
         )
         if url
         else None

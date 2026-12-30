@@ -86,7 +86,7 @@ Every adapter uses the same kinds, so nobody has to know a vendor's error codes:
 - **Nothing is open by itself.** A new connection answers no question until an administrator ticks what may be asked and for which workspaces. The gateway checks the ticks again.
 - **100% Sovereign AI:** only systems on the organisation's own computers are asked.
 - **HTTPS only,** with the certificate checked. For an authority of your own, give its certificate with the connection. The gateway follows no redirect.
-- **Every question is recorded** in `nettrades_egress_audit`: who, when, which system, which capability, how it went and how many rows. Never the question or the answer. How long the records stay is [a setting](settings-and-retention.md).
+- **Every question is recorded** in `nettrades_egress_audit`, before it is asked ([What leaves the organisation](one-way-out.md)): who, when, which system, which capability, how it went and how many rows. Never the question or the answer. How long the records stay is [a setting](settings-and-retention.md).
 - **Every change** of a connection is under [Changes](changes-and-audit.md).
 
 The gateway's container has a read-only file system and no rights beyond an ordinary program. No port of it is open outside the internal network.
