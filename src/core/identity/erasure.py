@@ -13,7 +13,8 @@
 #   as something is left:
 #
 #     at once   conversations and questions to experts that nothing keeps;
-#               ratings, notifications, roles, workspaces, work as an expert;
+#               ratings, notifications, memories, roles, workspaces, work as
+#               an expert;
 #               the sign-in account
 #     later     conversations that a rule keeps for a time, or a hold, as soon
 #               as nothing keeps them any more
@@ -58,6 +59,8 @@ MAX_DAYS_AGO = 365
 _DELETE = {
     "ratings": (
         "DELETE FROM nettrades_answer_rating WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_session_rating WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_session_ask WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_review_rating WHERE %(who)s IN (principal_id, expert)",
         "DELETE FROM nettrades_reputation WHERE principal_id = %(who)s",
     ),
@@ -68,6 +71,10 @@ _DELETE = {
         " OR notification_id IN (SELECT notification_id FROM nettrades_notification"
         " WHERE principal_id = %(who)s)",
         "DELETE FROM nettrades_notification WHERE principal_id = %(who)s",
+    ),
+    "memories": (
+        "DELETE FROM nettrades_memory WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_memory_choice WHERE principal_id = %(who)s",
     ),
     "roles": (
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",

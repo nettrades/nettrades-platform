@@ -8,6 +8,8 @@
   PUT    /workspaces/{id}                  {name} (admin)
   POST   /workspaces/{id}/archive          (admin)
   POST   /workspaces/{id}/restore          (admin)
+  PUT    /workspaces/{id}/memory           {allowed}: whether people may have a
+                                           memory there (admin)
   GET    /workspaces/{id}/members?q=&after=
   GET    /workspaces/{id}/candidates?q=ada people who can be added, by at least
                                            two letters of the name or address
@@ -45,6 +47,10 @@ class _Strict(BaseModel):
 
 class _Name(_Strict):
     name: str = Field(min_length=1, max_length=200)
+
+
+class _Memory(_Strict):
+    allowed: bool
 
 
 class _Role(_Strict):
@@ -160,6 +166,26 @@ async def archive_or_restore(
     try:
         await workspaces.get(pool, workspace_id)
         await do(pool, workspace_id, changed_by=caller.changed_by)
+        return _plain(await workspaces.get(pool, workspace_id))
+    except tenancy.TenancyError as e:
+        raise _refusal(e) from None
+
+
+@router.put("/{workspace_id}/memory")
+async def allow_memory(
+    workspace_id: str,
+    req: _Memory,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """Whether the people of a workspace may have a memory there (#282). Each
+    of them still turns their own on."""
+    pool = infra_pool(request)
+    try:
+        await workspaces.get(pool, workspace_id)
+        await workspaces.allow_memory(
+            pool, workspace_id, req.allowed, changed_by=caller.changed_by
+        )
         return _plain(await workspaces.get(pool, workspace_id))
     except tenancy.TenancyError as e:
         raise _refusal(e) from None

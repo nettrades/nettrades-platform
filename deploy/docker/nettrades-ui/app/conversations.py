@@ -3,7 +3,8 @@
 # PURPOSE:
 #   The conversations of the person who is signed in (#643), for the chat
 #   (static/conversations.js). The Coordinator keeps them and decides whose
-#   they are; nothing of them is kept here.
+#   they are; nothing of them is kept here. Likewise what the assistant
+#   remembers about the person (#282).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -16,6 +17,7 @@ from app import coordinator
 router = APIRouter()
 
 _ONE = r"conversations/cnv_[0-9A-Z]{26}"
+_MEMORY = r"memories/mem_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"conversations(/search|/download)?"),
     ("POST", r"conversations(/upload)?"),
@@ -24,6 +26,12 @@ PASSED_ON = [
     ("PATCH", _ONE),
     ("DELETE", _ONE),
     ("PUT", rf"{_ONE}/messages/\d{{1,9}}/marks"),
+    ("GET", r"memories(/download)?"),
+    ("PUT", r"memories/choice"),
+    ("POST", r"memories(/upload)?"),
+    ("DELETE", r"memories"),
+    ("PUT", _MEMORY),
+    ("DELETE", _MEMORY),
 ]
 # One conversation that a browser kept; the Coordinator has the same limit.
 MAX_BODY = 16 << 20

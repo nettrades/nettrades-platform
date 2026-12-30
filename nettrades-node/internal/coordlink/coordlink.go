@@ -103,6 +103,20 @@ func signToken(key ed25519.PrivateKey, nodeKey, audience string, body []byte, ia
 	return input + "." + b64.EncodeToString(ed25519.Sign(key, []byte(input)))
 }
 
+// sign makes a token for one request of this NODE with this body, to be used
+// now and once.
+func (e Enrolment) sign(key ed25519.PrivateKey, body []byte) (string, error) {
+	jti := make([]byte, 16)
+	if _, err := rand.Read(jti); err != nil {
+		return "", err
+	}
+	life := e.HeartbeatTokenSeconds
+	if life <= 0 || life > MaxTokenSeconds {
+		life = MaxTokenSeconds
+	}
+	return signToken(key, e.NodeKey, e.Audience, body, time.Now().Unix(), life, b64.EncodeToString(jti)), nil
+}
+
 // CheckCoordinatorURL checks a Coordinator address and returns it without a
 // trailing slash. See the file header for the rules.
 func CheckCoordinatorURL(s string) (string, error) {
@@ -440,17 +454,12 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 	beat.Draining = draining || h.Policy != nil && h.Policy.Effective(time.Now()).PausedUntil != ""
 	beat.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	body, _ := json.Marshal(beat)
-	jti := make([]byte, 16)
-	if _, err := rand.Read(jti); err != nil {
+	tok, err := h.Enrolment.sign(h.Key, body)
+	if err != nil {
 		return h.done(err)
 	}
-	life := h.Enrolment.HeartbeatTokenSeconds
-	if life <= 0 || life > MaxTokenSeconds {
-		life = MaxTokenSeconds
-	}
-	tok := signToken(h.Key, h.Enrolment.NodeKey, h.Enrolment.Audience, body, time.Now().Unix(), life, b64.EncodeToString(jti))
 	var answer heartbeatAnswer
-	err := postJSON(ctx, h.Client, h.Enrolment.CoordinatorURL+"/nodes/heartbeat", body, tok, &answer)
+	err = postJSON(ctx, h.Client, h.Enrolment.CoordinatorURL+"/nodes/heartbeat", body, tok, &answer)
 	if err != nil && parent.Err() != nil {
 		// The daemon is stopping: not a Coordinator problem, so the status
 		// keeps its last real result.
@@ -531,6 +540,10 @@ func (h *Heartbeater) logf(format string, a ...any) {
 	}
 }
 
+// answerMax is the longest answer that is read: the list of some thousand
+// models.
+const answerMax = 1 << 20
+
 // postJSON posts body and decodes a 2xx answer into out (when not nil). A
 // non-2xx answer becomes an error with the Coordinator's "detail".
 func postJSON(ctx context.Context, client *http.Client, u string, body []byte, bearer string, out any) error {
@@ -550,7 +563,7 @@ func postJSON(ctx context.Context, client *http.Client, u string, body []byte, b
 		return err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, answerMax))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var e struct {
 			Detail any `json:"detail"`

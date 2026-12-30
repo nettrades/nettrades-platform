@@ -70,6 +70,12 @@ def _of(report: Optional[dict], file: Any) -> Optional[dict]:
     return next((m for m in models if m["file"] == file), None)
 
 
+async def report(pool) -> Optional[dict]:
+    """What the server said last about its models."""
+    async with pool.connection() as conn:
+        return (await _desk.row(conn.cursor(row_factory=dict_row)))["report"]
+
+
 async def overview(pool) -> dict:
     """Everything the screen shows."""
     async with pool.connection() as conn:

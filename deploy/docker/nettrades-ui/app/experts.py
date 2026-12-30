@@ -39,6 +39,10 @@ PASSED_ON = [
     ("POST", r"knowledge/search"),  # for the chat: what experts said before
     ("PUT", r"ratings/answers/req_[0-9a-f]{32}"),
     ("PUT", rf"ratings/reviews/{_REVIEW}"),
+    ("GET", r"ratings/session"),  # how a session went
+    ("PUT", r"ratings/session"),
+    ("POST", r"ratings/session/ask"),
+    ("POST", r"ratings/sessions"),
 ]
 MAX_BODY = 2 * 1024 * 1024  # more than the Coordinator takes for all texts
 

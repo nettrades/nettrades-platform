@@ -35,6 +35,7 @@ COUNT_MAX = 1000
 _NAME = 'lower(name) COLLATE "C"'
 _SHOWN = (
     "SELECT w.workspace_id, w.name, w.is_default, w.created_at, w.archived_at,"
+    " w.memory_allowed,"
     " (SELECT count(*) FROM (SELECT 1 FROM nettrades_workspace_membership m"
     " JOIN nettrades_principal p USING (principal_id)"
     " WHERE m.workspace_id = w.workspace_id AND p.kind = 'user'"
@@ -150,5 +151,22 @@ async def restore(pool, workspace_id: str, *, changed_by: str) -> None:
         " WHERE workspace_id = %s AND archived_at IS NOT NULL RETURNING name",
         (workspace_id,),
         "restore_workspace",
+        changed_by,
+    )
+
+
+async def allow_memory(
+    pool, workspace_id: str, allowed: bool, *, changed_by: str
+) -> None:
+    """Whether the people of a workspace may have a memory there (memories.py).
+    When it isn't allowed any more, what is there stays, unused."""
+    await _change(
+        pool,
+        workspace_id,
+        "UPDATE nettrades_workspace SET memory_allowed = %s"
+        " WHERE workspace_id = %s AND memory_allowed <> %s"
+        " RETURNING memory_allowed AS now",
+        (allowed, workspace_id, allowed),
+        "workspace_memory",
         changed_by,
     )

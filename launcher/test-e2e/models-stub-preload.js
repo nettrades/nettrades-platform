@@ -19,6 +19,7 @@
 //   NT_TEST_OWN       which models may run, as the policy has it (#616);
 //   NT_TEST_RULE      where the organisation lets models come from (#310);
 //                     "internet" without it
+//   NT_TEST_OFFERS    what the Coordinator has (#617), as the NODE says it
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -28,6 +29,7 @@ const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const sites = require('../download-sites');
 const modelSource = require('../model-source');
+const coordinatorModels = require('../coordinator-models');
 const { recommend, hardwareSummary } = require('../first-run');
 
 const GiB = 1024 ** 3;
@@ -81,12 +83,13 @@ answer('nodeKeyCreate', ({ name, scopes, expiresInDays }) => {
 const entry = (e) => ({ id: e.id, name: e.name, quant: e.quant, version: fit.versionText(e.quant), filename: e.filename, maker: e.maker, about: e.about,
     licence: e.licence, sha256: e.sha256, recommended: e.recommended, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
     sources: e.sources.map((s) => ({ id: s.id, label: s.label })) });
+const offers = coordinatorModels.usable({ models: JSON.parse(process.env.NT_TEST_OFFERS || '[]') });
 const own = modelSource.ownModels({ success: true, data: { own_models: JSON.parse(process.env.NT_TEST_OWN || 'null') } });
 answer('nodeCatalog', () => yes({
     dockerOnly: [], modelSource: node.rule, searchEnabled: node.search,
     modelSourceText: modelSource.describe(node.rule), ownModelsText: own.text,
     recommended: recommend({ catalog: catalog.CATALOG, ...computer }).entry.id,
-    entries: catalog.CATALOG.map((e) => ({ ...entry(e), allowed: own.allows(e.sha256), downloaded: node.files.has(e.filename), suit: fit.suit(e, computer), message: 'Fits: needs ~2.2 GB; 14.1 GB available.' })),
+    entries: coordinatorModels.join(catalog.CATALOG.map(entry), offers, node.rule === 'cache').map((e) => ({ ...e, allowed: own.allows(e.sha256), downloaded: node.files.has(e.filename), suit: fit.suit(catalog.byId(e.id) || fit.asEntry({ filename: e.filename, size_bytes: e.approx_size_bytes }), computer), message: 'Fits: needs ~2.2 GB; 14.1 GB available.' })),
 }));
 answer('nodeModelAdmission', () => yes({
     loaded: node.loaded,
@@ -97,7 +100,7 @@ answer('nodeModelAdmission', () => yes({
             suit: fit.suit(e || fit.asEntry({ filename: id, size_bytes: size }), computer) };
     }),
 }));
-answer('nodeCatalogDownload', (id, site) => { const e = catalog.byId(id); return begin(e.filename, e.approx_size_bytes, site, id); });
+answer('nodeCatalogDownload', (id, site) => { const e = coordinatorModels.join(catalog.CATALOG, offers, false).find((x) => x.id === id); return begin(e.filename, e.approx_size_bytes, site, id); });
 
 const FOUND = [
     { id: 'unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF', downloads: 412345, likes: 512, licence: 'apache-2.0' },

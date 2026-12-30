@@ -39,8 +39,8 @@
 
     // Whether the source in force allows getting a model from want:
     // 'internet' for a search or a typed address, 'catalogue' for a
-    // catalogue entry. Under cache only, no download is allowed until the
-    // Coordinator's model cache exists.
+    // catalogue entry. Under cache only it is neither; what the Coordinator has
+    // is always allowed (coordinator-models.js).
     function allows(source, want) {
         const s = known(source);
         return s !== 'cache' && RANK[known(want)] <= RANK[s];

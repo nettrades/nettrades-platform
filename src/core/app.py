@@ -17,6 +17,7 @@
 #     - /runs     - create a new run and return assistant response
 #     - /nodes    - list GPU nodes tracked by the health monitor
 #     - /nodes/heartbeat - signed heartbeat from an enrolled NODE
+#     - /nodes/models - the models that an enrolled NODE gets from here
 #     - /rpc-clusters  - RPC clusters: their model, computers, start, stop
 #
 # KEY FEATURES:
@@ -107,6 +108,7 @@ import jobs
 import mail
 import model_rules
 import node_enrolment
+import node_models
 import node_policy
 import node_store
 import node_tls
@@ -158,6 +160,7 @@ from routes import (
     key_files_router,
     knowledge_router,
     mail_router,
+    memories_router,
     metrics_router,
     model_rules_router,
     model_store_router,
@@ -189,7 +192,7 @@ from tools.llm_factory import LLMFactory
 _logger = logging.getLogger(__name__)
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
     WHERE_TO_SIGN_IN,
@@ -699,6 +702,8 @@ app.include_router(files_router)
 app.include_router(documents_router)
 # People's own conversations (#643): each route declares require_principal.
 app.include_router(conversations_router)
+# What the assistant remembers about a person (#282): likewise.
+app.include_router(memories_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).
@@ -905,21 +910,8 @@ async def node_heartbeat(
     Updates the in-memory NodeHealth entry for this node. Which node it is
     comes from the verified, signed token (see the section comment above).
     """
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer token",
-        )
-    _token = authorization.split(" ", 1)[1]
-
-    if not node_enrolment.looks_signed(_token):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Only signed heartbeats are accepted: enrol this NODE "
-            "(nettrades-node enrol)",
-        )
-    _require_node_transport(request)
-    node_key, rpc_backends = await _verify_signed_heartbeat(request, req, _token)
+    node_key, cred = await _signed_node(request, authorization)
+    rpc_backends = _heartbeat_backends(req, node_key, cred)
 
     monitor = get_health_monitor()
 
@@ -985,16 +977,30 @@ async def node_heartbeat(
     }
 
 
-async def _verify_signed_heartbeat(
-    request: Request, req: _HeartbeatRequest, token: str
-) -> tuple[str, Optional[List[str]]]:
-    """Check a signed heartbeat; return (node_key, rpc_backends to keep).
+async def _signed_node(
+    request: Request, authorization: Optional[str]
+) -> tuple[str, dict]:
+    """The NODE that signed this request, and its credential.
 
     Refuses with 401 when the token is not valid for an enrolled, unrevoked
-    NODE, and 403 when the body names a different node. Every refusal is
-    logged with the reason; the reason is also returned to the caller
-    (it reveals nothing about other NODEs).
+    NODE and this body, and 403 for a request that came neither over the NODE
+    listener nor from this computer. Every refusal is logged with the reason;
+    the reason is also returned to the caller (it reveals nothing about other
+    NODEs).
     """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Bearer token",
+        )
+    token = authorization.split(" ", 1)[1]
+    if not node_enrolment.looks_signed(token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Only signed heartbeats are accepted: enrol this NODE "
+            "(nettrades-node enrol)",
+        )
+    _require_node_transport(request)
     pool = _infra_pool()
     if pool is None:
         raise HTTPException(
@@ -1022,6 +1028,14 @@ async def _verify_signed_heartbeat(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e)
         ) from None
+    return node_key, cred
+
+
+def _heartbeat_backends(
+    req: _HeartbeatRequest, node_key: str, cred: dict
+) -> Optional[List[str]]:
+    """The rpc_backends of a heartbeat to keep. 403 when its body names a
+    different node."""
     if req.node_id is not None and str(req.node_id) != node_key:
         _logger.warning(
             "Rejected signed heartbeat from %s: body names node %s",
@@ -1033,7 +1047,7 @@ async def _verify_signed_heartbeat(
             detail="node_id does not match the signed token",
         )
     if req.rpc_backends is None:
-        return node_key, None
+        return None
     kept, dropped = node_enrolment.filter_backends(req.rpc_backends, cred["endpoint"])
     if dropped:
         _logger.warning(
@@ -1042,7 +1056,73 @@ async def _verify_signed_heartbeat(
             dropped,
             cred["endpoint"],
         )
-    return node_key, kept
+    return kept
+
+
+# =============================================================================
+# MODELS FOR NODES (#617, ADR-048 decision 5)
+# =============================================================================
+# A NODE gets its models from the Coordinator (node_models.py), signed like a
+# heartbeat, on the NODE listener.
+#
+#   POST /nodes/models       {}               {"models": [{sha256, filename,
+#                                             name, quant, licence, size_bytes}]}
+#   POST /nodes/models/file  {sha256, start}  the file from the byte start on:
+#                            200, or 206 with Content-Range for a later start
+#                            404 no such model for NODEs, 416 nothing after
+#                            start, 503 with Retry-After: many at once
+# =============================================================================
+class _NodeModelsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _NodeModelFileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    start: int = Field(0, ge=0)
+
+
+@app.post("/nodes/models")
+async def node_model_list(
+    _: _NodeModelsRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    """The models that this NODE can get from the Coordinator."""
+    await _signed_node(request, authorization)
+    offered = await node_models.shelf.offered(_require_infra_pool())
+    return {"models": [{k: v for k, v in m.items() if k != "file"} for m in offered]}
+
+
+@app.post("/nodes/models/file", response_class=StreamingResponse)
+async def node_model_file(
+    req: _NodeModelFileRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    """A model, from the byte `start` on."""
+    node_key, _ = await _signed_node(request, authorization)
+    try:
+        return await node_models.shelf.send(
+            _require_infra_pool(), node_key, req.sha256, req.start
+        )
+    except node_models.Unknown:
+        raise HTTPException(
+            status_code=404, detail="the Coordinator has no such model for this NODE"
+        ) from None
+    except node_models.BadStart as e:
+        raise HTTPException(
+            status_code=416,
+            detail="there is nothing after this byte",
+            headers={"Content-Range": f"bytes */{e.size}"},
+        ) from None
+    except node_models.Busy:
+        raise HTTPException(
+            status_code=503,
+            detail="many computers are getting models now: come back in a moment",
+            headers={"Retry-After": str(node_models.COME_BACK_SECONDS)},
+        ) from None
 
 
 # =============================================================================
@@ -1338,14 +1418,25 @@ async def put_operational_mode(
 # =============================================================================
 #   GET /node-policy   {api_formats: {chat_completions, responses, messages},
 #                       mode_lapse_seconds, model_source, own_models,
+#                       agent_tools, agent_changes, agent_servers,
 #                       changed_by, changed_at}
 #   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds,
-#                       model_source, own_models}
+#                       model_source, own_models, agent_tools,
+#                       agent_changes, agent_servers}
 #                      model_source (#310): internet, catalogue or cache,
 #                      where the NODEs may get models.
 #                      own_models (#616): which models people may run there,
 #                      {choice: any, listed or fixed, models: [{name,
 #                      sha256}]}. Left out, it stays as it is.
+#                      agent_tools (#645): whether a model on a NODE may
+#                      look into the folders that the person there chose.
+#                      agent_changes (#645): whether it may also propose
+#                      changes to files there, which the person allows one
+#                      by one. Left out, both stay as they are; 422 for
+#                      changes without looking.
+#                      agent_servers (#646): the programs with tools that
+#                      people may add there: [{command, args: [...]}], each
+#                      exactly. Left out, it stays as it is.
 #                      Stores the policy and a change record in one
 #                      transaction; 503 if it could not be saved.
 # The NODEs receive it with each heartbeat answer and apply "stricter wins"
@@ -1370,12 +1461,23 @@ class _OwnModels(BaseModel):
     models: List[_OwnModel] = Field(max_length=node_policy.OWN_MODELS_MAX)
 
 
+class _AgentServer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    command: str = Field(min_length=1, max_length=4096)
+    args: List[str] = Field(max_length=node_policy.AGENT_SERVER_ARGS_MAX)
+
+
 class _NodePolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     api_formats: _APIFormats
     mode_lapse_seconds: int = Field(ge=node_policy.LAPSE_MIN, le=node_policy.LAPSE_MAX)
     model_source: Literal["internet", "catalogue", "cache"]
     own_models: Optional[_OwnModels] = None
+    agent_tools: Optional[bool] = None
+    agent_changes: Optional[bool] = None
+    agent_servers: Optional[List[_AgentServer]] = Field(
+        default=None, max_length=node_policy.AGENT_SERVERS_MAX
+    )
 
 
 def _node_policy_body(p: dict) -> dict:
@@ -1385,6 +1487,9 @@ def _node_policy_body(p: dict) -> dict:
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": p["model_source"],
         "own_models": p["own_models"],
+        "agent_tools": p["agent_tools"],
+        "agent_changes": p["agent_changes"],
+        "agent_servers": p["agent_servers"],
         "changed_by": p.get("changed_by", ""),
         "changed_at": at.isoformat() if at else None,
     }
