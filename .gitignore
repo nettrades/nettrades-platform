@@ -194,8 +194,6 @@ key.pub
 launcher/dist/
 launcher/node_modules/
 launcher/build/
-!launcher/build/icon.png
-!launcher/build/icon.ico
 
 # -----------------------------------------------------------------------------
 # Any stray launcher binaries copied elsewhere
