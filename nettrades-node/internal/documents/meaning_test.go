@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -134,6 +135,34 @@ func TestLearningInTheBackground(t *testing.T) {
 			t.Fatal("it isn't learned")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	stop()
+	<-ended
+}
+
+// During a pause nothing is learned, and after it all that waited is.
+func TestAPauseInLearning(t *testing.T) {
+	s, _, _ := aStore(t)
+	s.Meaning = &topics{ready: true}
+	var paused atomic.Bool
+	paused.Store(true)
+	asked := make(chan struct{}, 100)
+	s.Paused = func() bool { asked <- struct{}{}; return paused.Load() }
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { s.Learn(ctx, t.Logf); close(ended) }()
+	<-asked
+	add(t, s, "lease.md", "The tenant can cancel three months before.")
+	<-asked // it looked again for the new document
+	if waiting(t, s) == 0 {
+		t.Error("learned during the pause")
+	}
+	paused.Store(false)
+	for until := time.Now().Add(10 * time.Second); waiting(t, s) > 0; time.Sleep(5 * time.Millisecond) {
+		s.Wake()
+		if time.Now().After(until) {
+			t.Fatal("it isn't learned after the pause")
+		}
 	}
 	stop()
 	<-ended

@@ -574,7 +574,9 @@ func runDaemon(ctx context.Context, o options) error {
 			link.Run(runCtx)
 		})
 	}
+	paused := func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" }
 	if tools != nil {
+		tools.Documents.Paused = paused
 		background.Go(func() { tools.Documents.Learn(runCtx, logf) })
 	}
 	// Conversations whose time has come are removed: now, every hour, and
@@ -600,7 +602,7 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			return time.Duration(minutes) * time.Minute
 		},
-		Paused: func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" },
+		Paused: paused,
 		Check:  eng.Try,
 		Logf:   logf,
 	}
