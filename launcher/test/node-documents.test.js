@@ -27,6 +27,8 @@ const client = {
     documents: () => ({ success: true, data: { available: now.available, why: 'not here', kinds: ['.txt'], limits: { file_bytes: 2 * 2 ** 20 }, documents: [] } }),
     documentAdd: (name, file) => { calls.push(['add', name, file.toString()]); return name === 'bad.txt' ? { success: false, error: 'there is no text in it' } : { success: true }; },
     documentRemove: (id) => { calls.push(['remove', id]); return { success: true }; },
+    meaningGet: (site) => { calls.push(['get', site]); return { success: true }; },
+    meaningRemove: () => { calls.push(['forget']); return { success: true }; },
     documentPassage: (id, n) => { calls.push(['passage', id, n]); return { success: true }; },
 };
 const main = (name) => path.join(__dirname, '..', 'main', name);
@@ -65,6 +67,15 @@ test('only a document and a passage go to the NODE', async () => {
     await handlers['node-document-remove'](ID);
     await handlers['node-document-passage'](ID, 2);
     assert.deepStrictEqual(calls, [['remove', ID], ['passage', ID, 2]]);
+});
+
+test('the model that finds by meaning comes from a site that the NODE knows', async () => {
+    calls.length = 0;
+    for (const site of [undefined, 'https://example.org', '__proto__']) assert.strictEqual((await handlers['node-meaning-get'](site)).success, false);
+    assert.deepStrictEqual(calls, []);
+    await handlers['node-meaning-get']('modelscope');
+    await handlers['node-meaning-remove']();
+    assert.deepStrictEqual(calls, [['get', 'modelscope'], ['forget']]);
 });
 
 test('a file arrives as it is', async (t) => {

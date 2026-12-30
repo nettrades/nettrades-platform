@@ -4,13 +4,14 @@
 //   Settings, Documents (#647): what the person added for a model on this
 //   computer. "Use my documents" above the chat, and under an answer the
 //   passages that it comes from; each opens what the document says there.
+//   "Find by meaning too" gets the model that does it, when the person wants.
 //
 //   The text of a document is shown as plain text, letters that a screen
 //   doesn't show are written out.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, views, action, empty, problem, ask, askFirst, reason, showToast, openDialog, closeDialog, page, rows, setting, switchTab, TextChanges, AgentView */
+/* global h, fill, views, action, empty, problem, ask, askFirst, reason, showToast, openDialog, closeDialog, page, rows, setting, meter, downloadPrefs, DownloadSites, switchTab, TextChanges, AgentView */
 /* exported Documents */
 
 const Documents = (() => {
@@ -33,14 +34,64 @@ const Documents = (() => {
         return r;
     }
 
+    const LOOK_MS = 2000;
+
+    /** The line for the search by meaning (#647). It follows a download, and how many documents are still to be read. */
+    function byMeaning(first) {
+        const box = h('div', { id: 'documents-meaning' });
+        let busy = false;
+        const press = (text, what, kind, attrs) => action(text, async () => {
+            const r = await what();
+            if (!r) return;
+            if (!r.success) showToast(`Not possible: ${reason(r)}`, 'error', 9000);
+            await look();
+        }, kind, attrs);
+        const get = (site, failed) => press(failed ? `Try ${DownloadSites.siteLabel(site)}` : `Get it from ${DownloadSites.siteLabel(site)}`, () => ask('nodeMeaningGet', site), '', { 'data-site': site });
+        const stop = (text) => press(text, () => ask('nodeMeaningRemove'));
+        const remove = () => press('Remove', async () => await askFirst('Stop finding by meaning?', 'The model is deleted, and what it made of your documents. They are found by their words only.', 'Remove it', 'btn-danger') && ask('nodeMeaningRemove'), '', { 'aria-label': 'Remove the search by meaning' });
+        const what = 'Finds a passage that uses other words than your question, or is in another language.';
+        function line(m, site) {
+            if (m.state === 'downloading') {
+                const percent = 100 * (m.downloaded_bytes || 0) / m.bytes;
+                return setting('Find by meaning too', `Downloading: ${sizeText(m.downloaded_bytes || 0)} of ${sizeText(m.bytes)}.`, h('div', { class: 'buttons' }, meter(percent, 'Downloading the model that finds by meaning'), stop('Stop')));
+            }
+            if (m.state === 'ready') {
+                return setting('Find by meaning too', m.waiting_passages > 0
+                    ? `Your documents are being read for it: ${m.waiting_passages.toLocaleString()} ${m.waiting_passages === 1 ? 'passage is' : 'passages are'} left. Until then, they are found by their words.`
+                    : `On. ${what}`, remove());
+            }
+            const other = site === 'huggingface' ? 'modelscope' : 'huggingface';
+            return setting('Find by meaning too', `${m.why ? `The download ended: ${m.why}. ` : ''}${what} It needs a small model (${sizeText(m.bytes)}), which then works on this computer without the internet.`,
+                h('div', { class: 'buttons' }, get(site, false), m.why && get(other, true)));
+        }
+        async function draw(m) {
+            const { preferred } = await downloadPrefs();
+            busy = m.state === 'downloading' || (m.state === 'ready' && m.waiting_passages > 0);
+            const had = box.contains(document.activeElement);
+            fill(box, rows(line(m, preferred)));
+            if (had) box.querySelector('button').focus(); // the keyboard stays here
+        }
+        async function look() {
+            const r = await ask('nodeDocuments');
+            if (r.success && r.data.meaning) await draw(r.data.meaning);
+        }
+        draw(first);
+        const again = setInterval(() => {
+            if (!box.isConnected) clearInterval(again);
+            else if (busy && !document.hidden) look();
+        }, LOOK_MS);
+        return box;
+    }
+
     views.documents = page('Documents', 'Contracts, handbooks, notes: a model on this computer can find what is in them, and shows you where. Nothing leaves this computer.', async (again) => {
         const r = await ask('nodeDocuments');
         if (!r.success) return r.status === 404 ? [empty('download', 'This NODE is too old for it', 'Update it first, in Settings, Updates.')] : [problem('The documents can\'t be shown now', reason(r), again)];
-        const { documents, available, why } = r.data;
+        const { documents, available, why, meaning } = r.data;
+        const finds = meaning && (available || meaning.state !== 'absent') && byMeaning(meaning);
         const adds = () => available && action('Add documents…', async () => { await add(); await again(); }, 'btn-primary', { id: 'document-add' });
         const not = !available && h('p', { class: 'bad-text' }, `They can't be used now: ${why}.`);
-        if (!documents.length) return [not, empty('download', 'No documents yet', 'Word files, Markdown and other text. Their text is kept encrypted on this computer; the files stay where they are.', adds())];
-        return [not, h('div', { class: 'buttons' }, adds()),
+        if (!documents.length) return [not, empty('download', 'No documents yet', 'Word files, Markdown and other text. Their text is kept encrypted on this computer; the files stay where they are.', adds()), finds];
+        return [not, h('div', { class: 'buttons' }, adds()), finds,
             rows(documents.map((d) => h('div', { class: 'row', 'data-document': d.id }, h('div', { class: 'row-what' }, h('strong', {}, revealName(d.name) || 'A document that can\'t be read'),
                 h('p', { class: 'muted' }, d.name ? `${sizeText(d.size)}, added ${new Date(d.added_at).toLocaleDateString()}` : 'It was encrypted with another key, or it is damaged. Remove it, and add the file again.')),
             action('Remove', async () => {

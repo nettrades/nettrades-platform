@@ -8,7 +8,9 @@
 //     - an answer has its sources under it, and each opens its passage as plain
 //       text; one whose document was removed says so;
 //     - they are saved with the chat;
-//     - Settings, Documents lists, adds, says what wasn't added, and removes.
+//     - Settings, Documents lists, adds, says what wasn't added, and removes;
+//     - the model that finds by meaning comes only when the person presses, and
+//       its line follows the download and the reading by itself.
 //   Prints a JSON summary and exits 1 on any failure.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -89,6 +91,27 @@ app.whenReady().then(async () => {
     await js('closeDialog(); 0;');
     await until('both', "document.querySelectorAll('[data-document]').length === 2");
     await picture('documents-list');
+    const line = "document.getElementById('documents-meaning')";
+    const lineSays = (words) => until(words, `${line}.textContent.includes(${JSON.stringify(words)})`);
+    await lineSays('309.9 MB');
+    checks.nothingByItself = (await calls('nodeMeaningGet')).length === 0;
+    await js("window.__chatDocuments({ meaning: { state: 'absent', bytes: 309855456, waiting_passages: 3, why: 'no space left' } }); switchTab('general'); switchTab('documents'); 0;");
+    await lineSays('no space left');
+    checks.theOtherSite = await js(`[...${line}.querySelectorAll('[data-site]')].map((b) => b.dataset.site).join()`) === 'huggingface,modelscope';
+    await js(`${line}.querySelector('[data-site="modelscope"]').click(); 0;`);
+    await lineSays('154.9 MB of 309.9 MB');
+    checks.theSite = JSON.stringify(await calls('nodeMeaningGet')) === '[["modelscope"]]';
+    checks.howFar = await js(`${line}.querySelector('.meter').getAttribute('aria-valuenow')`) === '50';
+    await picture('documents-meaning');
+    await js("window.__chatDocuments({ meaning: { state: 'ready', bytes: 309855456, waiting_passages: 1200 } }); 0;");
+    await lineSays('passages are left');
+    await js("window.__chatDocuments({ meaning: { state: 'ready', bytes: 309855456, waiting_passages: 0 } }); 0;");
+    await lineSays('On.');
+    await js(`${line}.querySelector('button').click(); 0;`);
+    await until('the question', "document.querySelector('.dialog .btn-danger')");
+    await press('.dialog .btn-danger');
+    await lineSays('Get it from');
+    checks.meaningRemoved = (await calls('nodeMeaningRemove')).length === 1;
     await press(`[data-document="${FIRST}"] button`);
     await until('the question', "document.querySelector('.dialog .btn-danger')");
     await press('.dialog .btn-danger');

@@ -24,10 +24,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 )
 
 const (
@@ -93,9 +96,13 @@ func (s *Store) learn(ctx context.Context) (bool, error) {
 	}
 	var next []place
 	err := s.db.Do(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT p.document, p.number, p.text FROM document d JOIN document_passage p ON p.document = d.id
-			WHERE NOT EXISTS (SELECT 1 FROM document_vector v WHERE v.document = p.document AND v.number = p.number)
-			ORDER BY d.added_at DESC, d.id, p.number LIMIT ?`, batch)
+		// A document's passages are learned in their order, so the last vector
+		// says where to go on, however many there are.
+		rows, err := tx.QueryContext(ctx, `SELECT p.document, p.number, p.text FROM (
+				SELECT id, added_at, passages, coalesce((SELECT max(number) FROM document_vector WHERE document = id), 0) AS learned
+				FROM document WHERE learned < passages ORDER BY added_at DESC, id LIMIT ?1) d
+			JOIN document_passage p ON p.document = d.id AND p.number > d.learned AND p.number <= d.learned + ?1
+			ORDER BY d.added_at DESC, d.id, p.number LIMIT ?1`, batch)
 		if err != nil {
 			return err
 		}
@@ -115,6 +122,9 @@ func (s *Store) learn(ctx context.Context) (bool, error) {
 	headings, texts := make([]string, len(next)), make([]string, len(next))
 	for i, p := range next {
 		part, err := s.open(ctx, p.id, p.number, p.sealed)
+		if errors.Is(err, history.ErrLocked) || ctx.Err() != nil {
+			return false, err
+		}
 		if err != nil {
 			return false, fmt.Errorf("%w: %w", ErrDamaged, err)
 		}

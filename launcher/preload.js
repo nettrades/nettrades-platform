@@ -82,6 +82,8 @@ const REQUESTS = {
     nodeDocumentsAdd: 'node-documents-add',
     nodeDocumentRemove: 'node-document-remove',
     nodeDocumentPassage: 'node-document-passage',
+    nodeMeaningGet: 'node-meaning-get',
+    nodeMeaningRemove: 'node-meaning-remove',
     nodePrograms: 'node-programs',
     nodeProgramPut: 'node-program-put',
     nodeProgramRemove: 'node-program-remove',

@@ -64,7 +64,7 @@ api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folde
 api.nodeAgentChanges = (path, on) => { record('nodeAgentChanges', [path, on]); agent.folders.find((f) => f.path === path).changes = on; return agentNow(); };
 // The documents (#647). Adding takes the next of NT_TEST_DOCUMENTS: { add: [names], failed }; none left is Cancel. __chatDocuments({ ... }) changes what the NODE says.
 const documentsToAdd = JSON.parse(process.env.NT_TEST_DOCUMENTS || '[]');
-const documents = { available: true, why: '', kinds: ['.docx'], limits: {}, documents: [] };
+const documents = { available: true, why: '', kinds: ['.docx'], limits: {}, documents: [], meaning: { state: 'absent', bytes: 309855456, waiting_passages: 3 } };
 const documentsNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(documents)), ...more });
 api.nodeDocuments = () => documentsNow();
 api.nodeDocumentsAdd = () => {
@@ -75,6 +75,8 @@ api.nodeDocumentsAdd = () => {
     return documentsNow({ added: next.add.length, failed: next.failed || [] });
 };
 api.nodeDocumentRemove = (id) => { record('nodeDocumentRemove', [id]); documents.documents = documents.documents.filter((d) => d.id !== id); return Promise.resolve({ success: true }); };
+api.nodeMeaningGet = (site) => { record('nodeMeaningGet', [site]); documents.meaning.state = 'downloading'; documents.meaning.downloaded_bytes = 154927728; return documentsNow(); };
+api.nodeMeaningRemove = () => { record('nodeMeaningRemove', []); documents.meaning.state = 'absent'; return documentsNow(); };
 api.nodeDocumentPassage = (id, number) => {
     record('nodeDocumentPassage', [id, number]);
     const d = documents.documents.find((x) => x.id === id);
