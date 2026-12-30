@@ -77,6 +77,12 @@ func TestHelperLlama(t *testing.T) {
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if lost := os.Getenv("NT_FAKE_LOST_GPU"); lost != "" {
+			if _, err := os.Stat(lost); err == nil {
+				w.WriteHeader(500)
+				return
+			}
+		}
 		cwd, _ := os.Getwd()
 		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd,
 			"thinking": *thinking, "budget": *budget})
@@ -613,5 +619,27 @@ func TestUnloadStopsTheEngineAndTheNextChatReloads(t *testing.T) {
 	}
 	if _, err := m.Unload(ctx); err != engine.ErrClosed {
 		t.Errorf("unload after Close: %v", err)
+	}
+}
+
+// Try is how the NODE learns that a model doesn't answer after the computer slept.
+func TestTheModelIsAskedForAWord(t *testing.T) {
+	lost := filepath.Join(t.TempDir(), "lost")
+	m, _ := newManagerEnv(t, "NT_FAKE_LOST_GPU="+lost)
+	defer m.Close(context.Background())
+	if err := m.Try(t.Context()); err != nil {
+		t.Errorf("without a model: %v", err)
+	}
+	if _, err := m.Ensure(t.Context(), "a.gguf"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Try(t.Context()); err != nil {
+		t.Errorf("it answers: %v", err)
+	}
+	if err := os.WriteFile(lost, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Try(t.Context()); err == nil {
+		t.Error("it doesn't answer, and nobody noticed")
 	}
 }

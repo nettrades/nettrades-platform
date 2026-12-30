@@ -603,6 +603,7 @@ func runDaemon(ctx context.Context, o options) error {
 			return time.Duration(minutes) * time.Minute
 		},
 		Paused: paused,
+		Check:  eng.Try,
 		Logf:   logf,
 	}
 	// Only where this program chose how much memory stays free: with
@@ -668,7 +669,7 @@ func runDaemon(ctx context.Context, o options) error {
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used, memory_needed or paused
+				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
 			}
 			if pol != nil {
 				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused

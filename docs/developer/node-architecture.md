@@ -410,12 +410,15 @@ change.
   seconds to end. A GPU that was full already when the model was loaded is left
   out. This isn't done with `--llama-arg`, where the operator chose how full
   the GPU gets, nor on a GPU worker.
+- **after the computer slept,** when the model doesn't write one word within 30
+  seconds, because some drivers lose what was on the GPU. Requests wait
+  meanwhile. It is seen by the time between two looks, on every system.
 
 The next request loads the model again, with the memory check above, and with
 as many layers on the GPU as fit then. A request without `model` gets the one
 that was stopped. A request that comes while a model is being stopped waits.
 `/health` says why no model runs: `model_stopped` is `not_used`,
-`memory_needed` or `paused`. When a request came is in no log and no answer.
+`memory_needed`, `paused` or `after_sleep`. When a request came is in no log and no answer.
 
 ### Pause (#173)
 

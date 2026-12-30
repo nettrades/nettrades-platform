@@ -46,6 +46,10 @@ const (
 	// AfterInPause: a model that the person started during a pause is stopped so
 	// long after its last answer.
 	AfterInPause = time.Minute
+	// slept: looks so much further apart than Every mean that the computer slept.
+	slept = 30 * time.Second
+	// CheckTakes is how long a model may take for one word after that.
+	CheckTakes = 30 * time.Second
 )
 
 // Why a model was stopped.
@@ -53,6 +57,7 @@ const (
 	NotUsed      = "not_used"
 	MemoryNeeded = "memory_needed"
 	Paused       = "paused"
+	AfterSleep   = "after_sleep"
 )
 
 // Watch stops the loaded model when its time has come. Its functions are set
@@ -65,7 +70,9 @@ type Watch struct {
 	GPUs func(context.Context) gpu.Result
 	// Paused: the person wants the computer for something else. nil: never.
 	Paused func() bool
-	Logf   func(string, ...any)
+	// Check asks the model that runs for one word. nil: it isn't asked.
+	Check func(context.Context) error
+	Logf  func(string, ...any)
 
 	Every, Drain time.Duration    // 0: the constants above
 	Now          func() time.Time // nil: time.Now
@@ -82,6 +89,8 @@ type Watch struct {
 	roomy map[string]bool // the GPUs that had enough free memory since it was loaded
 	short int             // looks in a row that found too little memory
 	pause bool            // the last look found a pause
+	ended time.Time       // when the last look ended
+	woke  bool            // the computer slept since the model was asked
 }
 
 func (w *Watch) now() time.Time {
@@ -121,7 +130,7 @@ func (w *Watch) Begin(ctx context.Context) (model string, done func(), err error
 	}, nil
 }
 
-// Why says why no model runs now: NotUsed, MemoryNeeded, Paused, or "" when one runs
+// Why says why no model runs now: NotUsed, MemoryNeeded, Paused, AfterSleep, or "" when one runs
 // or nothing was stopped here.
 func (w *Watch) Why() string {
 	w.mu.Lock()
@@ -149,6 +158,16 @@ func (w *Watch) Run(ctx context.Context) {
 
 // look stops the model if its time has come.
 func (w *Watch) look(ctx context.Context) {
+	every := w.Every
+	if every <= 0 {
+		every = Every
+	}
+	// By the clock on the wall: the other one may stand still during sleep. A
+	// clock that somebody sets costs one check, and nothing else.
+	if !w.ended.IsZero() && w.now().Round(0).Sub(w.ended) > every+slept {
+		w.woke = true
+	}
+	defer func() { w.ended = w.now().Round(0) }()
 	loaded := w.Loaded()
 	if loaded != w.seen {
 		w.seen, w.roomy, w.short = loaded, map[string]bool{}, 0
@@ -157,6 +176,7 @@ func (w *Watch) look(ctx context.Context) {
 	begins := paused && !w.pause
 	w.pause = paused
 	if loaded == "" {
+		w.woke = false
 		return
 	}
 	if begins {
@@ -165,6 +185,9 @@ func (w *Watch) look(ctx context.Context) {
 	}
 	if w.memoryNeeded(ctx) {
 		w.stop(ctx, MemoryNeeded)
+		return
+	}
+	if w.woke && w.broken(ctx) {
 		return
 	}
 	why, after := NotUsed, w.After()
@@ -218,21 +241,56 @@ func (w *Watch) stop(ctx context.Context, why string) { w.end(ctx, why, false) }
 
 func (w *Watch) stopUnused(ctx context.Context, why string) { w.end(ctx, why, true) }
 
-func (w *Watch) end(ctx context.Context, why string, unused bool) {
+// hold lets new requests wait until release. With unused, only when there is
+// no request; else release is nil.
+func (w *Watch) hold(unused bool) (release func()) {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if unused && w.running > 0 {
-		w.mu.Unlock()
-		return
+		return nil
 	}
 	stopped := make(chan struct{})
 	w.stopping = stopped
-	w.mu.Unlock()
-	defer func() {
+	return func() {
 		w.mu.Lock()
 		w.stopping = nil
 		w.mu.Unlock()
 		close(stopped)
-	}()
+	}
+}
+
+// broken asks the model for a word after the computer slept, because some
+// drivers lose what was on the GPU. A model that doesn't answer is stopped, and
+// the next request loads it again. While a request is on its way it is asked
+// later.
+func (w *Watch) broken(ctx context.Context) bool {
+	if w.Check == nil {
+		w.woke = false
+		return false
+	}
+	release := w.hold(true)
+	if release == nil {
+		return false
+	}
+	defer release()
+	w.woke = false
+	asked, cancel := context.WithTimeout(ctx, CheckTakes)
+	defer cancel()
+	err := w.Check(asked)
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	w.Logf("stopping %s: it doesn't answer after the computer slept: %v", w.Loaded(), err)
+	w.unload(ctx, AfterSleep)
+	return true
+}
+
+func (w *Watch) end(ctx context.Context, why string, unused bool) {
+	release := w.hold(unused)
+	if release == nil {
+		return
+	}
+	defer release()
 
 	drain := w.Drain
 	if drain <= 0 {
@@ -245,6 +303,10 @@ func (w *Watch) end(ctx context.Context, why string, unused bool) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+	w.unload(ctx, why)
+}
+
+func (w *Watch) unload(ctx context.Context, why string) {
 	model := w.Loaded()
 	if model == "" {
 		return
