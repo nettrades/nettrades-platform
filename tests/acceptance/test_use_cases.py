@@ -252,7 +252,8 @@ def test_the_administrator_sees_how_much_but_not_what(target, person, shared):
         return _good(ask(target, person, "GET", path)).json()["requests"]
 
     (row,) = _until(counted)
-    assert row["model"] and row["status"] == "ok"
+    # "model" is what was asked for, and the chat left that to the rules.
+    assert row["served_model"] and row["status"] == "ok"
     # The record is written just after the last word of the answer, so a program
     # that rates at once is too early. A person needs longer to press the thumb.
     helped = f"{EXPERTS}/ratings/answers/{request}"
