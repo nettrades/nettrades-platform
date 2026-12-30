@@ -42,6 +42,8 @@ The installer chooses the best model of our catalogue that this server runs well
 | Graphics card with 16 GB | Gemma 4 12B | 7.0 GB |
 | Graphics card with 24 GB | Muse Glimmer 1.5 30B | 15.7 GB |
 
+A server without a graphics card is fine for a trial and for a few people. With 8 processor threads and four people asking at the same time, a short answer took 6 seconds with Gemma 4 E4B and 16 seconds with Qwen3.5 4B. On a graphics card with 16 GB it took about 1 second.
+
 - **Thinking** is as the maker of the model chose: off for most of ours, because a server without a graphics card would think for minutes. A request can ask for it (`enable_thinking`).
 - **To see the choice for a server:** `scripts/choose-model.py --reserve-ram 6144 --reserve-gpu 2048 --reserve-disk 60000000000`. With a graphics card, add its memory in MiB: `--gpus 16384`.
 - **To choose another one:** `NETTRADES_MODEL=qwen3.5-9b` in the environment of the installer. `scripts/download-model.sh --help` lists the names.
