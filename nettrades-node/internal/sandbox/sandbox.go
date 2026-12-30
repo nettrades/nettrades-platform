@@ -19,7 +19,7 @@
 //                   folder (the per-run API key), shared libraries, GPU
 //                   driver files, and the parts of /sys and /proc that GPU
 //                   and CPU detection read;
-//     - read/write: /dev/shm and the GPU device nodes;
+//     - read/write: /dev/shm, the GPU device nodes and its own threads;
 //     - execute:    llama-server itself and the dynamic loader;
 //     - network:    bind its own port only, and no outgoing TCP connection
 //                   (Landlock ABI 4, Linux 6.7, and later); no Internet

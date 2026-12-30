@@ -353,6 +353,15 @@ NAMED_MODELS = 10
 _WITHOUT_USAGE: set[tuple[Optional[str], Optional[str]]] = set()
 
 
+def named_in(answer: Any) -> Optional[str]:
+    """The model that an engine says it answered with, if it is a name that can
+    be recorded."""
+    name = answer.get("model") if isinstance(answer, dict) else None
+    if isinstance(name, str) and 0 < len(name) <= 200 and name.isprintable():
+        return name
+    return None
+
+
 class _Events:
     """Reads an engine's streamed answer as it passes: the number of pieces,
     the usage object, the end mark, and an error in place of an answer. The
@@ -368,6 +377,7 @@ class _Events:
         # What was said, for a conversation that is kept.
         self.said: Optional[list[bytes]] = [] if collect else None
         self.usage: Optional[dict] = None
+        self.model: Optional[str] = None  # what the first piece says
         self.done = False
         # The status and error answer of an error event.
         self.error: Optional[tuple[int, bytes]] = None
@@ -410,7 +420,8 @@ class _Events:
             return False
         if not data:
             return False
-        if b'"usage"' in data or b'"error"' in data:
+        first = not self.pieces
+        if first or b'"usage"' in data or b'"error"' in data:
             try:
                 obj = json.loads(data)
             except ValueError:
@@ -420,6 +431,8 @@ class _Events:
                 if self._without_usage and obj.get("choices") == []:
                     return True
             self.error = reported_in_the_answer(obj)
+            if first:
+                self.model = named_in(obj)
         self.pieces += 1
         if self.said is not None:
             self.said.append(data)
@@ -612,6 +625,12 @@ class Exchange:
             raise refused(response.status_code, raw, response.headers)
         return response
 
+    def _name_the_model(self, said: Optional[str]) -> None:
+        """Where nobody chose a model, the engine uses the one that it has, and
+        only its answer says which. Usage and ratings are counted by model."""
+        if self.record.served_model is None:
+            self.record.served_model = said
+
     def _served(self, tokens: Optional[int]) -> None:
         """An engine's answer is complete."""
         self._attempt.answered(tokens)
@@ -640,6 +659,7 @@ class Exchange:
                 raise refused(*error)
         if isinstance(answer, dict):
             self.record.usage(answer.get("usage"))
+        self._name_the_model(named_in(answer))
         self.record.estimate(self.prompt_tokens, None)
         self._served(self.record.completion_tokens)
         attempt.end()
@@ -665,6 +685,7 @@ class Exchange:
             except (httpx.HTTPError, httpx.StreamError, TimeoutError) as e:
                 raise broken(e) from None
             attempt.piece()
+            self._name_the_model(self._events.model)
             self._attempt = attempt
             self._stack = stack.pop_all()
         record = self.record
@@ -764,7 +785,7 @@ class Exchange:
         is not named: that is the administrator's to know."""
         engine = self._tried()
         where = "registered_engine" if engine.kind == "provider" else "own_computers"
-        return {"model": engine.model, "where": where}
+        return {"model": self.record.served_model, "where": where}
 
     async def close(self) -> None:
         """Release the engine's connection and the place in the queue."""

@@ -60,7 +60,7 @@ async function webApp(pages, answer) {
             const name = path.basename(pathname);
             const file = SHARED.includes(name) ? path.join(LAUNCHER, name) : path.join(UI, 'static', name);
             if (!pathname.startsWith('/static/') || !fs.existsSync(file)) return send('text/plain', 'not found', 404);
-            return send({ '.css': 'text/css', '.json': 'application/json' }[path.extname(name)] || 'text/javascript', fs.readFileSync(file));
+            return send({ '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' }[path.extname(name)] || 'text/javascript', fs.readFileSync(file));
         });
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));

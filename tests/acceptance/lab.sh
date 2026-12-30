@@ -55,6 +55,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
 RUN useradd -m -s /bin/bash owner && echo 'owner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/owner
 # Ubuntu's image forbids packages to start their services; a real computer doesn't
 RUN rm -f /usr/sbin/policy-rc.d
+# The kernel's list of program formats is shared with the host, so the lab
+# computer leaves it alone. WSL starts Windows programs through it.
+RUN systemctl mask systemd-binfmt.service proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount
 CMD ["/lib/systemd/systemd"]
 EOF
 }
