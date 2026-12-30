@@ -10,6 +10,8 @@
 //     GET  /v1/models/download     every download, with the space left on
 //                                  the models drive
 //     GET  /v1/models/download/{id}  one download's progress
+//     GET  /v1/models/coordinator    the models that the Coordinator has for
+//                                    this NODE (#617); 409 on a NODE alone
 //     POST /v1/models/download/{id}/pause    stop it, keep what arrived
 //     POST /v1/models/download/{id}/resume   continue it
 //     DELETE /v1/models/download/{id}        stop it, delete what arrived
@@ -98,6 +100,7 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
@@ -130,6 +133,9 @@ type Downloads interface {
 	Resume(ctx context.Context, id string) (models.Job, error)
 	Remove(ctx context.Context, id string) error
 	Free() int64 // bytes left on the models drive; -1 when not known
+	// Offers are the models that the Coordinator has for this NODE.
+	Offers(ctx context.Context) ([]coordlink.Model, error)
+	Connected() bool // whether there is a Coordinator to ask
 }
 
 // ErrNeedsAdministrator: the daemon runs without the rights for this. The
@@ -222,6 +228,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/models/download", s.download)
 	mux.HandleFunc("GET /v1/models/download", s.downloads)
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
+	mux.HandleFunc("GET /v1/models/coordinator", s.offers)
 	mux.HandleFunc("POST /v1/models/download/{id}/pause", s.pauseDownload)
 	mux.HandleFunc("POST /v1/models/download/{id}/resume", s.resumeDownload)
 	mux.HandleFunc("DELETE /v1/models/download/{id}", s.removeDownload)
@@ -541,7 +548,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	if s.downloadsOff(w) {
+	if s.internetOff() && s.d.Downloads.Connected() && req.SHA256 != "" {
+		// Only from the Coordinator (#617), wherever else the file is.
+		req.URL, req.Coordinator = "", true
+	}
+	if !req.Coordinator && s.downloadsOff(w) {
 		return
 	}
 	// A model that could never be started isn't worth the wait (#616).
@@ -551,6 +562,10 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	}
 	// Background ctx: the download must outlive this HTTP request.
 	job, err := s.d.Downloads.Start(s.d.BaseCtx, req)
+	if errors.Is(err, models.ErrNoCoordinator) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -563,15 +578,34 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 //
 // #310: with cache only, nothing is downloaded from the internet, whoever
 // asks: the Launcher checks too, but this check holds for any caller with the
-// daemon token. Downloads from the Coordinator's model cache (ADR-048
-// decision 5) will be the one exception once the cache exists. Catalogue
-// versus internet is checked in the Launcher, which holds the catalogue.
+// daemon token. A download with a SHA-256 comes from the Coordinator then
+// (#617), when there is one; internal/models keeps it from the internet, also
+// when it is continued. Catalogue versus internet is
+// checked in the Launcher, which holds the catalogue.
 func (s *Server) downloadsOff(w http.ResponseWriter) bool {
-	if s.effective().ModelSource != policy.SourceCache {
+	if !s.internetOff() {
 		return false
 	}
 	writeErr(w, http.StatusForbidden, "your organisation gets models only from its Coordinator's model cache: downloads from the internet are switched off on this computer")
 	return true
+}
+
+func (s *Server) internetOff() bool { return s.effective().ModelSource == policy.SourceCache }
+
+// offers lists the models that the Coordinator has for this NODE.
+func (s *Server) offers(w http.ResponseWriter, r *http.Request) {
+	found, err := s.d.Downloads.Offers(r.Context())
+	switch {
+	case errors.Is(err, models.ErrNoCoordinator):
+		writeErr(w, http.StatusConflict, err.Error())
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, err.Error())
+	default:
+		if found == nil {
+			found = []coordlink.Model{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"models": found})
+	}
 }
 
 func (s *Server) downloads(w http.ResponseWriter, _ *http.Request) {
@@ -590,7 +624,7 @@ func (s *Server) pauseDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resumeDownload(w http.ResponseWriter, r *http.Request) {
-	if s.downloadsOff(w) {
+	if !s.d.Downloads.Connected() && s.downloadsOff(w) {
 		return
 	}
 	j, err := s.d.Downloads.Resume(s.d.BaseCtx, r.PathValue("id"))
