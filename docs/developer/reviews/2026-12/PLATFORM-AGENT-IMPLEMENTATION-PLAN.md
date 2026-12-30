@@ -14,7 +14,7 @@ Related reviews:
 - [Node and Coordinator completion report](NODE-COORDINATOR-COMPLETION-REPORT.md)
 - [Contributor workflow review report](WORKFLOW-REVIEW-REPORT.md)
 - [Competitive and architecture research](PLATFORM-COMPETITIVE-RESEARCH.md)
-- [Contributor workflow](WORKFLOW.md)
+- [Contributor workflow](../../WORKFLOW.md)
 
 ## Product outcome
 
@@ -76,16 +76,16 @@ download and first-token benchmarks must state the model and hardware used.
 
 These are implementation constraints, not completed features:
 
-- [launcher/main.js](../../launcher/main.js) still includes Compose, repository,
+- [launcher/main.js](../../../../launcher/main.js) still includes Compose, repository,
   `.env`, and model-path assumptions. Issues #7–#9 describe the intended
   runtime split, bundled inference server, and local SQLite store.
 - The Coordinator path still makes Odoo-backed calls from
-  [app.py](../../src/core/app.py),
-  [rpc_scheduler.py](../../src/core/rpc_scheduler.py),
-  [supervisor.py](../../src/core/supervisor.py), and
-  [llm_factory.py](../../src/core/tools/llm_factory.py). Several agents import
+  [app.py](../../../../src/core/app.py),
+  [rpc_scheduler.py](../../../../src/core/rpc_scheduler.py),
+  [supervisor.py](../../../../src/core/supervisor.py), and
+  [llm_factory.py](../../../../src/core/tools/llm_factory.py). Several agents import
   `odoo_tools` directly.
-- [init-infra.sql](../../deploy/docker/init-infra.sql) contains operational
+- init-infra.sql contains operational
   table definitions, but its comments still place business entities in Odoo
   and its node/cluster identifiers are Odoo IDs. Saga and idempotency tables
   exist as DDL; runtime use of those tables was not found in the reviewed
@@ -96,7 +96,7 @@ These are implementation constraints, not completed features:
   separate remote `BEGIN`/`COMMIT`/`ROLLBACK` calls; this is not evidence that
   a transaction spans multiple JSON-RPC requests. Validate or replace this
   behavior before making ACID claims.
-- [app.py](../../src/core/app.py)'s token-list route returns an empty list when
+- [app.py](../../../../src/core/app.py)'s token-list route returns an empty list when
   its Odoo request fails. That hides an outage as a valid empty result. Other
   routes and supervisor fallbacks also need a policy-by-policy error review.
 - The LangGraph service has global fail-closed service-key middleware and
@@ -105,7 +105,7 @@ These are implementation constraints, not completed features:
   The heartbeat endpoint uses a separate shared secret, with a compatibility
   fallback to the service key; replace that model with scoped Node identities
   during enrollment rather than weakening the current middleware.
-- [supervisor.py](../../src/core/supervisor.py)'s hardware lookup initializes
+- [supervisor.py](../../../../src/core/supervisor.py)'s hardware lookup initializes
   `allow_dynamo_fallback` to `true` and retains that default when the Odoo
   policy lookup fails or returns no cluster. A failure to load authoritative
   routing policy must not authorize an alternate inference destination.
@@ -126,11 +126,11 @@ These are implementation constraints, not completed features:
   sets `seccomp=unconfined`. Do not claim default tenant sandboxing; review
   these settings against the threat model, provide an explicit supported
   runtime profile, and test the actual deployed isolation/egress controls.
-- [app.py](../../src/core/app.py)'s `/cluster` and `/rpc/relaunch` handlers can
+- [app.py](../../../../src/core/app.py)'s `/cluster` and `/rpc/relaunch` handlers can
   include upstream or exception details in client error responses. Keep
   authentication, but return stable public error codes and correlation IDs;
   preserve diagnostics only in sanitized logs.
-- The desktop Launcher and [nettrades-ui](../../deploy/docker/nettrades-ui/app/main.py)
+- The desktop Launcher and [nettrades-ui](../../../../deploy/docker/nettrades-ui/app/main.py)
   do not share one model-selection or chat contract. Launcher chat calls
   LangGraph `/invoke`; the web UI routes `agent-*` names to LangGraph `/runs`
   and sends other models directly to `LLM_BASE_URL`. The web UI's model-list
@@ -156,7 +156,7 @@ These are implementation constraints, not completed features:
   build contexts, Dockerfiles, and deployment assets. The ordinary install
   path therefore remains repository/Compose-dependent and is not a closed,
   reproducible desktop installation.
-- The tag-triggered [release.yml](../../.github/workflows/release.yml) still
+- The tag-triggered [release.yml](../../../../.github/workflows/release.yml) still
   targets `installer/` and Node 18, while the actual package is under
   `launcher/` and no `installer/` directory exists. The reviewed workflow has
   no signing/notarization steps. Treat the current release path as
@@ -288,7 +288,7 @@ change is serialized and integrated before the next agent starts.
   policy decision, inference request, error response, and revocation.
 - Define the supported OS/accelerator/runtime matrix, and precisely define
   the 60-second onboarding target.
-- Reconcile [WORKFLOW.md](WORKFLOW.md) with the actual branch policy and CI.
+- Reconcile [WORKFLOW.md](../../WORKFLOW.md) with the actual branch policy and CI.
   Correct shell placeholder examples, overlapping area labels, and its
   universal `verify-deployment.sh` requirement using the
   [workflow review](WORKFLOW-REVIEW-REPORT.md).
@@ -502,7 +502,7 @@ failure outcome to each rehearsal.
 **Depends on:** WP2 and WP3 API contracts; inference controls from WP4.
 
 - Before porting legacy Odoo-backed product features, publish a feature
-  ownership matrix using [COMPONENT-MAP.md](../../COMPONENT-MAP.md): Node
+  ownership matrix using [COMPONENT-MAP.md](../../../../COMPONENT-MAP.md): Node
   local runtime, Coordinator enterprise control plane, optional customer ERP,
   Hub SaaS, or retired. Treat GPU administration as a Coordinator candidate;
   marketplace, Ask Someone, job matching, and federation as Hub candidates;
@@ -602,7 +602,7 @@ volumes.
   the tested upgrade/rollback window. Keep Hub SaaS scale claims separate
   from a single self-hosted Coordinator's supported capacity.
 - Reconcile `src/core/Dockerfile` with the production
-  [Dockerfile.langgraph](../../deploy/docker/Dockerfile.langgraph); CI must
+  [Dockerfile.langgraph](../../../../deploy/docker/Dockerfile.langgraph); CI must
   test the production artifact and not a divergent image.
 - Fix #5's diagnostic false positive and #32's Intel `device_idx` regression
   test. Add regression tests for new scheduler/API/transaction behavior.
@@ -642,9 +642,9 @@ combination is supported.
   those modules are introduced.
 - Windows service static/build check: from `nettrades-netsvc`, run the
   Windows-targeted `go vet ./...` and `go build ./...` used by
-  [tests.yml](../../.github/workflows/tests.yml).
+  [tests.yml](../../../../.github/workflows/tests.yml).
 - Shell syntax and targeted ShellCheck/Ruff commands are in
-  [tests.yml](../../.github/workflows/tests.yml). Keep mandatory checks
+  [tests.yml](../../../../.github/workflows/tests.yml). Keep mandatory checks
   failing on errors; do not rely on `ci-cd.yml` commands ending in `|| true`.
 - `scripts/verify-deployment.sh` is a legacy/full-stack check, not a substitute
   for Node tests or an Odoo-free Coordinator integration suite.

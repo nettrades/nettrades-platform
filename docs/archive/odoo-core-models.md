@@ -173,7 +173,7 @@ updated_at	Datetime	Last update timestamp
 > **Status (ADR-039).** These are the Odoo prototype models of the expert
 > loop, frozen as reference. Their data model is being ported to the
 > Coordinator database (review in M3; datasets, training and the evaluation
-> gate in M4). See [architecture.md §10a](architecture.md#10a-the-expert-loop-adr-039).
+> gate in M4). See [architecture.md §10a](../developer/architecture.md#10a-the-expert-loop-adr-039).
 
 ### good.answer.vote – Good Answer Vote
 
