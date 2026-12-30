@@ -18,8 +18,8 @@
 #
 #   Both report to the "staging" environment
 #   (github.com/nettrades/nettrades-platform/deployments/staging). A pull
-#   request that changes this file or the deploy scripts runs `fresh` as a
-#   test, reported to "staging-preview" instead.
+#   request that changes this file, the deploy scripts or the acceptance tests
+#   runs `fresh` as a test, reported to "staging-preview" instead.
 #
 # SERVER SECRETS (Settings > Environments > staging), all needed to enable it:
 #   STAGING_HOST          the server's address
@@ -58,14 +58,21 @@ on:
       - scripts/doctor.sh
       - scripts/verify-deployment.sh
       - deploy/docker/docker-compose.yaml
+      - tests/acceptance/**
 
 permissions:
   contents: read
 
 # One staging deployment at a time; a newer one waits rather than cancelling
 # a deployment half way through. Pull request tests run per pull request.
+# GitHub keeps one waiting run for each group and cancels an older one. So a
+# branch that somebody tries by hand has a group of its own: it never gets to
+# the staging server (see "plan"), and a merge to main doesn't end its wait.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('staging-pr-{0}', github.event.pull_request.number) || 'staging' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('staging-pr-{0}', github.event.pull_request.number)
+    || github.ref != 'refs/heads/main' && format('staging-{0}', github.ref)
+    || 'staging' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
