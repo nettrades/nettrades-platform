@@ -251,3 +251,62 @@ func TestAPauseInTheMiddleOfAnAnswer(t *testing.T) {
 		t.Fatalf("%d after %v", x.stops, time.Since(begun))
 	}
 }
+
+// After the computer slept the model is asked for a word, once, and stopped
+// when it doesn't answer.
+func TestTheModelIsAskedAfterSleep(t *testing.T) {
+	x := newWorld(0)
+	asked, answer := 0, error(nil)
+	x.w.Check = func(ctx context.Context) error {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("it can wait for ever")
+		}
+		asked++
+		return answer
+	}
+	x.look()
+	for range 3 { // awake
+		x.now = x.now.Add(Every)
+		x.look()
+	}
+	if asked != 0 {
+		t.Fatal("asked without a reason")
+	}
+	x.now = x.now.Add(8 * time.Hour)
+	_, done := x.request(t)
+	x.look()
+	if asked != 0 {
+		t.Fatal("asked in the middle of an answer")
+	}
+	done()
+	for range 3 {
+		x.now = x.now.Add(Every)
+		x.look()
+	}
+	if asked != 1 || x.stops != 0 {
+		t.Fatalf("it answers: asked %d, stopped %d", asked, x.stops)
+	}
+	answer = errors.New("the GPU is lost")
+	x.now = x.now.Add(8 * time.Hour)
+	x.look()
+	if asked != 2 || x.stops != 1 || x.w.Why() != AfterSleep {
+		t.Fatalf("it doesn't: asked %d, stopped %d, %q", asked, x.stops, x.w.Why())
+	}
+	// The next request loads the same one.
+	model, done := x.request(t)
+	defer done()
+	if model != "m.gguf" {
+		t.Errorf("the model: %q", model)
+	}
+}
+
+// Without a model there is nothing to ask, also not later about a new one.
+func TestNothingToAskAfterSleep(t *testing.T) {
+	x := newWorld(0)
+	x.w.Check = func(context.Context) error { t.Error("asked"); return nil }
+	x.look()
+	x.model, x.now = "", x.now.Add(8*time.Hour)
+	x.look()
+	x.model, x.now = "m.gguf", x.now.Add(Every)
+	x.look()
+}

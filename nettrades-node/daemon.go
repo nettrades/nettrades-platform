@@ -581,7 +581,8 @@ func runDaemon(ctx context.Context, o options) error {
 			return time.Duration(minutes) * time.Minute
 		},
 		Paused: func() bool { return pol != nil && pol.Effective(time.Now()).PausedUntil != "" },
-		Logf: logf,
+		Check:  eng.Try,
+		Logf:   logf,
 	}
 	// Only where this program chose how much memory stays free: with
 	// --llama-arg a model may fill the GPU, and on a GPU worker rpc-server does.
@@ -646,7 +647,7 @@ func runDaemon(ctx context.Context, o options) error {
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used, memory_needed or paused
+				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
 			}
 			if pol != nil {
 				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
