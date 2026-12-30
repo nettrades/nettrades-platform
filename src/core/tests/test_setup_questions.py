@@ -90,7 +90,10 @@ def computer(tmp_path):
     )
     docker = root / "deploy" / "docker"
     docker.mkdir(parents=True)
-    shutil.copy(REPO / "deploy/docker/.env.example", docker)
+    for file in ("deploy/docker/.env.example", "deploy/docker/catalogue.json"):
+        shutil.copy(REPO / file, docker)
+    (root / "launcher").mkdir()
+    shutil.copy(REPO / "launcher/model-catalog.json", root / "launcher")
     # The Python environment of Phase 1 isn't what is tested here.
     (root / ".phase-1-complete").touch()
     calls = tmp_path / "calls"

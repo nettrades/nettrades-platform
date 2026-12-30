@@ -289,6 +289,18 @@ accepted:
       the Launcher runs no script as an administrator any more (#626), so there
       is no folder to check. launcher/test/no-sudo.test.js is stricter: it starts
       nothing as one
+  - test: src/core/tests/test_dynamo_model_download.py::test_no_nvidia_gpu_no_download
+    reason: &r26 >-
+      the full weights are for an engine that an administrator asks for, with a
+      graphics card and without one (#618, ADR-024). The new tests are stricter:
+      with an NVIDIA card too, nothing more than the file of llama.cpp is
+      downloaded, and Phase 6 takes the same engine
+  - test: src/core/tests/test_dynamo_model_download.py::test_nvidia_gpu_downloads
+    reason: *r26
+  - test: src/core/tests/test_dynamo_model_download.py::test_forced_without_a_gpu
+    reason: *r26
+  - test: src/core/tests/test_dynamo_model_download.py::test_another_engine_never_downloads
+    reason: *r26
   - test: src/core/tests/test_compose_hardening.py::test_no_service_declares_a_label_twice
     reason: &r30 >-
       the addresses are in traefik/routes.yml now, and no service has labels.

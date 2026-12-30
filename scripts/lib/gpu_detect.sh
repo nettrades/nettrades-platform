@@ -28,38 +28,14 @@ detect_gpu_vendor() {
     fi
 }
 
-detect_nvidia_compute_cap() {
-    nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' '
-}
-
+# select_inference_backend ENGINE: which engine Phase 6 sets up. llama.cpp runs
+# the model on the graphics card or in ordinary memory, and Phase 2 has started
+# it. vLLM and Dynamo are engines that an administrator asks for with
+# INFERENCE_ENGINE (ADR-024, ADR-045): they need the full weights of a model,
+# several times as large as the file of llama.cpp.
 select_inference_backend() {
-    local vendor
-    vendor=$(detect_gpu_vendor)
-    
-    if [[ "$vendor" != "nvidia" ]]; then
-        echo "llamacpp"
-        return
-    fi
-
-    local cap
-    cap=$(detect_nvidia_compute_cap) || true
-    local major="${cap%%.*}"
-
-    # Volta (V100) -> vLLM (1Cat-vLLM fork)
-    if [[ "$major" == "7" ]]; then
-        echo "vllm"
-        return
-    fi
-
-    # Ampere/Ada/Hopper -> Dynamo (if available)
-    if [[ "$major" -ge 8 ]] 2>/dev/null; then
-        if docker image inspect nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.3.1 >/dev/null 2>&1; then
-            echo "dynamo"
-        else
-            echo "vllm"
-        fi
-        return
-    fi
-
-    echo "llamacpp"
+    case "${1:-auto}" in
+        vllm | dynamo) echo "$1" ;;
+        *) echo "llamacpp" ;;
+    esac
 }

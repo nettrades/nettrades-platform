@@ -31,7 +31,10 @@ def _env_values(path):
 def test_an_interactive_install_prints_no_generated_secret(tmp_path):
     shutil.copytree(REPO / "scripts", tmp_path / "scripts")
     (tmp_path / "deploy" / "docker").mkdir(parents=True)
-    shutil.copy(REPO / "deploy/docker/.env.example", tmp_path / "deploy/docker")
+    for file in ("deploy/docker/.env.example", "deploy/docker/catalogue.json"):
+        shutil.copy(REPO / file, tmp_path / "deploy/docker")
+    (tmp_path / "launcher").mkdir()
+    shutil.copy(REPO / "launcher/model-catalog.json", tmp_path / "launcher")
     r = subprocess.run(
         ["bash", str(tmp_path / "scripts" / "phase-env.sh")],
         stdin=subprocess.DEVNULL,
@@ -70,7 +73,10 @@ def test_an_interactive_install_prints_no_generated_secret(tmp_path):
 def test_an_installation_that_is_interrupted_leaves_no_half_env(tmp_path):
     shutil.copytree(REPO / "scripts", tmp_path / "scripts")
     (tmp_path / "deploy" / "docker").mkdir(parents=True)
-    shutil.copy(REPO / "deploy/docker/.env.example", tmp_path / "deploy/docker")
+    for file in ("deploy/docker/.env.example", "deploy/docker/catalogue.json"):
+        shutil.copy(REPO / file, tmp_path / "deploy/docker")
+    (tmp_path / "launcher").mkdir()
+    shutil.copy(REPO / "launcher/model-catalog.json", tmp_path / "launcher")
     # It stops while the values are written: this model isn't one there is.
     r = subprocess.run(
         ["bash", str(tmp_path / "scripts" / "phase-env.sh")],
@@ -91,7 +97,10 @@ def test_new_secrets_leave_the_administrators_choices(tmp_path):
     shutil.copytree(REPO / "scripts", tmp_path / "scripts")
     docker = tmp_path / "deploy" / "docker"
     docker.mkdir(parents=True)
-    shutil.copy(REPO / "deploy/docker/.env.example", docker)
+    for file in ("deploy/docker/.env.example", "deploy/docker/catalogue.json"):
+        shutil.copy(REPO / file, docker)
+    (tmp_path / "launcher").mkdir()
+    shutil.copy(REPO / "launcher/model-catalog.json", tmp_path / "launcher")
     (docker / ".env").write_text(
         "DOMAIN=192.0.2.7\nADMIN_EMAIL=ada@example.org\nENVIRONMENT=production\n"
         "WEB_BIND_IP=192.0.2.7\nPOSTGRES_PASSWORD=before-before\n"

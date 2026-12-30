@@ -9,15 +9,15 @@
 # PHASES:
 #   0 – System Preparation & Hardening
 #   1 – Development Environment (with Python virtual environment)
-#   2 – Single-VM Deployment (with NVIDIA Dynamo + llama.cpp fallback)
+#   2 – Single-VM Deployment (with llama.cpp; vLLM or Dynamo when asked)
 #   3 – Kubernetes Scaling
 #   5 – Monitoring Setup
 #   6 – Inference Backend Deployment
 #   (There is no Phase 4 any more. It installed Odoo modules, ADR-043.)
 #
 # INFERENCE ARCHITECTURE:
-#   - Primary: NVIDIA Dynamo (GPU-accelerated, distributed, includes vLLM)
-#   - Fallback: llama.cpp (CPU, zero-dependency)
+#   - llama.cpp, on the graphics card or in ordinary memory
+#   - vLLM or NVIDIA Dynamo when an administrator asks for it (INFERENCE_ENGINE)
 #   - Keycloak signs people in; the Coordinator keeps users, models and computers
 #   - LangGraph (custom app.py + uvicorn) orchestrates agents with state persistence
 #
@@ -311,7 +311,7 @@ ${YELLOW}ENVIRONMENTS:${NC}
 ${YELLOW}PHASES:${NC}
     0  System Preparation & Hardening
     1  Development Environment (with Python virtual environment) – MANDATORY
-    2  Single-VM Deployment (with NVIDIA Dynamo + llama.cpp fallback)
+    2  Single-VM Deployment (with llama.cpp; vLLM or Dynamo when asked)
     3  Kubernetes Scaling
     5  Monitoring Setup
     6  Inference Backend Deployment
@@ -343,7 +343,7 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --modules=LIST        The optional parts of the Coordinator, with commas between them
                           (models, documents, speech, monitoring, cluster, scanner).
                           Without it: all but scanner. Later: ./scripts/nettrades modules
-    --with-dynamo         Download the Dynamo (vLLM) model even without an NVIDIA GPU
+    --with-dynamo         Also download the full weights of the model, for Dynamo or vLLM
                           (by default Phase 2 downloads it only when one is found).
     --domain=ADDRESS      The web address, a domain name or an IP address. Without it the
                           installation asks; Enter takes this computer's own address.

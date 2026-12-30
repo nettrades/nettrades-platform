@@ -245,7 +245,7 @@ def fetch_model(name):
     """The model files of a module, where it has some."""
     models = folder() / "dynamo-data"
     wanted = {
-        "models": (read_env("MODEL_NAME") or "deepseek-7b", models / "models"),
+        "models": (read_env("MODEL_NAME") or "qwen3.5-2b", models / "models"),
         "documents": ("embeddinggemma-2", models / "embedder"),
         "speech": ("audar-asr", models / "models"),
     }
