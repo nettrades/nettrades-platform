@@ -99,19 +99,19 @@ type ServerTool struct {
 
 // Server is a program as the person sees it.
 type Server struct {
-	Name     string       `json:"name"`
-	Command  string       `json:"command"`
-	Args     []string     `json:"args"`
-	Settings []string     `json:"settings"` // the names, never the values
-	Program  string       `json:"program"`  // the file that is started
-	Fetches  bool         `json:"fetches"`
-	On       bool         `json:"on"`
-	State    string       `json:"state"`
-	Why      string       `json:"why,omitempty"`
-	Said     string       `json:"said,omitempty"` // the end of its error output
-	Running  bool         `json:"running"`
-	Digest   string       `json:"digest,omitempty"` // what an approval has to name
-	Tools    []ServerTool `json:"tools"`
+	Name      string       `json:"name"`
+	Command   string       `json:"command"`
+	Args      []string     `json:"args"`
+	Settings  []string     `json:"settings"` // the names, never the values
+	Program   string       `json:"program"`  // the file that is started
+	Elsewhere []string     `json:"elsewhere,omitempty"`
+	On        bool         `json:"on"`
+	State     string       `json:"state"`
+	Why       string       `json:"why,omitempty"`
+	Said      string       `json:"said,omitempty"` // the end of its error output
+	Running   bool         `json:"running"`
+	Digest    string       `json:"digest,omitempty"` // what an approval has to name
+	Tools     []ServerTool `json:"tools"`
 }
 
 // row is a server in the database.
@@ -252,7 +252,7 @@ func (s *Servers) view(x row) Server {
 	s.mu.Unlock()
 	v.Running, v.Said = client != nil && !over(client), said
 	p, err := s.files.find(x.Command, x.Args, s.Dir)
-	v.Program, v.Fetches = p.Path, p.Fetches
+	v.Program, v.Elsewhere = p.Path, p.Elsewhere
 	forbidden := s.Allowed(x.Command, x.Args)
 	switch {
 	case forbidden != nil:

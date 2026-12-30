@@ -32,7 +32,7 @@ Each call is an item of the answer: the tool, its arguments, and what it gave or
 - `"stream": true` gives the events of all steps in one stream.
 - `"allowed_tools": ["read_file"]` offers only some of the tools.
 - The caller can have tools of its own beside them. When the model asks for one, the run ends, and goes on with the next request. That request has the earlier `output` in its `input`; `previous_response_id` isn't supported.
-- A request for another `server_label` is refused, as is `"require_approval": "always"`. The person is asked before each change whatever the request says, and never before reading.
+- One entry of `tools` for each program: `nettrades` is the NODE's own tools for files, another `server_label` is [a program that the person added](#programs-with-tools-mcp). One that isn't there or is off is refused, as is `"require_approval": "always"`. When the person is asked is their choice, whatever the request says.
 
 ## The tools
 
@@ -63,7 +63,30 @@ When there is more, the answer says so. Only text can be read, not PDF or Word f
 
 The Launcher's side of it (`main/question-loop.js`) asks for the questions with a request that waits up to 25 seconds. That is also how the NODE knows that somebody can answer.
 
+## Programs with tools (MCP)
+
+A person can add other programs with tools, such as one for a calendar or a database. They speak the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) over their standard input and output (`nettrades-node/internal/mcp`; versions 2024-11-05 to 2026-07-28). The NODE needs none of them: it comes with no such program, and installs none (ADR-025).
+
+Two things are approved, one after the other:
+
+1. **The program.** Adding it starts nothing. The Launcher shows the command, the file that it starts, and the arguments that name nothing on this computer (`elsewhere`). The NODE can't see what is behind such a name, for example a package on the internet; a name with an exact version is the safer one.
+2. **Its tools**, each with its description and its parameters, exactly as the model gets them. Each is then `off`, `ask` or `always`.
+
+An approval is a SHA-256 digest. For the program it covers the file, the arguments and the files that they name; for a tool its name, title, description, parameters and whether it says that it only reads. **When one of them changes, it isn't used until the person approves it again.**
+
+- **`ask` is what a tool begins with.** The Launcher shows the program, the tool and the complete arguments, and the rules are those of [a change to a file](#a-change-asks-first): five minutes, only the Launcher, a yes for one call.
+- **`always`** can be chosen only for a tool that says it only reads and stays on this computer. That is the program's own word, so the person decides whether to believe it.
+- **A program runs as the person**, with what they can reach. It isn't in a sandbox. That is why nothing starts without an approval, and why a NODE that runs for the whole computer uses none.
+- **In an organisation**, only the programs that its Coordinator lists in `agent_servers`, with exactly their command and arguments. Without a list there are none.
+- **Settings** such as a token are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9). The program gets them in its environment, with the few names it needs to run and no others. No route gives their values.
+- It starts with the first question that needs it, and stops after ten minutes without one. A call takes two minutes at most. With the program, everything that it started ends.
+- What a tool gives is information for the model, as a file is. It is cut after 12,000 characters.
+
+A run can have 60 tools, and a NODE 20 programs.
+
 ## What they can reach
+
+This is about the NODE's own tools for files.
 
 - **Only the chosen folders**, up to 20. A whole disk, the person's whole home folder and the NODE's own data can't be chosen.
 - **No links**, also not to a place inside the folder.
@@ -98,6 +121,14 @@ GET /v1/agent/calls   the last 500 calls, the newest first
 GET /v1/agent/questions?after=<version>&wait=25
                       {"version", "questions"}: at once, or when there is something new
 POST /v1/agent/questions/{id}   {"allow": true} or {"allow": false}, once
+GET /v1/agent/servers           {"servers"}: the programs with tools, and the state of each: off, forbidden,
+                                program or tools (wait for an approval), ready, broken ("why", "said")
+PUT /v1/agent/servers/{name}    {"command", "args", "settings"}: adds or replaces it, not approved.
+                                A setting with the value null keeps the one it has
+DELETE /v1/agent/servers/{name}
+POST /v1/agent/servers/{name}/check     starts an approved program and reads its tools
+POST /v1/agent/servers/{name}/approve   {"digest"}: the program or the tools, as they were shown
+PUT /v1/agent/servers/{name}/use        {"on": true, "tools": {"search": "ask"}}
 ```
 
 Every call is written down before it runs: when, which run, who asked, which tool, and whether it was allowed. For a change, it is what the person answered. Of the arguments there is a SHA-256 digest only. A call that can't be written down isn't made. The record is kept for 90 days, in the [NODE's database](node-architecture.md#what-the-node-saves-9).
@@ -120,4 +151,4 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 
 ## Still to come
 
-The switches on the Coordinator (#645), MCP servers on the computer (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).
+The page for programs with tools in the Launcher and the Coordinator's list of them (#646), a knowledge base that reads PDF and Word files (#647), and code in a sandbox (#648).

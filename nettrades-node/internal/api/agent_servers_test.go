@@ -22,7 +22,9 @@ import (
 func TestTheRoutesOfPrograms(t *testing.T) {
 	db := openDB(t)
 	places := []secrets.Store{secrets.FileStore{Path: filepath.Join(t.TempDir(), "data-key")}}
-	vault := history.New(db, func(fits func(string) bool, create bool) (string, error) { return secrets.DataKey(places, fits, create) }, func() history.Rules { return history.Rules{} })
+	vault := history.New(db, func(fits func(string) bool, create bool) (string, error) {
+		return secrets.DataKey(places, fits, create)
+	}, func() history.Rules { return history.Rules{} })
 	keys, err := appkeys.Open(t.Context(), db, filepath.Join(t.TempDir(), "keys.json"))
 	if err != nil {
 		t.Fatal(err)

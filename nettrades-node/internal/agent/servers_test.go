@@ -51,7 +51,9 @@ func aServer(dir string) {
 			}
 		}
 		_ = json.Unmarshal(in.Bytes(), &m)
-		reply := func(result string) { fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", m.ID, strings.ReplaceAll(result, "\n", " ")) }
+		reply := func(result string) {
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", m.ID, strings.ReplaceAll(result, "\n", " "))
+		}
 		switch m.Method {
 		case "server/discover":
 			reply(`{"supportedVersions":["2026-07-28"]}`)
@@ -168,7 +170,7 @@ func TestNothingStartsBeforeItIsApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := get(t, s, "notes")
-	if v.State != StateProgram || v.Program != os.Args[0] || v.Running || v.Fetches || len(v.Tools) != 0 {
+	if v.State != StateProgram || v.Program != os.Args[0] || v.Running || strings.Join(v.Elsewhere, " ") != "mcp-server" || len(v.Tools) != 0 {
 		t.Errorf("%+v", v)
 	}
 	if err := s.Check(t.Context(), "notes"); err != nil {
@@ -498,5 +500,19 @@ func TestNamesForTheModel(t *testing.T) {
 			t.Errorf("%v: %s", c, n)
 		}
 		seen[n] = true
+	}
+}
+
+// The digest covers the files here. The person sees what it can't cover: a
+// name that means nothing on this computer.
+func TestWhatADigestCantCover(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notes.js"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var files digests
+	p, err := files.find(os.Args[0], []string{"--port", "8080", "-y", "notes.js", dir, "@somebody/notes@1.2.3"}, dir)
+	if err != nil || strings.Join(p.Elsewhere, " ") != "@somebody/notes@1.2.3" {
+		t.Errorf("%q %v", p.Elsewhere, err)
 	}
 }

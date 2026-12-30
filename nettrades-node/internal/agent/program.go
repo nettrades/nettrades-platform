@@ -23,23 +23,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
-
-// fetchers get their program from the internet, or from somewhere else that a
-// digest here can't see.
-var fetchers = []string{"npx", "bunx", "pnpx", "uvx", "pipx", "docker", "podman", "deno", "bun", "npm", "pnpm", "yarn", "uv", "sh", "bash", "zsh", "cmd", "powershell", "pwsh"}
 
 // program is what a command means on this computer.
 type program struct {
 	Path string // the file that is started
 	// Digest is what the person approves.
 	Digest string
-	// Fetches: what runs in the end isn't this file, and can change without
-	// a sign of it here.
-	Fetches bool
+	// Elsewhere are the arguments that name nothing on this computer, such as
+	// a package or an image. When the program gets what it runs by such a
+	// name, that can change without a sign of it here.
+	Elsewhere []string
 }
 
 // digests remembers the digests of files, so a large one is read once.
@@ -104,13 +102,18 @@ func (d *digests) find(command string, args []string, dir string) (program, erro
 		return program{}, fmt.Errorf("the program %q can't be read", path)
 	}
 	parts := []string{path, real, sum}
+	elsewhere := []string{}
 	for _, a := range args {
 		parts = append(parts, a)
 		at := a
 		if !filepath.IsAbs(at) {
 			at = filepath.Join(dir, at)
 		}
-		if info, err := os.Stat(at); err == nil && info.Mode().IsRegular() {
+		info, err := os.Stat(at)
+		if _, number := strconv.ParseFloat(a, 64); err != nil && number != nil && a != "" && !strings.HasPrefix(a, "-") {
+			elsewhere = append(elsewhere, a)
+		}
+		if err == nil && info.Mode().IsRegular() {
 			sum, err := d.of(at)
 			if err != nil {
 				return program{}, fmt.Errorf("the file %q can't be read", at)
@@ -120,8 +123,7 @@ func (d *digests) find(command string, args []string, dir string) (program, erro
 			parts = append(parts, "")
 		}
 	}
-	name := strings.ToLower(strings.TrimSuffix(filepath.Base(command), filepath.Ext(command)))
-	return program{Path: path, Digest: Digest(must(parts)), Fetches: slices.Contains(fetchers, name)}, nil
+	return program{Path: path, Digest: Digest(must(parts)), Elsewhere: elsewhere}, nil
 }
 
 // passedOn are the names of the environment that a server needs to run at
