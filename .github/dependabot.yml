@@ -77,6 +77,14 @@ updates:
   # So a pull request comes only when a new version is not allowed yet: for a
   # version that is pinned, or beyond an upper limit.
   - package-ecosystem: pip
+    directory: /deploy/docker/nettrades-ui/asr_service
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      speech-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
     directory: /requirements
     versioning-strategy: increase-if-necessary
     schedule: { interval: weekly, day: monday }
