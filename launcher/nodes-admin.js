@@ -3,8 +3,8 @@
 // PURPOSE:
 //   The organisation's rules for its NODEs (#616, #310, #184;
 //   src/core/node_policy.py): which models people may run on their computers,
-//   where the computers get models, which formats they answer in, and what
-//   happens to one that can't reach the Coordinator. In the Launcher under
+//   where the computers get models, whether a model may look into people's
+//   folders (#645), which formats they answer in, and what happens to one that can't reach the Coordinator. In the Launcher under
 //   Organisation and in the Coordinator's admin console; the image of the web
 //   pages holds a copy of this file, nodes-admin.css and dom.js.
 //
@@ -69,6 +69,7 @@
             said.push(own.models.length ? 'A model that is not chosen here stops within a minute, also in the middle of an answer. Its file stays on the computer.'
                 : 'No model is chosen, so no computer answers with a model of its own any more.');
         }
+        if (before.agent_tools && !after.agent_tools) said.push('Models stop looking into folders on these computers.');
         const off = FORMATS.filter(([key]) => before.api_formats[key] && !after.api_formats[key]).map(([, name]) => name);
         if (off.length) said.push(`Programs that use ${off.join(' or ')} on these computers get no answer any more.`);
         return said;
@@ -139,6 +140,7 @@
                 mode_lapse_seconds: minutes.value === minutes.defaultValue ? saved.mode_lapse_seconds : Number(minutes.value) * 60,
                 model_source: chosen('model_source'),
                 own_models: { choice: chosen('own_models'), models: chosen('own_models') === 'any' ? [] : models.filter((m) => ticked.has(m.sha256)) },
+                agent_tools: form.querySelector('input[name=agent_tools]').checked,
             });
             const asking = h('div', {});
             const keep = button('Save', () => form.requestSubmit(), 'primary');
@@ -155,7 +157,7 @@
                 const body = wanted();
                 const wrong = wrongWith(body.own_models);
                 if (wrong) return say(wrong, true);
-                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
+                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models', 'agent_tools'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
                 if (same) return say('Nothing is different.');
                 const means = consequences(saved, body);
                 if (!means.length) return send(body);
@@ -169,6 +171,9 @@
             form.append(
                 choice('own_models', 'Models that people may run', CHOICES, saved.own_models.choice, drawModels), pick,
                 choice('model_source', 'Where the computers get models', SOURCES, saved.model_source),
+                h('fieldset', { name: 'folders' }, h('legend', {}, 'People\'s files'),
+                    h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: 'agent_tools', checked: saved.agent_tools }),
+                        h('span', {}, 'A model may look into folders', h('small', {}, 'People can choose folders on their computer that a model there may list, read and search. It changes nothing, and nothing leaves the computer.')))),
                 h('fieldset', { name: 'formats' }, h('legend', {}, 'Formats in which programs may ask'),
                     h('p', { class: 'nodes-hint' }, 'The computer\'s own models answer. Nothing is sent to OpenAI or Anthropic.'),
                     FORMATS.map(([key, name]) => h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: key, checked: saved.api_formats[key] }), h('span', {}, name)))),

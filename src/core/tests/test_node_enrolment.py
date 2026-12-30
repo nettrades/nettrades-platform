@@ -562,6 +562,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "mode_lapse_seconds": 900,
             "model_source": "catalogue",
             "own_models": {"choice": "any", "models": []},
+            "agent_tools": False,
             "chats": chats,
         }
 
@@ -579,6 +580,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
                 "choice": "fixed",
                 "models": [{"name": "One", "sha256": "1" * 64}],
             },
+            "agent_tools": True,
         }
         r = c.put("/node-policy", headers=KEY, json=new)
         assert r.status_code == 200, r.text

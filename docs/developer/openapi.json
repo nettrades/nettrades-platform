@@ -1305,6 +1305,17 @@
       "_NodePolicyRequest": {
         "additionalProperties": false,
         "properties": {
+          "agent_tools": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Tools"
+          },
           "api_formats": {
             "$ref": "#/components/schemas/_APIFormats"
           },

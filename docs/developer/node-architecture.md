@@ -628,15 +628,19 @@ Two sources decide what is in force (`internal/policy`):
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
   "responses", "messages"}, "mode_lapse_seconds", "model_source",
-  "own_models", "chats"}}`.
+  "own_models", "agent_tools", "chats"}}`.
   The administrator sets it under **Nodes** in the admin console, or under
   **Organisation, Rules for computers** in the Launcher (`launcher/nodes-admin.js`).
-  Both use `PUT /node-policy` (migrations 0005, 0010 and 0046),
+  Both use `PUT /node-policy` (migrations 0005, 0010, 0046 and 0057),
   and `chats` with the [rules for conversations](conversation-rules.md#chats-on-a-node).
   The NODE keeps the last one it received in `coordinator-policy.json`, so
   it still applies after a restart without contact. A stored policy that
   can't be read counts as every format off, models from the cache only and
   none that may run.
+
+  `agent_tools` says whether a model on the NODE may list, read and search
+  the folders that the person there chose (#645). It is `false` until an
+  administrator allows it. A NODE that no organisation runs has no such rule.
 
 Stricter wins:
 - a format is served only if both allow it;

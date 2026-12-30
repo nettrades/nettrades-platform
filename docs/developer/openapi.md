@@ -8738,6 +8738,7 @@ null: as a wider rule says.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| agent_tools |  |  |
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
