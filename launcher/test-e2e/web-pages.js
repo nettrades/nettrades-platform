@@ -132,7 +132,7 @@ function people(method, url, body) {
 // The workspaces, as src/core/routes/workspaces.py answers. manages: somebody who manages the second one only.
 const [WS, WS2] = ['7', '8'].map((n) => `wsp_${n.repeat(26)}`);
 const inOne = [{ principal_id: ADA, name: 'Ada', email: null, workspace_role: 'admin' }];
-const all = [{ workspace_id: WS, name: 'Default', is_default: true, archived_at: null, members: 1001 }, { workspace_id: WS2, name: `Research ${EVIL}`, is_default: false, archived_at: null, members: 1 }];
+const all = [{ workspace_id: WS, name: 'Default', is_default: true, archived_at: null, members: 1001, memory_allowed: false }, { workspace_id: WS2, name: `Research ${EVIL}`, is_default: false, archived_at: null, members: 1 }];
 const workspacesAsked = [];
 
 function workspaces(method, path, body, manages) {
@@ -154,6 +154,7 @@ function workspaces(method, path, body, manages) {
         if (method === 'PUT') inOne.push({ principal_id: person, name: `Mia ${EVIL}`, email: null, workspace_role: sent.role });
         return [{}];
     }
+    if (what === 'memory') { ws.memory_allowed = sent.allowed; return [ws]; }
     if (sent) ws.name = sent.name; else ws.archived_at = what === 'archive' ? '2026-12-26T10:00:00Z' : null;
     return [ws];
 }
@@ -638,6 +639,12 @@ app.whenReady().then(async () => {
     const spacesSay = `${spaces}.querySelector('.workspaces-status').textContent`;
     const spaceAsked = () => JSON.stringify(workspacesAsked.findLast(([m]) => m !== 'GET'));
     checks.workspacesAreText = await p.js(`${harmless} && ${space('Default')}.textContent.includes('more than 1,000 people') && ${space('Research')}.textContent.includes('Research <img') && !${inSpace('Default', 'Archive')}`);
+    await press(inSpace('Default', 'Allow memories'));
+    await p.until('that people can have a memory', `${space('Default')}.textContent.includes('people can have a memory') && !!${inSpace('Default', 'Stop memories')}`);
+    checks.allowsMemories = spaceAsked() === `["PUT","/workspaces/${WS}/memory",{"allowed":true}]`;
+    await press(inSpace('Default', 'Stop memories'));
+    await p.until('that it is off again', `!!${inSpace('Default', 'Allow memories')}`);
+    checks.stopsMemories = spaceAsked() === `["PUT","/workspaces/${WS}/memory",{"allowed":false}]` && await p.js(`!${inSpace('Research', 'Allow memories')}`);
     await typeIn(`${spaces}.querySelector('input[type=text]')`, 'Sales');
     await press(`${spaces}.querySelector('.btn-primary')`);
     await p.until('the new one, open', `${spacesSay}.startsWith('Sales is added.') && !!${inSpace('Sales', 'Close')} && !!${space('Sales')}.querySelector('input[type=search]')`);

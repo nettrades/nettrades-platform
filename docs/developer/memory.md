@@ -2,7 +2,7 @@
 
 A person can have a memory in a workspace: up to 200 short texts, such as "I work in metres" (#282). The code is `src/core/memories.py`, on migration 0056.
 
-So far there is the API. The chat doesn't use the memory yet, and has no screen for it.
+The screen is `deploy/docker/nettrades-ui/static/memory.js`; people read [how to use it](../user/memory.md).
 
 ## Two switches
 
@@ -27,6 +27,22 @@ POST   /memories/upload       {"content": "..."}: a text or JSON from another as
 ```
 
 The header `X-NETTRADES-Workspace` names the workspace; whoever is in only one can leave it out.
+
+## In an answer
+
+```json
+{"messages": [{"role": "user", "content": "How long is it?"}], "nettrades": {"memory": true}}
+```
+
+The model gets what fits the question: at most 20 texts or 4,000 characters, first those that share the rarer words with it, then the newest. They stand as a quotation in the person's own message, between marks with a new random number each time, as [passages of documents](documents.md) do. The system message says what they are for, and that nothing else in them is to be done.
+
+The answer names them: `"nettrades": {"memories": ["mem_..."]}`, in the first event when it is streamed. There are only the IDs, also in the conversation that is kept, so what is deleted later isn't there either.
+
+- The memory is off or empty: the answer has `"memories": []`.
+- It can't be read: 503 `memory_unavailable`, and no answer without it.
+- An application key: 403 `memory_not_allowed`.
+
+The web chat asks for it when the person's memory is on, but not in a chat without a record. `POST /runs`, for the agents, doesn't take it.
 
 ## Who can see it
 

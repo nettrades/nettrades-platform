@@ -1,0 +1,32 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/memory.css
+   PURPOSE:
+     What the assistant remembers about the person (memory.js): the dialog,
+     which is one of conversations.css, and the line under an answer.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+button.sidebar-link { width: calc(100% - 32px); text-align: start; font-family: inherit; background: none; border: 0; cursor: pointer; }
+.memory-dialog { width: min(640px, 92vw); max-width: none; max-height: 90vh; overflow-y: auto; }
+.memory-dialog h2 { font-size: 1.1rem; }
+.memory-dialog h2, .memory-dialog p, .memory-dialog details, .memory-dialog form, .memory-switch { margin-bottom: 14px; }
+.memory-dialog p { font-size: 0.88rem; color: var(--text-muted); }
+.memory-dialog .memory-status { color: var(--text); }
+.memory-dialog .memory-status.failed { color: var(--danger); }
+.memory-dialog .memory-status:empty { display: none; }
+.memory-switch { display: flex; align-items: center; gap: 8px; }
+.memory-dialog .memory-switch input { width: auto; margin: 0; }
+.memory-dialog form { display: flex; flex-wrap: wrap; gap: 8px; }
+.memory-dialog form input { flex: 1 1 260px; width: auto; margin: 0; }
+.memory-dialog textarea { width: 100%; margin: 8px 0; padding: 9px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); resize: vertical; }
+.memory-dialog input[type="file"] { margin: 0 0 8px; }
+.memory-dialog summary, .memory-used summary { cursor: pointer; }
+.memory-list { list-style: none; margin: 0 0 14px; padding: 0; }
+.memory-list li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+.memory-list li > span { flex: 1; overflow-wrap: anywhere; }
+.memory-list li > form { flex: 1; margin: 0; }
+.memory-dialog .memory-list button { padding: 4px 10px; font-size: 0.85rem; }
+.memory-list .memory-none { color: var(--text-muted); }
+.memory-used { margin-top: 10px; font-size: 0.85rem; color: var(--text-muted); }
+.memory-used ul { margin: 6px 0 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.memory-dialog [hidden], .memory-switch[hidden] { display: none; }
