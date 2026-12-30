@@ -102,6 +102,26 @@ The adapter finds out the version, and which fields that Odoo has. Its tests use
 
 An API key of Odoo lasts three months at most. The platform tells administrators 14 days and 3 days before the date that was given with the key.
 
+## PostgreSQL views
+
+`adapters/sql.py` answers questions from views of an organisation's PostgreSQL database (#764). It is not offered yet: the next part brings the screen where an administrator opens views, and the capability `data.views.query`.
+
+- **Nobody sends SQL.** A question names one view, columns, filters, groups, sums and an order. Only views and materialised views that are open can be named, and only their open columns. Names are quoted by the driver and values are bound.
+- **Filters** are joined with AND, 20 at most: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in` (100 values of one kind at most), `is_null`, and `contains`, which takes capital and small letters as the same and `%` and `_` as they are.
+- **Aggregates** are `count`, `sum`, `avg`, `min` and `max`. In the answer they are `aggregate_0`, `aggregate_1` and so on; `sort` names one by its number.
+- **It only reads.** Each question is one statement in a read-only transaction. The test of a connection accepts only an account that can read and nothing else, and says which right to take away. The rights of roles that the account is a member of count as its own.
+- **Limits:** 8 questions at a time for each connection, 10 seconds, 100 rows, 256 KB, and 4,000 characters for a text. `more` says that there are more rows. When the caller goes away, the statement is cancelled in the database.
+- **Always encrypted,** with the certificate and the host name checked: against the usual authorities, or against the connection's own one.
+- **Exact numbers, dates and times** come as text, so nothing is rounded.
+
+An account for it, for the administrator of the database:
+
+```sql
+CREATE ROLE nettrades_reader LOGIN PASSWORD '...';
+GRANT USAGE ON SCHEMA report TO nettrades_reader;
+GRANT SELECT ON report.sales TO nettrades_reader;
+```
+
 ## Why a fast path of its own
 
 A pilot in November 2026 compared a pooled HTTP client that speaks Odoo's own API with a general MCP server in between. The direct way was clearly faster for each call, and an agent makes 10 to 20 calls for one answer. So a system that many organisations use gets an adapter here.
