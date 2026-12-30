@@ -28,6 +28,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from pathlib import Path
@@ -442,6 +443,11 @@ def coordinator(monkeypatch, pg_database):
     monkeypatch.setenv("ODOO_PROXY_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
     monkeypatch.setenv("ENVIRONMENT", "production")
+    # The tests do the work of the jobs themselves. A runner beside them does it
+    # a moment earlier now and then, and the test finds nothing left to do.
+    # The tests of the jobs themselves (test_jobs.py) ask for a runner.
+    if not os.environ.get("NETTRADES_JOB_SLOTS"):
+        monkeypatch.setenv("NETTRADES_JOB_SLOTS", "0")
     monkeypatch.delenv("AUTH_ENABLED", raising=False)
     monkeypatch.delenv("NETTRADES_OIDC_ISSUER", raising=False)
     monkeypatch.setattr(access, "_recorder", access._Recorder())
