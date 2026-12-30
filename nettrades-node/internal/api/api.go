@@ -263,6 +263,12 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("PUT /v1/agent", s.agentFolders)
 	mux.HandleFunc("GET /v1/agent/calls", s.agentCalls)
 	mux.HandleFunc("GET /v1/agent/questions", s.agentQuestions)
+	mux.HandleFunc("GET /v1/agent/servers", s.agentServers)
+	mux.HandleFunc("PUT /v1/agent/servers/{name}", s.putAgentServer)
+	mux.HandleFunc("DELETE /v1/agent/servers/{name}", s.removeAgentServer)
+	mux.HandleFunc("POST /v1/agent/servers/{name}/check", s.checkAgentServer)
+	mux.HandleFunc("POST /v1/agent/servers/{name}/approve", s.approveAgentServer)
+	mux.HandleFunc("PUT /v1/agent/servers/{name}/use", s.useAgentServer)
 	mux.HandleFunc("POST /v1/agent/questions/{id}", s.agentAnswer)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -784,7 +790,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	var tools *agent.Request
 	if r.URL.Path == "/v1/responses" {
-		if tools, err = agent.Parse(body); err != nil {
+		if tools, err = agent.Parse(body, s.serverNames(r)...); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -792,7 +798,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "this API format is switched off on this NODE")
 			return
 		}
-		if tools != nil && !s.mayUseTools(w, r) {
+		if tools != nil && !s.mayUseTools(w, r, tools.Files) {
 			return
 		}
 	}

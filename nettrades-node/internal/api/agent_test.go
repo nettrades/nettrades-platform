@@ -115,7 +115,8 @@ func TestWhoMayUseTheTools(t *testing.T) {
 func TestToolsWithoutADatabase(t *testing.T) {
 	ts := setupPolicy(t, &fakeEngine{}, allFormats(t, false), nil)
 	for _, c := range [][3]string{{"POST", "/v1/responses", withTools}, {"GET", "/v1/agent", ""}, {"PUT", "/v1/agent", `{"folders":[]}`}, {"GET", "/v1/agent/calls", ""},
-		{"GET", "/v1/agent/questions", ""}, {"POST", "/v1/agent/questions/x", `{"allow":true}`}} {
+		{"GET", "/v1/agent/questions", ""}, {"POST", "/v1/agent/questions/x", `{"allow":true}`},
+		{"GET", "/v1/agent/servers", ""}, {"PUT", "/v1/agent/servers/x", `{}`}, {"DELETE", "/v1/agent/servers/x", ""}, {"POST", "/v1/agent/servers/x/check", ""}} {
 		if r, b := do(t, c[0], ts.URL+c[1], c[2], authed); r.StatusCode != 503 {
 			t.Errorf("%s %s: %d %s", c[0], c[1], r.StatusCode, b)
 		}

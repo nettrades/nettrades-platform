@@ -288,3 +288,19 @@ func TestWhatIsRefused(t *testing.T) {
 		t.Errorf("a title of %d characters", len([]rune(c.Title)))
 	}
 }
+
+// Another part of the NODE keeps its secrets with the same key; a text can't
+// be moved to another place, nor read as a conversation.
+func TestSecretsOfAnotherPart(t *testing.T) {
+	s, _ := aStore(t)
+	sealed, err := s.Seal(t.Context(), []byte("hush"), "server/notes")
+	if err != nil || strings.Contains(string(sealed), "hush") {
+		t.Fatalf("%q %v", sealed, err)
+	}
+	if text, err := s.Open(t.Context(), sealed, "server/notes"); err != nil || string(text) != "hush" {
+		t.Errorf("%q %v", text, err)
+	}
+	if text, err := s.Open(t.Context(), sealed, "server/other"); err == nil {
+		t.Errorf("at another place: %q", text)
+	}
+}

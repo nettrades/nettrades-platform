@@ -361,6 +361,9 @@ type heartbeatAnswer struct {
 		// send them (one from before #645).
 		AgentTools   bool `json:"agent_tools"`
 		AgentChanges bool `json:"agent_changes"`
+		// AgentServers are the programs with tools that people may add; not
+		// sent is none (#646).
+		AgentServers []policy.AgentServer `json:"agent_servers"`
 	} `json:"policy"`
 }
 
@@ -477,6 +480,7 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 		}
 		org.OwnModels = &own
 		org.AgentTools, org.AgentChanges = answer.Policy.AgentTools, answer.Policy.AgentChanges
+		org.AgentServers = answer.Policy.AgentServers
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt
