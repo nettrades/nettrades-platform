@@ -125,7 +125,7 @@ async def _tell(cur, kind: str, severity: str, title: str, body: str) -> None:
         severity=severity,
         title=title,
         body=body,
-        link="/admin?tab=containers",
+        link="/admin?tab=services",
         roles=notifications.OPERATORS,
     )
 

@@ -69,6 +69,8 @@ PURPOSE:
 
 ## NETTRADES - THE FUTURE OF WORK
 
+**The Nettrades Platform is designed to build the Sovereign AI Infrastructure of the Autonomous Enterprises of the future.**
+
 **NETTRADES™ Sovereign AI builds the entire Sovereign AI Infrastructure of an organisation, to allows people to work with AI agents.** 
 
 **NETTRADES™ Ask Someone allows companies to ask experts, freelancers and researchers to verify the answers provided by the AI or to seek further assistance from human experts**
@@ -90,8 +92,6 @@ PURPOSE:
 **Now they just install Ubuntu Linux on a computer and run the commands below to deploy the entire NETTRADES Sovereign AI Infrastructure in under an hour — no cloud dependencies, no data leaving their control and no vendor lock-in.**
 
 **They use their spare GPU capacity to talk to their organisations data.** 
-
-**The Nettrades Platform is designed to build the Sovereign AI Infrastructure of the Autonomous Enterprises of the future.** 
 
 
 

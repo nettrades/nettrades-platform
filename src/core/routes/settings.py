@@ -71,6 +71,8 @@ async def change_setting(
 ):
     """Change a setting; null is its default. Returns all of them."""
     pool = infra_pool(request)
+    if key == identity_access.RECENT:
+        await identity_access.require_recent_sign_in(request, pool)
     try:
         await settings.change(pool, key, req.value, changed_by=caller.changed_by)
     except settings.NotFound as e:

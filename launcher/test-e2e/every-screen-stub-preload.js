@@ -119,7 +119,7 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) {
         return answer;
     };
 }
-for (const name of ['onDeployEvent', 'onChatText', 'onNodeQuestions', 'onSignIn', 'onUpdateStatus']) api[name] = () => () => {};
+for (const name of ['onDeployEvent', 'onChatText', 'onNodeQuestions', 'onSignIn', 'onConfirmPerson', 'onUpdateStatus']) api[name] = () => () => {};
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {

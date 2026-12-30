@@ -35,6 +35,8 @@ from routes._shared import infra_pool
 router = APIRouter(prefix="/application-keys", tags=["identity"])
 
 _signed_in = identity_access.require_principal()
+# Making a key and stopping one need a recent sign-in (#571).
+_confirmed = identity_access.require_principal(recent=True)
 
 
 class _Create(BaseModel):
@@ -128,7 +130,7 @@ async def find_application_keys(
 async def create_application_key(
     req: _Create,
     request: Request,
-    caller: identity_access.Caller = Depends(_signed_in),
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     """Make a key. It is in this answer only."""
     pool = infra_pool(request)
@@ -190,7 +192,7 @@ async def revoke_application_key(
     key_id: str,
     request: Request,
     req: Optional[_Revoke] = None,
-    caller: identity_access.Caller = Depends(_signed_in),
+    caller: identity_access.Caller = Depends(_confirmed),
 ):
     """Revoke a key. It stops at once, for good."""
     owner = None if _administers(caller) else caller.principal_id

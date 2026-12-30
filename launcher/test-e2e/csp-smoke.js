@@ -51,6 +51,7 @@ app.whenReady().then(async () => {
             await go();
         }
     }
+    const pictures = await js("[...document.images].every((i) => i.complete && i.naturalWidth > 0) && document.images.length > 0");
     const before = violations.length;
     const errors = failed.slice();
     // Positive control: an inline script must be blocked.
@@ -62,6 +63,7 @@ app.whenReady().then(async () => {
         everyRequestHasAnAnswer: unanswered.size === 0,
         nothingFailed: errors.length === 0,
         noViolation: before === 0,
+        picturesAreThere: pictures,
         inlineScriptBlocked: inlineBlocked,
     }, { places: places.length, clicked, unanswered: [...unanswered], errors: [...new Set(errors)].slice(0, 10), violations: violations.slice(0, before) });
 });

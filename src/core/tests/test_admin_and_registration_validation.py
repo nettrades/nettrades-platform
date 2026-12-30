@@ -1,6 +1,9 @@
-"""Admin-API shell/.env injection and LAN-registration IP validation."""
+"""The admin app has no way to the server; and LAN-registration IP validation."""
 
+import ast
 import importlib.util
+import os
+import subprocess
 import sys
 
 import pytest
@@ -45,25 +48,16 @@ def admin_mod():
 
 @pytest.fixture()
 def admin_client(admin_mod, monkeypatch):
+    """The app, and every program that it tries to run: asyncio starts one with
+    subprocess.Popen too."""
     calls = []
 
-    class _Proc:
-        returncode = 0
+    def started(*args, **kw):
+        calls.append(args)
+        raise AssertionError(f"a program was started: {args}")
 
-        async def communicate(self):
-            return b"nettrades-odoo-1\n", b""
-
-    async def fake_exec(*argv, **kw):
-        calls.append(list(argv))
-        return _Proc()
-
-    async def fail_shell(*a, **k):  # any shell use is a test failure
-        raise AssertionError(f"shell invoked: {a}")
-
-    monkeypatch.setattr(admin_mod.asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(
-        admin_mod.asyncio, "create_subprocess_shell", fail_shell, raising=False
-    )
+    monkeypatch.setattr(subprocess, "Popen", started)
+    monkeypatch.setattr(os, "system", started)
     api = FastAPI()
     api.include_router(admin_mod.router)
     api.dependency_overrides[admin_mod.require_admin] = lambda: {"uid": 2}
@@ -71,50 +65,51 @@ def admin_client(admin_mod, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# container actions
+# services: a program on the server does it (#778), so this app has no way to them
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "evil",
+    "method, path",
     [
-        "x';touch%20/tmp/pwned;echo%20'",
-        "a%20b",
-        "a;b",
-        "$(id)",
-        "`id`",
-        "A",
-        "x" * 70,
-        "-rf",
-        "a%0Ab",
-        "../x",
+        ("GET", "/admin/api/containers"),
+        ("POST", "/admin/api/containers/restart/langgraph-server"),
+        ("POST", "/admin/api/containers/stop/x';touch%20/tmp/pwned;echo%20'"),
+        ("POST", "/admin/api/voice/config"),
     ],
 )
-def test_container_action_rejects_malicious_service(admin_client, evil):
+def test_this_app_neither_runs_services_nor_changes_settings(
+    admin_client, method, path
+):
     c, calls = admin_client
-    r = c.post(f"/admin/api/containers/restart/{evil}")
-    assert r.status_code in (400, 404, 422), r.text
-    assert calls == [], "no command may run for an invalid service name"
+    body = {"service_url": "http://asr:9000", "model": "x"}
+    r = c.request(method, path, json=body)
+    assert r.status_code in (404, 405) and calls == []
 
 
-def test_container_action_uses_argument_lists(admin_client):
-    c, calls = admin_client
-    r = c.post("/admin/api/containers/restart/langgraph-server")
-    assert r.status_code == 200 and r.json()["success"] is True
-    assert calls[0] == [
-        "docker",
-        "ps",
-        "-a",
-        "--filter",
-        "label=com.docker.compose.service=langgraph-server",
-        "--format",
-        "{{.Names}}",
-    ]
-    assert calls[1] == ["docker", "restart", "nettrades-odoo-1"]
+def test_no_part_of_this_app_can_run_a_program():
+    parts = list((UI_DIR / "app").glob("*.py"))
+    assert len(parts) > 4
+    for part in parts:
+        used = set()
+        for node in ast.walk(ast.parse(part.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                used |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                used.add(node.module)
+            elif isinstance(node, ast.Attribute):
+                used.add(node.attr)
+        ways = {"subprocess", "pty", "system", "popen", "docker"}
+        ways |= {"create_subprocess_exec", "create_subprocess_shell"}
+        assert not used & ways, part.name
 
 
-def test_container_action_rejects_unknown_action(admin_client):
-    c, calls = admin_client
-    assert c.post("/admin/api/containers/rm/langgraph-server").status_code == 400
-    assert calls == []
+def test_its_image_has_no_docker():
+    code = "\n".join(
+        line
+        for line in (UI_DIR / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        if not line.startswith("#")
+    )
+    assert "FROM python:" in code and code.count("FROM ") == 1
+    assert "/bin/docker" not in code and "docker.sock" not in code
 
 
 # ---------------------------------------------------------------------------

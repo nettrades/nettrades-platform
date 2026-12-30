@@ -168,6 +168,7 @@ from routes import (
     routing_router,
     runs_router,
     service_accounts_router,
+    service_desk_router,
     settings_router,
     sign_in_router,
     threads_router,
@@ -209,6 +210,11 @@ READ_ROLES = ("admin", "operator", "auditor")
 _reader = identity_access.require_principal(*READ_ROLES)
 _admin = identity_access.require_principal("admin")
 _operator = identity_access.require_principal("admin", "operator")
+# The most sensitive steps need a recent sign-in as well (#571).
+_admin_confirmed = identity_access.require_principal("admin", recent=True)
+_operator_confirmed = identity_access.require_principal(
+    "admin", "operator", recent=True
+)
 
 
 async def require_api_key(request: Request):
@@ -682,6 +688,7 @@ app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(backups_router)
 app.include_router(model_store_router)
+app.include_router(service_desk_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)
@@ -1112,7 +1119,8 @@ def _require_infra_pool():
     status_code=status.HTTP_201_CREATED,
 )
 async def create_enrolment_token(
-    req: _EnrolmentTokenRequest, caller: identity_access.Caller = Depends(_operator)
+    req: _EnrolmentTokenRequest,
+    caller: identity_access.Caller = Depends(_operator_confirmed),
 ):
     """Create a single-use enrolment token for one NODE.
 
@@ -1181,7 +1189,7 @@ async def list_enrolment_tokens(
 
 @app.post("/nodes/enrolment-tokens/{token_id}/revoke")
 async def revoke_enrolment_token(
-    token_id: int, caller: identity_access.Caller = Depends(_operator)
+    token_id: int, caller: identity_access.Caller = Depends(_operator_confirmed)
 ):
     """Revoke an open enrolment token, so no NODE can enrol with it; 404 if
     it isn't open. A NODE that already joined is revoked with
@@ -1496,7 +1504,7 @@ async def list_inference_providers():
     status_code=status.HTTP_201_CREATED,
 )
 async def register_inference_provider(
-    request: Request, caller: identity_access.Caller = Depends(_admin)
+    request: Request, caller: identity_access.Caller = Depends(_admin_confirmed)
 ):
     # Validated here, not by FastAPI: its 422 answer would echo the body,
     # and the body holds the provider's API key.
@@ -1577,7 +1585,7 @@ async def disable_inference_provider(
 
 @app.delete("/inference-providers/{name}")
 async def remove_inference_provider(
-    name: str, caller: identity_access.Caller = Depends(_admin)
+    name: str, caller: identity_access.Caller = Depends(_admin_confirmed)
 ):
     pool = _require_infra_pool()
     store = _provider_store()
@@ -1591,7 +1599,7 @@ async def remove_inference_provider(
 
 @app.post("/nodes/{node_key}/revoke")
 async def revoke_node(
-    node_key: str, caller: identity_access.Caller = Depends(_operator)
+    node_key: str, caller: identity_access.Caller = Depends(_operator_confirmed)
 ):
     """Revoke one NODE's credential; 404 if it has none or is already revoked."""
     pool = _require_infra_pool()
