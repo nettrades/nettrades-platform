@@ -52,7 +52,7 @@ They say which risk a line is about. They don't say that a risk is dealt with co
 | Another model never answers in silence | ASI08, ASI09 | [test_model_rules.py](https://github.com/nettrades/nettrades-platform/blob/main/src/core/tests/test_model_rules.py) |
 | A request goes only to engines that are allowed its class of data. An unknown class counts as the strictest | – | [test_placement.py](https://github.com/nettrades/nettrades-platform/blob/main/src/core/tests/test_placement.py) |
 | A connected system is asked only for what the administrator ticked, for the workspaces they chose | ASI02, ASI07 | [test_connections.py](https://github.com/nettrades/nettrades-platform/blob/main/src/core/tests/test_connections.py) |
-| Every request that leaves the installation takes one way out, and is recorded | ASI02, ASI10 | planned: [#623](https://github.com/nettrades/nettrades-platform/issues/623) |
+| Every request that leaves the installation takes one way out, and is recorded | ASI02, ASI10 | [test_egress.py](https://github.com/nettrades/nettrades-platform/blob/main/src/core/tests/test_egress.py), [test_what_left.py](https://github.com/nettrades/nettrades-platform/blob/main/tests/acceptance/test_what_left.py) |
 
 ### What models and agents get to read and do
 
