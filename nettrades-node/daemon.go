@@ -37,6 +37,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/giveback"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
@@ -519,7 +520,33 @@ func runDaemon(ctx context.Context, o options) error {
 	if chats != nil {
 		background.Go(func() { tidyChats(runCtx, chats, tidy, logf) })
 	}
+	// The memory of a model that nobody uses, or that another program needs,
+	// goes back to the computer (#173).
+	back := &giveback.Watch{
+		Loaded: func() string {
+			if eng.Status().State != supervisor.StateRunning {
+				return ""
+			}
+			return eng.Current()
+		},
+		Unload: func(ctx context.Context) error { _, err := eng.Unload(ctx); return err },
+		After: func() time.Duration {
+			minutes := policy.DefaultUnloadMinutes
+			if pol != nil {
+				minutes = pol.Effective(time.Now()).UnloadAfterMinutes
+			}
+			return time.Duration(minutes) * time.Minute
+		},
+		Logf: logf,
+	}
+	// Only where this program chose how much memory stays free: with
+	// --llama-arg a model may fill the GPU, and on a GPU worker rpc-server does.
+	if !manual && workers == nil {
+		back.GPUs = gpus.Get
+	}
+	background.Go(func() { back.Run(runCtx) })
 	handler := api.New(api.Deps{
+		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
 		Keys: keys, Conversations: conversations, Policy: pol,
 		ModelAllowed: func(name string) (bool, bool) {
@@ -564,6 +591,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
+			if why := back.Why(); why != "" {
+				m["model_stopped"] = why // not_used or memory_needed
+			}
 			// The Coordinator link (#181): enrolled or not, and the last
 			// heartbeat's result. No secrets.
 			if workers != nil {

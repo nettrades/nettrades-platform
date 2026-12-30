@@ -1,0 +1,36 @@
+package policy
+
+import "testing"
+
+func TestHowLongAModelStaysLoaded(t *testing.T) {
+	for _, enrolled := range []bool{false, true} {
+		dir := t.TempDir()
+		s, err := Open(dir, enrolled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			body string
+			want int
+		}{{`{}`, 60}, {`{"unload_after_minutes": 5}`, 5}, {`{"unload_after_minutes": 0}`, 0}, {`{"unload_after_minutes": 1440}`, 1440}} {
+			if err := patch(t, s, c.body); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.Effective(t0).UnloadAfterMinutes; got != c.want {
+				t.Errorf("%s: %d", c.body, got)
+			}
+		}
+		for _, bad := range []string{"-1", "1", "4", "1441", "1.5", `"60"`, "true"} {
+			if err := patch(t, s, `{"unload_after_minutes": `+bad+`}`); err == nil {
+				t.Errorf("%s was taken", bad)
+			}
+		}
+		// Kept over a restart, until the choice is taken back.
+		if s, err = Open(dir, enrolled); err != nil || s.Effective(t0).UnloadAfterMinutes != 1440 {
+			t.Errorf("after a restart: %v", err)
+		}
+		if err := patch(t, s, `{"unload_after_minutes": null}`); err != nil || s.Effective(t0).UnloadAfterMinutes != 60 {
+			t.Errorf("taken back: %v", err)
+		}
+	}
+}

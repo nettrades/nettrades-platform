@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule } = require('../policy-view');
+const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, unloadView } = require('../policy-view');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ok = (data) => ({ success: true, data });
@@ -133,11 +133,23 @@ test('validBody accepts only the settings shape', () => {
     assert.strictEqual(validBody({ api_formats: { chat_completions: true } }), true);
     assert.strictEqual(validBody({ api_formats: {} }), true);
     for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
+    for (const minutes of [null, 0, 5, 60, 1440]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), true);
+    for (const minutes of [-1, 1, 4, 5.5, 1441, '60', true]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), false, String(minutes));
     for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
         { api_formats: { chat_completions: 1, responses: false, messages: false } },
         { chat_delete_days: -1 }, { chat_delete_days: 1.5 }, { chat_delete_days: '30' }, { chat_delete_days: 36501 },
         { api_formats: { other: true } }, { api_formats: { responses: null } }, { api_formats: [] }, { api_formats: true }]) {
         assert.strictEqual(validBody(b), false, JSON.stringify(b));
+    }
+});
+
+test('how long a model stays loaded: the choices, and a value of its own', () => {
+    const view = (minutes) => unloadView(ok({ unload_after_minutes: minutes }));
+    assert.deepStrictEqual([view(60).ok, view(60).minutes, view(60).times.length], [true, 60, 5]);
+    assert.strictEqual(view(0).minutes, 0);
+    assert.deepStrictEqual(view(45).times.at(-1), [45, '45 minutes']);
+    for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ unload_after_minutes: 3 }), ok({ unload_after_minutes: '60' })]) {
+        assert.deepStrictEqual([unloadView(r).ok, unloadView(r).minutes], [false, null]);
     }
 });
 

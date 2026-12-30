@@ -16,17 +16,21 @@ import (
 
 // runningDaemon starts a daemon on dir, and gives a function that asks it and
 // one that stops it.
-func runningDaemon(t *testing.T, dir string, log *lateLog) (ask func(method, path, body string) (int, string), stop func()) {
+func runningDaemon(t *testing.T, dir string, log *lateLog, with ...func(*options)) (ask func(method, path, body string) (int, string), stop func()) {
 	t.Helper()
 	out := &lockedBuf{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runDaemon(ctx, options{
+		o := options{
 			Addr: "127.0.0.1:0", DataDir: dir, TokenFile: filepath.Join(dir, "tok"), ServerBin: os.Args[0],
 			Providers: []gpu.Provider{fakeGPU{}}, Logf: log.logf, Stdout: out,
 			ExtraEnv: []string{"NT_FAKE_LLAMA=1"},
-		})
+		}
+		for _, change := range with {
+			change(&o)
+		}
+		done <- runDaemon(ctx, o)
 	}()
 	stopped := false
 	stop = func() {

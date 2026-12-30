@@ -83,6 +83,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -200,6 +201,10 @@ type Deps struct {
 	SettingsChanged func()
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
+	// Begin is called before the model of a request is loaded, and done when
+	// the request has ended (internal/giveback). model is the one that gave
+	// its memory back since the last request. nil: nothing is counted.
+	Begin func(ctx context.Context) (model string, done func(), err error)
 	// Fit runs the memory check for a model without loading it (#102):
 	// GET /v1/models/fit. nil: the route answers 501.
 	Fit func(ctx context.Context, model string) (admission.Result, error)
@@ -759,9 +764,17 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
+	before := ""
+	if s.d.Begin != nil {
+		var done func()
+		if before, done, err = s.d.Begin(r.Context()); err != nil {
+			return // the caller has gone
+		}
+		defer done()
+	}
 	model := probe.Model
 	if model == "" {
-		model = s.d.Engine.Current()
+		model = cmp.Or(s.d.Engine.Current(), before)
 	}
 	if model == "" {
 		writeErr(w, http.StatusConflict, "no model loaded: send a \"model\" from GET /v1/models")

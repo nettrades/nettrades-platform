@@ -124,7 +124,7 @@ api.downloadSitesGet = () => yes({ ...sites.DEFAULTS });
 api.isPlatformSetup = () => Promise.resolve(false);
 // This computer belongs to no organisation, so the chat has only its own models.
 api.coordinatorModels = () => no('This Launcher has no key of a Coordinator');
-api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {} } });
+api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {}, unload_after_minutes: 60 } });
 api.onChatText = () => () => {};
 contextBridge.exposeInMainWorld('api', api);
 

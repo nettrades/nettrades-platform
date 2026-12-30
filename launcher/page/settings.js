@@ -152,8 +152,8 @@ views.updates = page('Updates', 'New versions come in the background. You are as
 
 // ─── Models ──────────────────────────────────────────────────────────────────
 
-views['model-settings'] = page('Models', 'Where models come from, and which may start.', async () => {
-    const [sites, search, size] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet')]);
+views['model-settings'] = page('Models', 'Where models come from, which may start, and how long they stay loaded.', async () => {
+    const [sites, search, size, policy] = await Promise.all([ask('downloadSitesGet'), ask('hfSearchSettingsGet'), ask('nodeAdmissionSettingsGet'), ask('nodePolicyGet')]);
     let prefs = DownloadSites.normalisePrefs(sites.success ? sites : null);
     const save = async (change) => {
         const r = await ask('downloadSitesSet', { ...prefs, ...change });
@@ -167,8 +167,18 @@ views['model-settings'] = page('Models', 'Where models come from, and which may 
         setting('Search Hugging Face', 'When you search for a model, the words that you type are sent there. When this is off, nothing is sent; our own list still works.',
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
-            toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })))];
+            toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
+        unloadLine(policy))];
 });
+
+/** How long a model stays loaded without a question (#173). */
+function unloadLine(r) {
+    const v = PolicyView.unloadView(r);
+    const name = 'Stop a model that nobody uses';
+    if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    return setting(name, 'So long after the last question. The computer has its memory back then, and your next question starts the model again. When a game or another program needs the memory of the graphics card, the model stops within about ten seconds.',
+        choice(name, v.times, v.minutes, async (minutes) => wrongOf(await ask('nodePolicySet', { unload_after_minutes: minutes }))));
+}
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 

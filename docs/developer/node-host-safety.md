@@ -294,8 +294,10 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 
 ## 16. Phases
 
-1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172.
+1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172. **Built.**
 2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete. #173.
+   - **Built:** memory protection, and "unload the model after no requests" ([how](node-architecture.md#a-model-gives-its-memory-back-173)). After memory protection stopped a model, the next request loads it again at once, with as many layers on the GPU as fit beside the other program. The NODE doesn't know yet whether the computer is idle.
+   - **Not built yet:** the modes and their signals, the temperature limit, Pause, "free GPU memory", sleep, and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

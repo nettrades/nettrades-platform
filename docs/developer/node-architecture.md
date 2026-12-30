@@ -393,6 +393,25 @@ not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
 back to the default. An organisation that requires the check refuses the
 change.
 
+### A model gives its memory back (#173)
+
+`internal/giveback` stops the model that is loaded:
+
+- **when no request has come** for `unload_after_minutes` (`PUT /v1/policy`):
+  60 at first, 5 to 1440, 0 for never. A request that is on its way counts, so
+  a long answer is never cut off by this.
+- **when another program has taken the memory of a GPU:** less than 256 MiB is
+  free in two looks, five seconds apart. Answers that are being written get 15
+  seconds to end. A GPU that was full already when the model was loaded is left
+  out. This isn't done with `--llama-arg`, where the operator chose how full
+  the GPU gets, nor on a GPU worker.
+
+The next request loads the model again, with the memory check above, and with
+as many layers on the GPU as fit then. A request without `model` gets the one
+that was stopped. A request that comes while a model is being stopped waits.
+`/health` says why no model runs: `model_stopped` is `not_used` or
+`memory_needed`. When a request came is in no log and no answer.
+
 #### Reduced rights (#190, Linux)
 
 On Linux the daemon starts the engine with reduced rights, using Landlock,

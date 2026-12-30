@@ -32,6 +32,15 @@ They are saved on this computer only, encrypted, so that you can go on later.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
 
+## The memory of your computer
+
+A model takes a lot of memory while it is loaded. It gives it back by itself:
+
+- **When you don't use it:** an hour after your last question. Choose another time, or never, under **Settings, Models**.
+- **When a game or another program needs the memory of the graphics card:** within about ten seconds. An answer that is being written has 15 seconds to end.
+
+Your next question starts the model again, which can take up to a minute.
+
 ## Spelling
 
 Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.
