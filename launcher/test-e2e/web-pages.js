@@ -132,7 +132,7 @@ function people(method, url, body) {
 // The workspaces, as src/core/routes/workspaces.py answers. manages: somebody who manages the second one only.
 const [WS, WS2] = ['7', '8'].map((n) => `wsp_${n.repeat(26)}`);
 const inOne = [{ principal_id: ADA, name: 'Ada', email: null, workspace_role: 'admin' }];
-const all = [{ workspace_id: WS, name: 'Default', is_default: true, archived_at: null, members: 1001 }, { workspace_id: WS2, name: `Research ${EVIL}`, is_default: false, archived_at: null, members: 1 }];
+const all = [{ workspace_id: WS, name: 'Default', is_default: true, archived_at: null, members: 1001, memory_allowed: false }, { workspace_id: WS2, name: `Research ${EVIL}`, is_default: false, archived_at: null, members: 1 }];
 const workspacesAsked = [];
 
 function workspaces(method, path, body, manages) {
@@ -154,6 +154,7 @@ function workspaces(method, path, body, manages) {
         if (method === 'PUT') inOne.push({ principal_id: person, name: `Mia ${EVIL}`, email: null, workspace_role: sent.role });
         return [{}];
     }
+    if (what === 'memory') { ws.memory_allowed = sent.allowed; return [ws]; }
     if (sent) ws.name = sent.name; else ws.archived_at = what === 'archive' ? '2026-12-26T10:00:00Z' : null;
     return [ws];
 }
@@ -638,6 +639,12 @@ app.whenReady().then(async () => {
     const spacesSay = `${spaces}.querySelector('.workspaces-status').textContent`;
     const spaceAsked = () => JSON.stringify(workspacesAsked.findLast(([m]) => m !== 'GET'));
     checks.workspacesAreText = await p.js(`${harmless} && ${space('Default')}.textContent.includes('more than 1,000 people') && ${space('Research')}.textContent.includes('Research <img') && !${inSpace('Default', 'Archive')}`);
+    await press(inSpace('Default', 'Allow memories'));
+    await p.until('that people can have a memory', `${space('Default')}.textContent.includes('people can have a memory') && !!${inSpace('Default', 'Stop memories')}`);
+    checks.allowsMemories = spaceAsked() === `["PUT","/workspaces/${WS}/memory",{"allowed":true}]`;
+    await press(inSpace('Default', 'Stop memories'));
+    await p.until('that it is off again', `!!${inSpace('Default', 'Allow memories')}`);
+    checks.stopsMemories = spaceAsked() === `["PUT","/workspaces/${WS}/memory",{"allowed":false}]` && await p.js(`!${inSpace('Research', 'Allow memories')}`);
     await typeIn(`${spaces}.querySelector('input[type=text]')`, 'Sales');
     await press(`${spaces}.querySelector('.btn-primary')`);
     await p.until('the new one, open', `${spacesSay}.startsWith('Sales is added.') && !!${inSpace('Sales', 'Close')} && !!${space('Sales')}.querySelector('input[type=search]')`);
@@ -805,6 +812,15 @@ app.whenReady().then(async () => {
     await p.js(`${nod}.querySelector('[id^=nodes-digest]').value = '${'B'.repeat(64)}'; 0;`);
     await press(labelled(nod, 'Add'));
     await tick('model_source', 'cache');
+    checks.noFoldersAtFirst = await p.js(`!${nod}.querySelector('input[name=agent_tools]').checked`);
+    checks.noChangesWithoutLooking = await p.js(`${nod}.querySelector('input[name=agent_changes]').disabled`);
+    await press(`${nod}.querySelector('input[name=agent_tools]')`);
+    await press(`${nod}.querySelector('input[name=agent_changes]')`);
+    const allowed = `${nod}.querySelector('[name=programs]')`;
+    checks.programsAreText = await p.js(`${allowed}.querySelector('code').textContent.startsWith('/opt/old') && !${allowed}.querySelector('img')`);
+    await press(`${allowed}.querySelector('.nodes-program button')`);
+    await p.js(`${allowed}.querySelector('details').open = true; ${allowed}.querySelector('input').value = ' npx '; ${allowed}.querySelector('textarea').value = '-y\\nour notes@1.2.3\\n'; 0;`);
+    await press(labelled(allowed, 'Add'));
     await press(labelled(nod, 'Save'));
     await p.until('what it means', `${nod}.querySelector('.nodes-question')?.textContent.includes('not chosen here stops')`);
     checks.nodeRulesAskFirst = nodeRules.asked.length === 0;
@@ -819,8 +835,9 @@ app.whenReady().then(async () => {
     await p.js(`${nod}.querySelector('[name=lapse]').value = '61'; 0;`);
     await press(labelled(nod, 'Save'));
     await p.until('why not', `${nodSaid}.startsWith('Not saved: too long <img')`);
-    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds]))
-        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900], [{ choice: 'any', models: [] }, 'cache', 3660]]);
+    const programs = [{ command: 'npx', args: ['-y', 'our notes@1.2.3'] }];
+    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds, x.agent_tools, x.agent_changes, x.agent_servers]))
+        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900, true, true, programs], [{ choice: 'any', models: [] }, 'cache', 3660, true, true, programs]]);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");

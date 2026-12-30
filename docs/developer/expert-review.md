@@ -85,6 +85,18 @@ Who gave a rating is shown to nobody. Reviewers see their own numbers, from 5 ra
 
 Few people rate, and rather those who are unhappy. So the numbers compare models with many ratings; they don't measure how good one is.
 
+### How a session went
+
+In the chat, people are asked now and then: **How is this session going? Bad, Fine, Good.** The question stands above the box for the next message, covers nothing, and nobody has to answer.
+
+- It comes after the third answer in a conversation at the earliest, and at most once in 14 days for each person. `feedback.ask_days` changes that for everybody; 0 turns it off.
+- **Don't ask me** turns it off for that person. The menu ⚙️ of the chat turns it on again.
+- Kept are the word, the workspace, the models that answered, and the version of the platform, which contains its prompts and agents. Not kept is which conversation it was, or anything from it. It stays on the organisation's Coordinator, and is deleted with the records of the requests.
+
+Under **AI models**, administrators see each model and version beside the version before it. For fewer than 5 people there are no numbers, so nobody can tell who said what. `GET /ratings/sessions` also gives them for one workspace.
+
+A session rating is a signal where to look. No model is trained on it (ADR-039).
+
 ## Training
 
 Nothing is used for training yet. A question keeps what is needed to decide it later: the consent of who asked (`null` until they say), an objection of theirs and one of who answered (each can take back only their own), the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.

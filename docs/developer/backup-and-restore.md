@@ -161,6 +161,7 @@ A backup is older than what people decided after it. So before the restore repla
 | Decided since the backup | After the restore |
 |---|---|
 | Conversations that people deleted | Deleted again |
+| What people wanted [the assistant to forget](memory.md) | Deleted again |
 | [Rules for conversations](conversation-rules.md), holds, and who may read conversations for an audit | As they were just before the restore |
 | The record of deletions, holds and reading | Complete |
 | [Data deleted at a person's request](../user/people-and-roles.md#when-somebody-asks-you-to-delete-their-data) | Deleted again |

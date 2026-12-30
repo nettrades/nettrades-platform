@@ -71,6 +71,7 @@ api:
   /mail: "untested: needs a mail server"
   /model-store: [host.models]
   /model-rules: [use.model-rules]
+  /memories: [person.memory]
   /notifications: [use.ask-an-expert]
   /ratings: [use.ask-an-expert, use.usage]
   /recovery-kit: "untested: unit tests"
@@ -86,7 +87,7 @@ api:
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
   /usage: [use.usage]
-  /workspaces: [use.kept-apart]
+  /workspaces: [use.kept-apart, person.memory]
 
 profiles:
   coordinator: [host.services, host.firewall, host.checkout-clean, data.install-again]

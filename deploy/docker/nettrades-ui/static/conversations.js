@@ -5,7 +5,8 @@
 //   Coordinator, for somebody who is signed in, so they go on with them on any
 //   computer. Otherwise in this browser, and the page says so.
 //
-//     await Conversations.call('GET', '')         the Coordinator's answer
+//     await Conversations.call('GET', '')         the Coordinator's answer; what
+//                                                 is another part (memory.js)
 //     Conversations.read(message)                 a stored message, as chat.js
 //                                                 has it
 //     Conversations.question(messages)            the last question, as the
@@ -27,10 +28,10 @@
     'use strict';
 
     /** One request to the Coordinator, which the app passes on (app/conversations.py). Throws an Error for a person. */
-    async function call(method, path, body, workspace) {
+    async function call(method, path, body, workspace, what = 'conversations') {
         let r;
         try {
-            r = await fetch(`/ui/conversations/conversations${path}`, {
+            r = await fetch(`/ui/conversations/${what}${path}`, {
                 method,
                 headers: { 'Content-Type': 'application/json', ...(workspace && { 'X-NETTRADES-Workspace': workspace }) },
                 body: body === undefined ? undefined : JSON.stringify(body),

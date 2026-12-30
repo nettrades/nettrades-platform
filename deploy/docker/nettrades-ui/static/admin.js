@@ -70,7 +70,32 @@ async function askCoordinator(method, path, body) {
 }
 const modelPanel = ModelRule.panel({ call: askCoordinator });
 const ratingsList = h('section', { class: 'card' });
-byId('tab-models').append(modelPanel, ratingsList);
+const sessionsList = h('section', { class: 'card' });
+byId('tab-models').append(modelPanel, ratingsList, sessionsList);
+
+/**
+ * How sessions went, for each model and each version of the platform. A version
+ * is compared with the one before it, never with a fixed number: those who
+ * answer aren't a fair sample.
+ */
+async function loadSessions() {
+    const r = await askCoordinator('GET', '/ratings/sessions?days=180');
+    const rows = r.ok ? r.data.sessions : [];
+    const share = (said, word) => Math.round(100 * said[word] / (said.bad + said.fine + said.good));
+    const about = (row, i) => {
+        if (!row.said) return [h('td', { colspan: 5 }, 'Fewer than 5 people answered: no numbers')];
+        const older = rows.slice(i + 1).find((o) => o.model === row.model && o.said);
+        const change = older && share(row.said, 'good') - share(older.said, 'good');
+        return [row.said.bad + row.said.fine + row.said.good, `${share(row.said, 'bad')}%`, `${share(row.said, 'fine')}%`, `${share(row.said, 'good')}%`,
+            !older ? '–' : `${change > 0 ? '+' : ''}${change} points good`].map((t) => h('td', {}, String(t)));
+    };
+    sessionsList.replaceChildren(h('h3', {}, '💬 How did sessions go?'),
+        h('p', {}, 'Now and then, people are asked in the chat how a session went. Compare a version with the one before it. How often people are asked is under Settings.'),
+        !r.ok ? h('p', { class: 'failed' }, `This can't be shown: ${r.data?.detail || r.error || `HTTP ${r.status}`}`)
+            : !rows.length ? h('p', {}, 'Nobody has said it yet.')
+                : h('table', { class: 'data-table' }, h('thead', {}, h('tr', {}, ['Model', 'Version', 'Answers', 'Bad', 'Fine', 'Good', 'Than the version before'].map((t) => h('th', {}, t)))),
+                    h('tbody', {}, rows.map((row, i) => h('tr', {}, h('td', {}, row.model), h('td', {}, `${row.version || 'unknown'}, since ${new Date(row.first_at).toLocaleDateString()}`), about(row, i))))));
+}
 
 /** How often people said that a model's answer helped. Few people press the buttons, so the number of ratings is there too. */
 async function loadRatings() {
@@ -412,7 +437,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); return loadRatings(); }, store: storePanel.refresh, voice: () => speechPanel && speechPanel.refresh(), network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, services: servicesPanel.refresh, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); loadSessions(); return loadRatings(); }, store: storePanel.refresh, voice: () => speechPanel && speechPanel.refresh(), network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, services: servicesPanel.refresh, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

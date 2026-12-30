@@ -355,6 +355,20 @@ details.reasoning[open] summary { margin-bottom: 6px; }
     margin-top: 6px; min-height: 16px;
 }
 
+/* How the session goes (session-rating.js) */
+.session-rating {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 8px; margin-bottom: 8px; font-size: 0.8rem; color: var(--text-dim);
+}
+.session-rating[hidden], .session-ask-line[hidden] { display: none; }
+.session-rating button {
+    padding: 4px 10px; font: inherit; color: inherit; cursor: pointer;
+    background: none; border: 1px solid transparent; border-radius: 6px;
+}
+.session-rating .session-word { color: var(--text); border-color: var(--border); }
+.session-rating button:hover { background: var(--border); }
+.session-ask-line { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+
 .attachment-chip {
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--bg-hover); border: 1px solid var(--border);

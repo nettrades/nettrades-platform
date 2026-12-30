@@ -2,7 +2,7 @@
 # FILE: src/core/ratings.py
 # PURPOSE:
 #   Whether an answer helped (#238; ADR-039, stage A), on the tables of
-#   migration 0030.
+#   migration 0030, and how a session went (#609), on those of 0055.
 #
 #       await ratings.rate_answer(pool, "prn_...", "req_...", False, "wrong")
 #       await ratings.rate_expert(pool, "prn_...", "rev_...", True)
@@ -17,6 +17,15 @@
 #   0.75, as if they had 8 ratings; and each one counts half after a year.
 #   The sums are kept with their time, so a rating changes one row and no job
 #   has to go through all of them.
+#
+#   HOW A SESSION WENT: bad, fine or good. The Coordinator decides whether a
+#   person is asked: not more often than the setting feedback.ask_days says, and
+#   never who has turned it off. One answer to each time. It is kept with the
+#   models that answered and the version of the platform, so that a version can
+#   be compared with the one before it.
+#
+#       await ratings.may_ask(pool, "prn_...")      # true: ask now
+#       await ratings.rate_session(pool, "prn_...", "fine", ["req_...", ...])
 #
 #   WHAT IT IS FOR. reviews.py asks the expert with the most room, and the
 #   reputation shifts that a little. An expert sees their own numbers.
@@ -36,6 +45,7 @@ import jobs
 import settings
 import tenancy
 
+SESSION = ("bad", "fine", "good")
 REASONS = ("wrong", "outdated", "incomplete", "unclear", "refused", "other")
 START, START_COUNTS = 0.75, 8
 HALF_AFTER = 365 * 24 * 3600  # seconds
@@ -101,6 +111,99 @@ async def models(pool, days: int) -> list[dict]:
             " WHERE rated_at > now() - make_interval(days => %s)"
             " GROUP BY model, helpful, reason) x GROUP BY model ORDER BY rated DESC, model",
             (days,),
+        )
+        return await cur.fetchall()
+
+
+async def may_ask(pool, principal_id: str) -> bool:
+    """Whether to ask this person now how the session went. True opens the
+    question, for this moment's page only: another one gets false."""
+    days = await settings.value(pool, "feedback.ask_days")
+    if not days:
+        return False
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "INSERT INTO nettrades_session_ask AS a (principal_id, asked_at, open)"
+            " VALUES (%s, now(), true) ON CONFLICT (principal_id) DO UPDATE"
+            " SET asked_at = now(), open = true WHERE a.wanted AND (a.asked_at IS NULL"
+            " OR a.asked_at < now() - make_interval(days => %s))",
+            (principal_id, days),
+        )
+        return cur.rowcount == 1
+
+
+async def session_choice(pool, principal_id: str) -> dict:
+    """Whether this person wants to be asked, and whether anybody is."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT wanted FROM nettrades_session_ask WHERE principal_id = %s",
+            (principal_id,),
+        )
+        row = await cur.fetchone()
+    return {
+        "wanted": row[0] if row else True,
+        "ask_days": await settings.value(pool, "feedback.ask_days"),
+    }
+
+
+async def choose_session(pool, principal_id: str, wanted: bool) -> None:
+    async with pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO nettrades_session_ask (principal_id, wanted) VALUES (%s, %s)"
+            " ON CONFLICT (principal_id) DO UPDATE SET wanted = excluded.wanted,"
+            " open = nettrades_session_ask.open AND excluded.wanted",
+            (principal_id, wanted),
+        )
+
+
+async def rate_session(
+    pool, principal_id: str, rating: str, request_ids: list[str]
+) -> None:
+    """How the session with these answers went. Only after may_ask() said yes,
+    and once."""
+    async with pool.connection() as conn, conn.transaction():
+        cur = await conn.execute(
+            "UPDATE nettrades_session_ask SET open = false"
+            " WHERE principal_id = %s AND open",
+            (principal_id,),
+        )
+        if not cur.rowcount:
+            raise NotFound("nobody asked")
+        # The workspace of the last answer: a conversation stays in one.
+        cur = await conn.execute(
+            "INSERT INTO nettrades_session_rating (principal_id, workspace_id,"
+            " rating, models, version)"
+            " SELECT %(who)s, (array_agg(workspace_id ORDER BY id DESC))[1],"
+            " %(rating)s, array_agg(DISTINCT coalesce(served_model, model)),"
+            " coalesce((SELECT left(report->>'installed', 100)"
+            " FROM nettrades_update LIMIT 1), '')"
+            " FROM nettrades_inference_request WHERE request_id = ANY(%(requests)s)"
+            " AND principal_id = %(who)s AND key_id IS NULL"
+            " AND coalesce(served_model, model) IS NOT NULL HAVING count(*) > 0",
+            {"who": principal_id, "rating": rating, "requests": request_ids},
+        )
+        if not cur.rowcount:
+            raise NotFound("no such answers")
+
+
+async def sessions(pool, days: int, workspace_id: Optional[str] = None) -> list[dict]:
+    """For each model, and each version of the platform: how sessions with it
+    went, the newest version first. No numbers for fewer than FEWEST people, so
+    that nobody can tell who said it."""
+    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            "SELECT model, version, first_at, CASE WHEN people >= %(fewest)s"
+            " THEN jsonb_build_object('bad', bad, 'fine', fine, 'good', good)"
+            " END AS said FROM (SELECT model, version, min(rated_at) AS first_at,"
+            " count(DISTINCT principal_id) AS people,"
+            " count(*) FILTER (WHERE rating = 'bad') AS bad,"
+            " count(*) FILTER (WHERE rating = 'fine') AS fine,"
+            " count(*) FILTER (WHERE rating = 'good') AS good"
+            " FROM nettrades_session_rating, unnest(models) AS model"
+            " WHERE rated_at > now() - make_interval(days => %(days)s)"
+            " AND (%(workspace)s::text IS NULL OR workspace_id = %(workspace)s)"
+            " GROUP BY model, version) x ORDER BY model, first_at DESC",
+            {"fewest": FEWEST, "days": days, "workspace": workspace_id},
         )
         return await cur.fetchall()
 
@@ -201,14 +304,19 @@ async def received(
 
 @jobs.job(
     "ratings.prune",
-    "Deletes old ratings of the models' answers, with the records of the requests",
+    "Deletes old ratings of the models' answers and of sessions, with the records of the"
+    " requests",
     every=24 * 3600,
 )
 async def _prune(work: jobs.Work) -> None:
-    await jobs.delete_in_portions(
-        work.pool,
-        "DELETE FROM nettrades_answer_rating WHERE request_id IN (SELECT request_id"
-        " FROM nettrades_answer_rating WHERE rated_at < now() - make_interval(days => %s)"
-        " LIMIT %s)",
-        (await settings.value(work.pool, "retention.requests_days"),),
-    )
+    days = await settings.value(work.pool, "retention.requests_days")
+    for table, key in (
+        ("nettrades_answer_rating", "request_id"),
+        ("nettrades_session_rating", "id"),
+    ):
+        await jobs.delete_in_portions(
+            work.pool,
+            f"DELETE FROM {table} WHERE {key} IN (SELECT {key} FROM {table}"
+            " WHERE rated_at < now() - make_interval(days => %s) LIMIT %s)",
+            (days,),
+        )
