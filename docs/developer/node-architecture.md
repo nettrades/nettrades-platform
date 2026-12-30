@@ -405,7 +405,7 @@ keeps the process ID that the supervisor and the host safety limits know
 | The engine may | What |
 |---|---|
 | read | the models folder, its own folder, its run folder (the per-run API key), shared libraries, GPU driver files, and the parts of `/sys` and `/proc` that GPU and CPU detection read |
-| read and write | `/dev/shm` and the GPU device nodes (`/dev/dri`, `/dev/kfd`, `/dev/nvidia*`, `/dev/dxg`) |
+| read and write | `/dev/shm`, the GPU device nodes (`/dev/dri`, `/dev/kfd`, `/dev/nvidia*`, `/dev/dxg`), and its own threads (`/proc/self/task`): CUDA names the thread it starts, and finds no GPU when it can't |
 | run | `llama-server` itself, and the dynamic loader |
 | network | open plain TCP sockets only: no UDP, Multipath TCP or other Internet socket, and no io_uring (a seccomp filter); on Linux 6.7 and later, bind its own port only and make no outgoing connection (Landlock) |
 
