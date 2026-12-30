@@ -41,7 +41,7 @@ const computer = { totalRamBytes: 64 * GiB, gpuResult: { errors: {}, gpus: [{ ve
 const entries = catalog.CATALOG.map((e) => ({ ...e, downloaded: false, suit: fit.suit(e, computer), message: '' }));
 const here = full ? entries.slice(0, 2) : [];
 const best = recommend({ catalog: catalog.CATALOG, ...computer });
-const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {}, unload_after_minutes: 60, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {}, unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 const coordinator = rulesCoordinator({ person: 'Ada' });
 
 const seen = read(['memory_kb=65000000', 'cores=16', 'disk_kb=500000000', 'gpu=NVIDIA GeForce RTX 5070 Ti, 16376 MiB', 'has=git', 'has=python3', 'has=script', 'has=docker', 'window=zenity',
@@ -53,6 +53,12 @@ const service = (name, more) => ({ name: `docker-${name}-1`, service: name, imag
 const token = (id, state, more) => ({ id, role: 'rpc_worker', created_by: 'ada', created_at: ago(3), expires_at: ago(-21), state, ...more });
 
 const ANSWERS = {
+    nodeAgentGet: yes({ data: { available: full, why: full ? '' : 'your organisation hasn\'t allowed the assistant to look into folders of this computer', changes: { available: full, why: '' }, folders: full ? [{ name: 'reports', changes: false, path: '/home/ada/Documents/a folder with a long name/reports' }] : [] } }),
+    nodeAgentCalls: yes({ data: { calls: [] } }), nodeAgentChanges: yes({ data: { available: true, why: '', folders: [] } }), nodeQuestions: yes({ questions: [] }),
+    nodePrograms: yes({ data: { servers: full ? [{ name: 'notes', command: '/opt/notes/notes-server', args: ['--folder', '/home/ada/Documents/a folder with a long name/notes'], settings: ['NOTES_TOKEN'], program: '/opt/notes/notes-server', on: true, state: 'ready', running: true,
+        tools: [{ name: 'find_notes', description: 'Finds notes that have a text.', parameters: { type: 'object', properties: { text: { type: 'string' } } }, digest: 'a', use: 'always', reads: true }] }] : [] } }),
+    ...Object.fromEntries(['Put', 'Remove', 'Check', 'Approve', 'Use'].map((name) => [`nodeProgram${name}`, yes({ data: {} })])),
+    nodeAgentAdd: yes({ cancelled: true, data: { available: true, why: '', folders: [] } }), nodeAgentRemove: yes({ data: { available: true, why: '', folders: [] } }),
     getPlatform: { platform: 'linux', arch: 'x64', version: '1.4.0', isPackaged: true, proxyUrl: 'http://localhost' },
     computerState: { gpus: [gpu], error: null, memory_mb: 65536 },
     viewLevelGet: yes({ level: 'advanced' }), viewLevelSet: yes(), themeGet: yes({ theme: 'system' }), themeSet: yes(),
@@ -113,7 +119,7 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) {
         return answer;
     };
 }
-for (const name of ['onDeployEvent', 'onChatText', 'onSignIn', 'onUpdateStatus']) api[name] = () => () => {};
+for (const name of ['onDeployEvent', 'onChatText', 'onNodeQuestions', 'onSignIn', 'onUpdateStatus']) api[name] = () => () => {};
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {

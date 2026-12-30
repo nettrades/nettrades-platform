@@ -34,3 +34,26 @@ func TestHowLongAModelStaysLoaded(t *testing.T) {
 		}
 	}
 }
+
+func TestWhetherTheComputerStaysAwake(t *testing.T) {
+	for _, enrolled := range []bool{false, true} {
+		s, err := Open(t.TempDir(), enrolled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			body string
+			want bool
+		}{{`{}`, true}, {`{"stay_awake": false}`, false}, {`{"unload_after_minutes": 5}`, false}, {`{"stay_awake": null}`, true}} {
+			if err := patch(t, s, c.body); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.Effective(t0).StayAwake; got != c.want {
+				t.Errorf("%s: %v", c.body, got)
+			}
+		}
+		if err := patch(t, s, `{"stay_awake": "yes"}`); err == nil {
+			t.Error("a word was taken")
+		}
+	}
+}

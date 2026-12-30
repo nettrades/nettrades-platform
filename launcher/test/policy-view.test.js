@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, unloadView } = require('../policy-view');
+const { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, unloadView, awakeView } = require('../policy-view');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ok = (data) => ({ success: true, data });
@@ -134,6 +134,8 @@ test('validBody accepts only the settings shape', () => {
     assert.strictEqual(validBody({ api_formats: {} }), true);
     for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
     for (const minutes of [null, 0, 5, 60, 1440]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), true);
+    for (const on of [true, false, null]) assert.strictEqual(validBody({ stay_awake: on }), true);
+    for (const on of ['yes', 1, {}]) assert.strictEqual(validBody({ stay_awake: on }), false, JSON.stringify(on));
     for (const minutes of [-1, 1, 4, 5.5, 1441, '60', true]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), false, String(minutes));
     for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
         { api_formats: { chat_completions: 1, responses: false, messages: false } },
@@ -151,6 +153,12 @@ test('how long a model stays loaded: the choices, and a value of its own', () =>
     for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ unload_after_minutes: 3 }), ok({ unload_after_minutes: '60' })]) {
         assert.deepStrictEqual([unloadView(r).ok, unloadView(r).minutes], [false, null]);
     }
+});
+
+test('whether the computer stays awake: nothing is shown as chosen when the NODE doesn\'t say', () => {
+    assert.deepStrictEqual(awakeView(ok({ stay_awake: true })), { ok: true, on: true });
+    assert.deepStrictEqual(awakeView(ok({ stay_awake: false })), { ok: true, on: false });
+    for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ stay_awake: 'yes' })]) assert.deepStrictEqual(awakeView(r), { ok: false, on: null });
 });
 
 // ─── The chats saved on this computer (#644) ───

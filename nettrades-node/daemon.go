@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,8 +33,10 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/agent"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/appkeys"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/awake"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
@@ -400,6 +403,7 @@ func runDaemon(ctx context.Context, o options) error {
 	var keys api.Keys
 	var conversations api.Conversations
 	var chats *history.Store
+	var tools *agent.Runner
 	// What counts for the saved conversations (#644). Both are set below,
 	// before anything asks.
 	var pol *policy.Store
@@ -429,10 +433,49 @@ func runDaemon(ctx context.Context, o options) error {
 			return r
 		})
 		conversations = chats
+		// The assistant's tools (#645). They are off until the person has
+		// chosen a folder.
+		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so the assistant can't look into a person's folders")
+			case pol == nil:
+				return errors.New("the settings can't be read, so the assistant's tools can't be used")
+			case !pol.Effective(time.Now()).AgentTools:
+				return errors.New("your organisation hasn't allowed the assistant to look into folders of this computer")
+			}
+			return nil
+		}, Changes: func() error {
+			if pol == nil || !pol.Effective(time.Now()).AgentChanges {
+				return errors.New("your organisation hasn't allowed the assistant to change files on this computer")
+			}
+			return nil
+		}}
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if tools != nil {
+		// The questions to the person end when the daemon stops.
+		tools.Desk = agent.NewDesk(runCtx)
+		// The programs with tools that the person added (#646). They run as
+		// this person, so there are none on a NODE for the whole computer.
+		servers := &agent.Servers{DB: saved, Vault: chats, Version: Version, Dir: startIn(o.DataDir), Allowed: func(command string, args []string) error {
+			switch {
+			case o.Service || isRoot():
+				return errors.New("this NODE runs for the whole computer and not for one person, so it starts no other programs")
+			case pol == nil:
+				return errors.New("the settings can't be read, so no other program is started")
+			case !pol.Effective(time.Now()).ServerAllowed(command, args):
+				return errors.New("your organisation hasn't allowed this program")
+			}
+			return nil
+		}}
+		tools.Servers = servers
+		stopped := make(chan struct{})
+		go func() { servers.Tidy(runCtx); close(stopped) }()
+		defer func() { cancel(); <-stopped }()
+	}
 	// Work started in the background (the Coordinator link, the engine
 	// check) ends before runDaemon returns: it is cancelled, then waited
 	// for, so nothing runs or logs after the daemon has stopped (#228).
@@ -545,10 +588,20 @@ func runDaemon(ctx context.Context, o options) error {
 		back.GPUs = gpus.Get
 	}
 	background.Go(func() { back.Run(runCtx) })
+	// The computer doesn't go to sleep in the middle of an answer or of the
+	// download of a model (#173). On a GPU worker the work isn't seen here.
+	keeper := &awake.Keeper{
+		Busy: func() bool {
+			return back.Busy() || slices.ContainsFunc(dl.List(), func(j models.Job) bool { return j.State == models.StateRunning })
+		},
+		Wanted: func() bool { return pol == nil || pol.Effective(time.Now()).StayAwake },
+		Logf:   logf,
+	}
+	background.Go(func() { keeper.Run(runCtx) })
 	handler := api.New(api.Deps{
 		Begin: back.Begin,
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Conversations: conversations, Policy: pol,
+		Keys: keys, Conversations: conversations, Policy: pol, Agent: tools,
 		ModelAllowed: func(name string) (bool, bool) {
 			path, err := eng.ModelPath(name)
 			if err != nil {
@@ -594,6 +647,7 @@ func runDaemon(ctx context.Context, o options) error {
 			if why := back.Why(); why != "" {
 				m["model_stopped"] = why // not_used or memory_needed
 			}
+			m["keeps_awake"] = keeper.Holds()
 			// The Coordinator link (#181): enrolled or not, and the last
 			// heartbeat's result. No secrets.
 			if workers != nil {
@@ -692,6 +746,17 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	logf("nettrades-node stopped")
 	return result
+}
+
+// startIn is where the programs with tools are started: the person's home,
+// when there is one.
+func startIn(or string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if at, err := os.Stat(home); err == nil && at.IsDir() {
+			return home
+		}
+	}
+	return or
 }
 
 // tidyChats removes the saved conversations whose time has come, until ctx ends.

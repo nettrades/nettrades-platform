@@ -216,7 +216,7 @@ func (w *Watch) stop(ctx context.Context, why string) {
 	if drain <= 0 {
 		drain = Drain
 	}
-	for end := time.Now().Add(drain); w.busy() && time.Now().Before(end); {
+	for end := time.Now().Add(drain); w.Busy() && time.Now().Before(end); {
 		select {
 		case <-ctx.Done():
 			return
@@ -241,7 +241,8 @@ func (w *Watch) stop(ctx context.Context, why string) {
 	w.mu.Unlock()
 }
 
-func (w *Watch) busy() bool {
+// Busy reports whether a request is on its way.
+func (w *Watch) Busy() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.running > 0

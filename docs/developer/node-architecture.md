@@ -206,6 +206,7 @@ is correct for the current code.
 `POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
+`GET|PUT /v1/agent`, `GET /v1/agent/calls`, `GET /v1/agent/questions`, `POST /v1/agent/questions/{id}`, `GET /v1/agent/servers`, `PUT|DELETE /v1/agent/servers/{name}`, `POST …/check`, `POST …/approve`, `PUT …/use` ([the assistant's tools](node-agent.md)),
 `GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
@@ -220,7 +221,8 @@ non-loopback `Host` are refused. The credential may also come in
 and agent tools, use their own key (`ntk_` and 43 characters) instead of the
 Launcher's token. A key works only on the inference routes (scope
 `inference`: chat completions, responses, messages) and `GET /v1/models`
-(scope `models:read`); on any other route, including `/v1/policy`, it gets
+(scope `models:read`). The scope `agents` adds the NODE's
+[own tools](node-agent.md) to the Responses format. On any other route, including `/v1/policy`, it gets
 403. An unknown, revoked or expired key gets 401. The daemon stores
 only each key's SHA-256 hash and last 4 characters, in its
 [database](#what-the-node-saves-9). A new key is shown once, in the Launcher. If
@@ -411,6 +413,15 @@ as many layers on the GPU as fit then. A request without `model` gets the one
 that was stopped. A request that comes while a model is being stopped waits.
 `/health` says why no model runs: `model_stopped` is `not_used` or
 `memory_needed`. When a request came is in no log and no answer.
+
+### The computer stays awake (#173)
+
+`internal/awake` asks the system not to go to sleep by itself while a request
+is on its way or a model is being downloaded. `stay_awake` in `PUT /v1/policy`
+turns it off; it is on at first. It never does this on battery, never for the
+screen, and lets go as soon as the work ends or the daemon stops, however it
+stops. `/health` says `keeps_awake`. Why it is done this way on each system is
+in [Keeping the computer usable](node-host-safety.md#8-sleep).
 
 #### Reduced rights (#190, Linux)
 
@@ -834,4 +845,5 @@ The following are not implemented:
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
 - Host-safety modes and settings (#173 to #175).
+- The rest of the agent on the NODE (ADR-050): [what there is](node-agent.md#still-to-come).
 - Discovery, pairing codes, fleet tokens and the model cache (ADR-048).

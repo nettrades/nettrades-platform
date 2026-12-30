@@ -18,7 +18,7 @@
 //     - chatInvoke answers for the Coordinator's agents;
 //     - nodeChatStream and coordinatorChatStream send 'chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
-//       piece { r } is thinking. Nothing goes out by itself: the test calls
+//       piece { r } is thinking, { step } what the model looked at (#645). Nothing goes out by itself: the test calls
 //       __chatSend(k) for the next k pieces and __chatEnd() to finish the
 //       answer, so it can look at the page at any point of an answer;
 //     - chatStop ends the stream, which then resolves as stopped with
@@ -45,9 +45,45 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = emp
 const THINKING = { 'known.gguf': 'on' };
 const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
-    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id] })) });
+    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf' })) });
 api.isPlatformSetup = () => Promise.resolve(false);
-const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+// The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
+const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
+const agent = { available: true, why: '', changes: { available: true, why: '' }, folders: [] };
+const agentNow = (more) => Promise.resolve({ success: true, data: JSON.parse(JSON.stringify(agent)), ...more });
+api.nodeAgentGet = () => agentNow();
+api.nodeAgentAdd = () => {
+    record('nodeAgentAdd', []);
+    if (!toChoose.length) return agentNow({ cancelled: true });
+    const path = toChoose.shift();
+    agent.folders.push({ name: path.split('/').pop(), path, changes: false });
+    return agentNow();
+};
+api.nodeAgentRemove = (path) => { record('nodeAgentRemove', [path]); agent.folders = agent.folders.filter((f) => f.path !== path); return agentNow(); };
+api.nodeAgentChanges = (path, on) => { record('nodeAgentChanges', [path, on]); agent.folders.find((f) => f.path === path).changes = on; return agentNow(); };
+// The programs with tools (#646): what the NODE would say. __chatPrograms(list) changes them.
+let programs = [];
+api.nodePrograms = () => Promise.resolve({ success: true, data: { servers: JSON.parse(JSON.stringify(programs)) } });
+for (const name of ['Put', 'Remove', 'Check', 'Approve', 'Use']) {
+    api[`nodeProgram${name}`] = (...args) => {
+        record(`nodeProgram${name}`, args);
+        const p = programs.find((x) => x.name === args[0]);
+        if (name === 'Put') programs.push({ name: args[0], command: args[1].command, args: args[1].args, settings: Object.keys(args[1].settings), program: args[1].command, elsewhere: [], on: true, state: 'program', digest: 'program-1', running: false, tools: [] });
+        if (name === 'Remove') programs = programs.filter((x) => x !== p);
+        if (name === 'Approve' && p.state === 'program') Object.assign(p, { state: 'tools', digest: 'tools-1', running: true, tools: JSON.parse(process.env.NT_TEST_TOOLS || '[]') });
+        else if (name === 'Approve') { p.state = 'ready'; for (const t of p.tools) t.use = 'ask'; }
+        if (name === 'Use' && typeof args[1].on === 'boolean') Object.assign(p, { on: args[1].on, state: args[1].on ? 'ready' : 'off' });
+        if (name === 'Use' && args[1].tools) for (const t of p.tools) t.use = args[1].tools[t.name] || t.use;
+        return Promise.resolve({ success: true, data: p });
+    };
+}
+// The changes that wait for a yes or no (questions.js).
+let askThem = () => {};
+api.onNodeQuestions = (f) => { askThem = f; return () => {}; };
+api.nodeQuestions = () => Promise.resolve({ success: true, questions: [] });
+api.nodeQuestionAnswer = (id, allow) => { record('nodeQuestionAnswer', [id, allow]); return Promise.resolve(id.startsWith('f') ? { success: false, status: 404 } : { success: true }); };
+api.nodeAgentCalls = () => Promise.resolve({ success: true, data: { calls: [{ at: '2026-12-30T10:00:00Z', caller: 'launcher', tool: 'read_file', decision: 'allowed' }, { at: '2026-12-30T09:00:00Z', caller: '0123456789abcdef', tool: 'search_files', decision: 'refused: x' }] } });
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); if ('chat_delete_days' in body) policy.chats.delete_days = body.chat_delete_days; else Object.assign(policy, body); return Promise.resolve({ success: true, data: policy }); };
 // Which languages are checked, and a word that the person added (#411).
@@ -112,12 +148,16 @@ stored('nodeConversationsDelete', () => {
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
+contextBridge.exposeInMainWorld('__questions', (all) => askThem(all));
+contextBridge.exposeInMainWorld('__chatPrograms', (all) => { programs = all; });
+contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));
 contextBridge.exposeInMainWorld('__chatRefuse', (answer) => { refusal = answer; });
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());
 contextBridge.exposeInMainWorld('__chatSend', (count) => {
     for (const p of open.pieces.splice(0, count)) {
+        if (p.step) { for (const cb of listeners) cb({ id: open.id, step: p.step }); continue; }
         const text = typeof p === 'string' ? p : '';
         const reasoning = typeof p === 'string' ? '' : p.r;
         open.sent += text;

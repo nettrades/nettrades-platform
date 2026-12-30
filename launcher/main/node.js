@@ -26,6 +26,8 @@ let nodeStarting = null;
 
 let nodeQuitting = false;
 
+const whenItRuns = []; // called with each program that is found or started
+
 let nodeLastError = null; // shown in the dashboard, not only in the log
 
 function startNodeDaemon() {
@@ -40,6 +42,7 @@ function startNodeDaemon() {
         nodeLastError = null;
         logInfo(`Node daemon ready on ${h.addr} (${h.child ? 'spawned by Launcher' : 'already running'}, token from ${h.tokenSource})`);
         if (h.child) h.child.on('exit', () => { nodeHandle = null; });
+        for (const f of whenItRuns) f(() => nodeHandle === h);
         return h;
     }).catch((e) => {
         nodeLastError = e.message;
@@ -169,8 +172,10 @@ function stopForGood() {
 }
 /** Its token was refused: the next request finds the program again. */
 const forgetDaemon = () => { nodeHandle = null; };
+/** f(alive) is called each time the program is found or started; alive() is true until it is another one, or gone. */
+const onDaemon = (f) => { whenItRuns.push(f); };
 const daemonRunning = () => nodeHandle !== null;
 const chatBegan = () => { nodeChatsInFlight += 1; }; // an update waits until it has ended
 const chatEnded = () => { nodeChatsInFlight -= 1; };
 
-module.exports = { startNodeDaemon, stopForGood, forgetDaemon, daemonRunning, nodeCall, withNodeError, nodeErrorMessage, trackNodeDownload, nodeBusy, chatBegan, chatEnded };
+module.exports = { startNodeDaemon, stopForGood, forgetDaemon, onDaemon, daemonRunning, nodeCall, withNodeError, nodeErrorMessage, trackNodeDownload, nodeBusy, chatBegan, chatEnded };

@@ -32,6 +32,46 @@ They are saved on this computer only, encrypted, so that you can go on later.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
 
+## Ask about your own files
+
+A model can look things up in folders that you choose, and answer from them: "What did we plan to spend on training?"
+
+1. Open **Chat** and choose a model. The switch is there for models that can do this, such as Qwen3.5.
+2. Turn on **Look in my files**. The first time, choose one or more folders.
+3. Ask. Above the answer you see what the model searched for and read.
+
+It can list, read and search text files. It can't move, delete or send anything, and nothing leaves your computer. It doesn't read PDF or Word files yet. Files whose name begins with a dot, and links, are left out. Your whole home folder can't be chosen; choose a folder in it.
+
+A small model can miss something or read it wrong. The answer says which file it used, so you can look yourself.
+
+### Let it change files, too
+
+This is off until you allow it for a folder: **Settings, Privacy**, then **May change files, asks first**. You can then ask, for example, "Change the training budget to 1,500 euro".
+
+The model never changes a file by itself. Each time, the Launcher shows you the file and every line that would go or come. Choose **Allow this change** or **Don't allow**. Without an answer in five minutes, nothing is changed. Read the lines before you allow them, as you would with a change by a colleague: a model can be wrong, and there is no undo.
+
+### Your folders, and what was done
+
+Under **Settings, Privacy** you add or remove folders, and see what was looked at in the last 90 days. In an organisation, its administrator has to allow this first.
+
+It isn't possible while NETTRADES runs as a service of the whole computer on Windows.
+
+## Let a model use other programs
+
+Some programs offer tools that a model can use: to look into a calendar, ask a database, or add a line to a list. Such a program is called an **MCP server**. NETTRADES comes with none, and doesn't install any: the program, and what it needs, has to be on your computer already.
+
+1. Open **Settings, Programs with tools**, and choose **Add a program…**.
+2. Paste the command from its instructions, or the block that begins with `"mcpServers"`. Give a password or token there if it needs one; it is kept encrypted.
+3. Choose **Allow it to run…**. A window shows which file would start, and with what. **A program runs as you, and can reach everything that you can**, so allow only one whose maker you trust.
+4. Look at its tools, in the program's own words, and approve them.
+5. In the chat, turn on **Use my programs**.
+
+A model asks you before each use, and shows everything that it would send. In five minutes without an answer, nothing is done. For a tool that says it only reads, you can choose **Without asking**, and any tool can be turned off.
+
+When the program or one of its tools changes, it isn't used until you approve it again. If the command names something on the internet, such as `npx some-package`, NETTRADES can't see when that changes. Choose an exact version, such as `some-package@1.2.3`.
+
+In an organisation, you can add only the programs that your administrator allows.
+
 ## The memory of your computer
 
 A model takes a lot of memory while it is loaded. It gives it back by itself:
@@ -40,6 +80,8 @@ A model takes a lot of memory while it is loaded. It gives it back by itself:
 - **When a game or another program needs the memory of the graphics card:** within about ten seconds. An answer that is being written has 15 seconds to end.
 
 Your next question starts the model again, which can take up to a minute.
+
+**While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
 
 ## Spelling
 

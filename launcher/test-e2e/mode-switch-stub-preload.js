@@ -22,6 +22,7 @@ let policy = { operational_mode: 'sovereign', enrolled: false, api_formats: { ch
 let answer = { success: true };
 
 api.operationalModeGet = () => Promise.resolve(organisation || { ...{ success: true, data: policy }, scope: 'computer' });
+api.nodeAgentGet = () => Promise.resolve({ success: true, data: { available: true, why: '', folders: [] } });
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.operationalModeSet = (req) => {
     asked.push(JSON.parse(JSON.stringify(req)));

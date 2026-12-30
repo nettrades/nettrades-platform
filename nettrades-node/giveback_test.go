@@ -56,3 +56,21 @@ func TestTheModelGivesItsMemoryBack(t *testing.T) {
 		t.Errorf("it runs again: %s", out)
 	}
 }
+
+// #173: whether the computer stays awake while the NODE works is a setting,
+// and /health says whether the NODE keeps it awake now.
+func TestStayingAwakeIsASetting(t *testing.T) {
+	ask, _ := runningDaemon(t, t.TempDir(), &lateLog{}, func(*options) {})
+	if code, out := ask("GET", "/v1/policy", ""); code != 200 || !strings.Contains(out, `"stay_awake":true`) {
+		t.Fatalf("at first: %d %s", code, out)
+	}
+	if _, out := ask("GET", "/health", ""); !strings.Contains(out, `"keeps_awake":false`) {
+		t.Errorf("without work: %s", out)
+	}
+	if code, out := ask("PUT", "/v1/policy", `{"stay_awake": false}`); code != 200 || !strings.Contains(out, `"stay_awake":false`) {
+		t.Errorf("turned off: %d %s", code, out)
+	}
+	if code, out := ask("PUT", "/v1/policy", `{"stay_awake": "no"}`); code != 400 {
+		t.Errorf("not a yes or no: %d %s", code, out)
+	}
+}
