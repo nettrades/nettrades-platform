@@ -171,6 +171,7 @@ const PASSED_ON = Object.freeze([
     ['GET', 'usage'],
     ['GET', 'usage/requests'],
     ['GET', 'ratings/models'],
+    ['GET', 'ratings/sessions'],
     ['GET', 'review-fields/overview'],
     ['POST', 'review-fields'],
     ['PUT', `review-fields/${FIELD}`],

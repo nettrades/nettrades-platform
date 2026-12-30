@@ -76,6 +76,7 @@ _API = "The description of the API"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
+_FEEDBACK = "What people think of the answers"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -212,6 +213,19 @@ SETTINGS = {
             high=1,
             hint="This is information about how people work. Check your own rules"
             " and employment law first. Experts always see their own.",
+        ),
+        Setting(
+            "feedback.ask_days",
+            _FEEDBACK,
+            "How often a person is asked in the chat how the session went: bad,"
+            " fine or good. 0 means never.",
+            "days",
+            default=14,
+            low=0,
+            high=365,
+            hint="At most once in this time. Nobody has to answer, and everybody"
+            " can turn it off for themselves. You see numbers from 5 people on,"
+            " never who said what.",
         ),
         Setting(
             "keys.people_may_make",

@@ -33,7 +33,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations, Experts, Markdown, Sources */
+/* global h, Conversations, Experts, Markdown, SessionRating, Sources */
 'use strict';
 
 const state = {
@@ -151,6 +151,7 @@ function saveText(text, name, type) {
 // Messages
 // -----------------------------------------------------------------------------
 function renderMessages() {
+    SessionRating.show(state.currentId);
     const busy = writing.has(state.currentId);
     el.sendBtn.classList.toggle('stop', busy);
     el.sendBtn.textContent = busy ? '■' : '➤';
@@ -663,7 +664,9 @@ async function answer() {
         const last = conv.messages.at(-1);
         if (note && last?.role === 'assistant' && last.note) last.note = note; // it says more
     }
-    if (state.currentId === conv.id) renderMessages();
+    if (state.currentId !== conv.id) return;
+    renderMessages();
+    SessionRating.after(conv);
 }
 
 /** Makes the conversation on the Coordinator, when its first question is asked. */

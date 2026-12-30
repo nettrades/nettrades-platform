@@ -39,6 +39,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `reviews.use_ratings` | Whether experts whose answers helped are asked a little more often | 1 (yes) | 0–1 |
 | `reviews.show_ratings` | Whether administrators see how each expert is rated | 0 (no) | 0–1 |
 | `notifications.check_seconds` | How often an open web page looks for new [notifications](notifications.md), in seconds | 60 | 15–3600 |
+| `feedback.ask_days` | How often a person is asked [how a session went](expert-review.md#how-a-session-went), in days; 0 is never | 14 | 0–365 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |

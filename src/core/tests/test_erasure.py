@@ -108,6 +108,14 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
         f"/ratings/reviews/{item['item_id']}", headers=who, json={"helpful": True}
     )
     assert r.status_code == 204, r.text
+    execute(
+        setup.dsn,
+        "INSERT INTO nettrades_session_rating (principal_id, rating, models, version)"
+        " VALUES (%s, 'bad', '{a}', '')",
+        pid,
+    )
+    r = setup.client.post("/ratings/session/ask", headers=who)
+    assert r.json()["ask"] and "nettrades_session_ask" in where(setup, pid)
     reviews.reviewer("mia")
     waits = reviews.asked(headers=expert)  # and is asked herself
     assert reviews.state(waits) == ("asked", pid)

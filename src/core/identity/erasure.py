@@ -58,6 +58,8 @@ MAX_DAYS_AGO = 365
 _DELETE = {
     "ratings": (
         "DELETE FROM nettrades_answer_rating WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_session_rating WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_session_ask WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_review_rating WHERE %(who)s IN (principal_id, expert)",
         "DELETE FROM nettrades_reputation WHERE principal_id = %(who)s",
     ),

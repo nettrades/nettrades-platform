@@ -294,6 +294,7 @@ PASSED_ON = [
     ("GET", r"usage"),
     ("GET", r"usage/requests"),
     ("GET", r"ratings/models"),
+    ("GET", r"ratings/sessions"),
     ("GET", r"review-fields/overview"),
     ("POST", r"review-fields"),
     ("PUT", rf"review-fields/{_FIELD}"),

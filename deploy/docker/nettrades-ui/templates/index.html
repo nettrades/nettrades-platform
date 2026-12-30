@@ -20,6 +20,7 @@
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/bell.js"></script>
     <script defer src="/static/ask-expert.js"></script>
+    <script defer src="/static/session-rating.js"></script>
     <script defer src="/static/sources.js"></script>
     <script defer src="/static/conversations.js"></script>
     <script defer src="/static/chat.js"></script>
@@ -75,6 +76,10 @@
                     <div class="settings-dropdown" id="settings-dropdown">
                         <label for="system-prompt">System Prompt</label>
                         <textarea id="system-prompt" placeholder="You are a helpful assistant..."></textarea>
+                        <label class="session-ask-line" id="session-ask-line" hidden>
+                            <input type="checkbox" id="session-ask">
+                            Ask me now and then how a session went
+                        </label>
                         <button id="export-chat">📥 Export Chat (Markdown)</button>
                         <button id="download-all">📥 Download all conversations</button>
                         <button id="delete-all">🗑 Delete all conversations…</button>
@@ -102,6 +107,7 @@
         </div>
 
         <div class="input-area">
+            <div class="session-rating" id="session-rating" role="group" hidden></div>
             <div class="attachments-preview" id="attachments-preview"></div>
             <div class="input-wrap">
                 <button class="attach-btn" id="attach-btn" title="Attach file">📎</button>
