@@ -1,16 +1,21 @@
 /* =============================================================================
    FILE: launcher/usage-view.css
    PURPOSE:
-     How the use of the models looks (usage-view.js), in the Launcher and on
+     How the use of the models (usage-view.js) and what has left the
+     organisation (egress-view.js) look, in the Launcher and on
      the Coordinator's web pages, light and dark. The colours of the page are
      used where it names them (--border, --muted, ...).
    SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
    Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
    ============================================================================= */
-.usage-view { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
-.usage-view h3, .usage-view h4, .usage-view p, .usage-view figure { margin: 0; padding: 0; }
-.usage-view h4 { margin: 28px 0 8px; font-size: 14px; }
+.usage-view, .egress-view { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.usage-view h3, .usage-view h4, .usage-view p, .usage-view figure, .egress-view h3, .egress-view h4, .egress-view p, .egress-view figure { margin: 0; padding: 0; }
+.usage-view h4, .egress-view h4 { margin: 28px 0 8px; font-size: 14px; }
 .usage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.egress-view .usage-table + p { margin-top: 16px; }
+.egress-verdict { margin: 4px 0 16px !important; font-size: 16px; font-weight: 600; }
+.egress-verdict::before { content: "● "; color: var(--warning, #e0a030); }
+.egress-verdict.good::before { color: var(--success, #3fb950); }
 .usage-hint { margin-bottom: 12px !important; font-size: 13px; color: var(--muted, #8a9bb5); }
 .usage-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8em, 1fr)); gap: 16px; margin: 16px 0 24px; }
@@ -34,13 +39,13 @@
 .usage-table th, .usage-table td { padding: 6px 12px 6px 0; text-align: start; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
 .usage-table td { font-variant-numeric: tabular-nums; }
 .usage-table code { font-size: 11px; user-select: all; }
-.usage-view summary { font-size: 13px; cursor: pointer; }
-.usage-view input, .usage-view select {
+.usage-view summary, .egress-view summary { font-size: 13px; cursor: pointer; }
+.usage-view input, .usage-view select, .egress-view input, .egress-view select {
     padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
     background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
 }
 .usage-view input { flex: 1 1 16em; min-width: 0; }
-.usage-view select { width: auto; }
-.usage-view :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
-.usage-view .failed { color: var(--danger, #ff7b72); }
+.usage-view select, .egress-view select { width: auto; }
+.usage-view :focus-visible, .egress-view :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.usage-view .failed, .egress-view .failed { color: var(--danger, #ff7b72); }
 @media (forced-colors: active) { .usage-bar { background: CanvasText; forced-color-adjust: none; } }

@@ -177,9 +177,8 @@ def test_enter_test_switch_and_remove(coordinator, post, security, caplog):
     stored = json.dumps(rows(dsn, "SELECT detail FROM nettrades_connection_change"))
     said = json.dumps([made, changes]) + stored + caplog.text
     assert PASSWORD not in said
-    assert [r[0] for r in rows(dsn, "SELECT purpose FROM nettrades_egress_audit")] == [
-        "mail.test"
-    ]
+    left = rows(dsn, "SELECT purpose FROM nettrades_egress_audit ORDER BY id")
+    assert [r[0] for r in left] == ["connection.test", "mail.test"]
 
 
 @pytest.mark.parametrize(
@@ -344,8 +343,9 @@ def test_a_title_and_a_link_to_those_who_can_see_it(coordinator, post):
     assert len(server.mails) == 3 and states(dsn) == ["sent"] * 3
     assert rows(
         dsn,
-        "SELECT initiated_by, protocol, failed, records FROM nettrades_egress_audit",
-    ) == [("system", "smtp", False, 3)]
+        "SELECT purpose, protocol, failed, records FROM nettrades_egress_audit"
+        " WHERE initiated_by = 'system'",
+    ) == [("mail.send", "smtp", False, 3)]
 
 
 def test_everybody_chooses(coordinator, post):

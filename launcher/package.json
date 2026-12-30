@@ -141,6 +141,7 @@
       "nodes-admin.css",
       "updates-admin.js",
       "updates-admin.css",
+      "egress-view.js",
       "usage-view.js",
       "usage-view.css",
       "deploy-control.js",

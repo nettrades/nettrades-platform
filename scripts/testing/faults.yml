@@ -60,6 +60,13 @@ faults:
     replace: "self._pair.in_flight -= 0"
     tests: [tests/test_engine_stats.py]
 
+  - id: sums-of-what-left-grow-through-the-day
+    promise: what leaves the organisation later on a day is added to the sum of that day
+    file: src/core/egress.py
+    find: "requests = d.requests + excluded.requests"
+    replace: "requests = excluded.requests"
+    tests: [tests/test_egress.py]
+
   - id: a-changed-picture-does-not-stop-the-test-check
     promise: weakened tests are found also when the change has files that are not text
     file: scripts/testing/check_test_changes.py

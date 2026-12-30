@@ -70,6 +70,8 @@ from prometheus_client import REGISTRY
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
+import egress
+
 _logger = logging.getLogger(__name__)
 
 
@@ -415,33 +417,27 @@ class NodeHealthMonitor:
         # --- Signal 2: HTTP probe of the single endpoint ---
         if self._is_server(node):
             try:
-                import aiohttp
-
                 url = f"{node.endpoint.rstrip('/')}/health"
-                timeout = aiohttp.ClientTimeout(total=self.request_timeout)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(url) as resp:
-                        if resp.status == 200:
-                            any_ok = True
-                            try:
-                                data = await resp.json()
-                                gpu_utils = data.get("gpus", [])
-                                for i, gpu in enumerate(gpu_utils):
-                                    node.gpu_utilization[i] = float(
-                                        gpu.get("utilization", 0)
-                                    )
-                                    node.gpu_memory_used_mb[i] = int(
-                                        gpu.get("memory_used_mb", 0)
-                                    )
-                                node.cpu_utilization = float(
-                                    data.get("cpu_utilization", 0)
-                                )
-                                if data.get("vram_total_mb"):
-                                    node.vram_total_mb = int(data["vram_total_mb"])
-                                if data.get("gpu_count"):
-                                    node.gpu_count = int(data["gpu_count"])
-                            except Exception:
-                                pass
+                async with egress.Client(
+                    installation=True, timeout=self.request_timeout
+                ) as client:
+                    resp = await client.get(url)
+                if resp.status_code == 200:
+                    any_ok = True
+                    try:
+                        data = resp.json()
+                        for i, gpu in enumerate(data.get("gpus", [])):
+                            node.gpu_utilization[i] = float(gpu.get("utilization", 0))
+                            node.gpu_memory_used_mb[i] = int(
+                                gpu.get("memory_used_mb", 0)
+                            )
+                        node.cpu_utilization = float(data.get("cpu_utilization", 0))
+                        if data.get("vram_total_mb"):
+                            node.vram_total_mb = int(data["vram_total_mb"])
+                        if data.get("gpu_count"):
+                            node.gpu_count = int(data["gpu_count"])
+                    except Exception:
+                        pass
             except Exception as e:
                 _logger.debug("HTTP probe of %s failed: %s", node.node_id, e)
 

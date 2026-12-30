@@ -64,6 +64,7 @@ api:
   /conversation-access: "untested: unit tests"
   /conversation-rules: "untested: unit tests"
   /documents: [person.documents]
+  /egress: [outside.nothing-left]
   /files: [person.documents]
   /governance: "untested: unit tests"
   /inference: "untested: unit tests"
@@ -103,3 +104,4 @@ profiles:
 general:
   - host.secret-files
   - inference.bad-requests
+  - outside.no-way-out

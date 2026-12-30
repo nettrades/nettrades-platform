@@ -65,6 +65,7 @@ from urllib.parse import urlsplit
 import httpx
 from psycopg.rows import dict_row
 
+import egress
 import notifications
 import operational_mode
 
@@ -185,13 +186,13 @@ class OpenBaoCredentialStore:
             raise CredentialStoreError("the provider token file is empty")
         return token
 
-    def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+    def _client(self) -> egress.Client:
+        return egress.Client(
+            installation=True,
             base_url=self._addr,
             transport=self._transport,
             verify=_tls(),
             timeout=TIMEOUT,
-            follow_redirects=False,
             headers={"X-Vault-Token": self._token()},
         )
 
@@ -369,11 +370,8 @@ def _valid_key(api_key: Any) -> str:
 # -----------------------------------------------------------------------------
 # Endpoint checks
 # -----------------------------------------------------------------------------
-def _client(endpoint: str, transport) -> httpx.AsyncClient:
-    # No redirects: a key is only ever sent to the endpoint registered.
-    return httpx.AsyncClient(
-        base_url=endpoint, transport=transport, timeout=TIMEOUT, follow_redirects=False
-    )
+def _client(endpoint: str, transport) -> egress.Client:
+    return egress.Client(base_url=endpoint, transport=transport, timeout=TIMEOUT)
 
 
 async def _status(c: httpx.AsyncClient, path: str, headers: dict) -> int:
@@ -704,10 +702,12 @@ async def register(
             if await cur.fetchone():
                 raise Exists(f"a provider named {p['name']!r} is already registered")
 
-    await check_requires_key(p["endpoint"], transport=transport)
-    result = await check_with_key(
-        p["endpoint"], key, [m["name"] for m in p["models"]], transport=transport
-    )
+    # The administrator says that this engine is the organisation's own.
+    with egress.because("engine.test", by=changed_by, own=True):
+        await check_requires_key(p["endpoint"], transport=transport)
+        result = await check_with_key(
+            p["endpoint"], key, [m["name"] for m in p["models"]], transport=transport
+        )
     if not result["ok"]:
         raise Refused(result["error"])
 
@@ -782,9 +782,13 @@ async def test(pool, store, name: str, *, changed_by: str, transport=None) -> di
             "error": str(e),
         }
     else:
-        result = await check_with_key(
-            p["endpoint"], key, [m["name"] for m in p["models"]], transport=transport
-        )
+        with egress.because("engine.test", by=changed_by, own=True):
+            result = await check_with_key(
+                p["endpoint"],
+                key,
+                [m["name"] for m in p["models"]],
+                transport=transport,
+            )
     async with pool.connection() as conn:
         async with conn.transaction():
             async with conn.cursor() as cur:

@@ -39,6 +39,7 @@ from typing import Mapping, Optional
 import httpx
 
 import cluster_models
+import egress
 
 _logger = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ async def look(client: Optional[httpx.AsyncClient] = None) -> State:
     """What has become of the last order. Never raises. ``client`` is for
     callers that ask often, and for tests."""
     if client is None:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as own:
+        async with egress.Client(installation=True, timeout=_TIMEOUT) as own:
             return await look(own)
     wanted = ordered()
     if not wanted.workers:
@@ -286,7 +287,7 @@ _DONE = re.compile(r"^llamacpp:(?:prompt_tokens|tokens_predicted)_total (\S+)$",
 async def work(client: Optional[httpx.AsyncClient] = None) -> Optional[Work]:
     """What a ready engine has to do; None when it can't be asked."""
     if client is None:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as own:
+        async with egress.Client(installation=True, timeout=_TIMEOUT) as own:
             return await work(own)
     try:
         answer = await client.get(f"{URL}/metrics")
