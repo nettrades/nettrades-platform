@@ -66,6 +66,12 @@ Some sandboxes don't allow Docker Hub or Hugging Face. Then:
   about the stand-in. `scripts/make-test-gguf.py` makes a tiny model for loading
   and streaming; it says nothing about the quality of answers.
 
+The use cases are in `test_use_cases.py`: two people work together, and each test
+looks at what the *other* one sees. They cover asking an expert and finding the
+answer again, workspaces that are kept apart, settings and rules for models,
+numbers without content, rules for keeping conversations, and somebody who leaves.
+`persons.py` has the signing in and the requests of the pages for them.
+
 ## 3. What to look for by hand
 
 1. **The message and the fact differ.** Ask the system, not the installer.
