@@ -23,6 +23,7 @@ What the installation reads from `deploy/docker/.env`, and what each name does. 
 | `WEB_BIND_IP` | The address of this computer on which the web address answers (ports 80 and 443). Set one when the computer has several and another program uses these ports on one of them | every address |
 | `ADMIN_EMAIL` | The first administrator's account, and the e-mail address for Let's Encrypt | asked for |
 | `NETTRADES_ID_HOST` | Host of the sign-in pages; set together with `DOMAIN` ([details](identity.md#the-address-of-the-sign-in-pages)) | `id.DOMAIN` |
+| `NETTRADES_MONITORING_ON_WEB` | `true` gives Grafana and Prometheus an address on the web ([details](monitoring.md)) | empty: only on the server itself |
 | `ENVIRONMENT` | `production` or `development`. In production, `DISABLE_AUTH=true` is refused and updating asks before it stops the services | `development` |
 
 ## Passwords and keys

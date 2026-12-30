@@ -81,6 +81,13 @@ faults:
     replace: "true"
     tests: [tests/test_settings_reach_the_service.py]
 
+  - id: a-name-on-the-internet-gets-its-certificate
+    promise: a Coordinator with a domain name gets a certificate from Let's Encrypt, also for the sign-in
+    file: deploy/docker/traefik/routes.yml
+    find: "      tls: # as for the sign-in\n        certResolver: '{{ if ne (env \"ID_HOST\") (env \"DOMAIN\") }}letsencrypt{{ end }}'"
+    replace: "      tls: {}"
+    tests: [tests/test_web_routes.py]
+
   - id: a-damaged-backup-is-found-before-anything-changes
     promise: a restore reads each part of a backup to its end before it changes the data that is there
     file: scripts/lib/unpack-backup.py
