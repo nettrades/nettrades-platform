@@ -9,6 +9,13 @@
 #   it. Only the owner changes it. An administrator can also delete a shared
 #   one. The database keeps to this by itself (migration 0061).
 #
+#   FOR EVERYBODY. An administrator can offer a shared one to the whole
+#   organisation (offer): one version of it, the one that they looked at. It is
+#   what people in other workspaces see and use. When its owner changes it, its
+#   own workspace has the new version at once and the others keep the offered
+#   one, until an administrator offers the new one. One that answers from chosen
+#   documents can't be offered: people elsewhere can't read them.
+#
 #   VERSIONS. A version is never changed. Each change makes a new one, and going
 #   back to an old one makes a new one with the same content, so the numbers
 #   only go up and an answer always says which version gave it. Somebody who
@@ -189,7 +196,7 @@ async def _keys(pool, rows: list[dict]) -> dict[str, bytes]:
 
 async def _row(cur, assistant_id: str, lock: str = "") -> dict:
     await cur.execute(
-        "SELECT assistant_id, workspace_id, owner, shared, version, created_at,"
+        "SELECT assistant_id, workspace_id, owner, shared, offered, version, created_at,"
         f" changed_at FROM nettrades_assistant WHERE assistant_id = %s{lock}",
         (assistant_id,),
     )
@@ -262,26 +269,34 @@ async def page(
     limit: int = 50,
     before: Optional[str] = None,
 ) -> tuple[list[dict], Optional[str]]:
-    """(assistants, next): the person's own and the shared ones, the newest
-    first, and what names the next page."""
+    """(assistants, next): the person's own, the shared ones and those for
+    everybody, the newest first, and what names the next page. here: whether it
+    belongs to this workspace; if not, the version is the offered one."""
     if before is not None and not tenancy.is_id(before, "ast"):
         raise Invalid("before must be the next of an earlier page")
-    # Each of the two parts has an index that ends after one page.
+    # Each of the three parts has an index that ends after one page.
     part = (
-        "(SELECT assistant_id, owner, shared, version, changed_at"
-        " FROM nettrades_assistant WHERE workspace_id = %(ws)s AND {which}"
+        "(SELECT assistant_id, owner, shared, offered, changed_at,"
+        " workspace_id = %(ws)s AS here,"
+        " CASE WHEN workspace_id = %(ws)s THEN version ELSE offered END AS version"
+        " FROM nettrades_assistant WHERE {which}"
         + (" AND assistant_id < %(before)s" if before else "")
         + " ORDER BY assistant_id DESC LIMIT %(limit)s)"
     )
-    both = " UNION ".join(
-        part.format(which=w) for w in ("shared = 'workspace'", "owner = %(me)s")
+    parts = " UNION ".join(
+        part.format(which=w)
+        for w in (
+            "workspace_id = %(ws)s AND shared = 'workspace'",
+            "workspace_id = %(ws)s AND owner = %(me)s",
+            "offered IS NOT NULL",
+        )
     )
     async with _here(pool, principal_id, workspace_id) as cur:
         await cur.execute(
             "SELECT a.*, v.key_id, v.card, (SELECT max(n.version)"
             " FROM nettrades_assistant_version n"
             " WHERE n.assistant_id = a.assistant_id) AS latest"
-            f" FROM ({both}) a"
+            f" FROM ({parts}) a"
             " JOIN nettrades_assistant_version v USING (assistant_id, version)"
             " ORDER BY a.assistant_id DESC LIMIT %(limit)s",
             {
@@ -312,15 +327,18 @@ async def get(
     version: Optional[int] = None,
 ) -> dict:
     """One assistant with everything in it, as it is now or in a version. latest
-    is the last version, and in_use the one that answers."""
+    is the last version, and in_use the one that answers. In another workspace
+    than its own there is only the version that is offered to everybody."""
     async with _here(pool, principal_id, workspace_id) as cur:
         row = await _row(cur, assistant_id)
+        here = row["workspace_id"] == workspace_id
+        in_use = row["version"] if here else row["offered"]
         latest = await _newest(cur, assistant_id)
         await cur.execute(
             "SELECT version, key_id, card, definition, made_at, counts"
             " FROM nettrades_assistant_version WHERE assistant_id = %s"
             " AND version = %s",
-            (assistant_id, version or row["version"]),
+            (assistant_id, version or in_use),
         )
         kept = await cur.fetchone()
         if kept is None:
@@ -342,7 +360,8 @@ async def get(
         | {
             "version": kept["version"],
             "latest": latest,
-            "in_use": row["version"],
+            "in_use": in_use,
+            "here": here,
             "counts": kept["counts"],
             "outcomes": [
                 seal.open(_place_of(o["number"]), o.pop("outcome")) | o
@@ -494,8 +513,10 @@ async def check_of(
 ) -> tuple[dict, dict]:
     """(the assistant in this version, one check of it), for its owner."""
     one = await get(pool, principal_id, workspace_id, assistant_id, version)
-    if not one["mine"]:
-        raise NotYours("only its owner can run the checks of this assistant")
+    if not one["mine"] or not one["here"]:
+        raise NotYours(
+            "only its owner can run the checks of this assistant, in its own workspace"
+        )
     if not 1 <= number <= len(one["checks"]):
         raise NotFound("no such check")
     return one, one["checks"][number - 1]
@@ -594,19 +615,83 @@ async def go_back(
 async def share(
     pool, principal_id: str, workspace_id: str, assistant_id: str, shared: str, *, by
 ) -> None:
-    """Who may use it, from now on."""
+    """Who may use it, from now on. One that becomes private isn't for everybody
+    any more either."""
     shared = _shared(shared)
     async with _here(pool, principal_id, workspace_id) as cur:
         row = await _own(cur, assistant_id, principal_id)
         if row["shared"] == shared:
             return
         await cur.execute(
-            "UPDATE nettrades_assistant SET shared = %s, changed_at = now()"
+            "UPDATE nettrades_assistant SET shared = %s, changed_at = now(),"
+            " offered = CASE WHEN %s = 'workspace' THEN offered END"
             " WHERE assistant_id = %s",
-            (shared, assistant_id),
+            (shared, shared, assistant_id),
         )
         detail = {"workspace_id": workspace_id, "shared": shared}
+        if row["offered"] is not None:
+            detail["no_longer_offered"] = row["offered"]
         await _record(cur, "share", assistant_id, detail, by)
+
+
+async def offer(
+    pool, principal_id: str, workspace_id: str, assistant_id: str, version: int, *, by
+) -> None:
+    """An administrator offers it to everybody. version: the one that they
+    looked at, which has to be the one in use."""
+    one = await get(pool, principal_id, workspace_id, assistant_id, version)
+    if not one["here"]:
+        raise NotYours("offer it in the workspace that it belongs to")
+    if (one["documents"] or {}).get("file_ids"):
+        raise Invalid(
+            "it answers from chosen documents of this workspace, which people"
+            " elsewhere can't read"
+        )
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _row(cur, assistant_id, " FOR UPDATE")
+        if row["shared"] != "workspace":
+            raise Invalid("share it with its workspace first")
+        if row["version"] != version:
+            raise Conflict("another version is in use by now: look at that one first")
+        if row["offered"] == version:
+            return
+        await cur.execute(
+            "UPDATE nettrades_assistant SET offered = %s WHERE assistant_id = %s",
+            (version, assistant_id),
+        )
+        detail = {"workspace_id": workspace_id, "version": version}
+        if row["offered"] is not None:
+            detail["instead_of"] = row["offered"]
+        await _record(cur, "offer", assistant_id, detail, by)
+
+
+async def take_back(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    assistant_id: str,
+    *,
+    administrator: bool,
+    by: str,
+) -> None:
+    """Only its own workspace has it from now on. Its owner can do it, and an
+    administrator from every workspace."""
+    async with _here(pool, principal_id, workspace_id) as cur:
+        row = await _row(cur, assistant_id)
+    if row["owner"] != principal_id and not administrator:
+        raise NotYours("only its owner or an administrator can take it back")
+    # The database lets it be changed only in the workspace that it belongs to.
+    home = row["workspace_id"]
+    async with _here(pool, principal_id, home) as cur:
+        row = await _row(cur, assistant_id, " FOR UPDATE")
+        if row["offered"] is None:
+            return
+        await cur.execute(
+            "UPDATE nettrades_assistant SET offered = NULL WHERE assistant_id = %s",
+            (assistant_id,),
+        )
+        detail = {"workspace_id": home, "version": row["offered"]}
+        await _record(cur, "take_back", assistant_id, detail, by)
 
 
 async def delete(

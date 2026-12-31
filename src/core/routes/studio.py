@@ -12,6 +12,9 @@ assistants.py does the work.
                                             that the change was made from
   DELETE /studio/assistants/{id}
   PUT    /studio/assistants/{id}/sharing    {"shared": "workspace"} or "private"
+  PUT    /studio/assistants/{id}/offer      {"version": 3}: an administrator offers
+                                            this version to the whole organisation
+  DELETE /studio/assistants/{id}/offer      only its own workspace has it again
   GET    /studio/assistants/{id}/versions
   POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}
   POST   /studio/assistants/{id}/versions/{n}/checks/{i}   asks this version its
@@ -153,8 +156,9 @@ async def my_assistants(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """The person's own and the shared ones, the newest first. next goes into
-    before for the next page."""
+    """The person's own, the shared ones and those that are offered to everybody
+    (offered: which version), the newest first. here says whether one belongs to
+    this workspace. next goes into before for the next page."""
     found, following = await _done(
         assistants.page(
             infra_pool(request),
@@ -395,6 +399,54 @@ async def share_an_assistant(
             workspace_id,
             assistant_id,
             body.shared,
+            by=caller.changed_by,
+        )
+    )
+
+
+@router.put("/{assistant_id}/offer", status_code=204)
+async def offer_an_assistant_to_everybody(
+    assistant_id: str,
+    body: From,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Everybody in the organisation can use this version, in every workspace.
+    For an administrator; 409 when it isn't the version in use. A later version
+    has to be offered again."""
+    if not identity_access.has_role(caller.roles, ("admin",)):
+        raise HTTPException(
+            status_code=403, detail="only an administrator can offer it to everybody"
+        )
+    await _done(
+        assistants.offer(
+            infra_pool(request),
+            caller.principal_id,
+            workspace_id,
+            assistant_id,
+            body.version,
+            by=caller.changed_by,
+        )
+    )
+
+
+@router.delete("/{assistant_id}/offer", status_code=204)
+async def take_an_assistant_back(
+    assistant_id: str,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Only its own workspace has it from now on. For its owner, and for an
+    administrator in every workspace."""
+    await _done(
+        assistants.take_back(
+            infra_pool(request),
+            caller.principal_id,
+            workspace_id,
+            assistant_id,
+            administrator=identity_access.has_role(caller.roles, ("admin",)),
             by=caller.changed_by,
         )
     )

@@ -7894,8 +7894,9 @@ Validation Error
 
 My Assistants
 
-The person's own and the shared ones, the newest first. next goes into
-before for the next page.
+The person's own, the shared ones and those that are offered to everybody
+(offered: which version), the newest first. here says whether one belongs to
+this workspace. next goes into before for the next page.
 
 
 ### Parameters
@@ -8234,6 +8235,95 @@ Successful Response
 
 
 
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /studio/assistants/{assistant_id}/offer
+
+Take An Assistant Back
+
+Only its own workspace has it from now on. For its owner, and for an
+administrator in every workspace.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /studio/assistants/{assistant_id}/offer
+
+Offer An Assistant To Everybody
+
+Everybody in the organisation can use this version, in every workspace.
+For an administrator; 409 when it isn't the version in use. A later version
+has to be offered again.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[From](#from)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
 
 
 

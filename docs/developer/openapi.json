@@ -10537,7 +10537,7 @@
     },
     "/studio/assistants": {
       "get": {
-        "description": "The person's own and the shared ones, the newest first. next goes into\nbefore for the next page.",
+        "description": "The person's own, the shared ones and those that are offered to everybody\n(offered: which version), the newest first. here says whether one belongs to\nthis workspace. next goes into before for the next page.",
         "operationId": "my_assistants_studio_assistants_get",
         "parameters": [
           {
@@ -10909,6 +10909,86 @@
           }
         },
         "summary": "Assistant As A File",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/offer": {
+      "delete": {
+        "description": "Only its own workspace has it from now on. For its owner, and for an\nadministrator in every workspace.",
+        "operationId": "take_an_assistant_back_studio_assistants__assistant_id__offer_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take An Assistant Back",
+        "tags": [
+          "studio"
+        ]
+      },
+      "put": {
+        "description": "Everybody in the organisation can use this version, in every workspace.\nFor an administrator; 409 when it isn't the version in use. A later version\nhas to be offered again.",
+        "operationId": "offer_an_assistant_to_everybody_studio_assistants__assistant_id__offer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/From"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer An Assistant To Everybody",
         "tags": [
           "studio"
         ]

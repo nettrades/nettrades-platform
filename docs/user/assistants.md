@@ -39,6 +39,17 @@ Only you see an assistant until you press **Share**. Then everybody in the works
 
 **Stop sharing** makes it yours alone again. An administrator can delete a shared one.
 
+## For the whole organisation
+
+An administrator can offer a shared assistant to everybody. It then stands in the list of every workspace, as **For everybody in the organisation**.
+
+1. Ask it something and read its instructions.
+2. Press **Offer to everybody**.
+
+Everybody gets exactly the version that was offered. When its owner changes it, only its own workspace has the change at once. The administrator then sees **Offer version … to everybody**.
+
+**Only for its workspace** takes it back. An assistant that answers from chosen documents can't be offered, because the others can't read them.
+
 ## Take it to another Coordinator
 
 Press **Save as a file**. You get one file, such as `letters.nettrades.zip`. It holds the name, the instructions, the questions to begin with and the name of the model. It never holds documents, chats, or who built it.

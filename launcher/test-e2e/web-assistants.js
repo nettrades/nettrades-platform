@@ -24,7 +24,7 @@ const WS = `wsp_${'7'.repeat(26)}`;
 const id = (n) => `ast_${String(n).padStart(26, '0')}`;
 const file = (n) => `fil_${String(n).padStart(26, '0')}`;
 
-const HERS = { assistant_id: id(9), name: `Hers ${EVIL}`, about: `Helps ${EVIL}`, starters: [`Begin ${EVIL}`], model: null, shared: 'workspace', mine: false, owner_name: `Ada ${EVIL}` };
+const HERS = { assistant_id: id(9), name: `Hers ${EVIL}`, about: `Helps ${EVIL}`, starters: [`Begin ${EVIL}`], model: null, shared: 'workspace', mine: false, here: true, offered: null, version: 3, latest: 3, owner_name: `Ada ${EVIL}` };
 let all = [HERS];
 const kept = new Map(); // ID of one's own -> its versions
 const sent = []; // [method, path, body] about the assistants
@@ -50,7 +50,7 @@ function studio(method, where, body) {
         if (a.outcomes.length === a.checks.length && a.outcomes.every((o) => o.passed)) a.version = version;
         return [{ number: checkNumber, in_use: a.version, ...said }];
     }
-    const [, one, more = '', version] = /^(?:\/(ast_\w+))?(?:\/(versions|sharing)(?:\/(\d+)\/restore)?)?/.exec(where.split('?')[0]);
+    const [, one, more = '', version] = /^(?:\/(ast_\w+))?(?:\/(versions|sharing|offer)(?:\/(\d+)\/restore)?)?/.exec(where.split('?')[0]);
     const a = all.find((x) => x.assistant_id === one);
     const versions = kept.get(one);
     const put = (definition) => {
@@ -60,13 +60,14 @@ function studio(method, where, body) {
         return [{ assistant_id: one, version: versions.length, in_use: a.version }];
     };
     if (!one && method === 'POST') {
-        const made = { ...body, assistant_id: id(all.length), shared: 'private', mine: true, owner_name: 'Mia', version: 1, latest: 1 };
+        const made = { ...body, assistant_id: id(all.length), shared: 'private', mine: true, here: true, offered: null, owner_name: 'Mia', version: 1, latest: 1 };
         all.unshift(made);
         kept.set(made.assistant_id, [body]);
         return [{ assistant_id: made.assistant_id, version: 1 }, 201];
     }
     if (!one) return [{ assistants: all, next: null }];
     if (more === 'sharing') { a.shared = body.shared; return [null, 204]; }
+    if (more === 'offer') { a.offered = body ? body.version : null; return [null, 204]; }
     if (method === 'DELETE') { all = all.filter((x) => x !== a); return [null, 204]; }
     if (version) return put(versions[version - 1]);
     if (more) return [{ versions: versions.map((_, n) => ({ version: n + 1, made_at: '2026-12-30T10:00:00Z' })).reverse() }];
@@ -87,7 +88,7 @@ function answer({ method, url, pathname, body, json, stream, res }) {
         files.push([url.split('/from-file')[1], String(body)]);
         if (String(body) === 'broken') return json({ detail: 'this file was changed after it was saved' }, 422);
         if (pathname.endsWith('/look')) return json(PACKED);
-        all.unshift({ ...PACKED.assistant, assistant_id: id(5), shared: 'private', mine: true, owner_name: 'Mia' });
+        all.unshift({ ...PACKED.assistant, assistant_id: id(5), shared: 'private', mine: true, here: true, offered: null, owner_name: 'Mia' });
         return json({ assistant_id: id(5), version: 1 }, 201);
     }
     if (pathname.startsWith('/ui/conversations/studio/assistants')) {
@@ -302,6 +303,28 @@ app.whenReady().then(async () => {
     checks.addsIt = JSON.stringify(files.at(-1)) === JSON.stringify(['?keep_model=false', 'fine']);
     checks.isText = await p.js(`document.title !== 'owned' && !${dialog}.querySelector('img')`);
     const violations = [...p.violations];
+
+    // One for the whole organisation, from another workspace: to use, not to change.
+    Object.assign(HERS, { here: false, offered: 3 });
+    await open();
+    await list();
+    checks.fromElsewhereOnlyToUse = await p.js(`(() => { const row = ${dialog}.querySelector('.assistants-list li:last-child'); return row.textContent.includes('For everybody in the organisation, by Ada <img') && [...row.querySelectorAll('button')].map((b) => b.textContent).join() === 'Use,Save as a file'; })()`);
+    // An administrator takes it back, or offers what is in use in its own workspace.
+    Object.assign(HERS, { here: true, version: 4, latest: 4 });
+    await p.js("document.body.dataset.admin = '1'; 0;");
+    await list();
+    checks.anotherVersionIsInUse = await p.js(`${dialog}.textContent.includes('in the organisation in version 3') && ${dialog}.textContent.includes('Offer version 4 to everybody')`);
+    await picture('assistants-for-everybody.png');
+    await press(`Offer ${HERS.name} to everybody`);
+    checks.saysWhatIsOffered = (await sure('Offer')).includes('They get version 4: a later one only after');
+    await p.until('that it is offered', `${says} === 'Everybody in the organisation can use it now.'`);
+    checks.offers = last() === JSON.stringify(['PUT', `/${id(9)}/offer`, { version: 4 }]);
+    await p.until('the list', `${dialog}.querySelectorAll('.assistants-list li').length === 2 && !${dialog}.textContent.includes('to everybody')`);
+    await press(`Take ${HERS.name} back`);
+    await sure('Take back');
+    await p.until('that it is taken back', `${says} === 'Only its own workspace can use it now.' && ${dialog}.textContent.includes('Offer to everybody')`);
+    checks.takesBack = last() === JSON.stringify(['DELETE', `/${id(9)}/offer`, null]);
+    violations.push(...p.violations);
 
     // A conversation from before goes on with the one it was with.
     conversations.push({ conversation_id: `cnv_${'2'.repeat(26)}`, title: 'Before', workspace_id: WS, agents: false });
