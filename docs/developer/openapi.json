@@ -11889,6 +11889,83 @@
         ]
       }
     },
+    "/working-hours/holidays": {
+      "get": {
+        "description": "The countries whose public holidays are known, by their codes, and the\nparts of each that have holidays of their own.",
+        "operationId": "holiday_countries_working_hours_holidays_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Holiday Countries",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/working-hours/holidays/{country}": {
+      "get": {
+        "description": "The public holidays of the next twelve months there.",
+        "operationId": "next_holidays_working_hours_holidays__country__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "country",
+            "required": true,
+            "schema": {
+              "title": "Country",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Part"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Next Holidays",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/workspaces": {
       "get": {
         "description": "The workspaces that the caller manages, or may read.",
