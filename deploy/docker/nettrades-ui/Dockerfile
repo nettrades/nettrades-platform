@@ -40,6 +40,8 @@ COPY launcher/workspaces-admin.js ./static/
 COPY launcher/workspaces-admin.css ./static/
 COPY launcher/keys-admin.js ./static/
 COPY launcher/keys-admin.css ./static/
+COPY launcher/hours-admin.js ./static/
+COPY launcher/hours-admin.css ./static/
 COPY launcher/fairness-admin.js ./static/
 COPY launcher/fairness-admin.css ./static/
 COPY launcher/connections-admin.js ./static/

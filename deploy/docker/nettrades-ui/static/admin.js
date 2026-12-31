@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -113,7 +113,8 @@ async function loadRatings() {
 }
 const settingsPanel = SettingsList.panel({ call: askCoordinator });
 const firstPagePanel = FirstPage.panel({ call: askCoordinator });
-byId('tab-settings').append(firstPagePanel, settingsPanel);
+const hoursPanel = HoursAdmin.panel({ call: askCoordinator });
+byId('tab-settings').append(firstPagePanel, hoursPanel, settingsPanel);
 const peoplePanel = PeopleAdmin.panel({ call: askCoordinator });
 const workspacesPanel = WorkspacesAdmin.panel({ call: askCoordinator });
 const providersPanel = ProvidersAdmin.panel({ call: askCoordinator });
@@ -432,7 +433,7 @@ const LISTS = {
     routing: loadRouting,
     jobs: loadJobs,
     changes: () => { recordPanel.refresh(); return loadChanges(); },
-    settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); },
+    settings: () => { firstPagePanel.refresh(); hoursPanel.refresh(); return settingsPanel.refresh(); },
 };
 
 const ACTIONS = {
