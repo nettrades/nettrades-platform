@@ -82,7 +82,7 @@ from fastapi import HTTPException, Request
 import application_keys
 import settings
 import tenancy
-from identity import leavers, principals
+from identity import joining, leavers, principals
 from identity.tokens import TokenError, looks_like_jwt
 from middleware.auth import (
     auth_bypassed,
@@ -347,7 +347,7 @@ def require_principal(
         pool, issuer, claims = await _token_of(request, presented, verifier_of)
 
         try:
-            p, first = await principals.principal_for_claims(pool, issuer, claims)
+            p, first = await joining.principal_for_claims(pool, issuer, claims)
         except principals.Refused as r:
             # The subject is Keycloak's ID; it goes to the log, not the table.
             _logger.warning(
@@ -357,7 +357,12 @@ def require_principal(
                 await _record(pool, request, "refused", reason=r.reason)
             if r.status == 401:
                 raise _unauthorized(request, "Unauthorized") from None
-            raise HTTPException(status_code=403, detail="not invited") from None
+            detail = (
+                "Your request to join waits for an administrator"
+                if isinstance(r, joining.Waits)
+                else "not invited"
+            )
+            raise HTTPException(status_code=403, detail=detail) from None
 
         try:
             await leavers.check(pool, issuer, claims, p["roles"])

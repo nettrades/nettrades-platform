@@ -1159,30 +1159,6 @@
         "title": "_Close",
         "type": "object"
       },
-      "_Decision": {
-        "additionalProperties": false,
-        "properties": {
-          "decision": {
-            "enum": [
-              "confirmed",
-              "dismissed"
-            ],
-            "title": "Decision",
-            "type": "string"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Note",
-            "type": "string"
-          }
-        },
-        "required": [
-          "decision"
-        ],
-        "title": "_Decision",
-        "type": "object"
-      },
       "_Disable": {
         "additionalProperties": false,
         "properties": {
@@ -2115,6 +2091,25 @@
         "title": "_Use",
         "type": "object"
       },
+      "_Who": {
+        "additionalProperties": false,
+        "properties": {
+          "who": {
+            "enum": [
+              "nobody",
+              "approved",
+              "everyone"
+            ],
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who"
+        ],
+        "title": "_Who",
+        "type": "object"
+      },
       "_Wish": {
         "additionalProperties": false,
         "properties": {
@@ -2324,6 +2319,30 @@
         "title": "New",
         "type": "object"
       },
+      "routes__fairness___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirmed",
+              "dismissed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "_Decision",
+        "type": "object"
+      },
       "routes__jobs___Settings": {
         "additionalProperties": false,
         "properties": {
@@ -2350,6 +2369,30 @@
           "every_seconds"
         ],
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__joining___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Request Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_ids",
+          "approve"
+        ],
+        "title": "_Decision",
         "type": "object"
       },
       "routes__memories__New": {
@@ -5653,7 +5696,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Decision"
+                "$ref": "#/components/schemas/routes__fairness___Decision"
               }
             }
           },
@@ -6114,6 +6157,104 @@
           }
         },
         "summary": "New Password For Invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/join-requests": {
+      "get": {
+        "operationId": "read_join_requests_identity_join_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Join Requests",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/join-requests/decide": {
+      "post": {
+        "operationId": "decide_join_requests_identity_join_requests_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__joining___Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Join Requests",
         "tags": [
           "identity"
         ]
@@ -6616,6 +6757,56 @@
           }
         },
         "summary": "Save Provider",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}/joining": {
+      "put": {
+        "operationId": "choose_who_joins_identity_providers__kind__joining_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Who"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Who Joins",
         "tags": [
           "identity"
         ]

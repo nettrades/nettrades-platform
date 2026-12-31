@@ -129,6 +129,7 @@ from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
 from identity import erasure as identity_erasure
+from identity import joining as identity_joining
 from identity import keycloak_admin
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
@@ -162,6 +163,7 @@ from routes import (
     inference_router,
     invoke_router,
     jobs_router,
+    joining_router,
     key_files_router,
     knowledge_router,
     mail_router,
@@ -354,6 +356,7 @@ JOB_MODULES = (
     reviews,
     ratings,
     identity_accounts,
+    identity_joining,
     identity_erasure,
     application_keys,
     fairness,
@@ -782,6 +785,7 @@ app.include_router(connections_router)
 # require_principal.
 app.include_router(mail_router)
 # The organisation's own sign-in (#638): each route declares require_principal.
+app.include_router(joining_router)
 app.include_router(providers_router)
 
 

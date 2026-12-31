@@ -16,7 +16,8 @@ another provider with OpenID Connect (#638, ADR-034; identity/providers.py).
 
 kind is entra, google or oidc. organisation is the tenant's ID, the domain, or
 the issuer. Every change needs a recent sign-in, and is in the record of
-changes. A provider lets nobody in who has no invitation.
+changes. A provider lets nobody in who has no invitation, as long as nobody can
+join with it (routes/joining.py).
 """
 
 import os
@@ -27,7 +28,7 @@ from pydantic import BaseModel, ConfigDict
 
 import tenancy
 from identity import access as identity_access
-from identity import providers
+from identity import joining, providers
 from routes._shared import body_with_secret, infra_pool
 
 router = APIRouter(prefix="/identity/providers", tags=["identity"])
@@ -68,8 +69,17 @@ async def read_providers(
 ):
     issuer = _issuer(request)
     web = os.environ.get("NETTRADES_WEB_URL", "").rstrip("/")
+    there = await _done(providers.every())
+    who = await joining.chosen(infra_pool(request))
     return {
-        "providers": await _done(providers.every()),
+        "providers": [
+            {
+                **p,
+                "joining": who[p["kind"]],
+                "can_join": not joining.for_anybody(p["kind"], p["organisation"]),
+            }
+            for p in there
+        ],
         "kinds": [
             {
                 "kind": kind,

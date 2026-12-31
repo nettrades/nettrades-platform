@@ -13,6 +13,9 @@
 //   gives, try it, turn it on. The Coordinator refuses to turn it on before
 //   somebody has signed in with it, and says why.
 //
+//   Then an administrator can let people join with it, without an invitation, and
+//   finds here who waits for an approval (src/core/routes/joining.py).
+//
 //   The secret goes to the Coordinator once, when it is typed in. No answer
 //   ever holds it.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -32,6 +35,12 @@
             'In the Google Cloud console, under Google Auth Platform, make a client of the type Web application. Its audience is Internal. The authorised redirect URI is:'],
         oidc: ['Another one (OpenID Connect)', 'Issuer, with https:// before it', 'https://…', 'Client ID',
             'At your provider, make a client for a web application with a secret (OpenID Connect, authorisation code). Its redirect URI is:'],
+    };
+    // Who can join without an invitation: [in the list, what it means].
+    const JOINING = {
+        nobody: ['Only whom you invite', ''],
+        approved: ['Whoever signs in with it, after an administrator has approved them', 'You find them here, and get a notification 🔔 when the first one waits.'],
+        everyone: ['Whoever signs in with it, at once', 'Everybody who has an account there gets in, guests and outside staff too, if your sign-in lets them in.'],
     };
     const STATES = { off: 'Off', test: 'Being tried: not on the sign-in page yet', on: 'On' };
 
@@ -135,6 +144,55 @@
             place.querySelector('button').focus();
         }
 
+        /** Who can join with it; saved as soon as it is chosen, except the widest. */
+        function joining(p) {
+            if (!p.joining) return ''; // an older Coordinator
+            const now = JOINING[p.joining];
+            if (!has.may_change) return h('small', { class: 'providers-joining' }, `Who can join: ${now[0]}. ${now[1]}`);
+            if (!p.can_join) return h('small', { class: 'providers-joining' }, 'Anybody can have an account there, so people need an invitation.');
+            const list = h('select', {}, Object.entries(JOINING).map(([value, [text]]) => h('option', { value }, text)));
+            list.value = p.joining;
+            const sure = h('div', { class: 'connections-buttons', hidden: true }, h('span', {}, `Let everybody in who can sign in at ${p.name}, now and later?`),
+                button('Yes, let them join', () => save('everyone'), 'danger'), button('No', () => { list.value = p.joining; sure.hidden = true; list.focus(); }));
+            async function save(who) {
+                say('');
+                const r = await call('PUT', `/identity/providers/${p.kind}/joining`, { who });
+                if (r.ok) await box.refresh();
+                else { list.value = p.joining; sure.hidden = true; }
+                say(r.ok ? 'Saved.' : `Not changed: ${failure(r)}`, !r.ok);
+            }
+            list.addEventListener('change', () => {
+                sure.hidden = list.value !== 'everyone';
+                if (sure.hidden) { if (list.value !== p.joining) save(list.value); } else sure.querySelector('button').focus();
+            });
+            return h('div', { class: 'providers-joining' }, field('Who can join', list, [now[1], p.joining !== 'nobody' && p.state !== 'on' && 'It counts as soon as the sign-in is on.'].filter(Boolean).join(' ') || null), sure);
+        }
+
+        /** Those who wait for an approval, a page at a time. */
+        const waiting = h('div', {});
+        async function requests(after = '') {
+            const r = await call('GET', `/identity/join-requests${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+            if (!r.ok || !r.data || !r.data.requests.length) { waiting.replaceChildren(); return; }
+            const { requests: all, next: more, may_decide: may } = r.data;
+            const ticks = all.map((a) => h('input', { type: 'checkbox', value: a.request_id, 'aria-label': `Choose ${a.display_name}` }));
+            const every = h('input', { type: 'checkbox', change: () => { for (const t of ticks) t.checked = every.checked; } });
+            async function decide(approve) {
+                const ids = ticks.filter((t) => t.checked).map((t) => t.value);
+                if (!ids.length) { say('Tick somebody first.', true); return; }
+                const done = await call('POST', '/identity/join-requests/decide', { request_ids: ids, approve });
+                if (done.ok) await requests();
+                const n = done.ok ? done.data.decided : 0;
+                say(done.ok ? `${n} ${n === 1 ? 'person' : 'people'} ${approve ? 'can use NETTRADES now, as members.' : 'refused.'}` : `Not done: ${failure(done)}`, !done.ok);
+            }
+            waiting.replaceChildren(h('h4', {}, 'They would like to join'),
+                h('p', { class: 'connections-hint' }, 'The name and the address are what your sign-in says about them.'),
+                may && all.length > 1 ? h('label', { class: 'providers-person' }, every, h('span', {}, 'All of these')) : '',
+                h('ul', { class: 'connections-list' }, all.map((a, i) => h('li', {}, h('label', { class: 'providers-person' }, may && ticks[i],
+                    h('span', {}, h('strong', {}, a.display_name), h('small', {}, `${a.email || 'no address'} · ${KINDS[a.provider][0]} · ${new Date(a.asked_at).toLocaleDateString()}`)))))),
+                h('div', { class: 'connections-buttons' }, may && button('Let them join', () => decide(true), 'primary'), may && button('Refuse', () => decide(false)),
+                    more && button('Show the next ones', () => requests(more)), after && button('Back to the first', () => requests())));
+        }
+
         function row(p) {
             const hint = next(p);
             const trying = p.state === 'test' && !p.used && about(p.kind).test_address;
@@ -147,7 +205,7 @@
                     p.state !== 'off' && button('Turn it off', () => turn(p.kind, 'off')),
                     button('Change', () => enter(p.kind, p)),
                     p.state === 'off' && button('Remove', () => remove(p)))),
-            trying && address(trying));
+            trying && address(trying), joining(p));
         }
 
         function show() {
@@ -166,8 +224,8 @@
 
         const box = h('section', { class: 'connections-admin card' },
             h('h3', {}, 'Your organisation’s own sign-in'),
-            h('p', { class: 'connections-hint' }, 'People use the account that they have at work, with the rules that it has there, such as a second factor. It lets nobody in by itself: you still invite each person, with a personal link. The provider learns who signs in and when, and nothing of what they do here.'),
-            place, status);
+            h('p', { class: 'connections-hint' }, 'People use the account that they have at work, with the rules that it has there, such as a second factor. At first it lets nobody in by itself: you invite each person, with a personal link. The provider learns who signs in and when, and nothing of what they do here.'),
+            waiting, place, status);
         box.refresh = async () => {
             say('');
             const r = await call('GET', '/identity/providers');
@@ -177,6 +235,7 @@
             }
             has = r.data;
             show();
+            await requests();
         };
         return box;
     }

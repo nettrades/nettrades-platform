@@ -1330,6 +1330,22 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     olga = _session(configured, "olga@example.org", own)[0]
     assert me(olga).status_code == 200
 
+    # Somebody without an invitation asks to join, and an administrator approves.
+    eva = _with_the_work_account(configured, work("eva"))[0]
+    assert me(eva).json()["detail"] == "not invited"
+    put(f"{path}/joining", {"who": "approved"})
+    assert "waits for an administrator" in me(eva).json()["detail"]
+    asked = coordinator.get("/identity/join-requests", headers=service).json()
+    (hers,) = asked["requests"]
+    assert hers["email"] == "eva@example.org"
+    r = coordinator.post(
+        "/identity/join-requests/decide",
+        headers=service,
+        json={"request_ids": [hers["request_id"]], "approve": True},
+    )
+    assert r.json() == {"decided": 1}, r.text
+    assert me(eva).json()["roles"] == ["member"]
+
     # Off: nobody comes in with it, and Olga does.
     put(f"{path}/state", {"state": "off"})
     assert not on_the_page()

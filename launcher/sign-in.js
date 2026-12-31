@@ -181,8 +181,9 @@ class Session {
     async _who() {
         const r = await json(this.fetch, `${this.base}/identity/me`, { headers: { Authorization: `Bearer ${this._access}` } });
         if (r.status === 401 || r.status === 403) {
-            // It says so when the person has to pass their organisation's own sign-in (again).
-            const why = r.data && /^(Sign in again: |Use the sign-in of )/.test(r.data.detail) && r.data.detail;
+            // It says so when the person has to pass their organisation's own sign-in (again),
+            // or has asked to join.
+            const why = r.data && /^(Sign in again: |Use the sign-in of |Your request to join waits )/.test(r.data.detail) && r.data.detail;
             if (why) throw new SignInError(why[0].toLowerCase() + why.slice(1), true);
         }
         if (r.status === 401 || r.status === 403) throw new SignInError('your account is not invited to this Coordinator. Ask an administrator for an invitation to your e-mail address', true);

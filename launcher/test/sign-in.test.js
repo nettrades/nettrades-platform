@@ -141,7 +141,7 @@ test('it ends when the person cancels, there or here, or does nothing', async ()
 test('it says so when the person has to pass the sign-in of their organisation', async () => {
     await world(async (w) => {
         w.known = false;
-        for (const why of ['Use the sign-in of your organisation', 'Sign in again: your organisation asks for it every 24 hours']) {
+        for (const why of ['Use the sign-in of your organisation', 'Sign in again: your organisation asks for it every 24 hours', 'Your request to join waits for an administrator']) {
             w.why = why;
             await assert.rejects(enter(w), (e) => e.message === why[0].toLowerCase() + why.slice(1));
         }

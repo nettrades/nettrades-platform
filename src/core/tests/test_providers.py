@@ -145,6 +145,8 @@ def test_from_nothing_to_the_sign_in_page_and_away_again(org, keycloak):
         "used": False,
     }
     assert r.json() == shown
+    # Joining without an invitation: test_joining.py.
+    shown |= {"joining": "nobody", "can_join": True}
     r = org.get("/identity/providers", headers=org.admin)
     assert r.json()["providers"] == [shown] and SECRET not in r.text
     assert keycloak.secrets == {"own-entra": SECRET}

@@ -86,6 +86,7 @@ KINDS = {
     "conversation_rules": Kind(
         "More conversations will be deleted", ("admin", "auditor")
     ),
+    "join_asked": Kind("Somebody asks to join", _ADMINS),
     "invitation_accepted": Kind(
         "Somebody signed in for the first time", _ADMINS, False
     ),

@@ -21,6 +21,7 @@ from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
 from .jobs import router as jobs_router
+from .joining import router as joining_router
 from .key_files import router as key_files_router
 from .knowledge import router as knowledge_router
 from .mail import router as mail_router
@@ -74,6 +75,7 @@ __all__ = [
     "service_desk_router",
     "connections_router",
     "mail_router",
+    "joining_router",
     "providers_router",
     "conversation_access_router",
     "conversation_rules_router",
