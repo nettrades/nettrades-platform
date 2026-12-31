@@ -1404,6 +1404,8 @@ def test_at_microsoft_people_are_known_by_their_object_id(
     assert sorted(a.ids_at_provider("own-entra")) == ["", oid]
     r = coordinator.put(f"{path}/state", headers=service, json={"state": "on"})
     assert r.status_code == 409 and "object ID" in r.json()["detail"], r.text
+    r = coordinator.put(f"{path}/state", headers=service, json={"state": "off"})
+    assert r.status_code == 200, r.text
     assert coordinator.delete(path, headers=service).status_code == 204
 
 
