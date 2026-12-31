@@ -7,6 +7,7 @@
   "description": "NETTRADES Launcher – Sovereign AI Control Centre for Autonomous Enterprises",
   "main": "main.js",
   "homepage": "https://nettrades.ai",
+  "desktopName": "nettrades-launcher.desktop",
   "author": {
     "name": "NETTRADES Team",
     "email": "support@nettrades.ai"
@@ -298,6 +299,7 @@
         "deb"
       ],
       "category": "Development",
+      "syncDesktopName": true,
       "desktop": {
         "entry": {
           "Name": "NETTRADES Launcher",

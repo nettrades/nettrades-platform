@@ -53,3 +53,32 @@ graph TB
     NodeA1 & NodeA2 --> DynamoCompanyA
 
 ```
+
+---
+
+## Sharing a GPU
+
+If you have idle GPU capacity:
+
+1. Go to **GPU Manager** → **Share GPU**.
+2. Download the GPU agent installer.
+3. Run the installer on your GPU machine.
+4. The agent auto-detects your GPU and registers it with the network.
+5. Set your sharing schedule, for example, only at night.
+6. Start earning tokens!
+
+> **Tip:** You can continue using your GPU while sharing; the agent runs in the
+> background.
+
+## Renting GPU capacity
+
+If you need GPU power for inference or fine-tuning:
+
+1. Go to **GPU Manager** → **Rent GPU**.
+2. Choose your requirements:
+   - GPU type (NVIDIA, AMD, etc.)
+   - Memory required
+   - Duration
+3. The AI finds the best available GPU in the network.
+4. Pay with tokens or with your credit card.
+5. Your job runs on the distributed network.

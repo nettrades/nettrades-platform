@@ -101,6 +101,25 @@ func TestWhatCodeCantDo(t *testing.T) {
 	}
 }
 
+// What is written counts at once, also while the code has the file open.
+func TestAnOpenFileCounts(t *testing.T) {
+	work := t.TempDir()
+	f, err := os.Create(filepath.Join(work, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(make([]byte, 1000)); err != nil {
+		t.Fatal(err)
+	}
+	if tooMuch(work, 1000) {
+		t.Fatal("1000 bytes are allowed")
+	}
+	if !tooMuch(work, 999) {
+		t.Fatal("the open file doesn't count")
+	}
+}
+
 // Every limit ends the run, and says so.
 func TestTheLimits(t *testing.T) {
 	for name, c := range map[string]struct{ code, text, why string }{
