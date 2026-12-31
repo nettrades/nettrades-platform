@@ -603,6 +603,14 @@ refused before the token is sent.
   `scripts/init-node-tls.sh` again; it lasts 397 days) keeps the authority,
   so enrolled NODEs need nothing. A new authority means enrolling every
   NODE again.
+- **One installation is in force (#669).** A Coordinator that moves to another
+  computer takes its authority with it, so two computers can have it. The
+  server certificate therefore carries a number that the authority signed: the
+  second in which this installation took over. The NODE keeps the highest
+  number that it has seen (`in_force` in `coordinator.json`). It refuses a
+  lower one while it connects, sends nothing there, and says so in
+  `last_error`. Renewing keeps the number. `scripts/init-node-tls.sh
+  --take-over` raises it, and `restore.sh --recovery-kit` does that by itself.
 - The authority's private key is in `deploy/docker/secrets/node-tls-ca/`.
   No service mounts it: only `scripts/init-node-tls.sh` does, while it
   issues a certificate. The running Coordinator has the server certificate

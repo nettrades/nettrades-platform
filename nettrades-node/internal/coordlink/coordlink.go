@@ -156,6 +156,11 @@ type Enrolment struct {
 	// token. Required for https: it is the only authority every connection
 	// trusts.
 	CACert string `json:"ca_cert,omitempty"`
+	// InForce is the highest number of an installation of the Coordinator that
+	// this NODE has worked with (#669, inforce.go); 0 before the first.
+	InForce int64 `json:"in_force,omitempty"`
+
+	seen *inForce // RememberIn
 }
 
 // Authority is the Coordinator's NODE authority from the enrolment.
