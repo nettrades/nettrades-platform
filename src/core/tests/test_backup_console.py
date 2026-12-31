@@ -54,6 +54,17 @@ class Server:
         self.backups.mkdir(parents=True)
         self.tools.mkdir()
         shutil.copy(REPO / "scripts" / "backup-console.py", self.root / "scripts")
+        (self.root / "scripts" / "lib").mkdir()
+        shutil.copy(
+            REPO / "scripts" / "lib" / "key-files.sh", self.root / "scripts" / "lib"
+        )
+        # "docker compose exec postgres psql -v changed=TIME": the time is kept.
+        self.changes = folder / "changes"
+        self.script(
+            self.tools / "docker",
+            f'for a in "$@"; do [[ "$a" != changed=* ]] || echo "$a" >> "{self.changes}"; done\n'
+            f'[ ! -e "{self.away}" ]\n',
+        )
         self.env.write_text("DOMAIN=ai.example.org\n# a note\nEMPTY=\n")
         # "docker compose exec langgraph-server python server_console.py backups"
         self.script(
@@ -227,6 +238,20 @@ def test_a_place_that_has_backups_already(server, place):
         result = server.order("use", place, **entered)
         assert (result["ok"], result["code"]) == (False, code)
     assert server.settings()["BACKUP_REPOSITORY"] == ""
+
+
+def test_the_recovery_kit_is_out_of_date_at_once(server, place):
+    """It holds .env, and the page asks for a new one in the same moment."""
+
+    def told():
+        return server.changes.read_text().split() if server.changes.exists() else []
+
+    assert server.order("test", place)["ok"] and told() == []
+    assert server.order("use", place)["ok"]
+    assert told() == [f"changed={server.env.stat().st_mtime_ns / 1e9:.6f}"]
+    # The database is away: the order is done all the same.
+    server.script(server.tools / "docker", "exit 1\n")
+    assert server.order("forget")["ok"] and len(told()) == 1
 
 
 def test_no_password_is_kept_or_said(server, place):
