@@ -10506,6 +10506,73 @@ Validation Error
 
 
 
+## GET /working-hours/holidays
+
+Holiday Countries
+
+The countries whose public holidays are known, by their codes, and the
+parts of each that have holidays of their own.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /working-hours/holidays/{country}
+
+Next Holidays
+
+The public holidays of the next twelve months there.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| country | string | True |  |
+| part |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /workspaces
 
 Find Workspaces
