@@ -27,6 +27,8 @@
 .assistants-documents { max-height: 180px; overflow-y: auto; margin-bottom: 10px; }
 .assistants-dialog .assistants-documents label { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 6px; overflow-wrap: anywhere; }
 .assistants-dialog .assistants-documents input { width: auto; margin: 0; }
+.assistants-look dt { margin-top: 12px; font-size: 0.85rem; color: var(--text-muted); }
+.assistants-look dd { max-height: 220px; margin: 2px 0 0; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .assistants-dialog summary { cursor: pointer; }
 .assistant-asked { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; margin-bottom: 8px; padding: 4px 6px 4px 12px; font-size: 0.85rem; border: 1px solid var(--accent); border-radius: 16px; }
 .assistant-asked span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
