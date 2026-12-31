@@ -104,6 +104,7 @@
       "index.html",
       "chat-view.js",
       "chat-stream.js",
+      "connected-tools.js",
       "markdown.js",
       "node-daemon.js",
       "updater.js",

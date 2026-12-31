@@ -16,15 +16,12 @@ const { registerSafe, logInfo } = require('./context');
 const { streamTo } = require('./chat-streams');
 const { startNodeDaemon, forgetDaemon, chatBegan, chatEnded } = require('./node');
 const { nodeAdmissionGate } = require('./node-models');
-const { coordinatorDeps } = require('./coordinator');
 const { isName } = require('../tool-programs');
-const connectedTools = require('../connected-tools');
 
-// What the person's organisation has connected, for the switch above the chat.
-registerSafe('connected-tools', async () => {
-    const r = await connectedTools.offered(coordinatorDeps());
-    return r.success ? { success: true, tools: r.tools.map(({ title, systems }) => ({ title, systems })) } : r;
-});
+// How the model asks the systems of the person's organisation:
+// connected-tools.js sets it.
+let withOrganisation = null;
+const useOrganisation = (way) => { withOrganisation = way; };
 
 registerSafe('node-chat-stream', async (event, id, asked) => {
     if (!asked || typeof asked !== 'object' || Array.isArray(asked)) return { success: false, error: 'chat body must be an object' };
@@ -50,7 +47,7 @@ registerSafe('node-chat-stream', async (event, id, asked) => {
     chatBegan(); // an automatic update never restarts mid-answer
     try {
         const r = await streamTo(event.sender, id, (how) => {
-            if (organisation === true) return connectedTools.chat({ body, use, deps: coordinatorDeps, how, send: (request, h) => send((client) => client.agentRequest(request, h)) });
+            if (organisation === true && withOrganisation) return withOrganisation({ body, use, how, send: (request, h) => send((client) => client.agentRequest(request, h)) });
             return send((client) => (tools ? client.agentStream(body, use, how) : client.chatStream(body, how)));
         });
         if (r.stopped) logInfo(`[node] chat stopped by the user after ${r.content.length} characters`);
@@ -60,3 +57,5 @@ registerSafe('node-chat-stream', async (event, id, asked) => {
         chatEnded();
     }
 });
+
+module.exports = { useOrganisation };

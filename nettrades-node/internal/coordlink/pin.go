@@ -175,5 +175,17 @@ func ClientFor(e Enrolment, timeout time.Duration) (*http.Client, error) {
 			return nil, err
 		}
 	}
-	return clientFor(e.CoordinatorURL, ca, timeout)
+	client, err := clientFor(e.CoordinatorURL, ca, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if tr, ok := client.Transport.(*http.Transport); ok && tr.TLSClientConfig != nil {
+		seen := e.seen
+		if seen == nil {
+			seen = &inForce{highest: e.InForce}
+		}
+		// After the standard check, so the number is the authority's.
+		tr.TLSClientConfig.VerifyConnection = seen.check
+	}
+	return client, nil
 }
