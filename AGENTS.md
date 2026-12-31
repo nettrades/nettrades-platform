@@ -19,6 +19,7 @@ When two of these conflict, the higher one wins.
 5. **Scalable to millions of users and the largest organisations.** Any number of replicas; no work that grows with all users. Give a measurement.
 6. **Easy to deploy and update.** Automatic, signed, can be undone. Migrations only add; versions and digests are pinned.
 7. **Easy to maintain.** The simplest design, one way to do each thing. Use what is there before you add a service or a dependency. Remove what you replace.
+8. **Easy for people to follow.** Many people and different AI agents work here. Comment the code well: what a file is for, why something is done, and the steps of anything that isn't obvious. Write documents in plain words. When you rewrite something, keep the functions and the comments that are still needed.
 
 The platform is commercial software for organisations of every size, and it has to **work with the systems that they already have**. Use open standards (OpenID Connect, MCP, OpenAPI, CloudEvents, the OpenAI API). Ask another system only through the Connector Gateway, with no vendor's name in the core (ADR-043). An API that others use changes only by adding.
 
