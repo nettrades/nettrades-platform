@@ -1,6 +1,6 @@
 # Projects
 
-A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migrations 0065 and 0066. In the web chat it is **📁 Projects**: `static/projects.js`, with the list of documents that the page Documents has too (`static/documents-list.js`). [What people see](../user/projects.md).
+A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migrations 0070 and 0071. In the web chat it is **📁 Projects**: `static/projects.js`, with the list of documents that the page Documents has too (`static/documents-list.js`). [What people see](../user/projects.md).
 
 ## Who sees what
 

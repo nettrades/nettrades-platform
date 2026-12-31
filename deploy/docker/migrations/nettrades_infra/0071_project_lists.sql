@@ -1,7 +1,7 @@
 -- =============================================================================
--- 0066_project_lists.sql - the lists of projects are found quickly (#281)
+-- 0071_project_lists.sql - the lists of projects are found quickly (#281)
 -- =============================================================================
---   Indexes for the columns of 0065_projects.sql on tables that people are
+--   Indexes for the columns of 0070_projects.sql on tables that people are
 --   using. An online file: it is applied while they read and write, and goes on
 --   after an interruption (see the README beside this folder).
 -- =============================================================================

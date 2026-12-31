@@ -17,7 +17,7 @@ const updater = require('../updater');
 const { UPDATE_SIGNING_PUBLIC_KEY } = require('../update-signing-key');
 const { registerSafe, logInfo, logError, send } = require('./context');
 const { readConfig, changeConfig } = require('./config');
-const { stopForGood, nodeBusy } = require('./node');
+const { stopForGood, nodeBusy, nodeCall } = require('./node');
 const { deployRunning } = require('./deploy');
 
 // Auto-Updater
@@ -43,7 +43,7 @@ let updateNoticeTimer = null;
 
 // What Settings shows: whether updates are on (and why not), and the
 // last thing the updater did.
-const updateState = { enabled: false, reason: '', status: 'idle', version: null, next: null, error: null, checkedAt: null, percent: null };
+const updateState = { enabled: false, reason: '', status: 'idle', version: null, next: null, error: null, checkedAt: null, percent: null, organisation: null, until: null };
 
 // updateState.next is a new major version that waits for the person's word
 // (#629). Until they say it, the patches of the version they have go on: they
@@ -55,7 +55,28 @@ let patchFeed = false;
 
 let chosen = null;
 
-function look() {
+// The organisation's rule for updates (#321), or null. The last one is kept in
+// the configuration: the NODE may not run when the Launcher begins.
+async function organisationRule() {
+    const last = readConfig().organisationUpdates || null;
+    const rule = updater.organisationRule(await nodeCall((c) => c.policyGet()).catch(() => null), last);
+    if (JSON.stringify(rule) !== JSON.stringify(last)) changeConfig({ organisationUpdates: rule });
+    updateState.organisation = rule;
+    return rule;
+}
+
+/** Whether a new major version comes when the organisation's Coordinator has
+ *  it (#321). If its version isn't known, the person is asked as before. */
+const followsCoordinator = () => Boolean(updateState.organisation && updateState.organisation.major);
+
+async function look() {
+    const rule = await organisationRule();
+    if (rule && !rule.by_themselves) {
+        // Nothing is asked for on the internet. What is ready stays ready.
+        if (updateDownloadedAt === null) Object.assign(updateState, { status: 'stopped', version: null, next: null, percent: null, error: null });
+        send('update-status', { status: 'stopped' });
+        return undefined;
+    }
     patchFeed = false;
     autoUpdater.setFeedURL({ provider: 'github', ...RELEASES });
     return autoUpdater.checkForUpdates().catch((e) => logError(`Update check failed: ${e.message}`));
@@ -67,7 +88,7 @@ function look() {
 async function lookForOwnMajorPatch(version, current) {
     try {
         const releases = await updater.releaseList((url, options) => net.fetch(url, options));
-        if (updateState.next !== version || readConfig().approvedMajor === updater.majorOf(version)) return;
+        if (updateState.next !== version || (!followsCoordinator() && readConfig().approvedMajor === updater.majorOf(version))) return;
         const patch = updater.newestOf(releases, current);
         if (!patch || patch === updateReadyVersion) return;
         patchFeed = true;
@@ -151,18 +172,28 @@ function setupAutoUpdater() {
         const version = info && info.version;
         const current = app.getVersion();
         const { approvedMajor, majorTold } = readConfig();
-        if (updater.askFirst({ current, version, approved: approvedMajor })) {
+        const rule = updateState.organisation;
+        if (updater.askFirst({ current, version, approved: approvedMajor, rule })) {
             // A patch that is ready stays what the state is about.
             const ready = updateDownloadedAt !== null;
             Object.assign(updateState, { status: ready ? 'downloaded' : 'waiting', version: ready ? updateReadyVersion : version, next: version, percent: null });
             // The message comes once; Home, Downloads and Settings keep it.
-            send('update-status', { status: 'waiting', version, next: version, tell: majorTold !== version });
-            if (majorTold !== version) changeConfig({ majorTold: version });
+            send('update-status', { status: 'waiting', version, next: version, tell: majorTold !== version && !followsCoordinator() });
+            if (majorTold !== version && !followsCoordinator()) changeConfig({ majorTold: version });
             lookForOwnMajorPatch(version, current);
             return;
         }
-        // The latest release is no new major version, or one they said yes to.
+        // The latest release is no new major version, or one they said yes to,
+        // or one that the organisation's Coordinator has.
         if (!patchFeed) updateState.next = null;
+        const until = updater.heldUntil({ rule: updateState.organisation, releaseDate: info && info.releaseDate, now: Date.now() });
+        if (until !== null) {
+            // Looked at again every 6 hours, so it comes on that day.
+            if (updateDownloadedAt === null) Object.assign(updateState, { status: 'later', version, until, percent: null });
+            logInfo(`[updater] ${version} waits until ${new Date(until).toISOString()}, as the organisation decided`);
+            send('update-status', { status: 'later' });
+            return;
+        }
         download(version);
     });
 
@@ -262,12 +293,14 @@ registerSafe('update-state-get', async () => ({
 // "Look now" in Settings. What it finds is told as with every other check.
 registerSafe('check-for-update', async () => {
     if (!updateState.enabled) return { success: false, error: updateState.reason };
-    if (updateDownloadedAt === null) checkForUpdatesSafe();
+    if (updateDownloadedAt === null) await look();
+    if (updateState.status === 'stopped') return { success: false, error: 'your organisation has stopped updates for now.' };
     return { success: true };
 });
 
 // "Get version 2": the person's word for this major version (#602).
 registerSafe('update-approve', (_, version) => {
+    if (followsCoordinator()) return { success: false, error: 'your organisation decides about a new major version. It comes here after its Coordinator has it.' };
     const major = updater.majorOf(version);
     if (!major || major <= updater.majorOf(app.getVersion()) || version !== updateState.next) return { success: false, error: 'That version is not there any more. Look for updates again.' };
     changeConfig({ approvedMajor: major });

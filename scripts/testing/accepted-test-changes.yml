@@ -320,3 +320,8 @@ accepted:
     reason: *r31
   - test: src/core/tests/test_admin_and_registration_validation.py::test_container_action_rejects_unknown_action
     reason: *r31
+  - test: src/core/tests/test_connector_sql.py::test_sql_adapter_is_not_offered_before_connection_setup
+    reason: >-
+      an administrator can set up a database now (#764), so it is offered.
+      test_without_rules_no_view_is_open checks that nothing in it can be asked
+      before a view is opened, and test_open_views.py checks the setup

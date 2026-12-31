@@ -2,11 +2,13 @@
 // FILE: deploy/docker/nettrades-ui/static/keys.js
 // PURPOSE:
 //   The page /keys (templates/keys.html): the panel of the API keys
-//   (keys-admin.js), with those of the person who is signed in.
+//   (keys-admin.js), with those of the person who is signed in, and their own
+//   access to business systems (connections-admin.js) with the changes that
+//   were proposed to them there (my-changes.js).
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global KeysAdmin, SignInAgain */
+/* global ConnectionsAdmin, KeysAdmin, MyChanges, SignInAgain */
 'use strict';
 
 /** One request to the Coordinator, which the app passes on (app/keys.py). */
@@ -23,6 +25,7 @@ async function call(method, path, body) {
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => null) };
 }
 
-const panel = KeysAdmin.mine({ call });
-document.getElementById('page').append(panel);
-panel.refresh();
+for (const panel of [KeysAdmin.mine({ call }), ConnectionsAdmin.mine({ call }), MyChanges.panel({ call })]) {
+    document.getElementById('page').append(panel);
+    panel.refresh();
+}

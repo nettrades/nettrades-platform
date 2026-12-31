@@ -208,14 +208,24 @@ function usage(path) {
 // The business systems: a stand-in for src/core/routes/connections.py.
 const connectionsAsked = [];
 const systems = [];
+// Two views of a database, and what the account can read in them.
+let databaseIsAway = false;
+const theirViews = [
+    { view: 'report.sales', about: `Sales ${EVIL}`, columns: { month: 'date', amount: 'numeric', customer: 'text' } },
+    { view: 'report.stock', about: '', columns: { item: 'text' } },
+];
 const canAsk = { 'contacts.search': '', 'crm.leads.search': `the Odoo user may not read CRM ${EVIL}`, 'jobs.search': '' };
 function connections(method, path, body) {
     const sent = body ? JSON.parse(body) : null;
     connectionsAsked.push([method, path, sent]);
     const c = systems.find((s) => path.split('/')[2] === s.name);
+    if (path.includes('/views?q=')) {
+        const q = decodeURIComponent(path.split('=')[1]);
+        return databaseIsAway ? [{ detail: `the database can't be reached ${EVIL}` }, 422] : [{ views: theirViews.filter((v) => v.view.includes(q)), more: true }];
+    }
     if (method === 'GET') {
         return [{
-            connections: systems, workspace_names: { [WS2]: `Research ${EVIL}` }, may_change: true, may_test: true, problem: '', kinds: ['odoo'],
+            connections: systems, workspace_names: { [WS2]: `Research ${EVIL}` }, may_change: true, may_test: true, problem: '', kinds: ['odoo', 'postgresql'],
             capabilities: { 'contacts.search': { about: 'Contacts' }, 'crm.leads.search': { about: `Leads ${EVIL}` }, 'jobs.search': { about: 'Open positions' } },
         }];
     }
@@ -223,8 +233,13 @@ function connections(method, path, body) {
     if (method === 'DELETE') { systems.pop(); return [null, 204]; }
     if (path.endsWith('/access')) { c.key_ends_on = sent.key_ends_on; return [c]; }
     if (path.endsWith('/test')) { Object.assign(c, { status: 'failed', last_test_error: `the system can't be reached ${EVIL}` }); return [c]; }
-    if (c) { Object.assign(c, sent); return [c]; }
-    systems.push({ name: sent.name, title: sent.title, kind: sent.kind, endpoint: sent.endpoint, place: sent.place, capabilities: [], workspaces: null, enabled: false, available: canAsk, version: '19.0', status: 'ok', last_test_at: '2026-12-26T10:00:00Z', last_test_error: '', key_ends_on: null });
+    if (c) {
+        Object.assign(c, sent);
+        // The Coordinator answers with the types of the open columns.
+        if (sent.views) c.views = Object.fromEntries(Object.entries(sent.views).map(([view, v]) => [view, { ...v, columns: Object.fromEntries(v.columns.map((n) => [n, theirViews.find((t) => t.view === view).columns[n]])) }]));
+        return [c];
+    }
+    systems.push({ name: sent.name, title: sent.title, kind: sent.kind, endpoint: sent.endpoint, place: sent.place, capabilities: [], workspaces: null, enabled: false, available: sent.kind === 'odoo' ? canAsk : { 'data.views.list': '', 'data.views.query': '' }, views: {}, version: '19.0', status: 'ok', last_test_at: '2026-12-26T10:00:00Z', last_test_error: '', key_ends_on: null });
     return [systems[0], 201];
 }
 
@@ -259,9 +274,31 @@ function fairness(method, path, body) {
     return [{ sets: fairSets, models: [`qwen ${EVIL}`], results: fairResults, check_days: 90, may_change: true }];
 }
 
+// Somebody's own access to business systems: src/core/routes/my_connections.py.
+const ownAsked = [];
+const ownSystem = { name: 'our-erp', title: `Our ERP ${EVIL}`, kind: 'odoo', endpoint: 'https://erp.example.org', connected_at: null, key_ends_on: null, moved: false };
+function ownAccess(method, sent) {
+    if (method === 'GET') return [{ connections: [ownSystem] }];
+    ownAsked.push([method, sent]);
+    if (sent && sent.api_key === 'wrongwrong') return [{ detail: `the system refuses the API key ${EVIL}` }, 422];
+    Object.assign(ownSystem, { connected_at: method === 'PUT' ? '2026-12-31T00:00:00Z' : null, key_ends_on: (sent && sent.key_ends_on) || null });
+    return [null, 204];
+}
+
+// The changes proposed to somebody: src/core/routes/connected_changes.py.
+const theirChange = (n, more) => ({
+    change_id: `chg_${String(n).repeat(26)}`, title: 'Change a lead', system: `Our ERP ${EVIL}`, address: 'erp.example.org', said: '', record_id: null,
+    asked_at: '2026-12-31T09:00:00Z', until: '2026-12-31T09:15:00Z', ended_at: null, ...more,
+});
+const ownChanges = (before) => [before
+    ? { changes: [theirChange(1, { title: 'Add a task to a project', state: 'done', record: null, record_id: '41', fields: [{ name: 'name', old: null, new: 'Call Anna' }] })], next: null }
+    : { changes: [theirChange(2, { state: 'unknown', record: { id: 7, name: `Office ${EVIL}` }, fields: [{ name: 'deadline', old: null, new: '2027-03-31' }] })], next: `chg_${'2'.repeat(26)}` }];
+
 function apiKeys(method, path, body) {
     const p = new URL(path, 'http://x').searchParams;
     const sent = body ? JSON.parse(body) : null;
+    if (path.startsWith('/my-connections')) return ownAccess(method, sent);
+    if (path.startsWith('/connected-changes')) return ownChanges(p.get('before'));
     keysAsked.push([method, path, sent]);
     if (path === '/identity/me') return [{ workspace_names: { [WS2]: `Research ${EVIL}`, [WS]: 'Default' }, default_workspace_id: WS }];
     if (path.startsWith('/identity/service-accounts')) {
@@ -973,13 +1010,14 @@ app.whenReady().then(async () => {
     await press(`${erp}.querySelector('form .btn-primary')`);
     await p.until('that one has to be chosen', `${erpText}.includes('Choose at least one workspace.')`);
     await press(`${place}.querySelector('input')`);
+    await p.js(`{ const s = ${erpField('With whose rights', 'select')}; s.value = 'each'; s.dispatchEvent(new Event('change')); }`);
     if (process.env.SHOTS) {
         await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
         require('node:fs').writeFileSync(`${process.env.SHOTS}/connections-admin.png`, (await p.win.webContents.capturePage()).toPNG());
     }
     await press(`${erp}.querySelector('form .btn-primary')`);
     await p.until('that it is saved', `${erpText}.includes('Saved.') && ${erpText}.includes('Our ERP OnOdoo 19.0') && ${erpText}.includes('May be asked for: Contacts · Research <img')`);
-    checks.onlyWhatWasTicked = erpAsked() === JSON.stringify(['PUT', '/connections/our-erp', { title: 'Our ERP', workspaces: [WS2], enabled: true, capabilities: ['contacts.search'] }]);
+    checks.onlyWhatWasTicked = erpAsked() === JSON.stringify(['PUT', '/connections/our-erp', { title: 'Our ERP', workspaces: [WS2], enabled: true, asks_as: 'each', capabilities: ['contacts.search'] }]) && await p.js(`${erpText}.includes('with the rights of each person')`);
     await press(labelled(erp, 'New key'));
     checks.theAddressIsThere = await p.js(`${erpField('Address')}.value === 'https://erp.example.org' && ${erpField('API key')}.value === ''`);
     await typeIn(erpField('API key'), 'wrongwrong');
@@ -995,6 +1033,47 @@ app.whenReady().then(async () => {
     checks.removingASystemAsksFirst = !erpAsked().includes('DELETE');
     await press(labelled(erp, 'Remove it'));
     await p.until('that it is gone', `${erpText}.includes('Now delete its key in that system too.') && ${erpText}.includes('No system is connected.')`);
+
+    // A database: its views, and the columns of each.
+    const view = (name) => `[...${erp}.querySelectorAll('[data-view]')].find((v) => v.dataset.view === '${name}')`;
+    const column = (name, col) => `[...${view(name)}.querySelectorAll('.connections-ticks label')].find((l) => l.textContent.trim().startsWith('${col}')).querySelector('input')`;
+    await press(labelled(erp, 'Connect a system'));
+    await typeIn(erpField('Name'), 'Figures');
+    checks.anErpNeedsNoUser = await p.js(`!${erpField('User name')}.required && ${erpField('User name')}.closest('details') !== null`);
+    await p.js(`{ const s = ${erpField('What it is', 'select')}; s.value = 'postgresql'; s.dispatchEvent(new Event('change')); }`);
+    checks.aDatabaseNeedsAUser = await p.js(`${erpField('User name')}.required && ${erpField('Database')}.closest('details') === null && ${erpText}.includes('One that could change anything is refused.')`);
+    await typeIn(erpField('Address'), 'postgresql://db.example.org');
+    await typeIn(erpField('Database'), 'figures');
+    await typeIn(erpField('User name'), 'reader');
+    await typeIn(erpField('Password'), 'the-password');
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('the views', `!!${view('report.sales')} && ${erpText}.includes('There are more. Type a part of the name.')`);
+    checks.connectsADatabase = erpAsked() === JSON.stringify(['POST', '/connections', { kind: 'postgresql', endpoint: 'postgresql://db.example.org', api_key: 'the-password', database: 'figures', user: 'reader', title: 'Figures', place: 'own', name: 'figures' }]);
+    await press(`${view('report.sales')}.querySelector('input')`);
+    checks.noColumnIsOpenAtFirst = await p.js(`${harmless} && [...${view('report.sales')}.querySelectorAll('.connections-ticks input')].map((i) => i.checked).join() === 'false,false,false'`);
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that a column is missing', `${erpText}.includes('Choose at least one column of report.sales.')`);
+    await press(labelled(view('report.sales'), 'All columns'));
+    await press(column('report.sales', 'customer'));
+    await typeIn(erpField('What it holds'), 'Sales by month');
+    if (process.env.SHOTS) {
+        await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/connections-views.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that the view is open', `${erpText}.includes('Saved.') && ${erpText}.includes('Open views: report.sales')`);
+    checks.onlyTheChosenColumns = erpAsked() === JSON.stringify(['PUT', '/connections/figures', { views: { 'report.sales': { about: 'Sales by month', columns: ['month', 'amount'] } }, title: 'Figures', workspaces: null, enabled: true, asks_as: 'one', capabilities: ['data.views.list', 'data.views.query'] }]);
+    databaseIsAway = true;
+    await press(labelled(erp, 'Change'));
+    await p.until('that the others can\'t be shown', `${erpText}.includes("The other views can't be shown: the database can't be reached <img")`);
+    await press(`${view('report.sales')}.querySelector('input')`);
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that nothing is open', `${erpText}.includes('Nothing may be asked yet')`);
+    const closed = JSON.parse(erpAsked())[2];
+    checks.aViewIsClosedWithoutTheDatabase = JSON.stringify([closed.views, closed.capabilities]) === '[{},[]]';
+    await press(labelled(erp, 'Remove'));
+    await press(labelled(erp, 'Remove it'));
+    await p.until('that the database is gone', `${erpText}.includes('No system is connected.')`);
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";
@@ -1049,6 +1128,38 @@ app.whenReady().then(async () => {
     if (process.env.SHOTS) {
         await p.js('new Promise((r) => setTimeout(r, 900))');
         require('node:fs').writeFileSync(`${process.env.SHOTS}/keys.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    // Their own access to a business system.
+    const own = "document.querySelector('.connections-admin')";
+    checks.saysThatTheyHaveToConnect = await p.js(`${own}.checkVisibility() && ${own}.textContent.includes('Our ERP <img') && ${own}.textContent.includes('Not connected yet')`);
+    const giveKey = async (key) => {
+        await p.js(`${own}.querySelector('input[type=password]').value = '${key}'; ${own}.querySelector('form .btn-primary').click(); 0;`);
+    };
+    await p.js(`${labelled(own, 'Connect')}.click(); 0;`);
+    await giveKey('wrongwrong');
+    await p.until('why not', `${own}.textContent.includes('Not connected: the system refuses the API key <img')`);
+    await p.js(`${own}.querySelector('input[type=date]').value = '2099-01-31'; 0;`);
+    await giveKey('my-own-key');
+    await p.until('that it is connected', `${own}.textContent.includes('for you now.') && !${own}.querySelector('form')`);
+    checks.theKeyIsNotShown = await p.js(`${harmless} && !document.documentElement.outerHTML.includes('my-own-key')`) && JSON.stringify(ownAsked.at(-1)) === JSON.stringify(['PUT', { api_key: 'my-own-key', key_ends_on: '2099-01-31' }]);
+    if (process.env.SHOTS) {
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/own-access.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await p.js(`${labelled(own, 'Remove')}.click(); 0;`);
+    await p.until('that it is forgotten', `${own}.textContent.includes('is forgotten') && ${own}.textContent.includes('Not connected yet')`);
+    // What was proposed to them there.
+    const proposed = "document.querySelector('.my-changes')";
+    const change = (n) => `${proposed}.querySelectorAll('li')[${n}]`;
+    checks.saysWhatBecameOfAChange = await p.js(`${harmless} && ${proposed}.checkVisibility() && ${change(0)}.textContent.includes('Office <img') && ${change(0)}.textContent.includes('Nobody knows whether it was made')`);
+    await p.js(`${labelled(proposed, 'Show older ones')}.click(); 0;`);
+    await p.until('the older one', `${proposed}.querySelectorAll('li').length === 2 && !${labelled(proposed, 'Show older ones')}.checkVisibility()`);
+    checks.theOlderOneNext = await p.js(`${change(1)}.contains(document.activeElement) && ${change(1)}.textContent.includes('Call Anna') && ${change(1)}.textContent.includes('Made')`);
+    await p.js(`${change(0)}.querySelector('details').open = true; 0;`);
+    checks.beforeAndAfter = await p.js(`[...${change(0)}.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent).join('|')).join() === 'Deadline|empty|2027-03-31'`);
+    if (process.env.SHOTS) {
+        await p.js(`${proposed}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/my-changes.png`, (await p.win.webContents.capturePage()).toPNG());
     }
     violations.push(...p.violations);
     p.win.destroy();

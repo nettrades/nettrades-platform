@@ -125,6 +125,7 @@ nav:
       - Assistants that you build: user/assistants.md
       - What the assistant remembers: user/memory.md
       - People and Roles: user/people-and-roles.md
+      - Your Organisation's Own Sign-In: user/own-sign-in.md
       - API Keys: user/api-keys.md
       - Connect your AI Programs (MCP): user/connect-ai-programs.md
       - On Your Phone: user/phone.md

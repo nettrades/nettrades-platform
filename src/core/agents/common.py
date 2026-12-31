@@ -111,6 +111,7 @@ async def read(
             arguments,
             workspace_id=who.workspace_id,
             asked_by=who.name,
+            person=who.principal_id,
             connection=connection,
         )
     except agent_stop.Stopped as e:

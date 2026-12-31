@@ -96,6 +96,21 @@ app.whenReady().then(async () => {
     await picture('question-tool');
     await tell([{ ...fourth, id: 'd'.repeat(32), use: { ...use, arguments: '{}' } }]);
     await until('that nothing is sent', `/Nothing is sent with it/.test(${box}.textContent)`);
+
+    // A change in a system of the organisation (#293): the record, and each field before and after.
+    const fifth = { id: 'e'.repeat(32), kind: 'change', until: '2026-12-31T16:05:00Z', title: 'Change a lead', system: 'Our ERP', address: 'erp.example.org', record: { id: '7', name: `Office ${EVIL}` },
+        fields: [{ name: 'name', old: 'Office', new: `New office ${EVIL}\u202e` }, { name: 'expected_revenue', old: 0, new: 5000 }, { name: 'deadline', old: null, new: '2027-02-28' }] };
+    const cells = () => js(`[...${box}.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent).join(' > '))`);
+    await tell([fifth]);
+    await until('the change', `/wants to change something in Our ERP/.test(${box}.textContent)`);
+    checks.whichRecord = await js(`${box}.textContent.includes('Change a lead: Office ${EVIL} (7)') && ${box}.textContent.includes('erp.example.org')`);
+    checks.eachField = JSON.stringify(await cells()) === JSON.stringify([`Name > Office > New office ${EVIL}⟦U+202E⟧`, 'Expected revenue > 0 > 5000', 'Deadline > empty > 2027-02-28']);
+    checks.noAnswerIsANo = await js(`${yes}.disabled && ${yes}.textContent === 'Allow this change' && /nothing is changed/.test(${box}.textContent)`);
+    await picture('question-change');
+    await tell([{ ...fifth, id: '1'.repeat(32), title: 'Add a lead', record: null, fields: [{ name: 'name', old: null, new: 'Chairs' }, { name: 'description', old: null, new: 'one\ntwo' }] }]);
+    await until('a new one', `/Add a lead/.test(${box}.textContent)`);
+    checks.aNewOneHasNoBefore = JSON.stringify(await cells()) === JSON.stringify(['Name > Chairs', 'Description > one\ntwo']);
+    await picture('question-new');
     await tell([]);
     checks.nothingRuns = await js('document.title') !== '1';
     checks.noCspViolation = violations.length === 0;

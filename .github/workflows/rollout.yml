@@ -2,7 +2,7 @@
 # FILE: .github/workflows/rollout.yml
 # =============================================================================
 # PURPOSE:
-#   Staged rollout of NODE updates (ADR-041). release.yml starts every
+#   Staged rollout of NODE and Coordinator updates (ADR-041). release.yml starts every
 #   release at a share of installations (10%). This workflow:
 #
 #     daily (schedule)  widens the newest published release: 50% after
@@ -17,6 +17,8 @@
 #   It edits only the stagingPercentage line of the update feeds
 #   (latest*.yml) with scripts/release/staging.py, so their checksums stay
 #   valid. electron-updater reads the feeds of the newest published release.
+#   The Coordinator's list (coordinator-stable.json) gets the same share for
+#   this version; it isn't signed, so that this needs no new signature.
 #
 #   To stop a bad release: run this workflow with percentage 0, then
 #   publish a fixed version (it starts staged again).
@@ -75,23 +77,26 @@ jobs:
           published="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq '.publishedAt // ""')"
 
           mkdir -p "$RUNNER_TEMP/feeds" && cd "$RUNNER_TEMP/feeds"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'latest*.yml' --clobber
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+            --pattern 'latest*.yml' --pattern coordinator-stable.json
           shopt -s nullglob
           feeds=(latest*.yml)
           if (( ${#feeds[@]} == 0 )); then
             echo "::error::$tag has no update feeds (latest*.yml)"
             exit 1
           fi
+          # Not every release has files for the Coordinator.
+          if [[ -f coordinator-stable.json ]]; then feeds+=(coordinator-stable.json); fi
           before="$(sha256sum "${feeds[@]}")"
 
           echo "### $tag" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$EVENT" == workflow_dispatch ]]; then
-            python3 "$staging" set "$PERCENT_IN" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 "$staging" set "$PERCENT_IN" --version "${tag#v}" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           elif [[ -z "$published" ]]; then
             echo "$tag is a draft: the schedule only advances published releases." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           else
-            python3 "$staging" advance --published-at "$published" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 "$staging" advance --published-at "$published" --version "${tag#v}" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
           if [[ "$(sha256sum "${feeds[@]}")" != "$before" ]]; then

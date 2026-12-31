@@ -149,10 +149,10 @@ def test_without_a_cluster_the_coordinators_own_engine_answers(engines):
 def test_another_model_that_is_asked_for_by_name_isnt_the_clusters(engines):
     cluster, own = engines
     a_cluster.started()
-    after = converse(model="another-model")
+    with pytest.raises(placement.ModelNotFound, match="another-model") as why:
+        converse(model="another-model")  # it says what is missing
+    assert why.value.code == "model_not_found"
     assert cluster.asked == own.asked == []
-    assert "from the" not in after["analysis"]
-    assert "another-model" in after["analysis"]  # it says what is missing
     # A model that another engine has is answered there.
     after = converse(model=SMALL)
     assert after["analysis"] == "from the small one"
@@ -205,8 +205,8 @@ def test_before_the_first_look_nothing_is_answered(engines):
     another model because nobody has looked for the cluster yet."""
     cluster, own = engines
     a_cluster.not_looked_yet()
-    after = converse()
-    assert "isn't known yet" in after["analysis"]
+    with pytest.raises(placement.NoPlacement, match="isn't known yet"):
+        converse()
     assert cluster.asked == own.asked == []
 
 

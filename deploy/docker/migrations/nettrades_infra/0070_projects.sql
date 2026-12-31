@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0065_projects.sql - projects inside a workspace (#281)
+-- 0070_projects.sql - projects inside a workspace (#281)
 -- =============================================================================
 --   nettrades_project          one row for each. sealed has its name, what it is
 --                              about and its instructions, encrypted. A deleted
@@ -82,7 +82,7 @@ ALTER TABLE nettrades_document_part ADD COLUMN IF NOT EXISTS project_id TEXT;
 ALTER TABLE nettrades_document_vector ADD COLUMN IF NOT EXISTS project_id TEXT;
 ALTER TABLE nettrades_conversation ADD COLUMN IF NOT EXISTS project_id TEXT;
 
--- 0066_project_lists.sql has the indexes for these columns.
+-- 0071_project_lists.sql has the indexes for these columns.
 
 -- -----------------------------------------------------------------------------
 -- Who sees what

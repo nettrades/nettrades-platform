@@ -222,4 +222,4 @@ registerSafe('chat-invoke', async (_evt, opts) => {
     }
 });
 
-module.exports = { coordinatorDeps, keyDeps };
+module.exports = { coordinatorDeps };

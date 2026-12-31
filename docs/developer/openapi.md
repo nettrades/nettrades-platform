@@ -796,12 +796,18 @@ Validation Error
 
 
 
-## GET /connected-tools
+## GET /connected-changes
 
-Offered
+Read
 
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
 
 
 ### Responses
@@ -811,6 +817,189 @@ Offered
 
 Successful Response
 
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes
+
+Propose
+
+
+
+
+
+### Request Body
+
+[_Proposal](#_proposal)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/approve
+
+Approve
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/refuse
+
+Refuse
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connected-tools
+
+Offered
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| changes | boolean | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -1048,6 +1237,48 @@ Test
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connections/{name}/views
+
+Views
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| q | string | False |  |
 
 
 ### Responses
@@ -2875,7 +3106,7 @@ Decide
 
 ### Request Body
 
-[_Decision](#_decision)
+[routes__fairness___Decision](#routes__fairness___decision)
 
 
 
@@ -3385,6 +3616,94 @@ Validation Error
 
 
 
+## GET /identity/join-requests
+
+Read Join Requests
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/join-requests/decide
+
+Decide Join Requests
+
+
+
+
+
+### Request Body
+
+[routes__joining___Decision](#routes__joining___decision)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/me
 
 Identity Me
@@ -3702,6 +4021,208 @@ Give a person exactly these roles.
 ### Request Body
 
 [_Roles](#_roles)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/providers
+
+Read Providers
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /identity/providers/{kind}
+
+Remove Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}
+
+Save Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/joining
+
+Choose Who Joins
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_Who](#_who)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/state
+
+Change State
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_State](#_state)
 
 
 
@@ -4180,10 +4701,12 @@ Authentication:
 Error responses:
 - 400: malformed JSON body
 - 401: missing or invalid API key
+- 404: the model that the request names isn't here
 - 422: missing required field
-- 500: unexpected failure inside the graph
-- 503: only the RPC cluster has the model of this request, and it is
-       away for a moment. The Retry-After header says when to ask again.
+- 500: the agents could not finish it; the log says why
+- 503: nothing may answer now, with the reason; or only the RPC cluster
+       has the model of this request, and it is away for a moment. The
+       Retry-After header says when to ask again.
 
 While the RPC cluster is away, no other model answers in its place
 unless the administrator allows it: people couldn't tell, and would take
@@ -5170,6 +5693,102 @@ Successful Response
 
 
 
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /my-connections
+
+Read
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /my-connections/{name}
+
+Disconnect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /my-connections/{name}
+
+Connect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
 
 
 
@@ -10282,16 +10901,6 @@ null: as a wider rule says.
 | reason | string |  |
 
 
-## _Decision
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| decision | string |  |
-| note | string |  |
-
-
 ## _Disable
 
 
@@ -10469,6 +11078,16 @@ null: as a wider rule says.
 | models | array |  |
 
 
+## _Proposal
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| arguments | object |  |
+| tool | string |  |
+
+
 ## _Question
 
 
@@ -10597,16 +11216,46 @@ What a set is made of. governance/fairness.py checks the rest.
 | set_ids |  |  |
 
 
+## _State
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| state | string |  |
+
+
 ## _Use
 
 
 
 | Field | Type | Description |
 |-------|------|-------------|
+| asks_as |  |  |
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |
+| views |  |  |
 | workspaces |  |  |
+
+
+## _View
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| columns | array |  |
+
+
+## _Who
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| who | string |  |
 
 
 ## _Wish
@@ -10665,6 +11314,16 @@ What a set is made of. governance/fairness.py checks the rest.
 | title | string |  |
 
 
+## routes__fairness___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| decision | string |  |
+| note | string |  |
+
+
 ## routes__jobs___Settings
 
 
@@ -10673,6 +11332,16 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## routes__joining___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| approve | boolean |  |
+| request_ids | array |  |
 
 
 ## routes__memories__New

@@ -1172,30 +1172,6 @@
         "title": "_Close",
         "type": "object"
       },
-      "_Decision": {
-        "additionalProperties": false,
-        "properties": {
-          "decision": {
-            "enum": [
-              "confirmed",
-              "dismissed"
-            ],
-            "title": "Decision",
-            "type": "string"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Note",
-            "type": "string"
-          }
-        },
-        "required": [
-          "decision"
-        ],
-        "title": "_Decision",
-        "type": "object"
-      },
       "_Disable": {
         "additionalProperties": false,
         "properties": {
@@ -1671,6 +1647,26 @@
         "title": "_OwnModels",
         "type": "object"
       },
+      "_Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "tool": {
+            "maxLength": 100,
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "_Proposal",
+        "type": "object"
+      },
       "_Question": {
         "additionalProperties": false,
         "properties": {
@@ -2084,9 +2080,43 @@
         "title": "_Start",
         "type": "object"
       },
+      "_State": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "off",
+              "test",
+              "on"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "_State",
+        "type": "object"
+      },
       "_Use": {
         "additionalProperties": false,
         "properties": {
+          "asks_as": {
+            "anyOf": [
+              {
+                "enum": [
+                  "one",
+                  "each"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asks As"
+          },
           "capabilities": {
             "items": {
               "type": "string"
@@ -2103,6 +2133,20 @@
             "maxLength": 100,
             "title": "Title",
             "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/_View"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           },
           "workspaces": {
             "anyOf": [
@@ -2127,6 +2171,50 @@
           "enabled"
         ],
         "title": "_Use",
+        "type": "object"
+      },
+      "_View": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 300,
+            "title": "About",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "title": "_View",
+        "type": "object"
+      },
+      "_Who": {
+        "additionalProperties": false,
+        "properties": {
+          "who": {
+            "enum": [
+              "nobody",
+              "approved",
+              "everyone"
+            ],
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who"
+        ],
+        "title": "_Who",
         "type": "object"
       },
       "_Wish": {
@@ -2350,6 +2438,30 @@
         "title": "New",
         "type": "object"
       },
+      "routes__fairness___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirmed",
+              "dismissed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "_Decision",
+        "type": "object"
+      },
       "routes__jobs___Settings": {
         "additionalProperties": false,
         "properties": {
@@ -2376,6 +2488,30 @@
           "every_seconds"
         ],
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__joining___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Request Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_ids",
+          "approve"
+        ],
+        "title": "_Decision",
         "type": "object"
       },
       "routes__memories__New": {
@@ -3696,9 +3832,40 @@
         "summary": "Cluster State"
       }
     },
-    "/connected-tools": {
+    "/connected-changes": {
       "get": {
-        "operationId": "offered_connected_tools_get",
+        "operationId": "read_connected_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3707,6 +3874,176 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "propose_connected_changes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/connected-changes/{change_id}/approve": {
+      "post": {
+        "operationId": "approve_connected_changes__change_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-HJKMNP-TV-Z]{26}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/connected-changes/{change_id}/refuse": {
+      "post": {
+        "operationId": "refuse_connected_changes__change_id__refuse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-HJKMNP-TV-Z]{26}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refuse",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/connected-tools": {
+      "get": {
+        "operationId": "offered_connected_tools_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "changes",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Changes",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Offered",
@@ -3950,6 +4287,58 @@
           }
         },
         "summary": "Test",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/connections/{name}/views": {
+      "get": {
+        "operationId": "views_connections__name__views_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Views",
         "tags": [
           "connections"
         ]
@@ -5951,7 +6340,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Decision"
+                "$ref": "#/components/schemas/routes__fairness___Decision"
               }
             }
           },
@@ -6417,6 +6806,104 @@
         ]
       }
     },
+    "/identity/join-requests": {
+      "get": {
+        "operationId": "read_join_requests_identity_join_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Join Requests",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/join-requests/decide": {
+      "post": {
+        "operationId": "decide_join_requests_identity_join_requests_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__joining___Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Join Requests",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/me": {
       "get": {
         "operationId": "identity_me_identity_me_get",
@@ -6822,6 +7309,198 @@
           }
         },
         "summary": "Set Roles",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers": {
+      "get": {
+        "operationId": "read_providers_identity_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Providers",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}": {
+      "delete": {
+        "operationId": "remove_provider_identity_providers__kind__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Provider",
+        "tags": [
+          "identity"
+        ]
+      },
+      "put": {
+        "operationId": "save_provider_identity_providers__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Provider",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}/joining": {
+      "put": {
+        "operationId": "choose_who_joins_identity_providers__kind__joining_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Who"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Who Joins",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}/state": {
+      "put": {
+        "operationId": "change_state_identity_providers__kind__state_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_State"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change State",
         "tags": [
           "identity"
         ]
@@ -7244,7 +7923,7 @@
     },
     "/invoke": {
       "post": {
-        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: only the RPC cluster has the model of this request, and it is\n       away for a moment. The Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
+        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 404: the model that the request names isn't here\n- 422: missing required field\n- 500: the agents could not finish it; the log says why\n- 503: nothing may answer now, with the reason; or only the RPC cluster\n       has the model of this request, and it is away for a moment. The\n       Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
         "operationId": "invoke_invoke_post",
         "parameters": [
           {
@@ -8202,6 +8881,95 @@
         "summary": "Order",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/my-connections": {
+      "get": {
+        "operationId": "read_my_connections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/my-connections/{name}": {
+      "delete": {
+        "operationId": "disconnect_my_connections__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect",
+        "tags": [
+          "connections"
+        ]
+      },
+      "put": {
+        "operationId": "connect_my_connections__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "connections"
         ]
       }
     },
