@@ -570,3 +570,98 @@ def test_the_hub_helper_prints_the_new_command():
     hub = (REPO / "scripts" / "create-join-token.sh").read_text()
     assert "--token=$TOKEN" not in hub
     assert "install-node.sh --coordinator=" in hub
+
+
+# ---- a computer that only computes (#175) -----------------------------------
+SYSTEMCTL = """#!/bin/bash
+echo "$*" >> "$HERE/calls"
+case "$1" in
+    get-default) cat "$HERE/default" ;;
+    set-default) [[ ! -f "$HERE/broken" ]] && echo "$2" > "$HERE/default" ;;
+esac
+"""
+
+
+@pytest.fixture
+def start(tmp_path):
+    """How this computer starts, with a stand-in for systemctl."""
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/systemctl").write_text(SYSTEMCTL)
+    (tmp_path / "bin/systemctl").chmod(0o755)
+    default, data = tmp_path / "default", tmp_path / "data"
+    data.mkdir()
+
+    def do(what, starts_with=None):
+        if starts_with:
+            default.write_text(starts_with + "\n")
+        names = "log_info log_success log_warning"
+        r = subprocess.run(
+            [
+                "bash",
+                "-c",
+                f'set -euo pipefail; for f in {names}; do eval "$f() {{ echo \\"\\$*\\"; }}";'
+                f' done; die() {{ echo "die $*"; exit 1; }}; source "$1"; {what}',
+                "-",
+                str(REPO / "scripts/lib/dedicated.sh"),
+            ],
+            env={
+                "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+                "HERE": str(tmp_path),
+                "DATA": str(data),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return r.returncode, r.stdout + r.stderr, default.read_text().strip()
+
+    do.folder = tmp_path
+    return do
+
+
+ON, OFF = 'dedicated_on "$DATA"', 'dedicated_off "$DATA"'
+
+
+def test_a_dedicated_computer_starts_without_a_desktop_and_gets_it_back(start):
+    code, out, now = start(ON, "graphical.target")
+    assert (code, now) == (0, "multi-user.target") and "reboot" in out, out
+    # The installer runs again, for an update.
+    assert start(ON)[2] == "multi-user.target"
+    code, out, now = start(OFF)
+    assert (code, now) == (0, "graphical.target"), out
+    # Later the owner takes the desktop away themselves: that stays so.
+    assert start(OFF, "multi-user.target")[2] == "multi-user.target"
+
+
+def test_a_choice_that_somebody_made_since_then_stays(start):
+    start(ON, "graphical.target")
+    assert start(OFF, "kiosk.target")[2] == "kiosk.target"
+
+
+def test_what_starts_in_another_way_is_not_changed(start):
+    # A server never had a desktop, so it doesn't get one either.
+    assert start(ON, "multi-user.target")[0] == 0
+    assert start(OFF)[2] == "multi-user.target"
+    code, out, now = start(ON, "kiosk.target")
+    assert (code, now) == (1, "kiosk.target") and "die" in out
+
+
+def test_when_the_start_can_not_be_changed_it_says_so(start):
+    (start.folder / "broken").touch()
+    code, out, now = start(ON, "graphical.target")
+    assert (code, now) == (1, "graphical.target") and "could not be changed" in out
+    # and it doesn't believe later that it did it
+    assert list((start.folder / "data").iterdir()) == []
+
+
+def test_only_a_computer_with_a_desktop_is_told_of_it(start):
+    assert "--dedicated" in start("dedicated_offer", "graphical.target")[1]
+    assert start("dedicated_offer", "multi-user.target")[1] == ""
+
+
+def test_the_installer_and_the_removal_use_it():
+    installed = INSTALLER.index("nettrades-node.service started")
+    assert installed < INSTALLER.index('dedicated_on "$DATA_DIR"')
+    removal = (REPO / "scripts" / "lib" / "node-alone.sh").read_text()
+    assert 'dedicated_off "$DATA_DIR"' in removal
+    assert "--dedicated" in run("--help").stdout
