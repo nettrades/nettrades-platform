@@ -37,7 +37,7 @@ const ChatOrganisation = (() => {
         } });
         const names = h('span', { class: 'muted' });
         const el = h('span', { class: 'chat-files' },
-            h('label', { title: 'The model may look things up in the systems that your organisation connected, with your rights there. It changes nothing in them, and your organisation has a record of each question. The answers stay in this chat, on this computer.' }, 'Ask my organisation\'s systems ', box), names);
+            h('label', { title: 'The model may look things up in the systems that your organisation connected, with your rights there. When it wants to change something in one, you see exactly what, and nothing happens without your yes. Your organisation has a record of each question and each change. The answers stay in this chat, on this computer.' }, 'Ask my organisation\'s systems ', box), names);
         function draw() {
             el.hidden = !can() || !(systems.length || wanted);
             box.checked = wanted;

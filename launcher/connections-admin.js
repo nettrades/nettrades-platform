@@ -147,6 +147,7 @@
             status.className = `connections-status${bad ? ' failed' : ''}`;
             status.textContent = text;
         };
+        const changes = (capability) => Boolean(has.capabilities[capability] && has.capabilities[capability].changes);
         const about = (capability) => (has.capabilities[capability] ? has.capabilities[capability].about : capability);
 
         // ─── The address with the key ───
@@ -214,6 +215,11 @@
             const title = h('input', { type: 'text', required: true, maxlength: 100, value: c.title });
             const ticks = Object.entries(c.available).map(([capability, why]) => [capability, why,
                 h('input', { type: 'checkbox', disabled: why !== '', checked: why === '' && c.capabilities.includes(capability) })]);
+            const part = (legend, which, hint) => {
+                const mine = ticks.filter(([capability]) => which(capability));
+                return mine.length > 0 && h('fieldset', {}, h('legend', {}, legend), hint && h('small', {}, hint),
+                    mine.map(([capability, why, tick]) => h('label', {}, tick, h('span', {}, ` ${about(capability)}`, why && h('small', {}, `Not possible: ${why}`)))));
+            };
             // A database is asked through its open views, and has nothing else to tick.
             const views = 'data.views.query' in c.available ? viewsForm(c, call) : null;
             const chosen = new Map((c.workspaces || []).map((id) => [id, has.workspace_names[id] || id]));
@@ -260,8 +266,8 @@
             };
             return h('form', { class: 'connections-form', submit },
                 field('Name', title),
-                views ? views.el : h('fieldset', {}, h('legend', {}, 'What the AI may ask'),
-                    ticks.map(([capability, why, tick]) => h('label', {}, tick, h('span', {}, ` ${about(capability)}`, why && h('small', {}, `Not possible: ${why}`))))),
+                views ? views.el : part('What the AI may ask', (capability) => !changes(capability)),
+                part('What the AI may change', changes, 'Only for a person in the Launcher, who sees each change and has to allow it. With one key for everybody, people can change here what they may not change in the system itself; with the rights of each person they can\'t.'),
                 field('For whom', some), where,
                 field('With whose rights', rights, 'With those of each person: everybody gives a key of their own once, on the page with their API keys, and gets only what they may see in that system. The key here is then only for testing.'),
                 h('label', {}, on, ' Switched on'),
@@ -275,7 +281,7 @@
             const show = (form) => el.replaceChildren(h('div', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, c.title), ' ', h('span', { class: look ? 'connections-look' : '' }, text),
                     h('small', {}, `${kindName(c.kind)} ${c.version} · ${c.endpoint}${c.place === 'own' ? '' : ' · at a provider'}`),
-                    c.capabilities.length > 0 && h('small', {}, `${c.views && Object.keys(c.views).length ? `Open views: ${Object.keys(c.views).join(', ')}` : `May be asked for: ${c.capabilities.map(about).join(', ')}`} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}${c.asks_as === 'each' ? ' · with the rights of each person' : ''}`),
+                    c.capabilities.length > 0 && h('small', {}, `${c.views && Object.keys(c.views).length ? `Open views: ${Object.keys(c.views).join(', ')}` : [['May be asked for: ', (n) => !changes(n)], ['May be changed, when a person allows it: ', changes]].map(([says, which]) => [says, c.capabilities.filter(which).map(about).join(', ')]).filter(([, names]) => names).map((all) => all.join('')).join(' · ')} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}${c.asks_as === 'each' ? ' · with the rights of each person' : ''}`),
                     c.last_test_at && h('small', {}, `Tested on ${new Date(c.last_test_at).toLocaleString()}`)),
                 h('span', { class: 'connections-buttons' },
                     has.may_test && button('Test', test),
@@ -334,7 +340,7 @@
 
         const box = h('section', { class: 'connections-admin card' },
             h('h3', {}, 'Business systems'),
-            h('p', { class: 'connections-hint' }, 'Connect your ERP, your CRM or a database with your figures, and the AI can look things up there. It only reads. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
+            h('p', { class: 'connections-hint' }, 'Connect your ERP, your CRM or a database with your figures, and the AI can look things up there. It changes something only where you allow that, and only when a person says yes to it. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
             making, status, list);
         box.refresh = async () => {
             say('');
@@ -413,7 +419,7 @@
 
         const box = h('section', { class: 'connections-admin card', hidden: true },
             h('h3', {}, 'My business systems'),
-            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It only reads. Your key goes into the vault, and nobody can read it again.'),
+            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It changes nothing without your yes. Your key goes into the vault, and nobody can read it again.'),
             status, list);
         box.refresh = async () => {
             const r = await call('GET', '/my-connections');

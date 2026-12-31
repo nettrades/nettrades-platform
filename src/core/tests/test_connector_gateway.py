@@ -22,10 +22,17 @@ from gateway_world import KEY, RECORDED, ROOT
 from gateway_world import Odoo as RecordedOdoo
 from gateway_world import OpenBao
 
+from gateway.capabilities import (  # isort: skip
+    CAPABILITIES,
+    CHANGES,
+    MAX_ROWS,
+    arguments,
+)
+
+
 from adapters import ADAPTERS, OWN  # isort: skip
 from adapters.odoo import TABLES, Odoo, text_of  # isort: skip
 from gateway.app import create_app  # isort: skip
-from gateway.capabilities import CAPABILITIES, MAX_ROWS, arguments  # isort: skip
 from gateway.errors import KINDS, ConnectorError  # isort: skip
 
 VERSIONS = sorted(RECORDED)
@@ -350,7 +357,7 @@ def test_only_the_coordinator_and_only_what_is_switched_on(world, caplog):
             assert kind is None or r.json()["error"]["kind"] == kind
         found = (await c.get("/v1/capabilities")).json()
         assert found["kinds"] == sorted(ADAPTERS)
-        assert set(found["capabilities"]) == set(CAPABILITIES)
+        assert set(found["capabilities"]) == set(CAPABILITIES) | set(CHANGES)
 
     with caplog.at_level(logging.INFO):
         talk(main)
@@ -365,7 +372,10 @@ def test_a_test_needs_no_rules(world):
 
     async def main(c, _):
         r = await c.post("/v1/connections/erp/test")
-        assert r.json() == RECORDED["19"]["test"]
+        tested = RECORDED["19"]["test"]
+        assert r.json() == tested | {
+            "capabilities": tested["capabilities"] | {name: "" for name in CHANGES}
+        }
 
     talk(main)
 

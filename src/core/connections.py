@@ -32,8 +32,9 @@
 #   only from their open columns. They are part of the rules, so the gateway
 #   has them as well. The types of the columns come from the database.
 #
-#   ONLY QUESTIONS. No capability writes. That needs the policies, approvals
-#   and transactions of ADR-049 and ADR-029.
+#   QUESTIONS HERE. ask() only reads. Changes are capabilities too, ticked in
+#   the same way, but each one waits for a person's yes: connected_changes.py
+#   (#293). changes() says which is which, and offered() leaves them out.
 #
 #   A system that is away makes one answer fail, and nothing else: no start, no
 #   health check and no route waits for it.
@@ -92,6 +93,16 @@ _CAPABILITY = re.compile(r"[a-z]+(\.[a-z_]+){1,3}")
 OWN = "own-"  # the credential of one person (own_access.py)
 _CHECK = "check-"  # the credential of a connection that is being tried
 _PLATFORM = "nettrades-"  # what the platform itself uses, such as the mail server
+# A change looks at the record and then changes it: two turns and two answers,
+# and the answers before them. Whoever hears nothing has to say "unknown".
+CHANGING = httpx.Timeout(150.0, connect=3.0)
+# The last words of the capabilities that only read. Another one changes
+# something, also when this Coordinator has never heard of it.
+_READS = ("search", "query", "list")
+NOT_YOURS = (
+    "you haven't connected your own access to it yet. The page with your API keys"
+    " has the way"
+)
 SENDING = httpx.Timeout(200.0, connect=3.0)  # longer than the gateway may take
 
 
@@ -229,6 +240,19 @@ class Gateway:
         body = {"capability": capability, "arguments": arguments}
         body |= {"own": own} if own else {}
         return await self._ask("POST", f"/v1/connections/{name}/call", body)
+
+    async def change(
+        self,
+        name: str,
+        capability: str,
+        arguments: dict,
+        own: Optional[str],
+        seen: Optional[dict],
+    ) -> dict:
+        """What it would do. With seen, that answer again: do it."""
+        body = {"capability": capability, "arguments": arguments, "seen": seen}
+        body |= {"own": own} if own else {}
+        return await self._ask("POST", f"/v1/connections/{name}/change", body, CHANGING)
 
     async def views(self, name: str, **which) -> dict:
         return await self._ask("POST", f"/v1/connections/{name}/views", which)
@@ -807,13 +831,21 @@ async def own_accesses(pool, names: list[str], person: Optional[str]) -> dict:
         return dict(await cur.fetchall())
 
 
-async def offered(pool, *, workspace_id: Optional[str]) -> dict[str, list[str]]:
-    """What may be asked in this workspace now: each capability with the titles
-    of the systems that answer it."""
+def changes(capability: str) -> bool:
+    """Whether it changes something in the system, rather than only reads."""
+    return capability.rpartition(".")[2] not in _READS
+
+
+async def offered(
+    pool, *, workspace_id: Optional[str], to_change: bool = False
+) -> dict[str, list[str]]:
+    """What may be asked in this workspace now, or with to_change what may be
+    changed: each capability with the titles of the systems that have it."""
     found: dict[str, list[str]] = {}
     for c in (await _fitting(pool, None, workspace_id))[0]:
         for capability in c["capabilities"]:
-            found.setdefault(capability, []).append(c["title"])
+            if changes(capability) == to_change:
+                found.setdefault(capability, []).append(c["title"])
     return found
 
 
@@ -863,8 +895,7 @@ async def ask(
                 return named | {
                     "kind": "not_yours",
                     "message": (
-                        "you haven't connected your own access to it yet. The page"
-                        " with your API keys has the way"
+                        NOT_YOURS
                         if person
                         else "it answers only a person who is signed in"
                     ),

@@ -32,6 +32,7 @@ from test_application_keys import SERVICE, execute, infra, rows, run, sign_in
 
 from gateway.access import Connections  # isort: skip
 from gateway.app import create_app  # isort: skip
+from gateway.capabilities import CHANGES  # isort: skip
 
 base_coordinator = keys.coordinator
 __all__ = ["infra"]
@@ -157,7 +158,9 @@ def set_mode(dsn, mode):
 def test_connect_ask_and_remove(infra, world, caplog):
     with caplog.at_level(logging.DEBUG):
         made = add(infra)
-        assert made["available"] == RECORDED["19"]["test"]["capabilities"]
+        assert made["available"] == RECORDED["19"]["test"]["capabilities"] | {
+            name: "" for name in CHANGES
+        }
         assert (made["version"], made["enabled"], made["capabilities"]) == (
             "19.0",
             False,

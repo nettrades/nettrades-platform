@@ -796,12 +796,18 @@ Validation Error
 
 
 
-## GET /connected-tools
+## GET /connected-changes
 
-Offered
+Read
 
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
 
 
 ### Responses
@@ -811,6 +817,189 @@ Offered
 
 Successful Response
 
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes
+
+Propose
+
+
+
+
+
+### Request Body
+
+[_Proposal](#_proposal)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/approve
+
+Approve
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/refuse
+
+Refuse
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connected-tools
+
+Offered
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| changes | boolean | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -10397,6 +10586,16 @@ null: as a wider rule says.
 |-------|------|-------------|
 | choice | string |  |
 | models | array |  |
+
+
+## _Proposal
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| arguments | object |  |
+| tool | string |  |
 
 
 ## _Question
