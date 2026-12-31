@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0063_own_sign_in.sql: people who leave the organisation (#638, ADR-034 e)
+-- 0065_own_sign_in.sql: people who leave the organisation (#638, ADR-034 e)
 -- =============================================================================
 -- Somebody who came in through the organisation's own sign-in has to pass it
 -- again from time to time; else their access and their API keys pause.
