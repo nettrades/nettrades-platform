@@ -10,7 +10,8 @@ identity.tokens checks the token. This module answers who it is:
                                        membership of the default workspace,
                                        the invitation marked used, and a
                                        change record for each
-      otherwise                     -> 403; there is no automatic sign-up
+      otherwise                     -> 403; whom an administrator lets join
+                                       without one is in joining.py
 
   join(pool, issuer, claims, secret)
       the invitation that the secret of a personal link names, for somebody
@@ -243,11 +244,67 @@ async def replace_link(pool, invitation_id: str, *, changed_by: str) -> str:
 # -----------------------------------------------------------------------------
 # Claims -> principal
 # -----------------------------------------------------------------------------
-def _display_name(claims: dict, email: str) -> str:
+def display_name(claims: dict, email: str) -> str:
     name = claims.get("name")
     if isinstance(name, str) and name.strip():
         return name.strip()[:200]
     return email[:200]
+
+
+async def add_member(
+    cur,
+    tenant: dict,
+    issuer: str,
+    subject: str,
+    name: str,
+    *,
+    role: str = "member",
+    by: str,
+    granted_by: str,
+) -> str:
+    """Make a person who signs in with this identity, a member of the default
+    workspace; each step is in the change record as made by by. Within the
+    transaction of cur. UniqueViolation when somebody has the identity."""
+    principal_id = tenancy.new_id("prn")
+    workspace_id = tenant["default_workspace_id"]
+    for statement, values, action, details in (
+        (
+            "INSERT INTO nettrades_principal (principal_id, tenant_id, kind,"
+            " display_name) VALUES (%s, %s, 'user', %s)",
+            (principal_id, tenant["tenant_id"], name),
+            "create_principal",
+            {"kind": "user", "display_name": name},
+        ),
+        (
+            "INSERT INTO nettrades_principal_identity (issuer, subject,"
+            " principal_id) VALUES (%s, %s, %s)",
+            (issuer, subject, principal_id),
+            "link_identity",
+            {"issuer": issuer, "subject": subject},
+        ),
+        (
+            "INSERT INTO nettrades_tenant_role (principal_id, role, granted_by)"
+            " VALUES (%s, %s, %s)",
+            (principal_id, role, granted_by),
+            "grant_role",
+            {"role": role},
+        ),
+        (
+            "INSERT INTO nettrades_workspace_membership (workspace_id,"
+            " principal_id, role, granted_by) VALUES (%s, %s, 'member', %s)",
+            (workspace_id, principal_id, granted_by),
+            "add_member",
+            {"workspace_id": workspace_id, "role": "member"},
+        ),
+    ):
+        await cur.execute(statement, values)
+        await tenancy.record_change(cur, action, principal_id, details, by)
+    # They don't wait for anybody any more (joining.py).
+    await cur.execute(
+        "DELETE FROM nettrades_join_request WHERE issuer = %s AND subject = %s",
+        (issuer, subject),
+    )
+    return principal_id
 
 
 async def _accept(
@@ -268,7 +325,6 @@ async def _accept(
         else ("link_hash IS NULL AND email = %s", email)
     )
     tenant = await tenancy.get_tenant(pool)
-    principal_id = tenancy.new_id("prn")
     async with pool.connection() as conn:
         async with conn.transaction():
             async with conn.cursor(row_factory=dict_row) as cur:
@@ -284,50 +340,16 @@ async def _accept(
                 # membership as granted by whoever invited.
                 by = inv["invitation_id"]
                 granted_by = inv["invited_by"]
-                name = _display_name(claims, inv["email"])
-                await cur.execute(
-                    "INSERT INTO nettrades_principal (principal_id, tenant_id, kind,"
-                    " display_name) VALUES (%s, %s, 'user', %s)",
-                    (principal_id, tenant["tenant_id"], name),
-                )
-                await tenancy.record_change(
+                name = display_name(claims, inv["email"])
+                principal_id = await add_member(
                     cur,
-                    "create_principal",
-                    principal_id,
-                    {"kind": "user", "display_name": name},
-                    by,
-                )
-                await cur.execute(
-                    "INSERT INTO nettrades_principal_identity (issuer, subject,"
-                    " principal_id) VALUES (%s, %s, %s)",
-                    (issuer, subject, principal_id),
-                )
-                await tenancy.record_change(
-                    cur,
-                    "link_identity",
-                    principal_id,
-                    {"issuer": issuer, "subject": subject},
-                    by,
-                )
-                await cur.execute(
-                    "INSERT INTO nettrades_tenant_role (principal_id, role, granted_by)"
-                    " VALUES (%s, %s, %s)",
-                    (principal_id, inv["role"], granted_by),
-                )
-                await tenancy.record_change(
-                    cur, "grant_role", principal_id, {"role": inv["role"]}, by
-                )
-                await cur.execute(
-                    "INSERT INTO nettrades_workspace_membership (workspace_id,"
-                    " principal_id, role, granted_by) VALUES (%s, %s, 'member', %s)",
-                    (tenant["default_workspace_id"], principal_id, granted_by),
-                )
-                await tenancy.record_change(
-                    cur,
-                    "add_member",
-                    principal_id,
-                    {"workspace_id": tenant["default_workspace_id"], "role": "member"},
-                    by,
+                    tenant,
+                    issuer,
+                    subject,
+                    name,
+                    role=inv["role"],
+                    by=by,
+                    granted_by=granted_by,
                 )
                 await cur.execute(
                     "UPDATE nettrades_invitation SET accepted_at = now(), accepted_by = %s"
@@ -354,7 +376,7 @@ async def _accept(
     return True
 
 
-def _subject(issuer: str, claims: dict) -> str:
+def subject_of(issuer: str, claims: dict) -> str:
     subject = claims.get("sub")
     if (
         not isinstance(subject, str)
@@ -370,7 +392,7 @@ async def join(pool, issuer: str, claims: dict, link: str) -> bool:
     """Use the invitation of a personal link for whoever signed in. False when
     they belong to the organisation already: the link stays unused. Refused
     when it was used, withdrawn or replaced, has ended, or never was one."""
-    subject = _subject(issuer, claims)
+    subject = subject_of(issuer, claims)
     if await tenancy.resolve(pool, issuer, subject):
         return False
     if not isinstance(link, str) or not _LINK.match(link):
@@ -386,7 +408,7 @@ async def join(pool, issuer: str, claims: dict, link: str) -> bool:
 
 async def principal_for_claims(pool, issuer: str, claims: dict) -> tuple[dict, bool]:
     """(principal, first_sign_in) for checked claims, or Refused."""
-    subject = _subject(issuer, claims)
+    subject = subject_of(issuer, claims)
     p = await tenancy.resolve(pool, issuer, subject)
     if p is None:
         email = claims.get("email")

@@ -327,6 +327,7 @@ def test_the_image_shares_files_with_the_launcher():
         "connections-admin.js",
         "connections-admin.css",
         "mail-admin.js",
+        "providers-admin.js",
         "cluster-admin.js",
         "models-admin.js",
         "speech-admin.js",

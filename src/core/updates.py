@@ -64,6 +64,15 @@ def major_of(version: Any) -> int:
     return int(m[1]) if m else 0
 
 
+async def installed_major(pool) -> int:
+    """The major version of this Coordinator, as its updater said last; 0 while
+    no updater said anything."""
+    async with pool.connection() as conn:
+        cur = await conn.execute("SELECT report ->> 'installed' FROM nettrades_update")
+        row = await cur.fetchone()
+    return major_of(row and row[0])
+
+
 def check_settings(given: dict) -> dict:
     """The settings, if each can be. The updater checks them again."""
     for name, value in given.items():

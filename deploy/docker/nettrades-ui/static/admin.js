@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -117,7 +117,8 @@ const hoursPanel = HoursAdmin.panel({ call: askCoordinator });
 byId('tab-settings').append(firstPagePanel, hoursPanel, settingsPanel);
 const peoplePanel = PeopleAdmin.panel({ call: askCoordinator });
 const workspacesPanel = WorkspacesAdmin.panel({ call: askCoordinator });
-byId('tab-people').append(peoplePanel, workspacesPanel);
+const providersPanel = ProvidersAdmin.panel({ call: askCoordinator });
+byId('tab-people').append(peoplePanel, providersPanel, workspacesPanel);
 const keysPanel = KeysAdmin.panel({ call: askCoordinator });
 byId('tab-keys').append(keysPanel);
 const fairnessPanel = FairnessAdmin.panel({ call: askCoordinator });
@@ -418,7 +419,7 @@ const LISTS = {
     store: storePanel.refresh,
     voice: () => speechPanel && speechPanel.refresh(),
     network: networkPanel.refresh,
-    people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); },
+    people: () => { workspacesPanel.refresh(); providersPanel.refresh(); return peoplePanel.refresh(); },
     keys: keysPanel.refresh,
     fairness: fairnessPanel.refresh,
     connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); },
