@@ -107,7 +107,7 @@ const PASSED_ON = Object.freeze([
     ['POST', `identity/people/${PERSON}/(disable|enable|password|erasure)`],
     ['GET', 'identity/invitations'],
     ['POST', 'identity/invitations'],
-    ['POST', `identity/invitations/${INVITATION}/password`],
+    ['POST', `identity/invitations/${INVITATION}/(password|link)`],
     ['DELETE', `identity/invitations/${INVITATION}`],
     ['GET', 'workspaces'],
     ['POST', 'workspaces'],

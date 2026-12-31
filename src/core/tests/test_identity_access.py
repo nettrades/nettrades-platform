@@ -315,6 +315,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/identity/invitations"),
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("POST", "/identity/invitations/{invitation_id}/password"),
+            ("POST", "/identity/invitations/{invitation_id}/link"),
+            # somebody who is not known here yet, with the link they were given
+            ("POST", "/identity/invitations/accept"),
             ("PUT", "/identity/people/{principal_id}/roles"),
             ("GET", "/workspaces"),
             ("POST", "/workspaces"),

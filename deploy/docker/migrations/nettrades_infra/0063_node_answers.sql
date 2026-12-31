@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0062_node_answers.sql - computers that answer for the organisation (#611,
+-- 0063_node_answers.sql - computers that answer for the organisation (#611,
 -- ADR-024)
 -- =============================================================================
 -- answers: whether a NODE may be asked other people's questions. An
