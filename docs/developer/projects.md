@@ -1,6 +1,6 @@
 # Projects
 
-A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migration 0065. There is no screen yet.
+A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migrations 0065 and 0066. There is no screen yet.
 
 ## Who sees what
 

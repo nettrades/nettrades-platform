@@ -82,15 +82,7 @@ ALTER TABLE nettrades_document_part ADD COLUMN IF NOT EXISTS project_id TEXT;
 ALTER TABLE nettrades_document_vector ADD COLUMN IF NOT EXISTS project_id TEXT;
 ALTER TABLE nettrades_conversation ADD COLUMN IF NOT EXISTS project_id TEXT;
 
--- The lists: of the workspace's own files, and of those of a project.
-CREATE INDEX IF NOT EXISTS nettrades_file_no_project
-    ON nettrades_file (workspace_id, file_id DESC) WHERE state = 'ready' AND project_id IS NULL;
-CREATE INDEX IF NOT EXISTS nettrades_file_project
-    ON nettrades_file (project_id, file_id DESC) WHERE project_id IS NOT NULL;
--- A person's chats in one project, the last one first.
-CREATE INDEX IF NOT EXISTS nettrades_conversation_project
-    ON nettrades_conversation (principal_id, project_id, changed_at DESC, conversation_id DESC)
-    WHERE deleted_at IS NULL AND project_id IS NOT NULL;
+-- 0066_project_lists.sql has the indexes for these columns.
 
 -- -----------------------------------------------------------------------------
 -- Who sees what
