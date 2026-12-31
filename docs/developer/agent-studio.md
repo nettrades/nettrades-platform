@@ -1,6 +1,6 @@
 # Agent Studio
 
-People build assistants without code (#288, ADR-042): a "contract helper", for example, that knows how the organisation writes and answers from three chosen documents. The code is `src/core/assistants.py`, on migration 0061.
+People build assistants without code (#288, ADR-042): a "contract helper", for example, that knows how the organisation writes and answers from three chosen documents. The code is `src/core/assistants.py`, on migration 0061. The screen is `assistants.js` in the web chat; the [user page](../user/assistants.md) says how to use it.
 
 An assistant has:
 
@@ -68,4 +68,4 @@ Up to 200 of a person's own in one workspace, and any number of shared ones. Mea
 
 ## Not built yet
 
-The screen, tools and skills, tests before a new version counts, sharing with the whole organisation, and export to another Coordinator or a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
+Tools and skills, tests before a new version counts, sharing with the whole organisation, and export to another Coordinator or a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
