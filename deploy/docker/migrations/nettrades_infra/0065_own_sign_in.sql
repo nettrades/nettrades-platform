@@ -12,5 +12,12 @@
 -- =============================================================================
 
 ALTER TABLE nettrades_principal_identity
-    ADD COLUMN IF NOT EXISTS provider TEXT CHECK (length(provider) BETWEEN 1 AND 100),
+    ADD COLUMN IF NOT EXISTS provider TEXT,
     ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+-- NOT VALID: the rows that are there have no provider yet, so nobody has to wait
+-- while they are read.
+ALTER TABLE nettrades_principal_identity
+    DROP CONSTRAINT IF EXISTS nettrades_principal_identity_provider_check;
+ALTER TABLE nettrades_principal_identity
+    ADD CONSTRAINT nettrades_principal_identity_provider_check
+    CHECK (length(provider) BETWEEN 1 AND 100) NOT VALID;
