@@ -128,8 +128,8 @@ func TestOpenDocumentFiles(t *testing.T) {
 	frame := func(class, text string) string {
 		return `<draw:frame presentation:class="` + class + `"><draw:text-box><text:p>` + text + `</text:p></draw:text-box></draw:frame>`
 	}
-	gives(t, "a.odp", odf(t, "presentation", `<draw:page draw:style-name="h">`+frame("title", "Old")+`</draw:page><draw:page>`+frame("title", "New")+frame("outline", "Text")+`</draw:page>`,
-		fmt.Sprintf(hidden, `presentation:visibility="hidden"`)), Part{Page: 2, Heading: "New", Text: "Text"})
+	gives(t, "a.odp", odf(t, "presentation", `<draw:page draw:style-name="h">`+frame("title", "Old")+`</draw:page><draw:page>`+frame("title", "New")+frame("outline", "Text")+`<presentation:notes><text:p>Say hello.</text:p><text:p><text:page-number>&lt;number&gt;</text:page-number></text:p></presentation:notes></draw:page>`,
+		fmt.Sprintf(hidden, `presentation:visibility="hidden"`)), Part{Page: 2, Heading: "New", Text: "Text\nSay hello.\n"})
 }
 
 func TestOfficeFilesThatCantBeRead(t *testing.T) {

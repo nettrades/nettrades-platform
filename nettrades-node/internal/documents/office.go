@@ -571,6 +571,11 @@ func written(paragraph *element) string {
 			case "line-break":
 				out.WriteByte('\n')
 			case "annotation", "tracked-changes", "hidden-text":
+			case "page-number":
+				// LibreOffice's place for a number that it fills in itself.
+				if text := c.all(); text != "<number>" {
+					out.WriteString(text)
+				}
 			default:
 				walk(c)
 			}
