@@ -11,7 +11,10 @@
 #   the server certificate (do it at least once a year; it lasts 397 days)
 #   or add addresses. The authority is kept, so enrolled NODEs need nothing.
 #
-#   Usage:  init-node-tls.sh [NAME ...]
+#   Usage:  init-node-tls.sh [--take-over] [NAME ...]
+#     --take-over  this installation is in force now, in place of the one on
+#           another computer (#669). NODEs that have worked with this one refuse
+#           the other. restore.sh does it when it restores a recovery kit.
 #     NAME  an IP address or host name NODEs use to reach this Coordinator,
 #           for example its WireGuard address. Without names the script uses
 #           NODE_TLS_NAMES from deploy/docker/.env (comma separated), then
@@ -56,6 +59,15 @@ env_value() {
 mkdir -p "$TLS_DIR" "$CA_DIR"
 chmod 700 "$DOCKER_DIR/secrets" "$TLS_DIR" "$CA_DIR"
 
+args=(init --dir /out --ca-dir /ca)
+if [[ "${1:-}" == --take-over ]]; then
+    args+=(--take-over)
+    shift
+fi
+if [[ "${1:-}" == -* ]]; then
+    echo "init-node-tls: unknown option $1. Usage: init-node-tls.sh [--take-over] [NAME ...]" >&2
+    exit 2
+fi
 names=("$@")
 if [[ ${#names[@]} -eq 0 ]]; then
     configured="$(env_value NODE_TLS_NAMES)"
@@ -77,7 +89,6 @@ for own in 127.0.0.1 localhost; do
     [[ " ${names[*]} " == *" $own "* ]] || names+=("$own")
 done
 
-args=(init --dir /out --ca-dir /ca)
 for n in "${names[@]}"; do
     [[ -n "$n" ]] && args+=(--name "$n")
 done

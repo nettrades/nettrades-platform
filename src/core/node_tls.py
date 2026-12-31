@@ -27,6 +27,14 @@
 #   and so its pin: enrolled NODEs need nothing. Replacing the authority means
 #   enrolling every NODE again.
 #
+#   One installation is in force (#669). An organisation's Coordinator can move
+#   to another computer with its authority, so two computers can have it. The
+#   server certificate therefore carries a number, signed by the authority like
+#   the rest of it: the second in which this installation took over. A NODE
+#   refuses a lower number than the highest it has seen, while it connects and
+#   before it sends anything. Renewing keeps the number; init(take_over=True)
+#   raises it, and restore.sh does that when it restores a recovery kit.
+#
 #   Files in the TLS directory (NODE_TLS_DIR), the only one the running
 #   Coordinator mounts:
 #     ca.crt      the authority (public); the pin is its key's hash
@@ -43,6 +51,7 @@
 #
 #   Command line (run once on the Coordinator, again to renew or add names):
 #     python node_tls.py init --dir DIR [--ca-dir CA_DIR] --name 10.8.0.1 ...
+#     python node_tls.py init --take-over ...   (in place of another computer)
 #     python node_tls.py pin --dir DIR
 #   CA_DIR defaults to DIR's name followed by "-ca", next to it.
 #
@@ -81,6 +90,10 @@ SERVER_KEY = "server.key"
 # longest browsers accept, so the same renewal habit works for both.
 CA_DAYS = 3650
 SERVER_DAYS = 397
+
+# In the server certificate, as an address that names nothing on a network.
+# The NODE reads the same (nettrades-node/internal/coordlink/inforce.go).
+IN_FORCE = "urn:nettrades:in-force:"
 
 # Routes served on the NODE listener. Everything else answers 404 there, so
 # the administrator API is never reachable on the address NODEs use.
@@ -242,10 +255,33 @@ def default_ca_dir(directory) -> Path:
     return directory.with_name(directory.name + "-ca")
 
 
-def init(directory, names: list[str], ca_dir=None) -> str:
+def in_force(directory) -> int:
+    """The number of the installation in directory (see the file header); 0 when
+    its certificate has none, as those from before there were numbers."""
+    path = Path(directory) / SERVER_CERT
+    if not path.exists():
+        return 0
+    cert = x509.load_pem_x509_certificate(path.read_bytes())
+    try:
+        names = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+    except x509.ExtensionNotFound:
+        return 0
+    for uri in names.get_values_for_type(x509.UniformResourceIdentifier):
+        number = uri.removeprefix(IN_FORCE)
+        if number != uri and re.fullmatch(r"[1-9][0-9]{0,14}", number):
+            return int(number)
+    return 0
+
+
+def init(directory, names: list[str], ca_dir=None, take_over: bool = False) -> str:
     """Make the authority if there is none, issue a server certificate for
     names, and return the pin. Running it again renews the server
     certificate and keeps the authority, so the pin does not change.
+
+    The number of the installation stays too, unless take_over: then this one
+    is in force, and the NODEs that have seen it refuse the one before.
 
     The authority's key goes to ca_dir (default_ca_dir), never to
     directory, which is what the running Coordinator mounts."""
@@ -265,6 +301,13 @@ def init(directory, names: list[str], ca_dir=None) -> str:
 
     key = ec.generate_private_key(ec.SECP256R1())
     now = _now()
+    number = in_force(directory)
+    if take_over or not (directory / SERVER_CERT).exists():
+        # The time, because the one before can have a number that isn't known
+        # here: its computer may be lost, and the recovery kit older.
+        number = max(number + 1, int(now.timestamp()))
+    if number:
+        general_names.append(x509.UniformResourceIdentifier(f"{IN_FORCE}{number}"))
     cert = (
         x509.CertificateBuilder()
         .subject_name(
@@ -500,12 +543,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=[],
         help="an address or host name NODEs connect to; repeat for several",
     )
+    pi.add_argument(
+        "--take-over",
+        action="store_true",
+        help="this installation is in force now, in place of one on another computer",
+    )
     pp = sub.add_parser("pin", help="print the authority's fingerprint (its pin)")
     pp.add_argument("--dir", required=True)
     a = p.parse_args(argv)
     try:
         if a.cmd == "init":
-            pin = init(a.dir, a.name, ca_dir=a.ca_dir)
+            pin = init(a.dir, a.name, ca_dir=a.ca_dir, take_over=a.take_over)
         else:
             pin = pin_of(a.dir)
     except (ValueError, OSError) as e:

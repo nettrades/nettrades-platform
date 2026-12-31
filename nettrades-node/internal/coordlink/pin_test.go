@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -66,6 +67,13 @@ func (ca testCA) serverCert(t *testing.T, ips ...string) tls.Certificate {
 // serverCertValid is serverCert with the given validity period.
 func (ca testCA) serverCertValid(t *testing.T, notBefore, notAfter time.Time, ips ...string) tls.Certificate {
 	t.Helper()
+	return ca.serverCertInForce(t, nil, notBefore, notAfter, ips...)
+}
+
+// serverCertInForce is serverCertValid with addresses that name nothing on a
+// network, such as the number of the installation.
+func (ca testCA) serverCertInForce(t *testing.T, uris []*url.URL, notBefore, notAfter time.Time, ips ...string) tls.Certificate {
+	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
@@ -74,6 +82,7 @@ func (ca testCA) serverCertValid(t *testing.T, notBefore, notAfter time.Time, ip
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		URIs:         uris,
 	}
 	for _, ip := range ips {
 		tmpl.IPAddresses = append(tmpl.IPAddresses, net.ParseIP(ip))
