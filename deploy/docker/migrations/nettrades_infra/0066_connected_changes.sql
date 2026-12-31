@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS nettrades_connected_change (
 -- A person's own, the newest first.
 CREATE INDEX IF NOT EXISTS nettrades_connected_change_of
     ON nettrades_connected_change (principal_id, change_id DESC);
+-- How many of a person are waiting, at each new one.
+CREATE INDEX IF NOT EXISTS nettrades_connected_change_waiting
+    ON nettrades_connected_change (principal_id, until) WHERE state = 'waiting';
 -- What a stopped server left, and what is old enough to go.
 CREATE INDEX IF NOT EXISTS nettrades_connected_change_doing
     ON nettrades_connected_change (decided_at) WHERE state = 'doing';
