@@ -1658,6 +1658,26 @@
         "title": "_OwnModels",
         "type": "object"
       },
+      "_Question": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "tool": {
+            "maxLength": 100,
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "_Question",
+        "type": "object"
+      },
       "_Reason": {
         "additionalProperties": false,
         "properties": {
@@ -3548,6 +3568,62 @@
           }
         },
         "summary": "Cluster State"
+      }
+    },
+    "/connected-tools": {
+      "get": {
+        "operationId": "offered_connected_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Offered",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ask_connected_tools_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "connections"
+        ]
       }
     },
     "/connections": {
