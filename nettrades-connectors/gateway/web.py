@@ -29,6 +29,8 @@ AT_ONCE = 8
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 WAIT_FOR_A_TURN = 20.0
+# With these, nothing has reached the system.
+NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 def tls(ca: Optional[str]) -> ssl.SSLContext:
@@ -42,6 +44,14 @@ def tls(ca: Optional[str]) -> ssl.SSLContext:
                 "invalid", "the certificate of the authority can't be read"
             ) from None
     return context
+
+
+def unknown() -> ConnectorError:
+    return ConnectorError(
+        "unknown",
+        "the change was sent and no answer came back, so it may have been made or"
+        " not. Look in the system before you try it again",
+    )
 
 
 def _seconds(value: Optional[str]) -> int:
@@ -65,8 +75,12 @@ class Web:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def post(self, path: str, body: dict, headers: dict) -> tuple[int, Any]:
-        """The status and the JSON of the answer; None when it isn't JSON."""
+    async def post(
+        self, path: str, body: dict, headers: dict, *, once: bool = False
+    ) -> tuple[int, Any]:
+        """The status and the JSON of the answer; None when it isn't JSON.
+        once: it changes something. When the way breaks after it was sent, the
+        error is "unknown", so that nobody takes it for not done."""
         try:
             async with asyncio.timeout(WAIT_FOR_A_TURN):
                 await self._turns.acquire()
@@ -94,9 +108,15 @@ class Web:
                 async for piece in r.aiter_bytes():
                     read += piece
                     if len(read) > MAX_BYTES:
-                        raise ConnectorError("bad_answer", "the answer is too long")
+                        raise (
+                            unknown()
+                            if once
+                            else ConnectorError("bad_answer", "the answer is too long")
+                        )
                 status = r.status_code
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as e:
+            if once and not isinstance(e, NOT_SENT):
+                raise unknown() from None
             raise ConnectorError(
                 "unreachable", "the system didn't answer in time"
             ) from None
@@ -107,6 +127,8 @@ class Web:
                 raise ConnectorError(
                     "unreachable", "the certificate of the system isn't trusted"
                 ) from None
+            if once and not isinstance(e, NOT_SENT):
+                raise unknown() from None
             raise ConnectorError("unreachable", "the system can't be reached") from None
         finally:
             self._turns.release()

@@ -156,6 +156,7 @@ const PASSED_ON = Object.freeze([
     ['DELETE', 'connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['PUT', 'connections/[a-z0-9][a-z0-9-]{0,62}/access'],
     ['POST', 'connections/[a-z0-9][a-z0-9-]{0,62}/test'],
+    ['GET', 'connections/[a-z0-9][a-z0-9-]{0,62}/views'],
     ['GET', 'conversation-access'],
     ['POST', 'conversation-access'],
     ['DELETE', 'conversation-access/acs_[0-9A-Z]{26}'],
@@ -223,6 +224,7 @@ const OWN = Object.freeze([
     ['GET', 'my-connections'],
     ['PUT', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['DELETE', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
+    ['GET', 'connected-changes'],
 ]);
 
 /** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */

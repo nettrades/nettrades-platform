@@ -7,7 +7,8 @@
 #     secret/nettrades-connections/<name>/access  the kind, the address, the
 #                                                 credential
 #     secret/nettrades-connections/<name>/rules   whether it is on, and what
-#                                                 may be asked
+#                                                 may be asked; of a database,
+#                                                 the views that are open
 #
 #   The Coordinator writes both and can't read them. The gateway reads them and
 #   can't write. So no service but this one ever has the credential of a
@@ -35,7 +36,7 @@ import asyncio
 import re
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 from adapters import ADAPTERS, OWN
@@ -51,6 +52,10 @@ MOST = 200  # connections kept open
 
 def _no_store() -> ConnectorError:
     return ConnectorError("unavailable", "the credential store can't be reached")
+
+
+def _under(adapter, rules: dict):
+    return adapter.under(rules) if hasattr(adapter, "under") else adapter
 
 
 class Connection:
@@ -191,10 +196,12 @@ class Connections:
             raise ConnectorError("invalid", "this isn't the access of a person")
         return await self.get(own, fresh=fresh, of=found)
 
-    async def call(
-        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
-    ) -> dict:
-        found = await self.get(name)
+    async def _allowed(
+        self, name: str, capability: str, own: Optional[str], *, fresh: bool = False
+    ) -> tuple[Connection, Any]:
+        """The connection, or this person's access to it, when the rules let it
+        be asked for this, and the adapter that keeps to these rules."""
+        found = await self.get(name, fresh=fresh)
         if found.rules.get("enabled") is not True:
             raise ConnectorError("not_allowed", "this connection is switched off")
         if capability not in (found.rules.get("capabilities") or []):
@@ -210,9 +217,48 @@ class Connections:
                     else "this connection is asked with the credential of each person"
                 ),
             )
+        rules = found.rules
         if own is not None:
             found = await self._own(found, own)
-        return await self._use(found, found.adapter.call(capability, arguments))
+        # A person's access has no rules of its own: those of the connection count.
+        return found, _under(found.adapter, rules)
+
+    async def call(
+        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
+    ) -> dict:
+        found, adapter = await self._allowed(name, capability, own)
+        return await self._use(found, adapter.call(capability, arguments))
+
+    async def change(
+        self,
+        name: str,
+        capability: str,
+        arguments: dict,
+        own: Optional[str] = None,
+        seen: Optional[dict] = None,
+    ) -> dict:
+        """What a change would do, for a person to see: the record and each
+        field, before and after. With what they have seen, it is made; when it
+        would do something else by now, it isn't. The rules are read again for
+        it, so what was switched off is off at once."""
+        found, adapter = await self._allowed(name, capability, own, fresh=True)
+        look = getattr(adapter, "look", None)
+        if look is None:
+            raise ConnectorError("not_there", "this system can only be read")
+
+        async def work():
+            now = await look(capability, arguments)
+            if seen is None:
+                return now
+            if now != seen:
+                raise ConnectorError(
+                    "changed",
+                    "somebody has changed it in the system meanwhile, so nothing was"
+                    " done",
+                )
+            return await adapter.change(capability, arguments)
+
+        return await self._use(found, work())
 
     async def send(self, name: str, mails: list) -> dict:
         """Mails, through a connection that is a mail server. The sender is the
@@ -227,6 +273,28 @@ class Connections:
 
     async def test(self, name: str, own: Optional[str] = None) -> dict:
         found = await self.get(name, fresh=True)
+        adapter = _under(found.adapter, found.rules)
         if own is not None:
+            # Without the rules: a person may see less than is open for others.
             found = await self._own(found, own, fresh=True)
-        return await self._use(found, found.adapter.test())
+            adapter = found.adapter
+
+        async def work():
+            said = await adapter.test()
+            can_change = getattr(adapter, "can_change", None)
+            if can_change is not None:
+                said["capabilities"] |= await can_change()
+            return said
+
+        return await self._use(found, work())
+
+    async def views(self, name: str, text: str, names: Optional[list[str]]) -> dict:
+        """What an administrator could open in this system."""
+        found = await self.get(name)
+        if not hasattr(found.adapter, "views"):
+            raise ConnectorError("not_there", "this kind of system has no views")
+        try:
+            return await self._use(found, found.adapter.views(text, names))
+        finally:
+            # What is chosen from this list becomes a rule at once.
+            found.read_at = float("-inf")

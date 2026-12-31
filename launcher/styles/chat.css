@@ -154,6 +154,9 @@
 .change > div { padding: 2px 12px; }
 .change-gone { color: var(--danger); background: var(--tint-bad); }
 .change-new { color: var(--success); background: var(--tint-good); }
+.change-fields { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.change-fields th, .change-fields td { padding: 6px 12px; text-align: start; vertical-align: top; overflow-wrap: break-word; border-bottom: 1px solid var(--border); }
+.change-fields thead th { font-size: 13px; color: var(--muted); }
 .change-skip { font-family: system-ui, sans-serif; color: var(--muted); }
 .may-change { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
 

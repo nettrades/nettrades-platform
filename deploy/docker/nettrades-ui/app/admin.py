@@ -277,6 +277,7 @@ PASSED_ON = [
     ("DELETE", r"connections/[a-z0-9][a-z0-9-]{0,62}"),
     ("PUT", r"connections/[a-z0-9][a-z0-9-]{0,62}/access"),
     ("POST", r"connections/[a-z0-9][a-z0-9-]{0,62}/test"),
+    ("GET", r"connections/[a-z0-9][a-z0-9-]{0,62}/views"),
     ("GET", r"conversation-access"),
     ("POST", r"conversation-access"),
     ("DELETE", r"conversation-access/acs_[0-9A-Z]{26}"),

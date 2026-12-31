@@ -10,11 +10,13 @@
 //   be revoked. A new key is shown once and not kept here.
 //
 //   Somebody who is signed in to their organisation makes keys for its models
-//   too (#369): the panel of the web page /keys (KeysAdmin.mine).
+//   too (#369): the panel of the web page /keys (KeysAdmin.mine). Below it are
+//   their own access to business systems and the changes that were proposed to
+//   them there (#293), when there are any.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, views, head, action, ask, reason, copyButton, timeAgo, askFirst, showToast, switchTab, modelStore, PolicyView, KeysAdmin, callCoordinator */
+/* global h, fill, views, head, action, ask, reason, copyButton, timeAgo, askFirst, showToast, switchTab, modelStore, PolicyView, KeysAdmin, ConnectionsAdmin, MyChanges, callCoordinator */
 
 const connectCard = (id, title, about, ...inside) => h('section', { class: 'card', id, 'aria-label': title }, h('h3', {}, title), h('p', { class: 'muted' }, about), inside);
 
@@ -68,7 +70,7 @@ function organisationCard() {
             fill(inside, h('div', { class: 'buttons' }, h('span', {}, 'You need to be signed in to your organisation for it.'), action('Sign in', () => switchTab('settings'), '', { id: 'my-keys-sign-in' })));
             return;
         }
-        const panels = [KeysAdmin, ConnectionsAdmin].map((x) => x.mine({ call: callCoordinator }));
+        const panels = [...[KeysAdmin, ConnectionsAdmin].map((x) => x.mine({ call: callCoordinator })), MyChanges.panel({ call: callCoordinator })];
         fill(inside, h('p', {}, `You are signed in to ${s.organisation} as ${s.person.name}.`), ...panels);
         for (const panel of panels) panel.refresh();
     });
