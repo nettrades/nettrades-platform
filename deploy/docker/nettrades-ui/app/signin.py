@@ -9,6 +9,7 @@
 #     /auth/again       the same for somebody who is signed in: they confirm
 #                       that it's them, before a step that needs a recent
 #                       sign-in (#571). In a window of its own
+#     /auth/invited     the page of a personal invitation link (#638)
 #     /auth/callback    back with a code, which this app exchanges for tokens
 #     /auth/logout      ends the session here and in Keycloak
 #     /auth/signed-out  the page afterwards
@@ -35,9 +36,10 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
+from pydantic import BaseModel, Field
 
 from .sessions import Ended, Sessions, Unavailable, b64url, place_of
 
@@ -72,6 +74,10 @@ def safe_next(value: Optional[str], other: str = "/chat") -> str:
         return other
     parts = urlsplit(value)
     return other if parts.scheme or parts.netloc else value
+
+
+class LinkGone(Exception):
+    """An invitation link that was used, withdrawn or replaced, or has ended."""
 
 
 class SignIn:
@@ -142,6 +148,22 @@ class SignIn:
             "is_admin": bool(ADMIN_ROLES & set(roles)),
         }
 
+    async def _join(self, token: str, link: str) -> None:
+        """Use a personal invitation link for who just signed in (#638)."""
+        try:
+            async with self._client() as c:
+                r = await c.post(
+                    f"{self.coordinator}/identity/invitations/accept",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"link": link},
+                )
+            if r.status_code in (403, 422):
+                raise LinkGone
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            logger.error("An invitation can't be used: %s", type(e).__name__)
+            raise Unavailable("sign-in is not available right now") from None
+
     async def session(self, tokens: dict) -> dict:
         now = time.time()
         return {
@@ -165,11 +187,14 @@ class SignIn:
         }
 
     # -- the browser's way ------------------------------------------------------
-    def begin(self, next_page: str, again: Optional[dict] = None) -> tuple[str, str]:
+    def begin(
+        self, next_page: str, again: Optional[dict] = None, invitation: str = ""
+    ) -> tuple[str, str]:
         """(the address at Keycloak, what the flow cookie keeps). again: who has
         to come back ("id"), and where their session is now ("place"). Keycloak
         then asks for the password, and the second factor if there is one, also
-        where the browser is signed in."""
+        where the browser is signed in. invitation: the secret of a personal
+        link, which is used as soon as Keycloak has said who it is."""
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = b64url(hashlib.sha256(verifier.encode()).digest())
         question = {
@@ -186,6 +211,8 @@ class SignIn:
         if again:
             question["prompt"] = "login"
             kept["again"] = again
+        if invitation:
+            kept["invitation"] = invitation
         return (
             f"{self.issuer}/protocol/openid-connect/auth?{urlencode(question)}",
             self.flow.dumps(kept),
@@ -216,6 +243,8 @@ class SignIn:
             good = False
         if not good:
             raise Ended
+        if kept.get("invitation"):
+            await self._join(tokens["access_token"], kept["invitation"])
         return await self.session(tokens)
 
     def goodbye(self, session: Optional[dict]) -> str:
@@ -259,6 +288,14 @@ def _page(request: Request, status: int, title: str, text: str, **more) -> Respo
 
 
 def _begin_again(request: Request, status: int, text: str, kept=None) -> Response:
+    if kept and kept.get("invitation"):
+        # Its secret is in the link only, and not in any address of ours.
+        page = _page(
+            request, status, "Sign-in did not finish",
+            f"{text} Open the link of your invitation again.", action="",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
     action = "/auth/again" if kept and kept.get("again") else "/auth/login"
     page = _page(
         request, status, "Sign-in did not finish", text, label="Try again",
@@ -297,14 +334,49 @@ async def again(request: Request):
     )
 
 
+@router.get("/invited")
+async def invited(request: Request):
+    """The page that a personal invitation link opens. The secret is behind the
+    # of the address, so no server on the way sees it; static/invited.js gives
+    it to the route below when the person presses the button."""
+    if not setup.signin.ready:
+        return _page(
+            request, 503, "Sign-in is not set up yet",
+            "Ask the administrator who invited you.", action="",
+        )  # fmt: skip
+    page = _page(
+        request, 200, "You are invited",
+        "Sign in with the account that you use at work.", action="", invited=True,
+    )  # fmt: skip
+    page.headers["Cache-Control"] = "no-store"
+    return page
+
+
+class _Invited(BaseModel):
+    link: str = Field(pattern=r"^nti_[A-Za-z0-9_-]{43}$")
+
+
+@router.post("/invited")
+async def begin_invited(req: _Invited, request: Request):
+    """Where to sign in with the link. What it opens is asked afterwards."""
+    s = setup.signin
+    if not s.ready:
+        return JSONResponse({"detail": "sign-in is not set up yet"}, status_code=503)
+    address, kept = s.begin("/chat", invitation=req.link)
+    return _keep(JSONResponse({"address": address}), kept)
+
+
 def _to_keycloak(address: str, kept: str) -> Response:
-    to_keycloak = RedirectResponse(address, status_code=303)
+    return _keep(RedirectResponse(address, status_code=303), kept)
+
+
+def _keep(answer: Response, kept: str) -> Response:
     # Lax: the way back from Keycloak is a link from another site.
-    to_keycloak.set_cookie(
+    answer.set_cookie(
         FLOW_COOKIE, kept, max_age=FLOW_SECONDS, path="/auth",
         secure=setup.secure, httponly=True, samesite="lax",
     )  # fmt: skip
-    return to_keycloak
+    return answer
 
 
 @router.get("/callback")
@@ -335,11 +407,20 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             number = await setup.sessions.replace(before["place"], session)
         else:
             number = await setup.sessions.begin(session)
+    except LinkGone:
+        page = _page(
+            request, 403, "This link does not work any more",
+            "It works once and for a few days, and a newer one replaces it. Ask the"
+            " administrator who invited you for a new one.",
+            action="/auth/logout", label="Use another account",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
     except Ended:
         page = _page(
             request, 403, "You have no access yet",
             "Your account is not invited to this Coordinator. Ask an administrator"
-            " for an invitation to your e-mail address.",
+            " for an invitation. If you have a link, open it again.",
             action="/auth/logout", label="Use another account",
         )  # fmt: skip
         page.delete_cookie(FLOW_COOKIE, path="/auth")

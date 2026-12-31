@@ -20,6 +20,8 @@ ADR-034).
                                            (admin). Replaces an open one for the
                                            same address
   POST   /identity/invitations/{id}/password  a new first password (admin)
+  POST   /identity/invitations/{id}/link   a new link; the one before stops (admin)
+  POST   /identity/invitations/accept      {link}: whoever is signed in uses it
   DELETE /identity/invitations/{id}        revoke an open one -> 204 (admin)
 
 Only an owner may make or change an owner; there is always an owner who can
@@ -28,10 +30,13 @@ sign in; nobody closes their own account.
 An invitation makes an account in the Coordinator's Keycloak with a first
 password, which is in this answer only and has to be changed at the first
 sign-in. "account" in the answer says what became of it (identity/accounts.py).
-With {"account": false} no account is made: the person signs in with the
-organisation's own provider. The person's first request with that verified
-address uses the invitation (identity/principals.py). There is no automatic
-sign-up.
+The person's first request with that verified address uses the invitation
+(identity/principals.py). There is no automatic sign-up.
+
+With {"account": false}, or when Keycloak knows the person from the
+organisation's own provider, no password is made (#638). The answer then holds
+"invitation_link", which works once and is in this answer only. The address of
+that sign-in decides nothing.
 """
 
 import logging
@@ -70,6 +75,10 @@ class _Invitation(_Strict):
         default=principals.INVITATION_DAYS, ge=1, le=principals.MAX_INVITATION_DAYS
     )
     account: bool = True
+
+
+class _Accept(_Strict):
+    link: str = Field(min_length=1, max_length=100)
 
 
 class _Roles(_Strict):
@@ -117,18 +126,30 @@ def _issuer(request: Request) -> str:
     return verifier.issuer if verifier else ""
 
 
-def _sign_in_at() -> str:
-    """The web interface's address, for the person who gets the password."""
-    domain = os.environ.get("NETTRADES_WEB_URL", "").strip().rstrip("/")
-    return f"{domain}/chat" if domain else ""
+NO_ADDRESS = "a link needs the address of the web interface"
 
 
-def _made(made: accounts.Made, response: Response) -> dict:
+def _web() -> str:
+    """The web interface's address, or ""."""
+    return os.environ.get("NETTRADES_WEB_URL", "").strip().rstrip("/")
+
+
+def _new_link() -> str:
+    """The secret of a link, or NotNow when no address could go with it."""
+    if not _web():
+        raise people.NotNow(NO_ADDRESS)
+    return principals.new_link()
+
+
+def _made(made: accounts.Made, response: Response, link: str = "") -> dict:
     response.headers["Cache-Control"] = "no-store"
+    web = _web()
     return {
         "account": made.state,
         "first_password": made.password,
-        "sign_in_at": _sign_in_at(),
+        "sign_in_at": f"{web}/chat" if web else "",
+        # Behind the #, so that it is in no log of a server on the way.
+        "invitation_link": f"{web}/auth/invited#{link}" if link else None,
     }
 
 
@@ -369,13 +390,19 @@ async def create_invitation(
             if req.account
             else accounts.Made("elsewhere")
         )
+        link = _new_link() if made.state == "elsewhere" else ""
         row = await principals.create_invitation(
-            pool, email, req.role, invited_by=caller.changed_by, days=req.days
+            pool,
+            email,
+            req.role,
+            invited_by=caller.changed_by,
+            days=req.days,
+            link=link or None,
         )
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
     logger.info("invitation %s created by %s", row["invitation_id"], caller.changed_by)
-    return {**_plain(row), **_made(made, response)}
+    return {**_plain(row), **_made(made, response, link)}
 
 
 @router.post("/invitations/{invitation_id}/password")
@@ -390,6 +417,8 @@ async def new_password_for_invitation(
     try:
         invited = await principals.open_invitation(pool, invitation_id)
         people.check_owner([invited["role"]], _by_owner(caller))
+        if invited["by_link"]:
+            raise people.NotNow("this invitation is used with a link")
         await people.record_first_password(
             pool, invitation_id, changed_by=caller.changed_by
         )
@@ -397,6 +426,37 @@ async def new_password_for_invitation(
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
     return _made(made, response)
+
+
+@router.post("/invitations/{invitation_id}/link")
+async def new_link_for_invitation(
+    invitation_id: str,
+    request: Request,
+    response: Response,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """A new link for somebody who has not used theirs. The one before stops."""
+    pool = infra_pool(request)
+    try:
+        invited = await principals.open_invitation(pool, invitation_id)
+        people.check_owner([invited["role"]], _by_owner(caller))
+        if not _web():
+            raise people.NotNow(NO_ADDRESS)
+        link = await principals.replace_link(
+            pool, invitation_id, changed_by=caller.changed_by
+        )
+    except tenancy.TenancyError as e:
+        raise _refusal(e) from None
+    return _made(accounts.Made("elsewhere"), response, link)
+
+
+@router.post(
+    "/invitations/accept", dependencies=[Depends(identity_access.signed_in_somewhere)]
+)
+async def accept_invitation(req: _Accept, request: Request):
+    """Whoever is signed in uses the invitation of a personal link. "joined" is
+    false when they belong to the organisation already; the link stays unused."""
+    return {"joined": await identity_access.join(request, req.link)}
 
 
 @router.delete("/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)

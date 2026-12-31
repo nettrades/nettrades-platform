@@ -46,7 +46,8 @@
     }
 
     /** What to send to the person: everything they need for the first sign-in. */
-    function message({ sign_in_at: at, email, first_password: password }) {
+    function message({ sign_in_at: at, email, first_password: password, invitation_link: link }) {
+        if (link) return `You are invited to NETTRADES. Open this link and sign in with the account that you use at work. It works once:\n${link}`;
         return [at && `Sign in at: ${at}`, `E-mail: ${email}`, `First password: ${password}`, 'You choose your own password when you sign in.'].filter(Boolean).join('\n');
     }
 
@@ -111,9 +112,9 @@
             status.textContent = text;
         };
 
-        /** The first password, until it is hidden. */
+        /** The first password or the link, until it is hidden. */
         function showPassword(made, email) {
-            if (!made.first_password) {
+            if (!made.first_password && !made.invitation_link) {
                 secret.replaceChildren();
                 return say(NO_PASSWORD[made.account] || '');
             }
@@ -127,7 +128,7 @@
             };
             say('');
             secret.replaceChildren(
-                h('strong', {}, `Give this to ${email}, in person or by a way you trust. It is shown only now.`),
+                h('strong', {}, `Give this to ${email}, in person or by a way you trust. It is shown only now.${made.invitation_link ? ' Whoever has the link first can use it.' : ''}`),
                 h('pre', { tabindex: 0 }, text),
                 h('div', { class: 'people-buttons' }, button('Copy', copy, 'primary'), button('Hide', () => secret.replaceChildren()), copied));
             secret.scrollIntoView({ block: 'nearest' });
@@ -167,7 +168,7 @@
             return h('form', { class: 'people-invite', submit: send },
                 h('div', { class: 'people-buttons' }, email, role, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Invite')),
                 about,
-                h('label', {}, own, " They use my organisation's own sign-in, so make no password"));
+                h('label', {}, own, " They use my organisation's own sign-in: make a link instead of a password"));
         }
 
         async function showInvitations() {
@@ -178,7 +179,8 @@
                     h('div', { class: 'people-row' },
                         h('span', {}, h('strong', {}, i.email), h('small', {}, `${roleName(i.role)} · until ${day(i.expires_at)}${i.invited_by_name ? ` · invited by ${i.invited_by_name}` : ''}`)),
                         rights.may_change && (i.role !== 'owner' || rights.is_owner) && h('span', { class: 'people-buttons' },
-                            button('New password', () => newPassword(`/identity/invitations/${i.invitation_id}/password`, i.email)),
+                            i.by_link ? button('New link', () => newPassword(`/identity/invitations/${i.invitation_id}/link`, i.email))
+                                : button('New password', () => newPassword(`/identity/invitations/${i.invitation_id}/password`, i.email)),
                             button('Withdraw', () => change('DELETE', `/identity/invitations/${i.invitation_id}`, undefined, `The invitation of ${i.email} is withdrawn.`))))))),
                 r.data.next && h('p', { class: 'people-hint' }, 'There are older ones too.') || '');
         }

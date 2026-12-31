@@ -208,11 +208,16 @@ class World:
     def __init__(self):
         self.asked, self.claims, self.me, self.answers = [], {}, (200, ME), {}
         self.question, self.token_status = {}, (200, None)
+        self.link_status = 200
 
     def __call__(self, request):
         if request.url.path == "/identity/me":
             self.asked.append(request.headers["authorization"])
             return httpx.Response(self.me[0], json=self.me[1])
+        if request.url.path == "/identity/invitations/accept":
+            who = request.headers["authorization"]
+            self.asked.append((who, json.loads(request.content)))
+            return httpx.Response(self.link_status, json={"joined": True})
         assert str(request.url) == f"{INSIDE}/protocol/openid-connect/token"
         form = dict(parse_qsl(request.content.decode()))
         self.asked.append(form)
@@ -408,6 +413,70 @@ def test_a_confirmation_that_ends_without_one_can_begin_again(site):
     # Nobody is signed in: the ordinary way.
     r = site.browser().get("/auth/again")
     assert (r.status_code, r.headers["location"]) == (303, "/auth/login")
+
+
+LINK = "nti_" + "k" * 43
+
+
+def open_link(site, browser, link=LINK):
+    r = browser.post("/auth/invited", json={"link": link})
+    if r.status_code == 200:
+        address = r.json()["address"]
+        assert link not in address  # nor in the log of Keycloak
+        site.world.question = parse_qs(urlsplit(address).query)
+    return r
+
+
+def test_an_invitation_link_is_used_after_the_sign_in(site):
+    b = site.browser()
+    r = b.get("/auth/invited")
+    assert r.status_code == 200 and "/static/invited.js" in r.text
+    assert r.headers["cache-control"] == "no-store"
+    assert site.world.asked == [] and "set-cookie" not in r.headers
+    r = open_link(site, b)
+    assert r.status_code == 200 and "httponly" in r.headers["set-cookie"].lower()
+
+    r = come_back(site, b)
+    assert r.status_code == 200 and 'content="0;url=/chat"' in r.text
+    _, used, who = site.world.asked
+    # First the link, then who it is: they are nobody here before.
+    assert used == ("Bearer the-access-token", {"link": LINK})
+    assert who == "Bearer the-access-token"
+    assert b.get("/who").json()["user"]["id"] == "prn_1"
+    assert LINK not in r.text and LINK not in str(site.valkey.kept)
+
+    # An ordinary sign-in uses none.
+    site.world.asked.clear()
+    other = site.browser()
+    begin(site, other)
+    come_back(site, other)
+    assert len(site.world.asked) == 2
+
+
+def test_a_link_that_does_not_work_any_more_is_said_so(site):
+    b = site.browser()
+    for bad in ("", "nti_short", LINK + "/x"):
+        assert open_link(site, b, bad).status_code == 422
+    open_link(site, b)
+    site.world.link_status = 403
+    r = come_back(site, b)
+    assert r.status_code == 403 and "This link does not work any more" in r.text
+    assert 'href="/auth/logout"' in r.text and site.valkey.kept == {}
+    assert b.get("/who").json() == {"token": ""}
+
+
+def test_a_link_survives_a_sign_in_that_did_not_finish(site):
+    b = site.browser()
+    open_link(site, b)
+    r = come_back(site, b, code="", error="access_denied")
+    assert r.status_code == 400 and "Open the link of your invitation again" in r.text
+    # "Try again" would begin a sign-in without the link.
+    assert "/auth/login" not in r.text and site.world.asked == []
+    open_link(site, b)
+    site.world.link_status = 503
+    r = come_back(site, b)
+    assert r.status_code == 503 and "Open the link of your invitation again" in r.text
+    assert site.valkey.kept == {}
 
 
 def test_a_person_without_an_invitation_is_told_so(site):
