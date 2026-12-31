@@ -182,8 +182,12 @@ func TestServersOfEveryVersion(t *testing.T) {
 			if err != nil || failed || text != "Zoë\n2\n[image: only text can be read here]\ninside" {
 				t.Errorf("%q %v %v", text, failed, err)
 			}
-			if !strings.Contains(c.Said(), "a word to the person") {
-				t.Error(c.Said())
+			// What it says to the person comes on a way of its own, and can
+			// arrive after its answers.
+			for end := time.Now().Add(5 * time.Second); !strings.Contains(c.Said(), "a word to the person"); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("it said %q", c.Said())
+				}
 			}
 		})
 	}
