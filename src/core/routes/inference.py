@@ -203,10 +203,51 @@ async def _chat(request: Request, caller, check=None) -> Response:
     return response
 
 
-async def _answer(
-    request: Request, pool, caller, body: dict, record, headers: dict, turn
+async def answer_of_a_version(
+    request: Request, caller, assistant_id: str, version: int, question: str
 ) -> Response:
-    """The answer to a checked body. turn: the conversation it belongs to."""
+    """What a version of the person's own assistant answers, for its checks
+    (routes/studio.py). It is a question like any other: with the person's
+    rights, the organisation's rules and a place in the queue. Only the version
+    can be one that isn't in use yet. The temperature is 0, so that the same
+    version answers as evenly as the model can."""
+    body = inference_api.check_body(
+        {
+            "messages": [{"role": "user", "content": question}],
+            "temperature": 0,
+            grounding.FIELD: {"assistant": assistant_id},
+        }
+    )
+    record = inference_api.Record(
+        request_id=inference_api.new_request_id(),
+        key_id=caller.key_id,
+        principal_id=caller.principal_id,
+        workspace_id=caller.workspace_id,
+        model=None,
+        data_class=inference_api.data_class_of(request.headers),
+        stream=False,
+        started=time.monotonic(),
+    )
+    headers = {"X-Request-Id": record.request_id, "Cache-Control": "no-store"}
+    pool = _pool(request)
+    return await _answer(
+        request, pool, caller, body, record, headers, None, version=version
+    )
+
+
+async def _answer(
+    request: Request,
+    pool,
+    caller,
+    body: dict,
+    record,
+    headers: dict,
+    turn,
+    *,
+    version: Optional[int] = None,
+) -> Response:
+    """The answer to a checked body. turn: the conversation it belongs to.
+    version: of the assistant that it names, when it isn't the one in use."""
     request_id, stream = record.request_id, record.stream
 
     def about(sources) -> dict:
@@ -246,7 +287,7 @@ async def _answer(
                     403,
                 )
             assistant = await assistants.of(
-                pool, caller.principal_id, caller.workspace_id, named_assistant
+                pool, caller.principal_id, caller.workspace_id, named_assistant, version
             )
             assistant.put_into(body)
             asked = body["messages"]

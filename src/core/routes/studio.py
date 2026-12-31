@@ -89,6 +89,22 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+_Lines = Annotated[
+    list[Annotated[str, Field(max_length=assistant_checks.MAX_LINE)]],
+    Field(max_length=assistant_checks.MAX_LINES),
+]
+
+
+class Check(_Body):
+    question: str = Field(max_length=2 * assistant_checks.MAX_QUESTION)
+    # Each line must be in the answer; "3 months | three months": one of them.
+    says: _Lines = []
+    # None of these is in the answer.
+    never: _Lines = []
+    # The answer names a passage of a document, such as [1].
+    names_passage: bool = Field(False, strict=True)
+
+
 class Definition(_Body):
     name: str = Field(max_length=4 * assistants.MAX_NAME)
     about: str = Field("", max_length=4 * assistants.MAX_ABOUT)
@@ -100,6 +116,9 @@ class Definition(_Body):
     # {} for all documents of the workspace, {"file_ids": [...]} for these,
     # nothing for none. As in a question (grounding.py).
     documents: Optional[dict] = None
+    # Questions that a new version answers before it is used
+    # (assistant_checks.py).
+    checks: list[Check] = Field([], max_length=assistant_checks.MAX_CHECKS)
 
 
 class New(Definition):
@@ -294,8 +313,9 @@ async def one_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """Everything in it, as it is now or was in a version. latest is the version
-    of now."""
+    """Everything in it, as it is now or in a version. in_use is the version that
+    answers, and latest the last one: it is newer while it waits for its checks.
+    outcomes, for the owner only: how the last run of each check went."""
     return await _done(
         assistants.get(
             infra_pool(request),
@@ -315,7 +335,8 @@ async def change_an_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """All of it, as a new version. 409 when version isn't the latest one."""
+    """All of it, as a new version. 409 when version isn't the latest one. A
+    version with checks waits for them: in_use says so."""
     new = await _done(
         assistants.change(
             infra_pool(request),
@@ -327,7 +348,7 @@ async def change_an_assistant(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new}
+    return {"assistant_id": assistant_id, "version": new["version"], **new}
 
 
 @router.delete("/{assistant_id}", status_code=204)
@@ -407,4 +428,44 @@ async def go_back_to_a_version(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new}
+    return {"assistant_id": assistant_id, "version": new["version"], **new}
+
+
+# -----------------------------------------------------------------------------
+# Checks: a new version is used when all of them have passed
+# -----------------------------------------------------------------------------
+@router.post("/{assistant_id}/versions/{number}/checks/{check}")
+async def run_a_check(
+    assistant_id: str,
+    number: int,
+    check: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Asks this version one of its questions, and keeps how it went. One request
+    for each check, so nothing is lost when one of them breaks off, and the
+    person sees how far it is. When the last one passes, the version is used."""
+    pool = infra_pool(request)
+    asked = pool, caller.principal_id, workspace_id
+    one, wanted = await _done(assistants.check_of(*asked, assistant_id, number, check))
+    # workspace_of() has checked it: the person may be in more than one.
+    asks = dataclasses.replace(caller, workspace_id=workspace_id)
+    answer = await inference.answer_of_a_version(
+        request, asks, assistant_id, number, wanted["question"]
+    )
+    if answer.status_code != 200:
+        # The model didn't answer, so this says nothing about the assistant.
+        return answer
+    said = json.loads(answer.body)
+    passages = (said.get(grounding.FIELD) or {}).get("sources") or []
+    return await _done(
+        assistants.checked_once(
+            *asked,
+            one,
+            check,
+            conversations.answer_of([answer.body])["content"],
+            len(passages),
+            by=caller.changed_by,
+        )
+    )
