@@ -253,6 +253,55 @@ def _on_behalf_of(request: Request) -> str:
     return name
 
 
+async def _token_of(request: Request, presented: str, verifier_of: str):
+    """(pool, issuer, claims) of an access token that is good, or 401; 503 when
+    the database isn't open."""
+    verifier = getattr(request.app.state, verifier_of, None)
+    if verifier is None:
+        raise _unauthorized(request, "sign-in is not configured")
+    pools = getattr(request.app.state, "db", None)
+    pool = pools.infra if pools is not None else None
+    if pool is None:
+        raise HTTPException(
+            status_code=503, detail="nettrades_infra is not available yet"
+        )
+    try:
+        return pool, verifier.issuer, await verifier.verify(presented)
+    except TokenError as e:
+        _logger.info("access token refused: %s", e)
+        if _recorder.may_record_refusal():
+            await _record(pool, request, "refused", reason="invalid_token")
+        raise _unauthorized(request, "Unauthorized") from None
+
+
+async def join(request: Request, link: str) -> bool:
+    """Use a personal invitation link for the person whose token this request
+    has (principals.join). 403 when the link doesn't work."""
+    presented = extract_presented_key(request.scope.get("headers", []))
+    if not presented or not looks_like_jwt(presented):
+        raise _unauthorized(request, "Unauthorized")
+    pool, issuer, claims = await _token_of(request, presented, "token_verifier")
+    try:
+        return await principals.join(pool, issuer, claims, link)
+    except principals.Refused as r:
+        _logger.warning("a link was refused for subject %s", claims.get("sub"))
+        if _recorder.may_record_refusal():
+            await _record(pool, request, "refused", reason=r.reason)
+        if r.status == 401:
+            raise _unauthorized(request, "Unauthorized") from None
+        raise HTTPException(
+            status_code=403, detail="this link does not work any more"
+        ) from None
+
+
+async def signed_in_somewhere(request: Request) -> None:
+    """Dependency of the one route for people who aren't known here yet: lets an
+    access token through to it. The route checks the token itself, with join()."""
+
+
+signed_in_somewhere.accepts_signin = True
+
+
 def require_principal(
     *roles: str, recent: bool = False, verifier_of: str = "token_verifier"
 ):
@@ -287,28 +336,10 @@ def require_principal(
                 status_code=403,
                 detail="X-NETTRADES-On-Behalf-Of is for services with the service key",
             )
-        verifier = getattr(request.app.state, verifier_of, None)
-        if verifier is None:
-            raise _unauthorized(request, "sign-in is not configured")
-        pools = getattr(request.app.state, "db", None)
-        pool = pools.infra if pools is not None else None
-        if pool is None:
-            raise HTTPException(
-                status_code=503, detail="nettrades_infra is not available yet"
-            )
+        pool, issuer, claims = await _token_of(request, presented, verifier_of)
 
         try:
-            claims = await verifier.verify(presented)
-        except TokenError as e:
-            _logger.info("access token refused: %s", e)
-            if _recorder.may_record_refusal():
-                await _record(pool, request, "refused", reason="invalid_token")
-            raise _unauthorized(request, "Unauthorized") from None
-
-        try:
-            p, first = await principals.principal_for_claims(
-                pool, verifier.issuer, claims
-            )
+            p, first = await principals.principal_for_claims(pool, issuer, claims)
         except principals.Refused as r:
             # The subject is Keycloak's ID; it goes to the log, not the table.
             _logger.warning(

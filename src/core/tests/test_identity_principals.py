@@ -241,6 +241,71 @@ def test_an_expired_or_revoked_invitation_is_refused(infra):
     run(infra, go)
 
 
+def test_a_link_is_used_once_by_whoever_has_it(infra):
+    async def go(pool):
+        link = principals.new_link()
+        inv = await principals.create_invitation(
+            pool, "ada@example.org", "admin", invited_by="op", link=link
+        )
+        # The address alone opens nothing, verified or not.
+        with pytest.raises(principals.Refused):
+            await principals.principal_for_claims(pool, ISSUER, claims())
+        for bad in ("", "nti_", principals.new_link(), link + "x", None):
+            with pytest.raises(principals.Refused) as e:
+                await principals.join(pool, ISSUER, claims(), bad)
+            assert (e.value.status, e.value.reason) == (403, "invitation_link")
+        # Three at once, each somebody else: one of them.
+        results = await asyncio.gather(
+            *(
+                principals.join(
+                    pool, ISSUER, claims(f"kc-{n}", "x@other.org", False), link
+                )
+                for n in range(3)
+            ),
+            return_exceptions=True,
+        )
+        assert sorted(map(str, results)).count("True") == 1, results
+        assert sum(isinstance(r, principals.Refused) for r in results) == 2
+        return inv["invitation_id"]
+
+    used = run(infra, go)
+    ((by, link_hash),) = rows(
+        infra,
+        "SELECT accepted_by, link_hash FROM nettrades_invitation"
+        " WHERE invitation_id = %s",
+        used,
+    )
+    assert by.startswith("prn_") and len(link_hash) == 64
+    assert rows(infra, "SELECT count(*) FROM nettrades_principal")[0][0] == 1
+
+
+def test_a_link_ends_and_is_not_used_up_by_somebody_who_belongs_here(infra):
+    async def go(pool):
+        await principals.create_invitation(
+            pool, "ada@example.org", "member", invited_by="op"
+        )
+        p, _ = await principals.principal_for_claims(pool, ISSUER, claims())
+        link = principals.new_link()
+        inv = await principals.create_invitation(
+            pool, "ben@example.org", "owner", invited_by="op", link=link
+        )
+        assert await principals.join(pool, ISSUER, claims(), link) is False
+        again, _ = await principals.principal_for_claims(pool, ISSUER, claims())
+        assert again["roles"] == p["roles"] == ["member"]
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE nettrades_invitation SET created_at = now() - interval '9 days',"
+                " expires_at = now() - interval '1 day' WHERE invitation_id = %s",
+                (inv["invitation_id"],),
+            )
+        with pytest.raises(principals.Refused):
+            await principals.join(pool, ISSUER, claims("kc-2"), link)
+        with pytest.raises(tenancy.NotFound):
+            await principals.replace_link(pool, inv["invitation_id"], changed_by="op")
+
+    run(infra, go)
+
+
 def test_a_disabled_principal_is_refused_with_401(infra):
     async def go(pool):
         await principals.create_invitation(

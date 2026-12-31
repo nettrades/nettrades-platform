@@ -35,6 +35,10 @@ test('a new person is told where to sign in, with what, and what comes next', ()
     const made = { sign_in_at: 'https://ai.example.org/chat', email: 'mia@example.org', first_password: 'abcde-fghjk' };
     assert.equal(message(made), 'Sign in at: https://ai.example.org/chat\nE-mail: mia@example.org\nFirst password: abcde-fghjk\nYou choose your own password when you sign in.');
     assert.ok(message({ ...made, sign_in_at: '' }).startsWith('E-mail: '));
+    // With the organisation's own accounts: the link, and no password.
+    const link = 'https://ai.example.org/auth/invited#nti_abc';
+    const told = message({ ...made, first_password: null, invitation_link: link });
+    assert.ok(told.endsWith(`\n${link}`) && told.includes('It works once') && !told.includes('password'));
 });
 
 test('the reasons for deleting or keeping somebody\'s data are sentences', () => {

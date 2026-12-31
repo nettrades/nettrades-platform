@@ -85,16 +85,25 @@ The Coordinator makes the account in Keycloak and answers with a `first_password
 | `account` | Meaning |
 |---|---|
 | `ready` | There is a first password. Keycloak asks for an own one at the first sign-in |
-| `elsewhere` | The person signs in with a connected provider or directory, or the request had `"account": false`. No password |
+| `elsewhere` | The person signs in with a connected provider or directory, or the request had `"account": false`. No password, but an `invitation_link` |
 | `unavailable` | Keycloak didn't answer. The invitation counts; `POST /identity/invitations/{id}/password` makes the password later |
 | `not_set_up` | There is no `nettrades-people` client secret yet: run `scripts/init-keycloak.sh` |
 
-The invited person signs in through Keycloak. On their first request, a matching **verified** e-mail address uses the invitation. A single transaction then:
+The invited person signs in through Keycloak. On their first request, a matching **verified** e-mail address uses the invitation, unless it has a link. A single transaction then:
 - creates the principal;
 - links the identity;
 - grants the role;
 - adds the principal to the default workspace as a member;
 - records each change.
+
+**An invitation with a link** (`elsewhere`) is for somebody whose account is at the organisation's own provider. The address that a provider sends may be missing, unverified or another one, so it decides nothing here:
+
+1. The answer holds `invitation_link`, once: `https://<domain>/auth/invited#nti_…`. The database keeps the SHA-256 of the secret. The secret is behind the `#`, so no server on the way logs it.
+2. The page uses nothing up until the person presses the button, because mail and chat programs open links to look at them. The secret then waits in the signed cookie of the sign-in, for ten minutes.
+3. After Keycloak has said who it is, the web interface calls `POST /identity/invitations/accept` with the person's token and `{"link": "nti_…"}`. `joined` is false when they belong to the organisation already, and the link stays unused.
+4. The first sign-in is on the web. After that the person can use the Launcher too.
+
+`POST /identity/invitations/{id}/link` makes a new link and ends the one before. Such an invitation can't be used by its address, and has no password (409). A link needs `NETTRADES_WEB_URL` (409 without it).
 
 An invitation can be used once. A new invitation for the same address replaces the open one. An address whose account belongs to somebody of the organisation is refused (409), and their password stays.
 
@@ -125,7 +134,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
 | `GET /identity/people`, `GET /identity/invitations` | yes | admin or auditor |
-| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
+| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
+| `POST /identity/invitations/accept` | no (401) | nobody needs a role: a valid sign-in and the link |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
 | `GET /workspaces`, `GET /workspaces/{id}/members` | yes | admin or auditor; the administrator of a workspace for that one |

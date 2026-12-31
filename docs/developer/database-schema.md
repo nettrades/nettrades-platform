@@ -45,9 +45,9 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034) | Shipped (0007) |
 | `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
 | `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
-| `nettrades_group`, `nettrades_group_member`, `nettrades_group_workspace` | Groups for departments: who is in them and which workspaces they open; the view `nettrades_workspace_access` adds them to the direct memberships (#842) | Shipped (0062) |
+| `nettrades_group`, `nettrades_group_member`, `nettrades_group_workspace` | Groups for departments: who is in them and which workspaces they open; the view `nettrades_workspace_access` adds them to the direct memberships (#842) | Shipped (0063) |
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
-| `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
+| `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261), by the verified address or with a personal link, of which only the hash is kept (#638) | Shipped (0009, 0062) |
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
 | `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
 | `nettrades_wireguard_peer`, `nettrades_wireguard_change` | WireGuard peers: a principal's device or a NODE, its public key (never a private key), its address in `NETTRADES_WG_SUBNET` and its allowed networks, revoked or not; a record per add and revoke (#265) | Shipped (0015) |

@@ -1010,6 +1010,22 @@
         "title": "_APIFormats",
         "type": "object"
       },
+      "_Accept": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "title": "_Accept",
+        "type": "object"
+      },
       "_AgentServer": {
         "additionalProperties": false,
         "properties": {
@@ -6218,6 +6234,46 @@
         ]
       }
     },
+    "/identity/invitations/accept": {
+      "post": {
+        "description": "Whoever is signed in uses the invitation of a personal link. \"joined\" is\nfalse when they belong to the organisation already; the link stays unused.",
+        "operationId": "accept_invitation_identity_invitations_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Accept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/invitations/{invitation_id}": {
       "delete": {
         "description": "The invitation can't be used any more.",
@@ -6249,6 +6305,47 @@
           }
         },
         "summary": "Revoke Invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/invitations/{invitation_id}/link": {
+      "post": {
+        "description": "A new link for somebody who has not used theirs. The one before stops.",
+        "operationId": "new_link_for_invitation_identity_invitations__invitation_id__link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Link For Invitation",
         "tags": [
           "identity"
         ]

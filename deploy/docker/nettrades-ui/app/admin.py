@@ -236,7 +236,7 @@ PASSED_ON = [
     ("POST", rf"identity/people/{_PERSON}/(disable|enable|password|erasure)"),
     ("GET", r"identity/invitations"),
     ("POST", r"identity/invitations"),
-    ("POST", rf"identity/invitations/{_INVITATION}/password"),
+    ("POST", rf"identity/invitations/{_INVITATION}/(password|link)"),
     ("DELETE", rf"identity/invitations/{_INVITATION}"),
     ("GET", r"workspaces"),
     ("POST", r"workspaces"),

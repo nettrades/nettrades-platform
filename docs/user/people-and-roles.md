@@ -12,7 +12,11 @@ Open **👥 People** in the administration (`https://<your address>/admin`), or 
 
 The invitation lasts 7 days. Until it is used, it is in the list **Invited, not signed in yet**. There you can make a new first password, or withdraw the invitation. Without an invitation the account opens nothing.
 
-If your organisation has its own sign-in connected (Microsoft Entra ID, Google Workspace, a directory), tick **They use my organisation's own sign-in**. Then there is no password here.
+If your organisation has its own sign-in connected (Microsoft Entra ID, Google Workspace, a directory), tick **They use my organisation's own sign-in**. Instead of a password you then get a **personal link**:
+
+- Give it to the person in the same careful way: whoever opens it first and signs in has the access. It is shown only now.
+- They open it, press **Sign in** and use the account that they have at work. Its e-mail address may be another one than you typed.
+- It works once, and for 7 days. **New link** in the list makes another one, and the one before stops working.
 
 ## Roles
 

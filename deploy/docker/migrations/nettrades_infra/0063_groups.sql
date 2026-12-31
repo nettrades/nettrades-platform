@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0062_groups.sql: groups for departments (#842, ADR-034)
+-- 0063_groups.sql: groups for departments (#842, ADR-034)
 -- =============================================================================
 --   nettrades_group             a department or another group of people
 --   nettrades_group_member      who is in it
@@ -84,7 +84,7 @@ ALTER TABLE nettrades_tenancy_change
                       'add_member', 'remove_member', 'disable_principal',
                       'enable_principal', 'first_password',
                       'create_invitation', 'revoke_invitation', 'accept_invitation',
-                      'erase_person', 'person_erased',
+                      'invitation_link', 'erase_person', 'person_erased',
                       'create_group', 'rename_group', 'delete_group',
                       'join_group', 'leave_group', 'group_opens', 'group_closes'))
     NOT VALID;

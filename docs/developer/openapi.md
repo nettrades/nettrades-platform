@@ -3373,6 +3373,54 @@ Validation Error
 
 
 
+## POST /identity/invitations/accept
+
+Accept Invitation
+
+Whoever is signed in uses the invitation of a personal link. "joined" is
+false when they belong to the organisation already; the link stays unused.
+
+
+
+
+### Request Body
+
+[_Accept](#_accept)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## DELETE /identity/invitations/{invitation_id}
 
 Revoke Invitation
@@ -3393,6 +3441,48 @@ The invitation can't be used any more.
 
 
 Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/invitations/{invitation_id}/link
+
+New Link For Invitation
+
+A new link for somebody who has not used theirs. The one before stops.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| invitation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
 
 
 
@@ -9581,6 +9671,15 @@ null: as a wider rule says.
 | chat_completions | boolean |  |
 | messages | boolean |  |
 | responses | boolean |  |
+
+
+## _Accept
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| link | string |  |
 
 
 ## _AgentServer
