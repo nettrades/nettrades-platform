@@ -26,7 +26,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, ChatCode, Documents, Programs, AgentView */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, ChatCode, ChatOrganisation, Documents, Programs, AgentView */
 (function (root) {
     'use strict';
 
@@ -84,8 +84,9 @@
     }
 
     /** What the person should know about where their words go. */
-    function whereText(chosen) {
+    function whereText(chosen, organisation = false) {
         const check = 'A model can be wrong: check what matters.';
+        if (chosen.startsWith('node:') && organisation) return `🔒 Answered on this computer. What the model looks up goes to your organisation's Coordinator. ${check}`;
         if (chosen.startsWith('node:')) return `🔒 Answered on this computer. What you write stays here. ${check}`;
         if (chosen === 'coordinator' || chosen.startsWith('org:')) return `🏢 Answered by your organisation's Coordinator. What you write goes there. ${check}`;
         return '';
@@ -162,7 +163,7 @@
             select: make('select'), clear: button('New chat', 'btn btn-secondary', 'Start again with an empty chat. This one stays in the list', fresh),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
-            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools),
+            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools), organisation: ChatOrganisation.control(() => chosen().tools, () => draw()),
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
@@ -170,7 +171,7 @@
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, temperature(), ui.clear);
+        controls.append(model, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, ui.organisation.el, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -310,7 +311,7 @@
         drawTools();
     }
 
-    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs].forEach((x) => x.draw());
+    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation].forEach((x) => x.draw());
 
     function drawThinking() {
         const m = chosen();
@@ -339,7 +340,7 @@
         ui.send.style.display = stops ? 'none' : '';
         ui.send.disabled = state.isLoading || !state.selectedModel;
         ui.editing.style.display = editing === null ? 'none' : '';
-        setText(ui.where, whereText(state.selectedModel));
+        setText(ui.where, whereText(state.selectedModel, ui.organisation.on()));
     }
 
     function greeting() {
@@ -545,6 +546,7 @@
         if (ui.files.on()) body.files = true;
         if (ui.documents.on()) body.documents = true;
         if (ui.code.on()) body.code = true;
+        if (ui.organisation.on()) body.organisation = true;
         if (ui.programs.on().length) body.programs = ui.programs.on();
         if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
         try { finish(msg, await asWritten(msg, (id) => window.api.nodeChatStream(id, body))); } finally { clearTimeout(slow); }

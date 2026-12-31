@@ -147,6 +147,7 @@ from routes import (
     assistants_router,
     audit_router,
     backups_router,
+    connected_tools_router,
     connections_router,
     conversation_access_router,
     conversation_rules_router,
@@ -760,6 +761,9 @@ app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)
+# The same systems for the model on a person's computer (#829): each route
+# declares require_principal.
+app.include_router(connected_tools_router)
 # The mail server for the notifications (#624): each route declares
 # require_principal.
 app.include_router(mail_router)

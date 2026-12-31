@@ -180,6 +180,20 @@ The answer says which limit ended a run. When a program fails, the model gets th
 
 `GET /v1/agent` has `"code": {"available", "why"}`. Code follows the [rules for files](#what-they-can-reach), also in an organisation, except that no folder has to be chosen.
 
+## Systems of the organisation
+
+A model can also ask the business systems that are connected on the Coordinator (#829). The NODE has no part in this: they are tools of the caller, as [above](#a-question-with-tools), and the caller is the Launcher (`launcher/connected-tools.js`).
+
+1. The Launcher asks the Coordinator which tools the person who is signed in may use, and offers them to the model as `function` tools.
+2. When the model wants one, the run ends. The Launcher asks the Coordinator, with the person's sign-in, and goes on with the answer in the next request.
+3. The [Coordinator has the rules](connector-architecture.md#from-a-persons-computer) and looks at them each time.
+
+- **The sign-in stays in the Launcher.** The NODE, the model and the page don't get it.
+- **Without a signed-in person there are none of these tools**, also with the Coordinator's own key.
+- **When the Coordinator can't be reached,** the page and the model are told, and the tools of the computer go on working.
+- One question can make 25 of these calls and take 10 minutes, as a run can.
+- They only read. A program that asks the NODE directly doesn't have them.
+
 ## What they can reach
 
 This is about the NODE's own tools for files.
@@ -258,6 +272,7 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - "Use my documents" above the chat (`page/documents.js`) sends `documents: true`. Files come from the operating system's own window (`main/node-documents.js`). The page gets the sources of an answer; the text of a passage only when the person opens it. When the answer has none of the numbers, all passages that the model got are listed, and it says so.
 - Settings, Documents has "Find by meaning too": it gets the model from the site that the person chose in Settings, Models, and follows the download.
 - "Calculate with code" above the chat (`page/chat-code.js`) sends `code: true`. The page gets the code, and shows it as text under "Show the code". It doesn't get what the code printed.
+- "Ask my organisation's systems" above the chat (`page/chat-organisation.js`) sends `organisation: true`. It is there when something is connected for the person. The page gets which system was asked, and not what it answered.
 - What was looked at isn't saved with the chat; the answer and its sources are.
 
 ## Still to come

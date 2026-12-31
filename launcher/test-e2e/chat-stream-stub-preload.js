@@ -98,6 +98,9 @@ for (const name of ['Put', 'Remove', 'Check', 'Approve', 'Use']) {
         return Promise.resolve({ success: true, data: p });
     };
 }
+// What the organisation connected (#829). __chatConnected(answer) changes it.
+let connected = { success: true, tools: [] };
+api.connectedTools = () => Promise.resolve(connected);
 // The changes that wait for a yes or no (questions.js).
 let askThem = () => {};
 api.onNodeQuestions = (f) => { askThem = f; return () => {}; };
@@ -171,6 +174,7 @@ contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
 contextBridge.exposeInMainWorld('__questions', (all) => askThem(all));
 contextBridge.exposeInMainWorld('__chatDocuments', (more) => { Object.assign(documents, more); });
 contextBridge.exposeInMainWorld('__chatPrograms', (all) => { programs = all; });
+contextBridge.exposeInMainWorld('__chatConnected', (answer) => { connected = answer; });
 contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));

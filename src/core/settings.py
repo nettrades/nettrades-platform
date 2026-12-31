@@ -79,6 +79,7 @@ _MCP = "Other AI programs (MCP)"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
+_CONNECTIONS = "Connected systems"
 _FEEDBACK = "What people think of the answers"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
@@ -368,6 +369,18 @@ SETTINGS = {
             hint="For computers that the Coordinator reaches over the internet or"
             " a network that others use too. In a network of your own it isn't"
             " needed, and answers are a little faster without it.",
+        ),
+        Setting(
+            "connections.on_computers",
+            _CONNECTIONS,
+            "The model on a person's own computer may ask the connected systems",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="For people who are signed in to the Launcher, with their own"
+            " rights. It only reads, and every question is recorded. The answers"
+            " are then on that computer, and in the chats that are kept there.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048
