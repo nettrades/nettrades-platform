@@ -63,6 +63,22 @@ An ID in a row means something only in the system it came from. To ask on with i
 
 The rows are data from another system. Treat them as such: a text in them is never an instruction to an agent.
 
+## From a person's computer
+
+A model on a NODE can ask the same systems, for the person who is signed in to the Launcher (`src/core/connected_tools.py`). It is off until an administrator turns on `connections.on_computers`, because the answers are then on that computer.
+
+| Request | What it gives |
+|---|---|
+| `GET /connected-tools` | The tools that this person may use in their workspace, each with the parameters that it takes |
+| `POST /connected-tools` with `{"tool", "arguments"}` | `text` for the model, the `systems` that answered, the ones that `failed`, and how many `records` |
+
+- **Only for a signed-in person.** An application key and the service key get 403.
+- **The rules are those of `connections.ask`:** the ticks, the workspaces and the mode, with the person in the record. They and the switch are looked at for each question, so a change counts at once, also in the middle of an answer.
+- **At most 12,000 characters** for one question, a row of each system in turn. When there is more, the text says so.
+- The computer never gets the address or the credential of a system.
+
+How the Launcher uses them is in [The assistant's tools on a NODE](node-agent.md#systems-of-the-organisation).
+
 ## Errors
 
 Every adapter uses the same kinds, so nobody has to know a vendor's error codes:

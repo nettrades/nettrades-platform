@@ -400,34 +400,6 @@ function appendLog(line) {
     log.scrollTop = log.scrollHeight;
 }
 
-// -----------------------------------------------------------------------------
-// The recovery kit (#240)
-// -----------------------------------------------------------------------------
-const KIT_COMMAND = './scripts/recovery-kit.sh create';
-const KIT_GUIDE = 'docs/developer/backup-and-restore.md'; // in the NETTRADES folder: it is there without the internet too
-
-/** When the last kit was made, and what to do when there is none or it is out of date. */
-async function loadRecoveryKit() {
-    const r = await askCoordinator('GET', '/recovery-kit');
-    const box = byId('recovery-kit');
-    if (!r.ok) {
-        box.replaceChildren(note("The Coordinator can't say when the last recovery kit was made."));
-        return;
-    }
-    const time = (t) => new Date(t).toLocaleString();
-    const { state, last_kit_at: made, keys_changed_at: changed } = r.data;
-    const text = {
-        none: 'No recovery kit yet.',
-        outdated: `Last recovery kit: ${made && time(made)}. The key files changed after it, on ${changed && time(changed)}, so it is out of date.`,
-        current: `Last recovery kit: ${made && time(made)}.`,
-    }[state];
-    box.replaceChildren(h('p', { class: state === 'current' ? '' : 'kit-warning' }, state === 'current' ? '✅ ' : '⚠️ ', text));
-    if (state !== 'current') {
-        box.append(h('p', {}, 'Make a new one on the Coordinator, in the NETTRADES folder: ', h('code', {}, KIT_COMMAND)));
-    }
-    box.append(h('p', { class: 'hint' }, 'The guide, in the same folder: ', h('code', {}, KIT_GUIDE)));
-}
-
 /** Tests something and says how it went. */
 async function test(what, path) {
     appendLog(`[INFO] Testing ${what}…`);
@@ -438,7 +410,30 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: () => { leftPanel.refresh(); return modePanel.refresh(); }, models: () => { modelPanel.refresh(); loadSessions(); return loadRatings(); }, store: storePanel.refresh, voice: () => speechPanel && speechPanel.refresh(), network: networkPanel.refresh, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, services: servicesPanel.refresh, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); hoursPanel.refresh(); return settingsPanel.refresh(); } };
+// One tab on each line, so that two changes don't meet in one.
+const LISTS = {
+    backup: backupsPanel.refresh,
+    mode: () => { leftPanel.refresh(); return modePanel.refresh(); },
+    models: () => { modelPanel.refresh(); loadSessions(); return loadRatings(); },
+    store: storePanel.refresh,
+    voice: () => speechPanel && speechPanel.refresh(),
+    network: networkPanel.refresh,
+    people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); },
+    keys: keysPanel.refresh,
+    fairness: fairnessPanel.refresh,
+    connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); },
+    conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); },
+    updates: updatesPanel.refresh,
+    usage: usagePanel.refresh,
+    experts: expertsPanel.refresh,
+    services: servicesPanel.refresh,
+    nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); },
+    cluster: () => { clusterPanel.refresh(); return loadCluster(); },
+    routing: loadRouting,
+    jobs: loadJobs,
+    changes: () => { recordPanel.refresh(); return loadChanges(); },
+    settings: () => { firstPagePanel.refresh(); hoursPanel.refresh(); return settingsPanel.refresh(); },
+};
 
 const ACTIONS = {
     ...LISTS,

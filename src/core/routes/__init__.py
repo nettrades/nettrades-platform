@@ -8,6 +8,7 @@ from .applications import router as applications_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .backups import router as backups_router
+from .connected_tools import router as connected_tools_router
 from .connections import router as connections_router
 from .conversation_access import router as conversation_access_router
 from .conversation_rules import router as conversation_rules_router
@@ -71,6 +72,7 @@ __all__ = [
     "backups_router",
     "model_store_router",
     "service_desk_router",
+    "connected_tools_router",
     "connections_router",
     "mail_router",
     "conversation_access_router",
