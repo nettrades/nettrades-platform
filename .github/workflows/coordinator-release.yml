@@ -9,8 +9,8 @@
 #
 #   Called by release.yml, with the tag of the draft:
 #
-#     plan      which images there are, and whether release.json is about this
-#               version
+#     plan      which images there are, whether release.json is about this
+#               version, and whether the updater has the key for signatures
 #     build     each image on a computer with that kind of processor; an image
 #               with a part whose critical problem is already repaired stops the
 #               release

@@ -103,21 +103,28 @@ The images have to be reachable under the names in the release, for example thro
 | `coordinator-release.json` | Version, channel, date, oldest version it can follow, checksum of the bundle, every image by digest |
 | `coordinator-release.json.sig` | Its Ed25519 signature |
 | `nettrades-coordinator-….tar.gz` | Compose files, scripts, settings, and the updater itself |
-| `coordinator-stable.json` | The newest release of each major version, and the share of installations that get it now. Not signed, so the share can grow; it can only make an installation wait. |
+| `coordinator-stable.json` | The newest release of each major version, and the share of installations that get it now. Not signed, so the share can grow; it can only make an installation wait. The updater reads the one of the latest release: a patch for an older major version has to be put into that one too. |
 
-A maintainer makes and signs them:
+## Making a release
 
-```bash
-scripts/release/coordinator_release.py --version 1.5.0 --min-from-version 1.0.0 \
-    --disk-bytes … --image langgraph-server=ghcr.io/…@sha256:… (one for each built service) \
-    --updater amd64=… --updater arm64=… --out release/v1.5.0
-scripts/sign-coordinator-release.sh release/v1.5.0 /media/key/nettrades.pem
-scripts/nettrades-updater verify release/v1.5.0
-```
+One tag releases the Launcher and the Coordinator. GitHub builds everything into a draft; nothing reaches an installation before a maintainer has signed and published it.
 
-Give the published `coordinator-stable.json` with `--list`, so that the other major versions stay in it, and put the new one with the newest release. A new major version needs `--change "…"` for each thing that works differently: that is what the administrator reads.
+1. **Raise the version** in `launcher/package.json` and in `scripts/release/release.json`, in one pull request. A test fails when they differ. `release.json` says what a person has to decide:
 
-The key pair comes from `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-updater/internal/updater/key.go`.
+    | Field | Meaning |
+    |---|---|
+    | `min_from_version` | The oldest version that can be updated to this one |
+    | `security` | `true`: installations wait 7 days at most |
+    | `disk_gigabytes` | Space for all images, unpacked. An installation with less doesn't start the update |
+    | `changes` | For a new major version: each thing that works differently, in a sentence. The administrator reads them before approving it |
+
+2. **Push the tag** `v1.5.0`, and approve the environment `release` when GitHub asks. `release.yml` makes the draft and the Launcher's installers; `coordinator-release.yml` builds each image for x86 and ARM, stops at a critical problem that has a repair already, and puts the files above into the draft.
+3. **Sign** on the computer that holds the key: `scripts/sign-update-metadata.sh v1.5.0 /media/key/nettrades.pem`. It shows what it signs, for the Launcher on Linux and for the Coordinator, and refuses a key that installations don't know.
+4. **Review and publish** the draft. 10% of the installations get it first, 50% after 2 days and all after 5. Run the workflow *Update rollout* with 0 to stop it.
+
+**Once, before the first release:** make the key pair with `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-updater/internal/updater/key.go` and `launcher/update-signing-key.js`. Without it the workflow stops before it builds anything for the Coordinator. The first release also makes the images' pages on GitHub, which are private at first: the workflow's last job names each one that has to be made public.
+
+**Try it without publishing anything:** `scripts/testing/try-coordinator-release.sh amd64` makes a complete release with a registry on your computer and a key that is thrown away. A pull request that changes how releases or images are made does the same on both kinds of processor.
 
 ## Where things are
 

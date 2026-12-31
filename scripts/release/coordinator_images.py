@@ -7,6 +7,8 @@
 #   steps on GitHub; each of them also works on a developer's computer with a
 #   registry of its own (docs/developer/coordinator-updates.md).
 #
+#     check                can this version be released? Before anything is built.
+#
 #     list                 the images to build, as JSON: one for each `build` in
 #                          docker-compose.yaml. Services with the same build
 #                          share an image.
@@ -158,17 +160,22 @@ def join(registry: str, version: str, out: Path, arches=ARCHES) -> dict[str, str
     return done
 
 
+def needs_key() -> None:
+    """Without the public key in it, an updater installs no release at all."""
+    if re.search(r'^var signingPublicKey = ""$', KEY.read_text(), re.M):
+        raise SystemExit(
+            "the updater has no public key, so it would install no release at all. "
+            "Make the keys with scripts/make-update-signing-key.sh and put the "
+            "public half into nettrades-updater/internal/updater/key.go"
+        )
+
+
 def describe(
     version: str, out: Path, updaters: Path, listed: Path | None, percent: int
 ) -> None:
     """The files that a maintainer signs and publishes."""
     said = facts(version)
-    if re.search(r'^var signingPublicKey = ""$', KEY.read_text(), re.M):
-        raise SystemExit(
-            "the updater has no public key, so it would install no release at all. "
-            "Make the keys with scripts/make-update-signing-key.sh and put the "
-            f"public half into {KEY.relative_to(REPO)}"
-        )
+    needs_key()
     built = json.loads((out / "images.json").read_text())
     arguments = [
         *("--version", version, "--min-from-version", said["min_from_version"]),
@@ -188,7 +195,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="The images of a Coordinator release.")
     steps = parser.add_subparsers(dest="step", required=True)
     steps.add_parser("list")
-    check = steps.add_parser("check", help="does release.json fit this version?")
+    check = steps.add_parser("check", help="can this version be released?")
     b = steps.add_parser("build")
     b.add_argument("name")
     b.add_argument("--arch", choices=ARCHES, required=True)
@@ -209,6 +216,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(images()))
     elif args.step == "check":
         facts(args.version)
+        needs_key()
     elif args.step == "build":
         build(args.name, args.arch, args.registry, args.out)
     elif args.step == "join":
