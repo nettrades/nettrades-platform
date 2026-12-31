@@ -46,6 +46,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
+| `backup.kit_reminder_days` | How often administrators are reminded while there is no good [recovery kit](backup-and-restore.md#recovery-kit), in days | 7 | 1–90 |
 | `wireguard.computers` | Whether NODEs and GPU workers have [a private network of their own](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers) | 0 (no) | 0–1 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
@@ -88,6 +89,24 @@ PUT /first-page        admin
 ```
 
 A request changes what it names and keeps the rest. With `"version"`, the number from the last answer, it is refused with 409 when somebody else changed the page meanwhile. The code is `src/core/first_page.py` and `deploy/docker/nettrades-ui/app/first.py`, on migration 0031.
+
+## Working hours
+
+`GET /working-hours` shows when the organisation works, whether that is now, and when it changes. An administrator sets it with `PUT /working-hours`:
+
+```json
+{"hours": {
+  "time_zone": "Europe/London",
+  "week": {"mon": [["08:00", "12:30"], ["13:30", "18:00"]], "tue": [["22:00", "06:00"]]},
+  "closed": [{"first": "2026-12-24", "last": "2027-01-02", "name": "Winter break"}]
+}}
+```
+
+- A day that is left out is free. A time that ends before it begins goes on into the next day. A closure is whole days, the first and the last one included.
+- The times are local, also after the clocks change in spring and autumn.
+- **What waits:** background jobs that are marked `quiet` ([Background jobs](background-jobs.md)), such as the daily check of the record of changes. They start when the hours are over, and after a day at the latest, because some organisations work day and night. An administrator can start one at any time.
+- Nothing is set at first, and then nothing waits. `{"hours": null}` takes the hours away again.
+- This is about the organisation. Who works when is asked and kept nowhere.
 
 ## Adding a setting
 

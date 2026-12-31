@@ -87,6 +87,8 @@ trap 'echo; log_warning "Stopped. To go on, run the same command again."; exit 1
 source "$SCRIPT_DIR/lib/web-address.sh"
 # shellcheck source=lib/installation-data.sh
 source "$SCRIPT_DIR/lib/installation-data.sh"
+# shellcheck source=lib/other-coordinator.sh
+source "$SCRIPT_DIR/lib/other-coordinator.sh"
 # shellcheck source=lib/apt-repo.sh
 source "$SCRIPT_DIR/lib/apt-repo.sh"
 
@@ -347,6 +349,11 @@ ${YELLOW}OPTIONS (CLI):${NC}
                           (by default Phase 2 downloads it only when one is found).
     --domain=ADDRESS      The web address, a domain name or an IP address. Without it the
                           installation asks; Enter takes this computer's own address.
+    --another-coordinator=REASON
+                          Install a Coordinator although there is one already. REASON:
+                          public-website, another-site, separate-security, move, test
+                          or not-ours. Without it the installation asks, and with
+                          --auto it stops before anything is changed.
     --platform            Override platform detection (linux, macos, wsl).
     --validate-config     Validate all configuration files before deployment
     --hub-host=IP         Required for the 'node' profile. The Coordinator's LAN IP.
@@ -772,6 +779,8 @@ setup_dev_environment() {
 # MAIN SCRIPT
 # =============================================================================
 
+ANOTHER_COORDINATOR=""
+ANOTHER_GIVEN=false
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -797,6 +806,7 @@ while [[ $# -gt 0 ]]; do
             DOMAIN="${1#--domain=}"
             shift
             ;;
+        --another-coordinator=*) ANOTHER_COORDINATOR="${1#*=}"; ANOTHER_GIVEN=true; shift ;;
         --hub-host=*)              export HUB_HOST="${1#*=}"; shift ;;
         --hub-host)                export HUB_HOST="$2"; shift 2 ;;
         --token-file=*)            export TOKEN_FILE="${1#*=}"; shift ;;
@@ -889,6 +899,11 @@ check_options() {
 
     if [[ -n "$DOMAIN" ]] && ! is_valid_domain_or_ip "$DOMAIN"; then
         log_error "--domain: '$DOMAIN' is not a domain name or an IP address."
+        exit 1
+    fi
+
+    if [[ "$ANOTHER_GIVEN" == true ]] && ! nettrades_is_reason "$ANOTHER_COORDINATOR"; then
+        log_error "--another-coordinator needs a reason: ${NETTRADES_REASONS[*]}"
         exit 1
     fi
 
@@ -1206,6 +1221,12 @@ if [[ "$FORCE" == true && "$RESET_DATA" != true ]]; then
     confirm_force_production "the installation"
 fi
 export FORCE_CONFIRMED=true
+
+# A first Coordinator on this computer: is there one already that it, or its
+# network, knows? Phase 2 installs it.
+if [[ "$PROFILE" != node && "$PROFILE" != spoke && " ${PHASES[*]} " == *" 2 "* ]]; then
+    nettrades_other_coordinator "$ENV_FILE" || exit 1
+fi
 
 # The web address belongs to the services, which Phases 2 and 3 install. The
 # first installation writes it into .env with everything else (phase-env.sh).

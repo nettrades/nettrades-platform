@@ -19,6 +19,9 @@ What it sets up:
     programs on people's own computers that connect to the MCP server
     (routes/mcp.py). Its tokens name that server as their audience and nothing
     else, so that no other route takes them;
+  - client `nettrades-grafana`: public, PKCE (S256), exact redirect URIs. Its
+    tokens carry no name and no address, and open one route only, which says
+    what the person is in Grafana (routes/applications.py);
   - client `nettrades-people`: no sign-in flows; with its own secret the
     Coordinator makes accounts for the people it invites, and closes them
     (identity/accounts.py). Its one right is `manage-users` of this realm: it
@@ -41,7 +44,8 @@ are not in any process list):
   KC_ADMIN_USER=... KC_ADMIN_PASSWORD=... python -m identity.keycloak_admin \\
       --base-url http://keycloak:8080 configure \\
       --ui-redirect https://coordinator.example/auth/callback \\
-      --web-origin https://coordinator.example
+      --web-origin https://coordinator.example \\
+      --grafana https://grafana.coordinator.example
   ... ensure-admin --username nettrades-break-glass   (password: KC_NEW_ADMIN_PASSWORD)
   ... delete-user --username <temporary admin>
   ... client-secret nettrades-ui      prints the secret: capture it, don't show it
@@ -67,6 +71,10 @@ UI_CLIENT = "nettrades-ui"
 LAUNCHER_CLIENT = "nettrades-launcher"
 MCP_CLIENT = "nettrades-mcp"
 MCP_AUDIENCE = "nettrades-mcp"
+GRAFANA_CLIENT = "nettrades-grafana"
+GRAFANA_AUDIENCE = "nettrades-grafana"
+# On the server itself, as the port in docker-compose.yaml.
+GRAFANA_HERE = "http://localhost:3001"
 PEOPLE_CLIENT = "nettrades-people"
 PEOPLE_RIGHT = "manage-users"
 PROVIDERS_CLIENT = "nettrades-providers"
@@ -164,7 +172,9 @@ def _program(client_id: str, what_for: str) -> dict:
     }
 
 
-def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str, dict]:
+def desired_clients(
+    ui_redirects: list[str], web_origins: list[str], grafana: list[str]
+) -> dict[str, dict]:
     """The clients as NETTRADES wants them, by clientId."""
     pkce = {"pkce.code.challenge.method": "S256"}
     return {
@@ -218,6 +228,26 @@ def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str
             "webOrigins": [],
             "attributes": dict(pkce),
         },
+        GRAFANA_CLIENT: {
+            **_CLIENT_COMMON,
+            "clientId": GRAFANA_CLIENT,
+            "name": "Grafana, the measurements of NETTRADES",
+            # A code counts only with the verifier that Grafana keeps, and
+            # only at these addresses, so there is no secret to look after.
+            "publicClient": True,
+            "standardFlowEnabled": True,
+            "redirectUris": sorted(f"{g}/login/generic_oauth" for g in grafana),
+            "webOrigins": [],
+            # Without a name and an address: Grafana doesn't need them.
+            "defaultClientScopes": ["basic"],
+            "optionalClientScopes": [],
+            "attributes": {
+                **pkce,
+                "post.logout.redirect.uris": "##".join(
+                    f"{g}/login" for g in sorted(grafana)
+                ),
+            },
+        },
         PEOPLE_CLIENT: _program(PEOPLE_CLIENT, "accounts of people"),
         PROVIDERS_CLIENT: _program(PROVIDERS_CLIENT, "the organisation's own sign-in"),
     }
@@ -236,17 +266,19 @@ AUDIENCE_MAPPER_SPEC = {
 }
 
 
-MCP_AUDIENCE_SPEC = {
-    "name": "nettrades-mcp-audience",
-    "protocol": "openid-connect",
-    "protocolMapper": "oidc-audience-mapper",
-    "config": {
-        "included.custom.audience": MCP_AUDIENCE,
-        "access.token.claim": "true",
-        "id.token.claim": "false",
-        "introspection.token.claim": "true",
-    },
-}
+def _own_audience(audience: str) -> dict:
+    """Tokens that name this audience and nothing else."""
+    return {
+        "name": f"{audience}-audience",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+            "included.custom.audience": audience,
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true",
+        },
+    }
 
 
 def _differs(want: Any, have: Any) -> bool:
@@ -513,18 +545,27 @@ class KeycloakAdmin:
                 self._changed("anonymous client registration: trusted hosts none")
 
     # -- the whole configuration -------------------------------------------
-    def configure(self, ui_redirects: list[str], web_origins: list[str]) -> list[str]:
-        for url in ui_redirects:
+    def configure(
+        self,
+        ui_redirects: list[str],
+        web_origins: list[str],
+        grafana: Optional[list[str]] = None,
+    ) -> list[str]:
+        grafana = sorted({GRAFANA_HERE, *(g.rstrip("/") for g in grafana or [])})
+        for url in [*ui_redirects, *grafana]:
             if "*" in url or not url.startswith(
                 ("https://", "http://127.0.0.1", "http://localhost")
             ):
-                raise KeycloakError("UI redirect URIs must be exact https URLs")
+                raise KeycloakError("redirect URIs must be exact https URLs")
         self.ensure_realm()
-        clients = desired_clients(ui_redirects, web_origins)
+        clients = desired_clients(ui_redirects, web_origins, grafana)
         made = {cid: self.ensure_client(spec) for cid, spec in clients.items()}
         self.ensure_audience_mapper(made[UI_CLIENT])
         self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
-        self.ensure_audience_mapper(made[MCP_CLIENT], MCP_AUDIENCE_SPEC)
+        self.ensure_audience_mapper(made[MCP_CLIENT], _own_audience(MCP_AUDIENCE))
+        self.ensure_audience_mapper(
+            made[GRAFANA_CLIENT], _own_audience(GRAFANA_AUDIENCE)
+        )
         self.ensure_right(made[PEOPLE_CLIENT], PEOPLE_RIGHT)
         self.ensure_right(made[PROVIDERS_CLIENT], PROVIDERS_RIGHT)
         self.refuse_anonymous_registration()
@@ -713,6 +754,7 @@ def main(argv=None) -> int:
     c = sub.add_parser("configure")
     c.add_argument("--ui-redirect", action="append", required=True)
     c.add_argument("--web-origin", action="append", default=[])
+    c.add_argument("--grafana", action="append", default=[])
     a = sub.add_parser("ensure-admin")
     a.add_argument("--username", required=True)
     a.add_argument("--reset-password", action="store_true")
@@ -731,7 +773,7 @@ def main(argv=None) -> int:
             os.environ.get("KC_ADMIN_PASSWORD", ""),
         )
         if args.cmd == "configure":
-            kc.configure(args.ui_redirect, args.web_origin)
+            kc.configure(args.ui_redirect, args.web_origin, args.grafana)
         elif args.cmd == "ensure-admin":
             pw = os.environ.get("KC_NEW_ADMIN_PASSWORD", "")
             if len(pw) < 24:

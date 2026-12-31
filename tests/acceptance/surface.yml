@@ -89,6 +89,7 @@ api:
   /threads: "untested: unit tests"
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
   /usage: [use.usage]
+  /working-hours: [use.settings]
   /workspaces: [use.kept-apart, person.memory]
 
 profiles:

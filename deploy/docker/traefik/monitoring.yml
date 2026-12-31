@@ -3,9 +3,9 @@
 # PURPOSE:
 #   Addresses for Grafana and Prometheus: grafana.DOMAIN and prometheus.DOMAIN.
 #   Off, until an administrator sets NETTRADES_MONITORING_ON_WEB=true in .env.
-#   Each asks for its own user name and password (GRAFANA_PASSWORD and
-#   PROMETHEUS_PASSWORD). Without this they answer on the server itself
-#   (127.0.0.1:3001 and 127.0.0.1:9090).
+#   Grafana asks for the usual sign-in (Keycloak), Prometheus for its own user
+#   name and password (PROMETHEUS_PASSWORD). Without this they answer on the
+#   server itself (127.0.0.1:3001 and 127.0.0.1:9090).
 #
 #   Both names have to lead to this server, or Let's Encrypt gives them no
 #   certificate. They need the module "monitoring"
