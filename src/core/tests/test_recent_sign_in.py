@@ -76,6 +76,11 @@ def test_the_routes_that_need_a_recent_sign_in_are_exactly_these():
             ("PUT", "/mail/server"),
             ("DELETE", "/mail/server"),
             ("PUT", "/mail/sender"),
+            ("PUT", "/identity/providers/{kind}"),
+            ("PUT", "/identity/providers/{kind}/state"),
+            ("DELETE", "/identity/providers/{kind}"),
+            ("PUT", "/identity/providers/{kind}/joining"),
+            ("POST", "/identity/join-requests/decide"),
             # Computers and devices
             ("POST", "/nodes/enrolment-tokens"),
             ("POST", "/nodes/enrolment-tokens/{token_id}/revoke"),

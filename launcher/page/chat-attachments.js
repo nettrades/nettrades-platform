@@ -1,0 +1,130 @@
+// =============================================================================
+// FILE: launcher/page/chat-attachments.js
+// PURPOSE:
+//   Files and pictures that go with a question to the organisation (#620):
+//   chosen with a button, dropped on the chat, or pasted. chat-view.js puts
+//   the parts on the screen; ../question-files.js says how they are sent.
+//
+//   WHAT IS READ WHERE. Only what the person adds is read, when they add it.
+//     - A picture is drawn again here, at most 2048 points wide and high. That
+//       is as much as a model looks at, and what a camera writes beside the
+//       picture, such as the place, isn't in it any more.
+//     - Text is taken as it is.
+//     - Other documents are opened by the Coordinator's document reader.
+//   Nothing is kept until the question is sent.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global h, fill, ask, reason, showToast */
+/* exported ChatAttachments */
+
+const ChatAttachments = (() => {
+    const MOST = 50;
+    const SIDE = 2048; // the longest side of a picture
+    const LARGE_PNG = 6 * 1024 * 1024; // letters of its address; a photo that was saved as PNG
+    const LARGEST = 100 * 1024 * 1024; // the Coordinator's own limit is usually lower, and it says so
+    const DOCUMENT = /\.(pdf|docx|xlsx|pptx|odt|ods|odp)$/i;
+
+    let files = [];    // what goes with the next question
+    let reading = 0;   // how many are being read
+    let ui = null;
+
+    async function picture(file) {
+        let drawn;
+        try { drawn = await createImageBitmap(file); } catch (_) { throw new Error('this kind of picture can\'t be read. PNG and JPEG always work'); }
+        const scale = Math.min(1, SIDE / Math.max(drawn.width, drawn.height));
+        const canvas = h('canvas', { width: Math.max(1, Math.round(drawn.width * scale)), height: Math.max(1, Math.round(drawn.height * scale)) });
+        const on = canvas.getContext('2d');
+        const png = () => { on.clearRect(0, 0, canvas.width, canvas.height); on.drawImage(drawn, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/png'); };
+        // Letters stay sharp in a PNG. A photo is much smaller as a JPEG, which has no see-through parts.
+        const sharp = file.type === 'image/png' && png();
+        if (sharp && sharp.length <= LARGE_PNG) return sharp;
+        on.fillStyle = '#fff';
+        on.fillRect(0, 0, canvas.width, canvas.height);
+        on.drawImage(drawn, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', 0.9);
+    }
+
+    /** One file as a question takes it. Throws, with the reason in words, when a model couldn't read it. */
+    async function read(file) {
+        const { name } = file;
+        if (file.size > LARGEST) throw new Error('it is larger than 100 MB');
+        if (file.type.startsWith('image/')) return { name, dataUrl: await picture(file) };
+        const bytes = await file.arrayBuffer();
+        if (DOCUMENT.test(name)) {
+            const r = await ask('organisationFileText', name, bytes);
+            if (!r.success) throw new Error(reason(r));
+            return { name, text: r.text, note: r.note };
+        }
+        let text = '';
+        try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (_) { /* it isn't text */ }
+        if (text.includes('\0') || (!text && bytes.byteLength)) throw new Error('only pictures, PDF, office documents and text files can be read');
+        if (!text.trim()) throw new Error('it is empty');
+        return { name, text };
+    }
+
+    async function add(chosen) {
+        const some = [...chosen].slice(0, MOST - files.length);
+        if (some.length < chosen.length) showToast(`At most ${MOST} files go with one question.`, 'warning');
+        for (const file of some) {
+            reading += 1;
+            draw();
+            try {
+                const { note, ...it } = await read(file);
+                files.push(it);
+                if (note) showToast(`${file.name}: ${note}.`, 'warning', 9000);
+            } catch (e) {
+                showToast(`❌ ${file.name} can't be used: ${e.message}`, 'error', 9000);
+            }
+            reading -= 1;
+        }
+        draw();
+    }
+
+    const chip = (f) => h('li', {},
+        f.dataUrl ? h('img', { src: f.dataUrl, alt: '' }) : '📄 ', h('span', {}, f.name),
+        h('button', { type: 'button', title: 'Remove', 'aria-label': `Remove ${f.name}`, click: () => { files = files.filter((x) => x !== f); draw(); ui.input.focus(); } }, '✕'));
+
+    function draw() {
+        if (!ui) return;
+        ui.button.hidden = !ui.can();
+        fill(ui.chips, files.map(chip), reading > 0 && h('li', { role: 'status' }, 'Reading…'),
+            files.length > 0 && !ui.can() && h('li', { class: 'warn' }, 'Files go with questions to your organisation only. Choose one of its models, or remove them.'));
+        ui.chips.hidden = !files.length && !reading;
+    }
+
+    /**
+     * The button, and the list of what was added. can(): whether the chosen
+     * model takes files here. input: the message box, whose pasted pictures are
+     * taken; place: where files can be dropped.
+     */
+    function control(can, input, place) {
+        const pick = h('input', { type: 'file', multiple: true, hidden: true, id: 'chat-attach-files', change: () => { const chosen = [...pick.files]; pick.value = ''; add(chosen); } });
+        const button = h('button', { type: 'button', id: 'chat-attach', title: 'Add files or pictures. You can also drop them on the chat, or paste a picture', 'aria-label': 'Add files or pictures', click: () => pick.click() }, '📎');
+        const chips = h('ul', { class: 'chat-attached', 'aria-label': 'Files that go with this message' });
+        ui = { can, input, button, chips };
+        const dropped = (e) => [...((e.dataTransfer && e.dataTransfer.files) || [])];
+        const brings = (e) => can() && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+        place.addEventListener('dragover', (e) => { if (brings(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+        place.addEventListener('drop', (e) => { if (brings(e)) { e.preventDefault(); add(dropped(e)); } });
+        input.addEventListener('paste', (e) => {
+            // A text program puts a picture of the text beside it: the text counts then.
+            const pasted = [...e.clipboardData.files];
+            if (!can() || !pasted.length || e.clipboardData.types.includes('text/plain')) return;
+            e.preventDefault();
+            add(pasted);
+        });
+        draw();
+        return {
+            button, chips, pick, draw,
+            /** What goes with the question now, or null when it can't be sent yet. */
+            ready: () => (reading || (files.length && !can()) ? null : files),
+            set: (given) => { files = [...given]; draw(); },
+        };
+    }
+
+    /** The line under a question that has files. */
+    const line = (added) => `With: ${added.map((f) => f.name).join(', ')}`;
+
+    return { control, line };
+})();

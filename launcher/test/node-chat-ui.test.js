@@ -22,7 +22,7 @@ test('chat sends to this computer\'s Node when a local model is selected', () =>
     assert.match(local, /asWritten\(msg, \(id\) => window\.api\.nodeChatStream\(id, body\)\)/);
     assert.match(fnBody('async function asWritten(').slice(0, 900), /window\.api\.onChatText\(/);
     assert.doesNotMatch(html, /window\.api\.nodeChat\(/, 'the complete-answer call is gone');
-    assert.match(fnBody('async function fromTheCoordinator(').slice(0, 900), /asWritten\(msg, \(id\) => window\.api\.coordinatorChatStream\(id, body\)\)/);
+    assert.match(fnBody('api.answer = async (msg, messages, talk, view) => {').slice(0, 1600), /asWritten\(msg, \(id\) => window\.api\.coordinatorChatStream\(id, body\)\)/);
     assert.match(fnBody('async function fromTheAgents('), /window\.api\.chatInvoke\(/, 'the agents of the Coordinator stay available');
     assert.match(fnBody('async function answer('), /if \(isLocal\(\)\) await fromThisComputer\(msg, messages\);/);
 });
