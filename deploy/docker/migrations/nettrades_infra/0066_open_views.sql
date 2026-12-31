@@ -10,5 +10,11 @@
 -- =============================================================================
 
 ALTER TABLE nettrades_connection
-    ADD COLUMN IF NOT EXISTS views JSONB NOT NULL DEFAULT '{}'
-        CHECK (jsonb_typeof(views) = 'object');
+    ADD COLUMN IF NOT EXISTS views JSONB NOT NULL DEFAULT '{}';
+-- NOT VALID: the rows that are there have the default, so nobody has to wait
+-- while they are read.
+ALTER TABLE nettrades_connection
+    DROP CONSTRAINT IF EXISTS nettrades_connection_views_check;
+ALTER TABLE nettrades_connection
+    ADD CONSTRAINT nettrades_connection_views_check
+    CHECK (jsonb_typeof(views) = 'object') NOT VALID;
