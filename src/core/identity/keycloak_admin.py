@@ -27,8 +27,12 @@ What it sets up:
     (identity/accounts.py). Its one right is `manage-users` of this realm: it
     can't read or change clients, the realm's settings or identity providers,
     and can't give anybody rights in Keycloak;
+  - client `nettrades-providers`: the same kind of client, for the
+    organisation's own sign-in (identity/providers.py). Its one right is
+    `manage-identity-providers`;
   - an audience mapper on the sign-in clients: access tokens of the web
-    interface and the Launcher carry aud=nettrades-api;
+    interface and the Launcher carry aud=nettrades-api, and say through which
+    provider of the organisation the person came in (identity/leavers.py);
   - anonymous Dynamic Client Registration refused (no trusted hosts).
 No SPIs, custom providers or Keycloak authorisation services.
 
@@ -74,6 +78,8 @@ GRAFANA_AUDIENCE = "nettrades-grafana"
 GRAFANA_HERE = "http://localhost:3001"
 PEOPLE_CLIENT = "nettrades-people"
 PEOPLE_RIGHT = "manage-users"
+PROVIDERS_CLIENT = "nettrades-providers"
+PROVIDERS_RIGHT = "manage-identity-providers"
 AUDIENCE_MAPPER = "nettrades-api-audience"
 LAUNCHER_REDIRECTS = ["http://127.0.0.1/callback", "http://[::1]/callback"]
 # The paths that MCP clients use, on any port of the person's own computer.
@@ -140,11 +146,31 @@ _CLIENT_COMMON: dict[str, Any] = {
     "fullScopeAllowed": False,
 }
 
+_PROVIDERS = f"/realms/{REALM}/identity-provider"
 _DCR_POLICY = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
 
 
 class KeycloakError(Exception):
     """A call to Keycloak failed. The message never contains a credential."""
+
+
+def _program(client_id: str, what_for: str) -> dict:
+    """A client of the Coordinator itself, for Keycloak's Admin API."""
+    return {
+        **_CLIENT_COMMON,
+        "clientId": client_id,
+        "name": f"NETTRADES Coordinator, {what_for}",
+        "publicClient": False,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": False,
+        "serviceAccountsEnabled": True,
+        "redirectUris": [],
+        "webOrigins": [],
+        # Keycloak's Admin API takes only tokens with kc-admin-api.
+        # Keycloak adds service_account by itself.
+        "defaultClientScopes": ["basic", "kc-admin-api", "roles", "service_account"],
+        "optionalClientScopes": [],
+    }
 
 
 def desired_clients(
@@ -223,26 +249,8 @@ def desired_clients(
                 ),
             },
         },
-        PEOPLE_CLIENT: {
-            **_CLIENT_COMMON,
-            "clientId": PEOPLE_CLIENT,
-            "name": "NETTRADES Coordinator, accounts of people",
-            "publicClient": False,
-            "clientAuthenticatorType": "client-secret",
-            "standardFlowEnabled": False,
-            "serviceAccountsEnabled": True,
-            "redirectUris": [],
-            "webOrigins": [],
-            # Keycloak's Admin API takes only tokens with kc-admin-api.
-            # Keycloak adds service_account by itself.
-            "defaultClientScopes": [
-                "basic",
-                "kc-admin-api",
-                "roles",
-                "service_account",
-            ],
-            "optionalClientScopes": [],
-        },
+        PEOPLE_CLIENT: _program(PEOPLE_CLIENT, "accounts of people"),
+        PROVIDERS_CLIENT: _program(PROVIDERS_CLIENT, "the organisation's own sign-in"),
     }
 
 
@@ -252,6 +260,23 @@ AUDIENCE_MAPPER_SPEC = {
     "protocolMapper": "oidc-audience-mapper",
     "config": {
         "included.client.audience": API_CLIENT,
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true",
+    },
+}
+
+
+# Through which provider somebody signed in, for identity/leavers.py. Keycloak
+# notes it with the session; the token has nothing when it was none.
+PROVIDER_MAPPER_SPEC = {
+    "name": "nettrades-identity-provider",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-usersessionmodel-note-mapper",
+    "config": {
+        "user.session.note": "identity_provider",
+        "claim.name": "identity_provider",
+        "jsonType.label": "String",
         "access.token.claim": "true",
         "id.token.claim": "false",
         "introspection.token.claim": "true",
@@ -447,18 +472,16 @@ class KeycloakAdmin:
             self._changed(f"client {cid}: updated")
         return have
 
-    def ensure_audience_mapper(
-        self, client: dict, want: dict = AUDIENCE_MAPPER_SPEC
-    ) -> None:
+    def ensure_mapper(self, client: dict, want: dict) -> None:
         path = f"/realms/{REALM}/clients/{client['id']}/protocol-mappers/models"
         mappers = self._call("GET", path).json()
         have = next((m for m in mappers if m.get("name") == want["name"]), None)
         if have is None:
             self._call("POST", path, json=want)
-            self._changed(f"client {client['clientId']}: added its audience")
+            self._changed(f"client {client['clientId']}: added {want['name']}")
         elif _differs(want, have):
             self._call("PUT", f"{path}/{have['id']}", json={**have, **want})
-            self._changed(f"client {client['clientId']}: audience mapper updated")
+            self._changed(f"client {client['clientId']}: updated {want['name']}")
 
     def client_secret(self, client_id: str) -> str:
         c = self._client(client_id)
@@ -468,9 +491,8 @@ class KeycloakAdmin:
             "GET", f"/realms/{REALM}/clients/{c['id']}/client-secret"
         ).json()["value"]
 
-    def ensure_people_right(self, client: dict) -> None:
-        """The client may manage the people of this realm, and nothing else.
-        The right is on its service account, and in its scope so that its
+    def ensure_right(self, client: dict, right_: str) -> None:
+        """The client has this right in this realm, and no other. It is on its service account, and in its scope so that its
         tokens carry it."""
         manager = self._client("realm-management")
         realm = f"/realms/{REALM}"
@@ -482,16 +504,16 @@ class KeycloakAdmin:
             f"{realm}/clients/{client['id']}/scope-mappings/clients/{manager['id']}",
         ):
             have = self._call("GET", path).json()
-            extra = [x for x in have if x["name"] != PEOPLE_RIGHT]
+            extra = [x for x in have if x["name"] != right_]
             if extra:
                 self._call("DELETE", path, json=extra)
-                self._changed(f"client {PEOPLE_CLIENT}: only {PEOPLE_RIGHT}")
+                self._changed(f"client {client['clientId']}: only {right_}")
             if len(extra) == len(have):
                 right = self._call(
-                    "GET", f"{realm}/clients/{manager['id']}/roles/{PEOPLE_RIGHT}"
+                    "GET", f"{realm}/clients/{manager['id']}/roles/{right_}"
                 ).json()
                 self._call("POST", path, json=[right])
-                self._changed(f"client {PEOPLE_CLIENT}: given {PEOPLE_RIGHT}")
+                self._changed(f"client {client['clientId']}: given {right_}")
 
     # -- Dynamic Client Registration -----------------------------------------
     def refuse_anonymous_registration(self) -> None:
@@ -554,13 +576,17 @@ class KeycloakAdmin:
         self.ensure_realm()
         clients = desired_clients(ui_redirects, web_origins, grafana)
         made = {cid: self.ensure_client(spec) for cid, spec in clients.items()}
-        self.ensure_audience_mapper(made[UI_CLIENT])
-        self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
-        self.ensure_audience_mapper(made[MCP_CLIENT], _own_audience(MCP_AUDIENCE))
-        self.ensure_audience_mapper(
-            made[GRAFANA_CLIENT], _own_audience(GRAFANA_AUDIENCE)
-        )
-        self.ensure_people_right(made[PEOPLE_CLIENT])
+        audiences = {
+            UI_CLIENT: AUDIENCE_MAPPER_SPEC,
+            LAUNCHER_CLIENT: AUDIENCE_MAPPER_SPEC,
+            MCP_CLIENT: _own_audience(MCP_AUDIENCE),
+            GRAFANA_CLIENT: _own_audience(GRAFANA_AUDIENCE),
+        }
+        for cid, audience in audiences.items():
+            self.ensure_mapper(made[cid], audience)
+            self.ensure_mapper(made[cid], PROVIDER_MAPPER_SPEC)
+        self.ensure_right(made[PEOPLE_CLIENT], PEOPLE_RIGHT)
+        self.ensure_right(made[PROVIDERS_CLIENT], PROVIDERS_RIGHT)
         self.refuse_anonymous_registration()
         if not self.changes:
             self.log("[keycloak] no changes")
@@ -638,6 +664,12 @@ class KeycloakAdmin:
         path = f"/realms/{REALM}/users/{quote(user['id'])}/federated-identity"
         return not self._call("GET", path).json()
 
+    def person_can_enter_here(self, user: dict) -> bool:
+        """Whether the account has a password of its own, also when it can come
+        in through another provider too."""
+        path = f"/realms/{REALM}/users/{quote(user['id'])}/credentials"
+        return any(c.get("type") == "password" for c in self._call("GET", path).json())
+
     def person(self, user_id: str) -> Optional[dict]:
         r = self._call("GET", f"/realms/{REALM}/users/{quote(user_id)}", ok=(200, 404))
         return r.json() if r.status_code == 200 else None
@@ -692,6 +724,82 @@ class KeycloakAdmin:
         self.end_sessions(user_id)
         self._call("PUT", path, json={"enabled": enabled})
         self.end_sessions(user_id)
+
+    # -- the organisation's own sign-in (identity/providers.py) -----------------
+    def providers(self) -> list[dict]:
+        """Every one, with stars for its secret."""
+        return self._call("GET", f"{_PROVIDERS}/instances").json()
+
+    def provider(self, alias: str) -> Optional[dict]:
+        r = self._call("GET", f"{_PROVIDERS}/instances/{quote(alias)}", ok=(200, 404))
+        return r.json() if r.status_code == 200 else None
+
+    def provider_description(self, address: str) -> Optional[dict]:
+        """What Keycloak reads at this address. None: nothing it can use."""
+        r = self._call(
+            "POST",
+            f"{_PROVIDERS}/import-config",
+            json={"providerId": "oidc", "fromUrl": address},
+            ok=(200, 400, 404, 500),
+        )
+        return r.json() if r.status_code == 200 else None
+
+    def put_provider(
+        self, spec: dict, *, new: bool = False, known_by: Optional[str] = None
+    ) -> None:
+        """known_by: the claim with a person's permanent ID, when it isn't "sub".
+        Nobody can sign in with a new provider before that is set."""
+        path = f"{_PROVIDERS}/instances/{quote(spec['alias'])}"
+        if new:
+            first = {**spec, "enabled": False} if known_by else spec
+            self._call("POST", f"{_PROVIDERS}/instances", json=first)
+        if known_by:
+            self._known_by(path, spec["alias"], known_by)
+        if known_by or not new:
+            self._call("PUT", path, json=spec)
+
+    def _known_by(self, path: str, alias: str, claim: str) -> None:
+        want = {
+            "name": "permanent ID",
+            "identityProviderAlias": alias,
+            "identityProviderMapper": "oidc-username-idp-mapper",
+            "config": {
+                "syncMode": "INHERIT",
+                "target": "BROKER_ID",
+                "template": f"${{CLAIM.{claim}}}",
+            },
+        }
+        for there in self._call("GET", f"{path}/mappers").json():
+            if there["name"] == want["name"]:
+                if there["config"] != want["config"]:
+                    want["id"] = there["id"]
+                    self._call("PUT", f"{path}/mappers/{there['id']}", json=want)
+                return
+        self._call("POST", f"{path}/mappers", json=want)
+
+    def remove_provider(self, alias: str) -> None:
+        """One that is gone already is fine."""
+        path = f"{_PROVIDERS}/instances/{quote(alias)}"
+        self._call("DELETE", path, ok=(200, 204, 404))
+
+    def provider_was_used(self, alias: str) -> bool:
+        """Whether somebody has signed in with it (a right about people)."""
+        asked = {"idpAlias": alias, "max": 1, "briefRepresentation": "true"}
+        return bool(self._call("GET", f"/realms/{REALM}/users", params=asked).json())
+
+    def ids_at_provider(self, alias: str) -> list[str]:
+        """The permanent IDs of some who have signed in with it (a right about
+        people)."""
+        users = f"/realms/{REALM}/users"
+        asked = {"idpAlias": alias, "max": 5, "briefRepresentation": "true"}
+        found = self._call("GET", users, params=asked).json()
+        links = [
+            self._call("GET", f"{users}/{quote(u['id'])}/federated-identity").json()
+            for u in found
+        ]
+        return [
+            i["userId"] for of in links for i in of if i["identityProvider"] == alias
+        ]
 
 
 def main(argv=None) -> int:

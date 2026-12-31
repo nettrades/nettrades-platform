@@ -44,6 +44,8 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `mcp.enabled` | Whether people can connect [other AI programs](mcp-server.md) to this Coordinator | 0 (no) | 0–1 |
 | `retention.mcp_calls_days` | How long the records of [what those programs did](mcp-server.md#records) are kept, in days | 365 | 30–3650 |
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
+| `signin.provider_hours` | After how many hours somebody has to sign in again who uses the [organisation's own sign-in](identity.md#people-who-leave) | 24 | 12–720 |
+| `keys.pause_days` | After how many days without a sign-in the API keys of such a person pause | 7 | 1–90 |
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
 | `assistants.files` | People may [save an assistant as a file](agent-studio.md#as-a-file), and add one from a file | 1 (yes) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |

@@ -2820,7 +2820,7 @@ Decide
 
 ### Request Body
 
-[_Decision](#_decision)
+[routes__fairness___Decision](#routes__fairness___decision)
 
 
 
@@ -3330,6 +3330,94 @@ Validation Error
 
 
 
+## GET /identity/join-requests
+
+Read Join Requests
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/join-requests/decide
+
+Decide Join Requests
+
+
+
+
+
+### Request Body
+
+[routes__joining___Decision](#routes__joining___decision)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/me
 
 Identity Me
@@ -3647,6 +3735,208 @@ Give a person exactly these roles.
 ### Request Body
 
 [_Roles](#_roles)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/providers
+
+Read Providers
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /identity/providers/{kind}
+
+Remove Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}
+
+Save Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/joining
+
+Choose Who Joins
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_Who](#_who)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/state
+
+Change State
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_State](#_state)
 
 
 
@@ -9794,16 +10084,6 @@ null: as a wider rule says.
 | reason | string |  |
 
 
-## _Decision
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| decision | string |  |
-| note | string |  |
-
-
 ## _Disable
 
 
@@ -10109,6 +10389,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | set_ids |  |  |
 
 
+## _State
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| state | string |  |
+
+
 ## _Use
 
 
@@ -10119,6 +10408,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | enabled | boolean |  |
 | title | string |  |
 | workspaces |  |  |
+
+
+## _Who
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| who | string |  |
 
 
 ## _Wish
@@ -10176,6 +10474,16 @@ What a set is made of. governance/fairness.py checks the rest.
 | title | string |  |
 
 
+## routes__fairness___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| decision | string |  |
+| note | string |  |
+
+
 ## routes__jobs___Settings
 
 
@@ -10184,6 +10492,16 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## routes__joining___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| approve | boolean |  |
+| request_ids | array |  |
 
 
 ## routes__memories__New
