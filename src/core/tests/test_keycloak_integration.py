@@ -41,7 +41,7 @@ import struct
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 import pytest
@@ -1092,6 +1092,7 @@ def work(configured):
         )
         return {"username": name, "password": password}
 
+    person.keycloak = a
     yield person
     a._call("DELETE", "/realms/work")
     a.close()
@@ -1333,6 +1334,80 @@ def test_people_sign_in_with_the_account_they_have_at_work(
 
 
 @docker_required
+def test_at_microsoft_people_are_known_by_their_object_id(
+    configured, coordinator, providers_client, work, monkeypatch
+):
+    """The other realm does as Microsoft: "sub" is another one for each program,
+    and "oid" the same for all."""
+    p = providers_client
+    monkeypatch.setattr(p, "_checked_address", lambda a: a)
+    monkeypatch.setattr(p, "_issuer", lambda kind, org: f"{INSIDE}/realms/work")
+    tenant, shown = "1b4e28ba-2fa1-41d2-883f-0016d3cca427", p._shown
+    monkeypatch.setattr(
+        p, "_shown", lambda *there: shown(*there) | {"organisation": tenant}
+    )
+    service = {"X-API-Key": "test-service-key-0123456789"}
+    path = "/identity/providers/entra"
+    back = f"{configured['base']}/realms/nettrades/broker/own-entra/endpoint"
+    a = work.keycloak
+
+    def mapper(kind, **config):
+        shown = {"id.token.claim": "true", "access.token.claim": "true"}
+        return {
+            "name": kind,
+            "protocol": "openid-connect",
+            "protocolMapper": f"oidc-{kind}-mapper",
+            "config": {**shown, "userinfo.token.claim": "true", **config},
+        }
+
+    def program(name, oid):
+        says = [mapper("sha256-pairwise-sub", pairwiseSubAlgorithmSalt=name)]
+        if oid:
+            claim = {"claim.name": "oid", "jsonType.label": "String"}
+            says.append(mapper("hardcoded-claim", **claim, **{"claim.value": oid}))
+        spec = {
+            "clientId": name,
+            "secret": "the-secret-at-work",
+            "redirectUris": [back],
+            "protocolMappers": says,
+        }
+        a._call("POST", "/realms/work/clients", json=spec)
+
+    def connect(name, status=200):
+        entry = {
+            "organisation": tenant,
+            "client_id": name,
+            "client_secret": "the-secret-at-work",
+        }
+        r = coordinator.put(path, headers=service, json=entry)
+        assert r.status_code == status, r.text
+
+    def signs_in(who):
+        t, page = _with_the_work_account(configured, who, kc_idp_hint="own-entra")
+        assert t, page
+        return _claims(t["access_token"])["sub"]
+
+    oid = "6e7a1b2c-0000-4000-8000-00000000000a"
+    program("first", oid)
+    program("second", oid)
+    program("silent", None)
+    paula = work("paula")
+    connect("first")
+    who = signs_in(paula)
+    connect("second")
+    assert signs_in(paula) == who
+    assert a.ids_at_provider("own-entra") == [oid]
+    # Without the object ID everybody would be the same person, so it can't be
+    # turned on. (The owner's password, which is asked for after it, isn't.)
+    connect("silent")
+    signs_in(work("max"))
+    assert sorted(a.ids_at_provider("own-entra")) == ["", oid]
+    r = coordinator.post(f"{path}/state", headers=service, json={"state": "on"})
+    assert r.status_code == 409 and "object ID" in r.json()["detail"], r.text
+    assert coordinator.delete(path, headers=service).status_code == 204
+
+
+@docker_required
 def test_the_providers_client_may_do_nothing_else(configured, providers_client):
     from identity.keycloak_admin import KeycloakError
 
@@ -1349,3 +1424,68 @@ def test_the_providers_client_may_do_nothing_else(configured, providers_client):
         with pytest.raises(KeycloakError, match="403"):
             k._call(method, path, json=body)
     k.close()
+
+
+@docker_required
+def test_the_long_session_of_the_launcher_ends_with_the_account(
+    configured, people_client
+):
+    """And stays ended when the account is opened again."""
+    k = people_client._keycloak()
+    a = _admin(configured, *configured["glass"])
+    email, password = "off@example.org", secrets.token_urlsafe(18) + "aA1!"
+    person = {
+        "username": email,
+        "email": email,
+        "emailVerified": True,
+        "enabled": True,
+        "firstName": "O",
+        "lastName": "F",
+        "credentials": [{"type": "password", "value": password}],
+    }
+    a._call("POST", "/realms/nettrades/users", json=person)
+    a.close()
+    uid = k.person_by_email(email)["id"]
+    realm = f"{configured['base']}/realms/nettrades/protocol/openid-connect"
+    launcher = {"client_id": "nettrades-launcher"}
+    back = {"redirect_uri": "http://127.0.0.1:4567/callback"}
+
+    def tokens(**data):
+        return httpx.post(f"{realm}/token", data=launcher | data)
+
+    def signed_in():
+        verifier, challenge = _pkce()
+        ask = {
+            "response_type": "code",
+            "scope": "openid email offline_access",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "x",
+        }
+        at, _ = _Browser().go(
+            f"{realm}/auth?" + urlencode(launcher | back | ask),
+            [{"username": email, "password": password}],
+        )
+        r = tokens(
+            grant_type="authorization_code",
+            code=parse_qs(urlparse(at).query)["code"][0],
+            code_verifier=verifier,
+            **back,
+        )
+        return r.json()["refresh_token"]
+
+    def renewed(token):
+        return tokens(grant_type="refresh_token", refresh_token=token)
+
+    r = renewed(signed_in())
+    assert r.status_code == 200, r.text
+    time.sleep(1.1)  # Keycloak ends what began before this second
+    k.end_sessions(uid)
+    r = renewed(r.json()["refresh_token"])
+    assert r.status_code == 400 and "session not found" in r.text, r.text
+    token = signed_in()
+    time.sleep(1.1)
+    k.set_enabled(uid, False)
+    assert renewed(token).status_code == 400
+    k.set_enabled(uid, True)
+    assert renewed(token).status_code == 400
