@@ -59,6 +59,7 @@ Invite them under **People**, and tick **They use my organisation's own sign-in*
 ## Good to know
 
 - **A client secret at Microsoft ends after two years at most.** From that day on nobody can sign in with it. Make a new one in time, press **Change**, and enter it. Nothing else changes.
+- **At Microsoft and Google you can register the application anew.** Press **Change**, and enter the new client ID and its secret. Everybody stays who they are. The organisation stays the same.
 - **When your provider is away,** nobody can sign in newly. Who is signed in goes on working. The owner with a password gets in.
 - **When somebody leaves** and their account at work is closed, they lose their access here within a day, and their own API keys pause after 7 days. An administrator can choose other times under **Settings**. To end it at once, close their account under **People**. For an owner who leaves, always do that.
 - **The Launcher asks once a day** to sign in again. Usually that is one press, because the browser knows you.

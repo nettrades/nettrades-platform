@@ -21,6 +21,7 @@ SECRET = "s3cret-of-the-program"
 TENANT = "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
 ENTRA = {"organisation": TENANT, "client_id": "abc", "client_secret": SECRET}
 OKTA = "https://example.okta.com"
+GOOGLE = {"organisation": "example.org", "client_id": "abc", "client_secret": SECRET}
 OTHER = {"organisation": OKTA, "client_id": "abc", "client_secret": SECRET}
 
 
@@ -32,6 +33,7 @@ class Keycloak:
         self.kept, self.secrets, self.used, self.away = {}, {}, set(), False
         self.breaks_on_change = False
         self.users, self.asked, self.described = {}, [], {}
+        self.known_by, self.ids = {}, ["6e7a1b2c-0000-4000-8000-00000000000a"]
 
     def _there(self, change=False):
         if self.away or (change and self.breaks_on_change):
@@ -57,8 +59,9 @@ class Keycloak:
             "validateSignature": "true",
         }
 
-    def put_provider(self, spec, *, new=False):
+    def put_provider(self, spec, *, new=False, known_by=None):
         self._there(change=True)
+        self.known_by[spec["alias"]] = known_by
         spec = json.loads(json.dumps(spec))
         alias, given = spec["alias"], spec["config"]["clientSecret"]
         assert new is (alias not in self.kept)
@@ -74,6 +77,10 @@ class Keycloak:
     def provider_was_used(self, alias):
         self._there()
         return alias in self.used
+
+    def ids_at_provider(self, alias):
+        self._there()
+        return self.ids if alias in self.used else []
 
     def person(self, sub):
         self._there()
@@ -199,6 +206,8 @@ def test_it_is_fixed_to_one_organisation(
     config = kept["config"]
     assert kept["providerId"] == provider
     assert config.get("issuer", 0) == issuer and config.get("hostedDomain", 0) == domain
+    # Microsoft gives each program another "sub"; the object ID is the person.
+    assert keycloak.known_by[f"own-{kind}"] == ("oid" if kind == "entra" else None)
     # The address that it sends counts for nothing, and its tokens aren't kept.
     assert kept["trustEmail"] is False and kept["storeToken"] is False
     if provider == "oidc":
@@ -284,6 +293,31 @@ def test_nobody_becomes_somebody_else_by_a_change(org, keycloak):
     assert keycloak.secrets["own-oidc"] == SECRET
     put(org, "oidc", same | {"client_secret": "new-one"})
     assert keycloak.secrets["own-oidc"] == "new-one"
+
+
+@pytest.mark.parametrize("kind, body", [("entra", ENTRA), ("google", GOOGLE)])
+def test_the_program_can_be_registered_anew(org, keycloak, kind, body):
+    """Where the ID of a person is the organisation's, not the program's."""
+    put(org, kind, body)
+    keycloak.used.add(f"own-{kind}")
+    anew = body | {"client_id": "new-one"}
+    r = put(org, kind, {k: v for k, v in anew.items() if k != "client_secret"})
+    assert r.status_code == 422 and "the secret" in r.json()["detail"]
+    r = put(org, kind, anew)
+    assert r.status_code == 200 and r.json()["client_id"] == "new-one"
+    other = {"entra": TENANT.replace("1", "2"), "google": "example.net"}[kind]
+    r = put(org, kind, body | {"organisation": other})
+    assert r.status_code == 409 and "its organisation stays" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("ids", [[], [""], ["a-sub-of-this-program"]], ids=str)
+def test_without_the_object_id_it_stays_off_the_sign_in_page(org, keycloak, ids):
+    put(org, "entra", ENTRA)
+    keycloak.used.add("own-entra")
+    an_owner_with_a_password(org, keycloak)
+    keycloak.ids = ids
+    r = turn(org, "entra", "on")
+    assert r.status_code == 409 and "object ID" in r.json()["detail"]
 
 
 @pytest.mark.parametrize(

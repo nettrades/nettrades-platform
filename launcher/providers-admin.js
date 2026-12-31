@@ -84,7 +84,9 @@
             const [title, where, example, id, todo] = KINDS[kind];
             const fixed = Boolean(now && now.used);
             const org = input({ maxlength: 500, placeholder: example, value: now ? now.organisation : '', readOnly: fixed });
-            const client = input({ maxlength: 255, value: now ? now.client_id : '', readOnly: fixed });
+            // Where people keep their ID with another program (providers.py).
+            const anew = fixed && kind !== 'oidc';
+            const client = input({ maxlength: 255, value: now ? now.client_id : '', readOnly: fixed && !anew });
             const secret = input({ type: 'password', autocomplete: 'new-password', maxlength: 1000, required: !now });
             const name = input({ maxlength: 60, value: now ? now.name : '', required: false, placeholder: kind === 'oidc' ? 'Your organisation' : title.split(' ')[0] });
             const said = h('p', { class: 'connections-status failed', role: 'status' });
@@ -106,7 +108,7 @@
                 },
             }, h('h4', {}, title), h('p', {}, todo), address(about(kind).redirect_uri),
             h('p', {}, 'Then enter what you find there:'),
-            field(where, org, fixed ? 'People have signed in with it, so this and the next field stay. To connect another one, remove this one first.' : null),
+            field(where, org, fixed ? `People have signed in with it, so this ${anew ? 'stays' : 'and the next field stay'}. To connect another one, remove this one first.` : null),
             field(id, client),
             field('Client secret', secret, now ? 'Leave it empty to keep the one that is there.' : 'The value, not the ID of the secret. It can’t be shown here again.'),
             field('Name on the button', name),
