@@ -31,11 +31,11 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -188,13 +188,18 @@ class SignIn:
 
     # -- the browser's way ------------------------------------------------------
     def begin(
-        self, next_page: str, again: Optional[dict] = None, invitation: str = ""
+        self,
+        next_page: str,
+        again: Optional[dict] = None,
+        invitation: str = "",
+        provider: str = "",
     ) -> tuple[str, str]:
         """(the address at Keycloak, what the flow cookie keeps). again: who has
         to come back ("id"), and where their session is now ("place"). Keycloak
         then asks for the password, and the second factor if there is one, also
         where the browser is signed in. invitation: the secret of a personal
-        link, which is used as soon as Keycloak has said who it is."""
+        link, which is used as soon as Keycloak has said who it is. provider: go
+        straight to this kind of the organisation's own sign-in."""
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = b64url(hashlib.sha256(verifier.encode()).digest())
         question = {
@@ -211,6 +216,9 @@ class SignIn:
         if again:
             question["prompt"] = "login"
             kept["again"] = again
+        if provider:
+            # Its name in Keycloak: src/core/identity/providers.py.
+            question["kc_idp_hint"] = f"own-{provider}"
         if invitation:
             kept["invitation"] = invitation
         return (
@@ -306,7 +314,13 @@ def _begin_again(request: Request, status: int, text: str, kept=None) -> Respons
 
 
 @router.get("/login")
-async def login(request: Request, next: str = "/chat"):
+async def login(
+    request: Request,
+    next: str = "/chat",
+    provider: Literal["", "entra", "google", "oidc"] = Query("", alias="with"),
+):
+    """with: one of the organisation's own sign-ins, which an administrator tries
+    before it is on the sign-in page (src/core/identity/providers.py)."""
     s, next_page = setup.signin, safe_next(next)
     if request.session.get("user"):
         return RedirectResponse(next_page, status_code=303)
@@ -317,10 +331,12 @@ async def login(request: Request, next: str = "/chat"):
         )  # fmt: skip
     if request.url.netloc != urlsplit(s.web).netloc:
         # Such as localhost:3002. Cookies and Keycloak know the one address.
+        more = {"with": provider} if provider else {}
         return RedirectResponse(
-            f"{s.web}/auth/login?{urlencode({'next': next_page})}", status_code=303
+            f"{s.web}/auth/login?{urlencode({'next': next_page, **more})}",
+            status_code=303,
         )
-    return _to_keycloak(*s.begin(next_page))
+    return _to_keycloak(*s.begin(next_page, provider=provider))
 
 
 @router.get("/again")

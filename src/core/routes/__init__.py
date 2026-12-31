@@ -30,6 +30,7 @@ from .model_rules import router as model_rules_router
 from .model_store import router as model_store_router
 from .notifications import router as notifications_router
 from .people import router as people_router
+from .providers import router as providers_router
 from .ratings import router as ratings_router
 from .reviews import router as reviews_router
 from .routing import router as routing_router
@@ -70,6 +71,7 @@ __all__ = [
     "service_desk_router",
     "connections_router",
     "mail_router",
+    "providers_router",
     "conversation_access_router",
     "conversation_rules_router",
     "conversations_router",

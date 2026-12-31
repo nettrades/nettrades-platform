@@ -332,6 +332,9 @@ services:
       # person is told.
       - NETTRADES_KEYCLOAK_URL=http://keycloak:8080
       - NETTRADES_PEOPLE_SECRET_FILE=/run/people/keycloak_client_secret
+      # The organisation's own sign-in (#638): the secret of nettrades-providers,
+      # which may manage Keycloak's identity providers and nothing else.
+      - NETTRADES_PROVIDERS_SECRET_FILE=/run/people/providers_client_secret
       - NETTRADES_WEB_URL=https://${DOMAIN}
       # The organisation's business systems (#267) are asked through the
       # Connector Gateway below. Nothing here waits for it.

@@ -3591,6 +3591,157 @@ Validation Error
 
 
 
+## GET /identity/providers
+
+Read Providers
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /identity/providers/{kind}
+
+Remove Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}
+
+Save Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/state
+
+Change State
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_State](#_state)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/service-accounts
 
 Find Service Accounts
@@ -9637,6 +9788,15 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | model | string |  |
 | set_ids |  |  |
+
+
+## _State
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| state | string |  |
 
 
 ## _Use

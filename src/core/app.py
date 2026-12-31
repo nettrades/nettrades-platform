@@ -168,6 +168,7 @@ from routes import (
     model_store_router,
     notifications_router,
     people_router,
+    providers_router,
     ratings_router,
     reviews_router,
     routing_router,
@@ -753,6 +754,8 @@ app.include_router(connections_router)
 # The mail server for the notifications (#624): each route declares
 # require_principal.
 app.include_router(mail_router)
+# The organisation's own sign-in (#638): each route declares require_principal.
+app.include_router(providers_router)
 
 
 # =============================================================================

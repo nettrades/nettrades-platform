@@ -24,6 +24,9 @@ What it sets up:
     (identity/accounts.py). Its one right is `manage-users` of this realm: it
     can't read or change clients, the realm's settings or identity providers,
     and can't give anybody rights in Keycloak;
+  - client `nettrades-providers`: the same kind of client, for the
+    organisation's own sign-in (identity/providers.py). Its one right is
+    `manage-identity-providers`;
   - an audience mapper on the sign-in clients: access tokens of the web
     interface and the Launcher carry aud=nettrades-api;
   - anonymous Dynamic Client Registration refused (no trusted hosts).
@@ -66,6 +69,8 @@ MCP_CLIENT = "nettrades-mcp"
 MCP_AUDIENCE = "nettrades-mcp"
 PEOPLE_CLIENT = "nettrades-people"
 PEOPLE_RIGHT = "manage-users"
+PROVIDERS_CLIENT = "nettrades-providers"
+PROVIDERS_RIGHT = "manage-identity-providers"
 AUDIENCE_MAPPER = "nettrades-api-audience"
 LAUNCHER_REDIRECTS = ["http://127.0.0.1/callback", "http://[::1]/callback"]
 # The paths that MCP clients use, on any port of the person's own computer.
@@ -132,11 +137,31 @@ _CLIENT_COMMON: dict[str, Any] = {
     "fullScopeAllowed": False,
 }
 
+_PROVIDERS = f"/realms/{REALM}/identity-provider"
 _DCR_POLICY = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
 
 
 class KeycloakError(Exception):
     """A call to Keycloak failed. The message never contains a credential."""
+
+
+def _program(client_id: str, what_for: str) -> dict:
+    """A client of the Coordinator itself, for Keycloak's Admin API."""
+    return {
+        **_CLIENT_COMMON,
+        "clientId": client_id,
+        "name": f"NETTRADES Coordinator, {what_for}",
+        "publicClient": False,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": False,
+        "serviceAccountsEnabled": True,
+        "redirectUris": [],
+        "webOrigins": [],
+        # Keycloak's Admin API takes only tokens with kc-admin-api.
+        # Keycloak adds service_account by itself.
+        "defaultClientScopes": ["basic", "kc-admin-api", "roles", "service_account"],
+        "optionalClientScopes": [],
+    }
 
 
 def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str, dict]:
@@ -193,26 +218,8 @@ def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str
             "webOrigins": [],
             "attributes": dict(pkce),
         },
-        PEOPLE_CLIENT: {
-            **_CLIENT_COMMON,
-            "clientId": PEOPLE_CLIENT,
-            "name": "NETTRADES Coordinator, accounts of people",
-            "publicClient": False,
-            "clientAuthenticatorType": "client-secret",
-            "standardFlowEnabled": False,
-            "serviceAccountsEnabled": True,
-            "redirectUris": [],
-            "webOrigins": [],
-            # Keycloak's Admin API takes only tokens with kc-admin-api.
-            # Keycloak adds service_account by itself.
-            "defaultClientScopes": [
-                "basic",
-                "kc-admin-api",
-                "roles",
-                "service_account",
-            ],
-            "optionalClientScopes": [],
-        },
+        PEOPLE_CLIENT: _program(PEOPLE_CLIENT, "accounts of people"),
+        PROVIDERS_CLIENT: _program(PROVIDERS_CLIENT, "the organisation's own sign-in"),
     }
 
 
@@ -436,9 +443,8 @@ class KeycloakAdmin:
             "GET", f"/realms/{REALM}/clients/{c['id']}/client-secret"
         ).json()["value"]
 
-    def ensure_people_right(self, client: dict) -> None:
-        """The client may manage the people of this realm, and nothing else.
-        The right is on its service account, and in its scope so that its
+    def ensure_right(self, client: dict, right_: str) -> None:
+        """The client has this right in this realm, and no other. It is on its service account, and in its scope so that its
         tokens carry it."""
         manager = self._client("realm-management")
         realm = f"/realms/{REALM}"
@@ -450,16 +456,16 @@ class KeycloakAdmin:
             f"{realm}/clients/{client['id']}/scope-mappings/clients/{manager['id']}",
         ):
             have = self._call("GET", path).json()
-            extra = [x for x in have if x["name"] != PEOPLE_RIGHT]
+            extra = [x for x in have if x["name"] != right_]
             if extra:
                 self._call("DELETE", path, json=extra)
-                self._changed(f"client {PEOPLE_CLIENT}: only {PEOPLE_RIGHT}")
+                self._changed(f"client {client['clientId']}: only {right_}")
             if len(extra) == len(have):
                 right = self._call(
-                    "GET", f"{realm}/clients/{manager['id']}/roles/{PEOPLE_RIGHT}"
+                    "GET", f"{realm}/clients/{manager['id']}/roles/{right_}"
                 ).json()
                 self._call("POST", path, json=[right])
-                self._changed(f"client {PEOPLE_CLIENT}: given {PEOPLE_RIGHT}")
+                self._changed(f"client {client['clientId']}: given {right_}")
 
     # -- Dynamic Client Registration -----------------------------------------
     def refuse_anonymous_registration(self) -> None:
@@ -519,7 +525,8 @@ class KeycloakAdmin:
         self.ensure_audience_mapper(made[UI_CLIENT])
         self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
         self.ensure_audience_mapper(made[MCP_CLIENT], MCP_AUDIENCE_SPEC)
-        self.ensure_people_right(made[PEOPLE_CLIENT])
+        self.ensure_right(made[PEOPLE_CLIENT], PEOPLE_RIGHT)
+        self.ensure_right(made[PROVIDERS_CLIENT], PROVIDERS_RIGHT)
         self.refuse_anonymous_registration()
         if not self.changes:
             self.log("[keycloak] no changes")
@@ -651,6 +658,42 @@ class KeycloakAdmin:
         self.end_sessions(user_id)
         self._call("PUT", path, json={"enabled": enabled})
         self.end_sessions(user_id)
+
+    # -- the organisation's own sign-in (identity/providers.py) -----------------
+    def providers(self) -> list[dict]:
+        """Every one, with stars for its secret."""
+        return self._call("GET", f"{_PROVIDERS}/instances").json()
+
+    def provider(self, alias: str) -> Optional[dict]:
+        r = self._call("GET", f"{_PROVIDERS}/instances/{quote(alias)}", ok=(200, 404))
+        return r.json() if r.status_code == 200 else None
+
+    def provider_description(self, address: str) -> Optional[dict]:
+        """What Keycloak reads at this address. None: nothing it can use."""
+        r = self._call(
+            "POST",
+            f"{_PROVIDERS}/import-config",
+            json={"providerId": "oidc", "fromUrl": address},
+            ok=(200, 400, 404, 500),
+        )
+        return r.json() if r.status_code == 200 else None
+
+    def put_provider(self, spec: dict, *, new: bool = False) -> None:
+        if new:
+            self._call("POST", f"{_PROVIDERS}/instances", json=spec)
+        else:
+            path = f"{_PROVIDERS}/instances/{quote(spec['alias'])}"
+            self._call("PUT", path, json=spec)
+
+    def remove_provider(self, alias: str) -> None:
+        """One that is gone already is fine."""
+        path = f"{_PROVIDERS}/instances/{quote(alias)}"
+        self._call("DELETE", path, ok=(200, 204, 404))
+
+    def provider_was_used(self, alias: str) -> bool:
+        """Whether somebody has signed in with it (a right about people)."""
+        asked = {"idpAlias": alias, "max": 1, "briefRepresentation": "true"}
+        return bool(self._call("GET", f"/realms/{REALM}/users", params=asked).json())
 
 
 def main(argv=None) -> int:
