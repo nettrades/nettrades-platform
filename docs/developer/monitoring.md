@@ -4,13 +4,27 @@ Prometheus measures the platform every 15 seconds, Alertmanager keeps the alerts
 
 ## Open it
 
-Grafana is at `http://localhost:3001` on the server itself. The name is `admin`, and the password is `GRAFANA_PASSWORD` in `deploy/docker/.env`. From another computer, use an SSH tunnel:
+Grafana is at `http://localhost:3001` on the server itself. Press **Sign in with NETTRADES** and use your usual account. From another computer, use an SSH tunnel:
 
 ```bash
 ssh -L 3001:localhost:3001 you@your-server
 ```
 
-To open Grafana and Prometheus in a browser from anywhere, set `NETTRADES_MONITORING_ON_WEB=true` in `deploy/docker/.env` and run `docker compose up -d traefik` in that folder. They are then at `https://grafana.DOMAIN` and `https://prometheus.DOMAIN`, each with its own password (`PROMETHEUS_PASSWORD` for the name `admin` in Prometheus). Both names have to lead to your server, so this needs a domain name. Leave it off if you don't need it.
+To open Grafana and Prometheus in a browser from anywhere, set `NETTRADES_MONITORING_ON_WEB=true` in `deploy/docker/.env` and run `docker compose up -d traefik grafana` in that folder. They are then at `https://grafana.DOMAIN`, with your usual account, and `https://prometheus.DOMAIN`, with the name `admin` and `PROMETHEUS_PASSWORD`. Both names have to lead to your server, so this needs a domain name. Leave it off if you don't need it.
+
+### Who may do what there
+
+| In NETTRADES | In Grafana |
+|---|---|
+| Owner, Administrator | Administrator: makes dashboards and folders, and manages the people in Grafana |
+| Operator, Auditor | Sees every dashboard and changes nothing |
+| Everybody else | No access |
+
+- Grafana asks the Coordinator at each sign-in (`GET /identity/applications/grafana`), so a new role counts from the next one.
+- A closed account loses its Grafana session within five minutes. Signing out of Grafana signs you out of NETTRADES too.
+- Grafana learns the name and the NETTRADES ID of who signs in, and no e-mail address.
+- **When Keycloak or the Coordinator is away,** sign in as `admin` with `GRAFANA_PASSWORD` from `deploy/docker/.env`.
+- **After an update from a version without this,** run `scripts/init-keycloak.sh` once. Until then the button leads to an error page.
 
 ## The dashboards
 
