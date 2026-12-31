@@ -89,6 +89,24 @@ PUT /first-page        admin
 
 A request changes what it names and keeps the rest. With `"version"`, the number from the last answer, it is refused with 409 when somebody else changed the page meanwhile. The code is `src/core/first_page.py` and `deploy/docker/nettrades-ui/app/first.py`, on migration 0031.
 
+## Working hours
+
+`GET /working-hours` shows when the organisation works, whether that is now, and when it changes. An administrator sets it with `PUT /working-hours`:
+
+```json
+{"hours": {
+  "time_zone": "Europe/London",
+  "week": {"mon": [["08:00", "12:30"], ["13:30", "18:00"]], "tue": [["22:00", "06:00"]]},
+  "closed": [{"first": "2026-12-24", "last": "2027-01-02", "name": "Winter break"}]
+}}
+```
+
+- A day that is left out is free. A time that ends before it begins goes on into the next day. A closure is whole days, the first and the last one included.
+- The times are local, also after the clocks change in spring and autumn.
+- **What waits:** background jobs that are marked `quiet` ([Background jobs](background-jobs.md)), such as the daily check of the record of changes. They start when the hours are over, and after a day at the latest, because some organisations work day and night. An administrator can start one at any time.
+- Nothing is set at first, and then nothing waits. `{"hours": null}` takes the hours away again.
+- This is about the organisation. Who works when is asked and kept nowhere.
+
 ## Adding a setting
 
 Add it to the list in `settings.py` and read it with `await settings.value(pool, key)`. It is then in the API and on both screens. Add a setting together with the code that uses it.

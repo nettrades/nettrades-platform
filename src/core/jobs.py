@@ -61,6 +61,7 @@ from prometheus_client import Counter, Histogram
 from psycopg.rows import dict_row
 
 import notifications
+import working_hours
 
 _logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ POLL_SECONDS = 1.0
 LEASE_SECONDS = 60.0
 STOP_SECONDS = 5.0  # Docker waits 10 before it kills
 RETRY_MAX_SECONDS = 3600
+QUIET_WAIT = 24 * 3600  # a big job waits no longer for the end of the working hours
 MIN_EVERY, MAX_EVERY = 10, 365 * 24 * 3600
 PAYLOAD_MAX = 60_000
 MAX_LIST = 200
@@ -123,6 +125,7 @@ class Job:
     timeout: float
     attempts: int
     wait_first: bool = False
+    quiet: bool = False
 
 
 _jobs: dict[str, Job] = {}
@@ -136,10 +139,13 @@ def job(
     timeout: float = 600,
     attempts: int = 3,
     wait_first: bool = False,
+    quiet: bool = False,
 ):
     """Register an async function as a job. every: seconds between two runs of
     a regular job; without it, only enqueue() starts the job. wait_first: in a
-    new installation the first run is after that time, not at once."""
+    new installation the first run is after that time, not at once. quiet: a big
+    one, which waits until the organisation's working hours are over
+    (working_hours.py), QUIET_WAIT at most."""
     if not _NAME.match(name) or name in _jobs:
         raise ValueError(f"bad or repeated job name {name!r}")
     if every is not None and not MIN_EVERY <= every <= MAX_EVERY:
@@ -147,9 +153,11 @@ def job(
 
     if wait_first and every is None:
         raise ValueError("wait_first is for regular jobs")
+    if quiet and every is None:
+        raise ValueError("quiet is for regular jobs")
 
     def register(fn):
-        _jobs[name] = Job(name, about, fn, every, timeout, attempts, wait_first)
+        _jobs[name] = Job(name, about, fn, every, timeout, attempts, wait_first, quiet)
         return fn
 
     return register
@@ -210,14 +218,17 @@ async def enqueue(
 # -----------------------------------------------------------------------------
 # Jobs that are due get a run and their next time, in one statement. A job
 # whose last run hasn't ended gets no second one. The next time counts from
-# now: after a long stop there is one run, not all that were missed.
+# now: after a long stop there is one run, not all that were missed. A held one
+# waits, but not for ever: some organisations work day and night.
 _SCHEDULE = """
 WITH due AS (
     SELECT j.name, COALESCE(j.every_seconds, d.every) AS every, d.attempts
       FROM nettrades_job j
-      JOIN unnest(%s::text[], %s::int[], %s::int[]) AS d(name, every, attempts)
+      JOIN unnest(%s::text[], %s::int[], %s::int[], %s::bool[])
+           AS d(name, every, attempts, held)
         ON d.name = j.name
      WHERE j.enabled AND j.next_run_at <= now()
+       AND (NOT d.held OR j.next_run_at <= now() - make_interval(secs => %s))
        FOR UPDATE OF j SKIP LOCKED
 ), moved AS (
     UPDATE nettrades_job j
@@ -377,6 +388,12 @@ class Runner:
         if not self._known:
             await self._know_the_jobs()
         regular = _regular().values()
+        try:
+            held = not await working_hours.quiet_now(self.pool)
+        except Exception as e:
+            # The jobs matter more than the hours.
+            _logger.error("working hours not read: %s", type(e).__name__)
+            held = False
         async with self.pool.connection() as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
@@ -385,6 +402,8 @@ class Runner:
                         [j.name for j in regular],
                         [j.every for j in regular],
                         [j.attempts for j in regular],
+                        [held and j.quiet for j in regular],
+                        QUIET_WAIT,
                     ),
                 )
                 await cur.execute(_TAKE_BACK)
@@ -549,6 +568,7 @@ async def overview(pool, *, name: Optional[str] = None) -> list[dict]:
     for row in rows:
         known = _jobs[row["name"]]
         row["about"] = known.about
+        row["quiet"] = known.quiet
         row["default_every_seconds"] = known.every
         row["every_seconds"] = row["every_seconds"] or known.every
         if known.every is None:

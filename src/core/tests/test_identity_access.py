@@ -316,6 +316,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("POST", "/identity/invitations/{invitation_id}/password"),
             ("PUT", "/identity/people/{principal_id}/roles"),
+            ("GET", "/working-hours"),
+            ("PUT", "/working-hours"),
             ("GET", "/workspaces"),
             ("POST", "/workspaces"),
             ("PUT", "/workspaces/{workspace_id}"),
