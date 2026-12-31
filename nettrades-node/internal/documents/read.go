@@ -3,9 +3,10 @@
 // PURPOSE:
 //
 //	Turns a file that the person added into text (#647): plain text,
-//	Markdown and Word; internal/pdf reads PDF files. What the person doesn't see in Word (hidden text, what
-//	was deleted with changes tracked) isn't read either: they couldn't check
-//	an answer that comes from there. The Coordinator reads the same way
+//	Markdown and Word; office.go reads the other office files, internal/pdf
+//	PDF files. What the person doesn't see in Word (hidden text, what was
+//	deleted with changes tracked) isn't read either: they couldn't check an
+//	answer that comes from there. The Coordinator reads the same way
 //	(nettrades-reader/reader/formats.py).
 //
 //	A document can be made to break the program that opens it. Everything
@@ -53,7 +54,12 @@ var ErrUnreadable = errors.New("this document can't be read")
 func unreadable(why string) error { return fmt.Errorf("%w: %s", ErrUnreadable, why) }
 
 // Kinds are the endings of the files that can be read.
-var Kinds = []string{".txt", ".md", ".markdown", ".csv", ".json", ".log", ".docx", ".pdf"}
+var Kinds = []string{".txt", ".md", ".markdown", ".csv", ".json", ".log", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".pdf"}
+
+var offices = map[string]func([]byte) ([]Part, error){
+	".docx": wordFile, ".xlsx": excelFile, ".pptx": powerPointFile,
+	".odt": openTextFile, ".ods": openSheetFile, ".odp": openSlidesFile,
+}
 
 // Read gives the text of a document. PDF files need the reader of a Store.
 func Read(name string, file []byte) ([]Part, error) {
@@ -67,8 +73,8 @@ func read(name string, file []byte, pdf func([]byte) ([]Part, error)) (parts []P
 		return nil, unreadable("only files that end in " + strings.Join(Kinds, ", ") + " can be read")
 	case len(file) > MaxFile:
 		return nil, unreadable(fmt.Sprintf("it is larger than %d MB", MaxFile>>20))
-	case kind == ".docx":
-		parts, err = wordFile(file)
+	case offices[kind] != nil:
+		parts, err = offices[kind](file)
 	case kind == ".pdf" && pdf == nil:
 		err = unreadable("PDF files can't be read here")
 	case kind == ".pdf":
