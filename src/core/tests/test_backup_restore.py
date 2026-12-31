@@ -290,6 +290,14 @@ def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     (s.dd / "secrets" / "unseal" / "openbao_unseal").write_text("unseal-key\n")
     (s.dd / "secrets" / "node-tls-ca").mkdir()
     (s.dd / "secrets" / "node-tls-ca" / "ca.key").write_text("ca-key\n")
+    (s.dd / "secrets" / "node-tls").mkdir()
+    (s.dd / "secrets" / "node-tls" / "ca.crt").write_text("the authority\n")
+    # In place of the script that makes the certificate: what it was asked, and
+    # what it found, because it needs the key files and the restored .env.
+    (s.root / "scripts" / "init-node-tls.sh").write_text(
+        'cd "$(dirname "$0")/../deploy/docker"\n'
+        'echo "$* $(cat secrets/node-tls-ca/ca.key .env | tr "\\n" " ")" >> took-over\n'
+    )
     bk = tmp_path / "backups"
     pf = tmp_path / "pass"
     pf.write_text("a long enough passphrase\n")
@@ -338,6 +346,9 @@ def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     assert (s.dd / "secrets/unseal/openbao_unseal").read_text() == "unseal-key\n"
     assert (s.dd / "secrets/node-tls-ca/ca.key").read_text() == "ca-key\n"
     assert stat.S_IMODE((s.dd / "secrets").stat().st_mode) == 0o700
+    # #669: this one is in force now, and not the computer that the kit is from.
+    said = (s.dd / "took-over").read_text()
+    assert said == "--take-over ca-key POSTGRES_PASSWORD=test-pw \n"
     # The backup's .env is the one kept: it matches the restored databases.
     assert (s.dd / ".env").read_text() == "POSTGRES_PASSWORD=test-pw\n"
 
