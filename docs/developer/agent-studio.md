@@ -23,6 +23,9 @@ DELETE /studio/assistants/{id}
 PUT    /studio/assistants/{id}/sharing          {"shared": "workspace"}
 GET    /studio/assistants/{id}/versions         who made which version, and when
 POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}: the latest one
+GET    /studio/assistants/{id}/file             as a signed file; ?version=3
+POST   /studio/assistants/from-file/look        the file: what is in it, before it is added
+POST   /studio/assistants/from-file             the file: add it; ?keep_model=false leaves its model out
 ```
 
 The header `X-NETTRADES-Workspace` names the workspace; whoever is in only one can leave it out.
@@ -56,6 +59,34 @@ Every change makes a new version, and none is ever changed afterwards. Going bac
 | 403 `assistant_not_allowed` | The question comes with an application key |
 | 503 `assistant_unavailable` | It can't be read right now. There is no answer without it |
 
+## As a file
+
+An assistant leaves as one file and can be added on another Coordinator (`src/core/agent_packages.py`). It is a ZIP file, uncompressed, of at most 256 kB:
+
+```text
+letters.nettrades.zip
+├── plugin.json                  an Agent Plugin 1.1: name, version, description
+├── skills/letters/SKILL.md      the instructions, as an Agent Skill
+└── ai.nettrades/                what only NETTRADES reads
+    ├── assistant.json           name, about, starters, model
+    ├── permissions.json         what it asks for: today no tools, no network
+    ├── files.json               the SHA-256 checksum of each file above
+    └── signature.json           an Ed25519 signature of files.json, and the public key
+```
+
+- **The name `ai.nettrades`** is a name and no address: nothing is asked there. The [standard](https://agent-plugins.org/specification) wants a domain name of the maker, written backwards, so that two makers never use the same folder.
+- **Never in it:** documents, chats, the ID or name of a person, workspace or Coordinator. The file only says that the assistant answered from documents.
+- **The signature** is made with the key `nettrades-packages`, which never leaves OpenBao. Checking it needs no connection. It says that nothing was changed since then, not whose key it is: both sides see the short form of the key and can compare it.
+- **A file is refused** when it holds any other file, when it asks for more than assistants can do here, or when it differs in one byte from what NETTRADES writes for the same content. It is read in memory and never unpacked to a disk.
+- **Added** is always a new, private assistant of the person, without documents. The record of changes says who saved or added one, with the checksum of the file and the key.
+- **Off:** `assistants.files` in the [settings](settings-and-retention.md).
+
+| Code | When |
+|---|---|
+| 403 | An administrator has turned the files off |
+| 413, 422 | The file is too large, was changed, or isn't an assistant. The answer says which |
+| 503 | OpenBao can't be reached, so nothing can be signed. Files can still be added |
+
 ## What is kept
 
 Each version is encrypted with a key of its own, which comes from [the files' key](files.md). The [record of changes](changes-and-audit.md) says who made, changed, shared or deleted which assistant, never what is in it.
@@ -68,4 +99,4 @@ Up to 200 of a person's own in one workspace, and any number of shared ones. Mea
 
 ## Not built yet
 
-Tools and skills, tests before a new version counts, sharing with the whole organisation, and export to another Coordinator or a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
+Tools and skills, tests before a new version counts, sharing with the whole organisation, and adding a saved assistant on a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).

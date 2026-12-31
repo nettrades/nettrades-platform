@@ -9,8 +9,9 @@
 //                                         somebody who is signed in
 //     Assistants.open({ use })            the dialog: one's own and the shared
 //                                         ones, to use, build, change, share, go
-//                                         back to an earlier version of, or
-//                                         delete. use(assistant) begins a chat
+//                                         back to an earlier version of, save
+//                                         as a file, add from one, or delete.
+//                                         use(assistant) begins a chat
 //     Assistants.show(assistant, { leave, ask })   which one the conversation on
 //                                         the screen is with, above the field for
 //                                         the question, and the questions to begin
@@ -37,6 +38,17 @@
 
     const call = (method, path = '', body) => Conversations.call(method, path, body, here, 'studio/assistants');
     const button = (text, click, look = '', more = {}) => h('button', { type: 'button', class: look, click, ...more }, text);
+    /** A request that sends or gets a file. Conversations.call is for JSON. */
+    async function transfer(path, file) {
+        let r;
+        try {
+            r = await fetch(`/ui/conversations/studio/assistants${path}`, { method: file ? 'POST' : 'GET', headers: here ? { 'X-NETTRADES-Workspace': here } : {}, body: file });
+        } catch { throw new Error('the connection was lost'); }
+        if (r.ok) return r;
+        const { detail } = await r.json().catch(() => ({}));
+        throw new Error(typeof detail === 'string' ? detail : `HTTP ${r.status}`);
+    }
+    const offered = () => [...document.querySelectorAll('#model-select option')].filter((o) => o.value.startsWith('model:')).map((o) => o.value.slice('model:'.length));
     const day = (at) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
     async function load(workspace) {
@@ -89,6 +101,7 @@
                         if (!shared && !await Conversations.sure(`Share “${a.name}”? Everybody in this workspace can then use it and read its instructions.`, 'Share')) return;
                         if (await act(() => call('PUT', `/${a.assistant_id}/sharing`, { shared: shared ? 'private' : 'workspace' }))) list(shared ? 'Only you see it now.' : 'Everybody in this workspace can use it now.');
                     }, '', { 'aria-label': `${shared ? 'Stop sharing' : 'Share'} ${a.name}` }),
+                    button('Save as a file', () => save(a), '', { 'aria-label': `Save ${a.name} as a file` }),
                     mayDelete(a) && button('Delete', async () => {
                         if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
                         if (await act(() => call('DELETE', `/${a.assistant_id}`))) list('Deleted.');
@@ -110,9 +123,52 @@
             }
             more.hidden = true;
             body.replaceChildren(h('p', {}, 'An assistant knows from the start what you want: how to answer, with which model, and from which documents. Build one for work that comes again.'), rows, more);
-            buttons.replaceChildren(button('Close', () => dialog.close()), button('Build an assistant', () => edit(), 'main'));
+            buttons.replaceChildren(button('Close', () => dialog.close()), button('Add from a file', choose), button('Build an assistant', () => edit(), 'main'));
             say(done);
             await next();
+        }
+
+        // ─── As a file ───
+        async function save(a) {
+            const r = await act(() => transfer(`/${a.assistant_id}/file`));
+            if (!r) return;
+            const url = URL.createObjectURL(await r.blob());
+            const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'assistant.nettrades.zip';
+            h('a', { href: url, download: name }).click();
+            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            say(`Saved as ${name}. It holds the instructions, and no documents and no chats. It is signed with the key ${r.headers.get('x-nettrades-key')}. Whoever gets it sees the same key when nothing was changed.`);
+        }
+
+        function choose() {
+            const input = h('input', { type: 'file', accept: '.zip', change: () => { if (input.files[0]) look(input.files[0]); } });
+            input.click();
+        }
+
+        const SIGNED = new Map([[true, 'It was saved here'], [false, 'It comes from another Coordinator'], [null, 'Whether it was saved here can\'t be said right now']]);
+        /** What is in a file, before it is added. */
+        async function look(file) {
+            say('');
+            const found = await act(async () => (await transfer('/from-file/look', file)).json());
+            if (!found) return;
+            const a = found.assistant;
+            const noModel = Boolean(a.model) && !offered().includes(a.model);
+            const part = (label, text) => [h('dt', {}, label), h('dd', {}, text)];
+            title.textContent = `Add “${a.name}”?`;
+            const add = button('Add it', async () => {
+                add.disabled = true;
+                const done = await act(async () => (await transfer(`/from-file${noModel ? '?keep_model=false' : ''}`, file)).json());
+                add.disabled = false;
+                if (done) list('It is added. Only you see it until you share it.');
+            }, 'main');
+            body.replaceChildren(h('dl', { class: 'assistants-look' },
+                a.about && part('What it is for', a.about),
+                part('Instructions', a.instructions),
+                a.starters.length && part('Questions to begin with', a.starters.join('\n')),
+                a.model && part('Model', noModel ? `${a.model}. It isn't offered here, so the one that is chosen in the chat answers` : a.model),
+                found.documents !== 'none' && part('Documents', 'It answered from documents. They are not in the file: choose yours after you have added it'),
+                part('Signed', `${SIGNED.get(found.from_here)}. Nothing in it was changed since it was signed with the key ${found.key}${found.from_here ? '' : '. Ask whoever gave it to you whether they saw the same key'}`)));
+            buttons.replaceChildren(button('Back', () => list()), add);
+            add.focus();
         }
 
         // ─── One of them ───
@@ -165,9 +221,9 @@
 
         function modelField(now) {
             // The menu of the chat has what the administrator offers.
-            const offered = [...document.querySelectorAll('#model-select option')].filter((o) => o.value.startsWith('model:')).map((o) => o.value.slice('model:'.length));
-            if (now && !offered.includes(now)) offered.push(now);
-            const select = h('select', {}, h('option', { value: '' }, 'The one that is chosen in the chat'), offered.map((id) => h('option', { value: id }, id)));
+            const names = offered();
+            if (now && !names.includes(now)) names.push(now);
+            const select = h('select', {}, h('option', { value: '' }, 'The one that is chosen in the chat'), names.map((id) => h('option', { value: id }, id)));
             select.value = now || '';
             return select;
         }

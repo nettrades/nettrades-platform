@@ -6,7 +6,7 @@ on:
   issue_comment:
     types: [created, edited, deleted]
   workflow_run:
-    workflows: ["agent-guard", "CI/CD Pipeline", "CLA Assistant"]
+    workflows: ["agent-guard", "CI/CD Pipeline", "CLA Assistant", "tests", "agent-framework-drift"]
     types: [completed]
 
 permissions:
@@ -26,11 +26,12 @@ jobs:
     if: |
       github.event_name == 'pull_request_target' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request_target')
+      (github.event_name == 'workflow_run' && startsWith(github.event.workflow_run.event, 'pull_request'))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || 'main' }}
+          # Never the code of the pull request.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Update guide comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -38,14 +39,16 @@ jobs:
           script: |
             const MARKER = '<!-- PR-GUIDE-STATUS -->';
             const { owner, repo } = context.repo;
+            const { checkState: stateOf, pullRequestOf } = require('./scripts/agent-framework/check_state.js');
 
             let prNumber;
             if (context.eventName === 'workflow_run') {
               const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
                 owner, repo, commit_sha: context.payload.workflow_run.head_sha,
               });
-              if (prs.length === 0) return;
-              prNumber = prs[0].number;
+              const found = pullRequestOf(context.payload.workflow_run.head_sha, prs);
+              if (!found) return;
+              prNumber = found.number;
             } else if (context.eventName === 'issue_comment') {
               prNumber = context.payload.issue.number;
             } else {
@@ -64,13 +67,13 @@ jobs:
               comments.push(...data);
             }
 
-            const files = (await github.rest.pulls.listFiles({
-              owner, repo, pull_number: prNumber, per_page: 300,
-            })).data.map(f => f.filename);
+            const files = (await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: prNumber, per_page: 100,
+            })).map(f => f.filename);
 
-            const checks = (await github.rest.checks.listForRef({
+            const checks = await github.paginate(github.rest.checks.listForRef, {
               owner, repo, ref: pr.head.sha, filter: 'latest', per_page: 100,
-            })).data.check_runs;
+            });
 
             const computedClass = parseInt(require('child_process')
               .execSync('python3 scripts/agent-framework/compute_class.py', {
@@ -102,7 +105,7 @@ jobs:
             );
 
             const WATCHED = [
-              { name: 'python',                display: 'Tests (python)' },
+              { name: 'python',                display: 'Tests (python)', parts: 'python-tests (' },
               { name: 'launcher',              display: 'Tests (launcher)' },
               { name: 'netsvc',                display: 'Tests (netsvc)' },
               { name: 'Lint & Quality',        display: 'Lint & quality' },
@@ -113,13 +116,7 @@ jobs:
               { name: 'drift',                 display: 'Agent framework drift' },
               { name: 'check',                 display: 'Flake guard' },
             ];
-            const checkState = (name) => {
-              const hits = checks.filter(cr => cr.name === name);
-              if (hits.length === 0) return 'missing';
-              if (hits.some(cr => cr.status !== 'completed')) return 'running';
-              if (hits.some(cr => ['failure', 'timed_out', 'cancelled'].includes(cr.conclusion))) return 'failed';
-              return 'passed';
-            };
+            const checkState = (w) => stateOf(checks, w.name, w.parts);
 
             const action = pickAction();
             const body = render();
@@ -184,7 +181,7 @@ jobs:
                   ],
                 };
               }
-              const failed = WATCHED.find(w => checkState(w.name) === 'failed');
+              const failed = WATCHED.find(w => checkState(w) === 'failed');
               if (failed) {
                 return {
                   heading: `Fix the ${failed.display} check`,
@@ -192,7 +189,15 @@ jobs:
                   steps: fixSteps(failed.display, pr.number),
                 };
               }
-              const pending = WATCHED.filter(w => ['running', 'missing'].includes(checkState(w.name)));
+              const cancelled = WATCHED.find(w => checkState(w) === 'cancelled');
+              if (cancelled) {
+                return {
+                  heading: `Run the ${cancelled.display} check again`,
+                  body: `The **${cancelled.display}** check was cancelled before it ended. If a newer run has just begun, this comment updates by itself.`,
+                  steps: [`Open [the Checks tab](https://github.com/${owner}/${repo}/pull/${pr.number}/checks) and press **Re-run**.`],
+                };
+              }
+              const pending = WATCHED.filter(w => ['running', 'missing'].includes(checkState(w)));
               if (pending.length > 0) {
                 return {
                   heading: 'Waiting on CI checks',
@@ -227,7 +232,7 @@ jobs:
             }
 
             function render() {
-              const statusEmoji = { passed: '✅', failed: '❌', running: '⏳', missing: '⏳' };
+              const statusEmoji = { passed: '✅', failed: '❌', cancelled: '⏹️', running: '⏳', missing: '⏳' };
               const ready = action.heading === 'Ready to merge';
 
               let out = `${MARKER}\n`;
@@ -246,7 +251,7 @@ jobs:
               }
               out += '| Check | Status |\n|-------|--------|\n';
               for (const w of WATCHED) {
-                out += `| ${w.display} | ${statusEmoji[checkState(w.name)]} ${checkState(w.name)} |\n`;
+                out += `| ${w.display} | ${statusEmoji[checkState(w)]} ${checkState(w)} |\n`;
               }
               out += '\n</details>\n\n---\n_🔄 Updated automatically. No reply needed._\n';
               return out;

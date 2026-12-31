@@ -468,6 +468,8 @@ def _odf_line(element) -> str:
             out.append(" " * min(int(_get(e, "c") or 1), 100))
         elif tag in ("tab", "line-break"):
             out.append("\t" if tag == "tab" else "\n")
+        elif tag == "page-number" and e.text == "<number>":
+            pass  # LibreOffice's place for a number that it fills in itself
         elif tag not in ("annotation", "tracked-changes", "hidden-text"):
             out.append(_odf_line(e))
         out.append(e.tail or "")
