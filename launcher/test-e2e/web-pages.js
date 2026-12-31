@@ -285,10 +285,20 @@ function ownAccess(method, sent) {
     return [null, 204];
 }
 
+// The changes proposed to somebody: src/core/routes/connected_changes.py.
+const theirChange = (n, more) => ({
+    change_id: `chg_${String(n).repeat(26)}`, title: 'Change a lead', system: `Our ERP ${EVIL}`, address: 'erp.example.org', said: '', record_id: null,
+    asked_at: '2026-12-31T09:00:00Z', until: '2026-12-31T09:15:00Z', ended_at: null, ...more,
+});
+const ownChanges = (before) => [before
+    ? { changes: [theirChange(1, { title: 'Add a task to a project', state: 'done', record: null, record_id: '41', fields: [{ name: 'name', old: null, new: 'Call Anna' }] })], next: null }
+    : { changes: [theirChange(2, { state: 'unknown', record: { id: 7, name: `Office ${EVIL}` }, fields: [{ name: 'deadline', old: null, new: '2027-03-31' }] })], next: `chg_${'2'.repeat(26)}` }];
+
 function apiKeys(method, path, body) {
     const p = new URL(path, 'http://x').searchParams;
     const sent = body ? JSON.parse(body) : null;
     if (path.startsWith('/my-connections')) return ownAccess(method, sent);
+    if (path.startsWith('/connected-changes')) return ownChanges(p.get('before'));
     keysAsked.push([method, path, sent]);
     if (path === '/identity/me') return [{ workspace_names: { [WS2]: `Research ${EVIL}`, [WS]: 'Default' }, default_workspace_id: WS }];
     if (path.startsWith('/identity/service-accounts')) {
@@ -1138,6 +1148,19 @@ app.whenReady().then(async () => {
     }
     await p.js(`${labelled(own, 'Remove')}.click(); 0;`);
     await p.until('that it is forgotten', `${own}.textContent.includes('is forgotten') && ${own}.textContent.includes('Not connected yet')`);
+    // What was proposed to them there.
+    const proposed = "document.querySelector('.my-changes')";
+    const change = (n) => `${proposed}.querySelectorAll('li')[${n}]`;
+    checks.saysWhatBecameOfAChange = await p.js(`${harmless} && ${proposed}.checkVisibility() && ${change(0)}.textContent.includes('Office <img') && ${change(0)}.textContent.includes('Nobody knows whether it was made')`);
+    await p.js(`${labelled(proposed, 'Show older ones')}.click(); 0;`);
+    await p.until('the older one', `${proposed}.querySelectorAll('li').length === 2 && !${labelled(proposed, 'Show older ones')}.checkVisibility()`);
+    checks.theOlderOneNext = await p.js(`${change(1)}.contains(document.activeElement) && ${change(1)}.textContent.includes('Call Anna') && ${change(1)}.textContent.includes('Made')`);
+    await p.js(`${change(0)}.querySelector('details').open = true; 0;`);
+    checks.beforeAndAfter = await p.js(`[...${change(0)}.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent).join('|')).join() === 'Deadline|empty|2027-03-31'`);
+    if (process.env.SHOTS) {
+        await p.js(`${proposed}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/my-changes.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
     violations.push(...p.violations);
     p.win.destroy();
 

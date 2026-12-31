@@ -152,6 +152,7 @@
       "fairness-admin.css",
       "connections-admin.js",
       "connections-admin.css",
+      "my-changes.js",
       "mail-admin.js",
       "providers-admin.js",
       "cluster-admin.js",
