@@ -32,6 +32,8 @@ SERVICE = yaml.safe_load((REPO / "deploy/docker/docker-compose.yaml").read_text(
 ENTRY = REPO / "deploy/docker/grafana/entrypoint.sh"
 ROUTE = "/identity/applications/grafana"
 PEOPLE = {"olga": "owner", "adam": "admin", "otto": "operator", "aud": "auditor"}
+# Two real programs start one after the other, and each may take 90 seconds.
+STARTS = pytest.mark.timeout(300)
 
 
 # -----------------------------------------------------------------------------
@@ -244,6 +246,7 @@ def _enters(here, kc, who):
     return browser
 
 
+@STARTS
 @docker_required
 def test_each_role_gets_what_the_table_says(grafana):
     here, _, kc = grafana
@@ -261,6 +264,7 @@ def test_each_role_gets_what_the_table_says(grafana):
     assert b.get("/api/user").status_code == 401
 
 
+@STARTS
 @docker_required
 def test_a_closed_account_loses_its_session(grafana):
     here, name, kc = grafana
