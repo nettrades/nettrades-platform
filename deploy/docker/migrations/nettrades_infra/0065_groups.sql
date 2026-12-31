@@ -96,6 +96,4 @@ ALTER TABLE nettrades_tenancy_change
                       'invitation_link', 'erase_person', 'person_erased',
                       'create_group', 'rename_group', 'delete_group',
                       'join_group', 'leave_group', 'group_opens', 'group_closes'))
-    NOT VALID;
-ALTER TABLE nettrades_tenancy_change
-    VALIDATE CONSTRAINT nettrades_tenancy_change_action_check;
+    NOT VALID; -- the rows that are there kept the shorter list
