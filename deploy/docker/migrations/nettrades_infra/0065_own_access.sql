@@ -16,8 +16,14 @@
 -- =============================================================================
 
 ALTER TABLE nettrades_connection
-    ADD COLUMN IF NOT EXISTS asks_as TEXT NOT NULL DEFAULT 'one'
-        CHECK (asks_as IN ('one', 'each'));
+    ADD COLUMN IF NOT EXISTS asks_as TEXT NOT NULL DEFAULT 'one';
+-- NOT VALID: the rows that are there have the default, so nobody has to wait
+-- while they are read.
+ALTER TABLE nettrades_connection
+    DROP CONSTRAINT IF EXISTS nettrades_connection_asks_as_check;
+ALTER TABLE nettrades_connection
+    ADD CONSTRAINT nettrades_connection_asks_as_check
+    CHECK (asks_as IN ('one', 'each')) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS nettrades_connection_access (
     vault_name   TEXT        PRIMARY KEY CHECK (vault_name ~ '^own-[0-9a-f]{32}$'),
