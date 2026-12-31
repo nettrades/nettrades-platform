@@ -37,6 +37,14 @@ for file in tunnel.dll wireguard.dll; do
     [[ "$(head -c 2 "$new/$file")" == MZ ]] || { echo "ERROR: $file was not made" >&2; exit 1; }
 done
 mkdir -p "$OUT"
+if [[ ! -w "$OUT" ]]; then
+    echo "ERROR: you can't write to $OUT. It is made again by this script, so remove it and start again:" >&2
+    echo "  sudo rm -r '$OUT'" >&2
+    exit 1
+fi
+# Old files are removed first: they can belong to another account, for example
+# root when a container made them, and then can be replaced but not written to.
+rm -f "$OUT/SOURCE" "$OUT/tunnel.dll" "$OUT/wireguard.dll"
 cp "$new/tunnel.dll" "$new/wireguard.dll" "$OUT/"
 echo "$source_id" > "$OUT/SOURCE" # last: without it, they are made again
 echo "Done: $OUT"
