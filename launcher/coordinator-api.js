@@ -211,6 +211,7 @@ const OWN = Object.freeze([
     ['GET', 'my-connections'],
     ['PUT', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['DELETE', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
+    ['GET', 'connected-changes'],
 ]);
 
 /** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */

@@ -55,4 +55,12 @@
 .wireguard-admin .wireguard-owners:empty, .wireguard-admin [hidden] { display: none; }
 .connections-admin summary { cursor: pointer; font-size: 13px; }
 .connections-admin code { display: block; padding: 8px 10px; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
+/* The changes proposed to somebody (my-changes.js) */
+.my-changes .connections-empty { color: var(--muted, #8a9bb5); }
+.connections-fields { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.connections-fields :is(th, td) {
+    padding: 6px 8px; text-align: start; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap;
+    border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+.connections-fields thead th { border-top: 0; font-size: 12px; font-weight: 500; color: var(--muted, #8a9bb5); }
 .connections-admin .failed { color: var(--danger, #ff7b72); }

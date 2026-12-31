@@ -57,6 +57,8 @@ A model in the Launcher can propose to add a lead, change a lead, or add a task 
 | Somebody has changed it meanwhile | Nothing was done. Ask again |
 | No answer came back | It may have been made or not. Look in Odoo before you try again |
 
+**To look at them later,** open **🔑 My API keys** in the browser, or **Connect apps** in the Launcher. **Changes proposed to you** lists each one, what became of it, and its values. Only you can see it. The list is there once something has been proposed to you.
+
 ## Ask
 
 Open the chat in the browser and choose **🤖 Agents** at the top. For example:

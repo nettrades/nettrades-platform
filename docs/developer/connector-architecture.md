@@ -120,7 +120,7 @@ sequenceDiagram
 
 Only a person who is signed in can use them, and only for what was proposed to themselves. An application key gets 403.
 
-Who approved which kind of change, of which record and which fields, and how it ended, is under [Changes](changes-and-audit.md), without the values. The person's own list has the values; they are deleted after [`connections.keep_changes_days`](settings-and-retention.md).
+Who approved which kind of change, of which record and which fields, and how it ended, is under [Changes](changes-and-audit.md), without the values. The person's own list has the values. It is on the web page `/keys` and under Connect apps in the Launcher (`launcher/my-changes.js`). The values are deleted after [`connections.keep_changes_days`](settings-and-retention.md).
 
 Not there yet: rules that let a change through without a person, a second person for large ones, and limits by amount (ADR-049).
 

@@ -31,6 +31,8 @@ PASSED_ON = [
     ("GET", r"my-connections"),
     ("PUT", r"my-connections/[a-z0-9][a-z0-9-]{0,62}"),
     ("DELETE", r"my-connections/[a-z0-9][a-z0-9-]{0,62}"),
+    # What was proposed to them there, and what became of it (#293)
+    ("GET", r"connected-changes"),
 ]
 
 
