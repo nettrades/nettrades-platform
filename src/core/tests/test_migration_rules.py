@@ -11,6 +11,8 @@ that people use".
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import schema_migrate as sm
@@ -65,6 +67,25 @@ def _scans(conn) -> dict[int, int]:
     )
 
 
+# A rule that is a list of allowed values, as PostgreSQL writes it down:
+#   CHECK ((kind = ANY (ARRAY['a'::text, 'b'::text])))   or, for one value,
+#   CHECK ((kind = 'a'::text))
+_LIST = re.compile(r"CHECK \(\(\w+ = (ANY .*|'[^']*'::text)\)\)(?: NOT VALID)?")
+
+
+def _lists(conn) -> dict[str, set[str]]:
+    """'table.rule': the values that a rule with a list of them allows."""
+    found = {}
+    for name, rule in conn.execute(
+        "SELECT c.relname || '.' || r.conname, pg_get_constraintdef(r.oid)"
+        " FROM pg_constraint r JOIN pg_class c ON c.oid = r.conrelid"
+        " WHERE r.contype = 'c' AND c.relnamespace = 'public'::regnamespace"
+    ).fetchall():
+        if is_list := _LIST.fullmatch(rule):
+            found[name] = set(re.findall(r"'([^']*)'::", is_list[1]))
+    return found
+
+
 def problems(dsn: str, folder, first: int) -> list[str]:
     """Apply the migrations of `folder`; what is wrong with those from `first`."""
     import psycopg
@@ -76,7 +97,7 @@ def problems(dsn: str, folder, first: int) -> list[str]:
         for m in migrations:
             where = m.path.name
             steps = sm.online_steps(m)
-            tables, columns = _tables(conn), _columns(conn)
+            tables, columns, lists = _tables(conn), _columns(conn), _lists(conn)
             if steps is not None:
                 sm._online(conn, m, steps, lambda *_: None)
             else:
@@ -116,6 +137,13 @@ def problems(dsn: str, folder, first: int) -> list[str]:
                     found.append(f"{where}: changes the type of {name}")
                 elif after[name][1] and not required:
                     found.append(f"{where}: {name} now needs a value")
+            # A longer list is written out in full, so two migrations that are
+            # made at the same time can each leave out what the other one adds.
+            found += [
+                f"{where}: {name} no longer allows {', '.join(sorted(lost))}"
+                for name, allowed in _lists(conn).items()
+                if (lost := lists.get(name, set()) - allowed)
+            ]
             old = {n.split(".")[0] for n in columns}
             found += [
                 f"{where}: {name} needs a value that the version before doesn't give"
@@ -156,6 +184,11 @@ CREATE TABLE message (id int PRIMARY KEY, person int, body text,
         ("ALTER TABLE person ALTER note SET NOT NULL;", "person.note now needs"),
         ("ALTER TABLE person DROP COLUMN note;", "removes or renames the column"),
         ("ALTER TABLE person RENAME note TO n;", "removes or renames the column"),
+        (
+            "ALTER TABLE message DROP CONSTRAINT body_said,"
+            " ADD CONSTRAINT body_said CHECK (body IN ('b', 'c')) NOT VALID;",
+            "message.body_said no longer allows a",
+        ),
         ("DROP TABLE message;", "removes or renames the table message"),
         ("ALTER TABLE person ALTER name DROP DEFAULT, ADD age int NOT NULL;", "age"),
     ],

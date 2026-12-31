@@ -185,7 +185,7 @@ def test_only_the_owner_runs_them_and_sees_the_answers(setup, says, mia, max_):
 def test_an_answer_from_documents_names_the_passage(setup, says, mia, monkeypatch):
     who, _ = mia
 
-    async def ground(pool, body, asked, workspace_id):
+    async def ground(pool, body, asked, workspace_id, **who_asks):
         return [{"n": 1}]
 
     monkeypatch.setattr(grounding, "ground", ground)
