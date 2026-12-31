@@ -156,6 +156,11 @@ type Enrolment struct {
 	// token. Required for https: it is the only authority every connection
 	// trusts.
 	CACert string `json:"ca_cert,omitempty"`
+	// InForce is the highest number of an installation of the Coordinator that
+	// this NODE has worked with (#669, inforce.go); 0 before the first.
+	InForce int64 `json:"in_force,omitempty"`
+
+	seen *inForce // RememberIn
 }
 
 // Authority is the Coordinator's NODE authority from the enrolment.
@@ -333,6 +338,9 @@ type Status struct {
 	// ModeReceivedAt when; both empty before its first answer.
 	ModeFromCoordinator string    `json:"mode_from_coordinator,omitempty"`
 	ModeReceivedAt      time.Time `json:"mode_received_at,omitempty"`
+	// Answers: an administrator lets this computer answer questions of other
+	// people (#611). False until the Coordinator has said so.
+	Answers bool `json:"answers"`
 	// lapseSeconds is the Coordinator's lapse time; 0 means ModeLapse.
 	lapseSeconds int
 }
@@ -378,6 +386,8 @@ type heartbeatAnswer struct {
 		// AgentServers are the programs with tools that people may add; not
 		// sent is none (#646).
 		AgentServers []policy.AgentServer `json:"agent_servers"`
+		// Answers is false when the Coordinator doesn't send it (#611).
+		Answers bool `json:"answers"`
 	} `json:"policy"`
 }
 
@@ -495,6 +505,7 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt
 		h.status.lapseSeconds = org.LapseSeconds
+		h.status.Answers = answer.Policy.Answers
 		h.mu.Unlock()
 		// Applies from the next request; a failure to save it is logged,
 		// and the policy still holds in memory.

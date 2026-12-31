@@ -146,6 +146,21 @@ def test_a_key_stops_at_its_quota(target, make_key):
     assert int(refused[0].headers["retry-after"]) > 0
 
 
+@pytest.mark.scenario("inference.quota")
+def test_each_visitor_of_a_website_has_their_own_limit(target, make_key):
+    """The website asks with one key and says who it is for."""
+    key, _ = make_key(visitor_per_day=1)
+
+    def ask(**who):
+        return target.api(key, "POST", PATH, CHAT, timeout=300, headers=who)
+
+    assert ask().status == 422
+    assert ask(**{"X-NETTRADES-Visitor": "customer-1"}).status == 200
+    second = ask(**{"X-NETTRADES-Visitor": "customer-1"})
+    assert second.status == 429 and int(second.headers["retry-after"]) > 0
+    assert ask(**{"X-NETTRADES-Visitor": "customer-2"}).status == 200
+
+
 @pytest.mark.scenario("inference.bad-requests")
 def test_bad_requests_get_clear_refusals(target, make_key):
     key, _ = make_key()

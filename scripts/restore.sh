@@ -436,6 +436,22 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# With a recovery kit, the Coordinator may have moved here from another computer
+# that isn't lost for good. This one is in force from now on: NODEs that have
+# worked with it refuse the other (#669, src/core/node_tls.py). It needs the
+# image that the services use, and the addresses in the restored .env.
+# -----------------------------------------------------------------------------
+if [[ -n "$RECOVERY_KIT" && -f deploy/docker/secrets/node-tls/ca.crt ]]; then
+    log_step "Making this the Coordinator in force..."
+    if bash "$SCRIPT_DIR/init-node-tls.sh" --take-over < /dev/null > "$TEMP_DIR/take-over.log" 2>&1; then
+        log_success "NODEs that connect here don't go back to an earlier installation"
+    else
+        tail -5 "$TEMP_DIR/take-over.log"
+        log_warning "This installation has the same number as the one before (the reason is above). Keep the other one stopped. Then run: scripts/init-node-tls.sh --take-over, and restart the Coordinator"
+    fi
+fi
+
+# -----------------------------------------------------------------------------
 # Docker volumes
 # -----------------------------------------------------------------------------
 log_step "Restoring Docker volumes..."

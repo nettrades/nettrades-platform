@@ -503,17 +503,53 @@ async def enrol(
 
 
 async def active_credential(pool, node_key: str) -> Optional[dict[str, Any]]:
-    """{node_key, public_key, endpoint} of an enrolled, unrevoked NODE, or None."""
+    """{node_key, public_key, endpoint, answers} of an enrolled, unrevoked
+    NODE, or None."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
             """
-            SELECT node_key, public_key, endpoint FROM nettrades_node_credential
+            SELECT node_key, public_key, endpoint, answers
+              FROM nettrades_node_credential
              WHERE node_key = %s AND revoked_at IS NULL
             """,
             (node_key,),
         )
         return await cur.fetchone()
+
+
+async def set_answers(pool, node_key: str, on: bool, *, changed_by: str) -> bool:
+    """Whether this NODE answers questions of other people (node_work.py).
+    False if there is no such NODE. Setting what is set already changes and
+    records nothing."""
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            cur = await conn.execute(
+                "SELECT answers FROM nettrades_node_credential"
+                " WHERE node_key = %s AND revoked_at IS NULL FOR UPDATE",
+                (node_key,),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return False
+            if row[0] != on:
+                await conn.execute(
+                    "UPDATE nettrades_node_credential SET answers = %s"
+                    " WHERE node_key = %s",
+                    (on, node_key),
+                )
+                await _record(conn, "answers", node_key, {"on": on}, changed_by)
+    return True
+
+
+async def answering(pool) -> set[str]:
+    """The NODEs that an administrator lets answer for other people."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT node_key FROM nettrades_node_credential"
+            " WHERE answers AND revoked_at IS NULL"
+        )
+        return {row[0] for row in await cur.fetchall()}
 
 
 async def revoke(pool, node_key: str, *, revoked_by: str) -> bool:

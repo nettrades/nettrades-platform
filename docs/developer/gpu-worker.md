@@ -53,6 +53,7 @@ An older install, the Python agent (`nettrades-spoke.service`), is stopped and r
 | `--rpc-allow=IP` | The only address `rpc-server` admits, when the Coordinator connects from an address other than the one in its URL. |
 | `--wireguard-config=FILE` | The worker's WireGuard configuration (wg-quick format, mode 600). The connection starts at boot, and `rpc-server` listens on its address ([over the internet](#over-the-internet)). |
 | `--wireguard-key` | Show this computer's WireGuard public key, and stop. |
+| `--dedicated` | Nobody sits at this computer: it starts [without a desktop](#a-computer-that-only-computes). |
 | `--node-name=NAME` | The name shown on the Coordinator (default: the host name). |
 | `--build` | Compile `rpc-server` for the cards in this computer ([when](#ready-made-or-compiled)). |
 | `--skip-build` | Reuse an `rpc-server` that `--build` made here from the pinned release. |
@@ -61,6 +62,16 @@ Running the installer again without `--token-file` updates the worker and keeps 
 1. remove the NODE on the Coordinator;
 2. delete `/var/lib/nettrades/node/coordinator.json`;
 3. run the installer with a new token.
+
+### A computer that only computes
+
+A desktop takes memory of the graphics card, and the worker keeps 1.5 GB of each card back that drives a screen, instead of 0.5 GB. (Only NVIDIA's driver says whether a card drives one. For the others it stays 1.5 GB.) When nobody sits at the computer, install with `--dedicated`:
+
+- From the next restart on, Linux starts without its desktop (`systemctl set-default multi-user.target`). Nothing is removed, and a session that is open now goes on.
+- You can still sign in at the computer in text mode, and with SSH. `sudo systemctl start graphical.target` starts the desktop until the next restart.
+- `sudo ./scripts/install-node.sh --uninstall` brings the desktop back, unless you changed the start yourself since then.
+
+It isn't for WSL, where the desktop is that of Windows.
 
 ### Over the internet
 

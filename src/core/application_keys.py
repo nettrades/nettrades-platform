@@ -33,6 +33,12 @@
 #        is OverQuota, with the seconds until that window ends (429 and
 #        Retry-After).
 #
+#   A website that has visitors of its own asks with one key and names each
+#   visitor in a header (VISITOR_HEADER in identity/access.py). Its key can have
+#   a limit for each visitor, next to that for all of them (#843). Such a key is
+#   refused without a visitor, so a website that forgets the name is noticed at
+#   once. The name is kept as an HMAC that only the key itself can make.
+#
 #   Revoking: the owner or an administrator revokes a key at any time. When
 #   an owner is disabled (tenancy.disable_principal) or leaves a workspace
 #   (tenancy.remove_member), the keys concerned are revoked in the same
@@ -54,6 +60,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -84,12 +91,17 @@ MANY = 2000
 WARN_DAYS = 14
 
 _KEY = re.compile(r"^ntk_c_[A-Za-z0-9_-]{43}$")
+_VISITOR = re.compile(r"[!-~]{1,200}")
+# The list of models is the same for every visitor, so a website may ask for it
+# without one. Answers to reviews come from its own staff.
+WITHOUT_VISITOR = ("models:read", "review")
 
 # Columns a list or a lookup returns: never the hash, never the counters'
 # internals beyond what an owner needs.
 _PUBLIC = (
     "k.key_id, k.name, k.last4, k.principal_id, k.workspace_id, k.scopes,"
-    " k.expires_at, k.quota_per_minute, k.quota_per_day, k.total_requests,"
+    " k.expires_at, k.quota_per_minute, k.quota_per_day, k.visitor_per_minute,"
+    " k.visitor_per_day, k.total_requests,"
     " k.last_used_at, k.created_by, k.created_at, k.revoked_at, k.revoked_by,"
     " k.revoked_reason"
 )
@@ -121,8 +133,8 @@ class Refused(ApplicationKeyError):
 class OverQuota(ApplicationKeyError):
     """A quota is used up; retry_after is the seconds until it resets."""
 
-    def __init__(self, which: str, retry_after: int):
-        super().__init__(f"the key's quota per {which} is used up")
+    def __init__(self, which: str, retry_after: int, whose: str = "key"):
+        super().__init__(f"the {whose}'s quota per {which} is used up")
         self.which = which
         self.retry_after = retry_after
 
@@ -209,6 +221,8 @@ async def create(
     expires_in_days: Any = None,
     quota_per_minute: Any = None,
     quota_per_day: Any = None,
+    visitor_per_minute: Any = None,
+    visitor_per_day: Any = None,
     created_by: str,
 ) -> tuple[str, dict]:
     """Make a key. Returns (the key, its record). The key is not kept: the
@@ -229,6 +243,10 @@ async def create(
     days = days or longest or None
     per_minute = _optional_int(quota_per_minute, "quota_per_minute", MAX_PER_MINUTE)
     per_day = _optional_int(quota_per_day, "quota_per_day", MAX_PER_DAY)
+    each_minute = _optional_int(
+        visitor_per_minute, "visitor_per_minute", MAX_PER_MINUTE
+    )
+    each_day = _optional_int(visitor_per_day, "visitor_per_day", MAX_PER_DAY)
 
     key = new_key()
     key_id = tenancy.new_id("key")
@@ -265,11 +283,11 @@ async def create(
                 await cur.execute(
                     "INSERT INTO nettrades_application_key (key_id, key_hash, last4, name,"
                     " principal_id, workspace_id, scopes, expires_at, quota_per_minute,"
-                    " quota_per_day, created_by)"
+                    " quota_per_day, visitor_per_minute, visitor_per_day, created_by)"
                     " VALUES (%s, %s, %s, %s, %s, %s, %s,"
                     " CASE WHEN %s::int IS NULL THEN NULL"
                     "      ELSE now() + make_interval(days => %s::int) END,"
-                    " %s, %s, %s)"
+                    " %s, %s, %s, %s, %s)"
                     f" RETURNING {_PUBLIC.replace('k.', '')}",
                     (
                         key_id,
@@ -283,6 +301,8 @@ async def create(
                         days,
                         per_minute,
                         per_day,
+                        each_minute,
+                        each_day,
                         created_by,
                     ),
                 )
@@ -299,6 +319,8 @@ async def create(
                         "expires_in_days": days,
                         "quota_per_minute": per_minute,
                         "quota_per_day": per_day,
+                        "visitor_per_minute": each_minute,
+                        "visitor_per_day": each_day,
                     },
                     created_by,
                 )
@@ -566,6 +588,71 @@ RETURNING k.key_id
 """
 
 
+# The same for one visitor of a key, who may be new. A row comes back only when
+# the visitor is within both limits, and only then is anything counted.
+_COUNT_VISITOR = """
+INSERT INTO nettrades_visitor AS v
+       (key_id, visitor, minute_start, minute_count, day_start, day_count)
+VALUES (%(key)s, %(visitor)s, %(minute)s, 1, %(day)s, 1)
+ON CONFLICT (key_id, visitor) DO UPDATE SET
+    minute_count = CASE WHEN v.minute_start = excluded.minute_start
+                        THEN v.minute_count + 1 ELSE 1 END,
+    minute_start = excluded.minute_start,
+    day_count    = CASE WHEN v.day_start = excluded.day_start
+                        THEN v.day_count + 1 ELSE 1 END,
+    day_start    = excluded.day_start
+WHERE (%(per_minute)s::int IS NULL OR v.minute_start <> excluded.minute_start
+       OR v.minute_count < %(per_minute)s)
+  AND (%(per_day)s::int IS NULL OR v.day_start <> excluded.day_start
+       OR v.day_count < %(per_day)s)
+RETURNING 1
+"""
+
+
+async def _count_visitor(cur, row: dict, presented: str, visitor: Any) -> None:
+    """Counts the request for its visitor, or raises OverQuota or Invalid."""
+    if not isinstance(visitor, str) or not _VISITOR.fullmatch(visitor):
+        raise Invalid(
+            "this key needs the header X-NETTRADES-Visitor: your own ID of the"
+            " visitor who asks, 1 to 200 characters without spaces"
+        )
+    who = hmac.new(presented.encode("ascii"), visitor.encode("ascii"), "sha256")
+    known = {"key": row["key_id"], "visitor": who.digest()}
+    await cur.execute(
+        _COUNT_VISITOR,
+        {
+            **known,
+            "minute": row["this_minute"],
+            "day": row["this_day"],
+            "per_minute": row["visitor_per_minute"],
+            "per_day": row["visitor_per_day"],
+        },
+    )
+    if await cur.fetchone() is not None:
+        return
+    await cur.execute(
+        "SELECT day_start = %(day)s AND day_count >= %(most)s AS day_full"
+        " FROM nettrades_visitor WHERE key_id = %(key)s AND visitor = %(visitor)s",
+        {**known, "day": row["this_day"], "most": row["visitor_per_day"]},
+    )
+    which = "day" if (await cur.fetchone())["day_full"] else "minute"
+    raise OverQuota(which, _seconds_left(row["now"], which), "visitor")
+
+
+@jobs.job("keys.visitors", "Forgets the visitors of the days before", every=3600)
+async def _forget_visitors(work: jobs.Work) -> None:
+    while True:
+        async with work.pool.connection() as conn:
+            gone = await conn.execute(
+                "DELETE FROM nettrades_visitor WHERE (key_id, visitor) IN ("
+                "SELECT key_id, visitor FROM nettrades_visitor WHERE day_start <"
+                " date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
+                " LIMIT 5000 FOR UPDATE SKIP LOCKED)"
+            )
+        if gone.rowcount < 5000:
+            return
+
+
 def _seconds_left(now: dt.datetime, which: str) -> int:
     if which == "minute":
         end = now.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
@@ -577,9 +664,12 @@ def _seconds_left(now: dt.datetime, which: str) -> int:
     return max(1, int((end - now).total_seconds() + 0.999))
 
 
-async def authenticate(pool, presented: Any, scope: str) -> KeyCaller:
+async def authenticate(
+    pool, presented: Any, scope: str, visitor: Optional[str] = None
+) -> KeyCaller:
     """The KeyCaller for a presented key and a route's scope, or Refused /
-    OverQuota. The request is counted against the key's quotas."""
+    OverQuota. The request is counted against the key's quotas, and against
+    those of the visitor whom the caller names. Invalid: this key needs one."""
     if scope not in SCOPES:
         raise ValueError(f"unknown scope {scope!r}")
     if not isinstance(presented, str) or not _KEY.match(presented):
@@ -593,6 +683,7 @@ async def authenticate(pool, presented: Any, scope: str) -> KeyCaller:
                     " AS expired, p.disabled_at, w.archived_at,"
                     " m.principal_id AS member, k.quota_per_minute, k.minute_start,"
                     " k.minute_count, k.quota_per_day, k.day_start, k.day_count,"
+                    " k.visitor_per_minute, k.visitor_per_day,"
                     " now() AS now, date_trunc('minute', now()) AS this_minute,"
                     " date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
                     " AS this_day"
@@ -621,6 +712,11 @@ async def authenticate(pool, presented: Any, scope: str) -> KeyCaller:
                     raise Refused(401, "Unauthorized")
                 if scope not in row["scopes"]:
                     raise Refused(403, f"this key does not have the {scope} scope")
+                # The visitor first: who is over their own limit takes nothing
+                # from the others. When the key's is used up, this isn't counted.
+                limited = row["visitor_per_minute"] or row["visitor_per_day"]
+                if limited and scope not in WITHOUT_VISITOR:
+                    await _count_visitor(cur, row, presented, visitor)
                 await cur.execute(_COUNT, (row["key_id"],))
                 if await cur.fetchone() is None:
                     # The day's quota, when used up, is the longer wait, so

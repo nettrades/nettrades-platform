@@ -133,6 +133,7 @@ if (WORLD !== 'down') {
         if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/egress')) return { ok: true, status: 200, data: egressStandIn() };
         if (address.startsWith('/api/wireguard')) return { ok: true, status: 200, data: wireguardStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address === '/nodes') return { ok: true, status: 200, data: { nodes: [...clusterStandIn().answer(method, address)[0].nodes, ...nodesStandIn().computers] } };
         if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

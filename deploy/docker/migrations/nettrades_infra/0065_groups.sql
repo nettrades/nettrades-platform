@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0063_groups.sql: groups for departments (#842, ADR-034)
+-- 0065_groups.sql: groups for departments (#842, ADR-034)
 -- =============================================================================
 --   nettrades_group             a department or another group of people
 --   nettrades_group_member      who is in it
