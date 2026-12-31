@@ -103,6 +103,8 @@ const PASSED_ON = Object.freeze([
     ['PUT', 'settings/[a-z][a-z0-9_.]{2,99}'],
     ['GET', 'working-hours'],
     ['PUT', 'working-hours'],
+    ['GET', 'working-hours/holidays'],
+    ['GET', 'working-hours/holidays/[A-Z]{2}'],
     ['GET', 'identity/people'],
     ['GET', `identity/people/${PERSON}/erasure`],
     ['PUT', `identity/people/${PERSON}/roles`],
