@@ -79,11 +79,22 @@ _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
 _FEEDBACK = "What people think of the answers"
+_AGENTS = "Agents"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
     s.key: s
     for s in (
+        Setting(
+            "assistants.files",
+            _AGENTS,
+            "People may save an assistant as a file, and add one from a file",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="Such a file holds the instructions, and never documents or chats.",
+        ),
         Setting(
             "retention.requests_days",
             _KEEPING,

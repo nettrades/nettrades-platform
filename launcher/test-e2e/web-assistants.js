@@ -5,7 +5,9 @@
 //   the chat. It checks that a person builds one, uses it, changes it, goes
 //   back to an earlier version, shares and deletes it after being asked; that a
 //   question names it until the person goes on without it; that a colleague's one
-//   can only be used; and that a conversation goes on with the one it was with.
+//   can only be used, or saved as a file; that a file is added only after the
+//   person has seen what is in it; and that a conversation goes on with the one it
+//   was with.
 //
 //   Run: npm run test:web-assistants   (needs a display).
 //   test/screens.test.js runs it with the others.
@@ -30,6 +32,10 @@ const questions = [];
 const conversations = [];
 let number = 0;
 let failing = null; // what the next question is answered with
+
+const KEY = 'AB12-CD34';
+const PACKED = { assistant: { name: `Packed ${EVIL}`, about: `For ${EVIL}`, instructions: `Say ${EVIL}`, starters: ['Go'], model: 'huge' }, documents: 'chosen', key: KEY, from_here: false };
+const files = []; // [path, body] of what was sent as a file
 
 function studio(method, where, body) {
     if (method !== 'GET') sent.push([method, where, body]);
@@ -57,6 +63,17 @@ function answer({ method, url, pathname, body, json, stream, res }) {
     if (pathname === '/ui/health') return json({ status: 'ok' });
     if (pathname === '/ui/models') return json({ default_model: 'acme', data: [{ id: 'acme' }, { id: 'small' }] });
     if (pathname === '/ui/documents/documents') return json({ documents: [{ file_id: file(1), name: `Handbook ${EVIL}` }, { file_id: file(2), name: 'Prices' }], next: null });
+    if (pathname.endsWith('/file')) {
+        res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="hers.nettrades.zip"', 'x-nettrades-key': KEY });
+        return res.end('PK');
+    }
+    if (pathname.includes('/from-file')) {
+        files.push([url.split('/from-file')[1], String(body)]);
+        if (String(body) === 'broken') return json({ detail: 'this file was changed after it was saved' }, 422);
+        if (pathname.endsWith('/look')) return json(PACKED);
+        all.unshift({ ...PACKED.assistant, assistant_id: id(5), shared: 'private', mine: true, owner_name: 'Mia' });
+        return json({ assistant_id: id(5), version: 1 }, 201);
+    }
     if (pathname.startsWith('/ui/conversations/studio/assistants')) {
         const [data, status = 200] = studio(method, url.slice('/ui/conversations/studio/assistants'.length), body ? JSON.parse(body) : undefined);
         if (status !== 204) return json(data, status);
@@ -135,7 +152,7 @@ app.whenReady().then(async () => {
     await open();
     checks.anEmptyChatIsAsBefore = await p.js(`${chip}.hidden && document.querySelector('#empty-state h2').textContent === 'How can I help today?'`);
     await list();
-    checks.onlyToUse = await p.js(`[...${dialog}.querySelectorAll('.assistants-do button')].map((b) => b.textContent).join() === 'Use' && ${dialog}.textContent.includes('Shared by Ada')`);
+    checks.onlyToUse = await p.js(`[...${dialog}.querySelectorAll('.assistants-do button')].map((b) => b.textContent).join() === 'Use,Save as a file' && ${dialog}.textContent.includes('Shared by Ada')`);
 
     // Building one.
     await press('Build an assistant');
@@ -207,6 +224,24 @@ app.whenReady().then(async () => {
     await press('Delete Letters');
     checks.asksBeforeDeleting = (await sure('Delete')).includes("can't be brought back");
     await p.until('that it is deleted', `${says} === 'Deleted.' && ${dialog}.querySelectorAll('.assistants-list li').length === 1`);
+
+    // As a file, and from one.
+    await p.js("window.savedAs = ''; HTMLAnchorElement.prototype.click = function () { window.savedAs = this.download; }; 0;");
+    await press(`Save ${HERS.name} as a file`);
+    await p.until('that it is saved', `${says}.startsWith('Saved as hers.nettrades.zip')`);
+    checks.savesAsAFile = await p.js(`window.savedAs === 'hers.nettrades.zip' && ${says}.includes('${KEY}')`);
+    const give = (text) => p.js(`HTMLInputElement.prototype.click = function () { const t = new DataTransfer(); t.items.add(new File([${JSON.stringify(text)}], 'a.zip')); this.files = t.files; this.dispatchEvent(new Event('change')); }; 0;`);
+    await give('broken');
+    await press('Add from a file');
+    await p.until('why it is refused', `${says} === 'Not done: this file was changed after it was saved.'`);
+    await give('fine');
+    await press('Add from a file');
+    await p.until('what is in it', `!!${dialog}.querySelector('.assistants-look')`);
+    checks.showsWhatIsInAFile = await p.js(`['Say <', "It isn't offered here", 'choose yours', 'another Coordinator', '${KEY}'].every((t) => ${dialog}.textContent.includes(t)) && !${dialog}.querySelector('img')`) && files.length === 2;
+    await picture('assistant-from-file.png');
+    await press('Add it');
+    await p.until('that it is added', `${says}.startsWith('It is added') && ${dialog}.querySelectorAll('.assistants-list li').length === 2`);
+    checks.addsIt = JSON.stringify(files.at(-1)) === JSON.stringify(['?keep_model=false', 'fine']);
     checks.isText = await p.js(`document.title !== 'owned' && !${dialog}.querySelector('img')`);
     const violations = [...p.violations];
 

@@ -45,6 +45,7 @@ PASSED_ON = (
     "retry-after",
     "server-timing",
     "www-authenticate",  # a step that needs a recent sign-in (RFC 9470)
+    "x-nettrades-key",  # which key signed a saved assistant
     "x-request-id",
 )
 

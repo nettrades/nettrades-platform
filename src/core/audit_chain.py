@@ -254,7 +254,8 @@ async def months_dropped(cur, table: str, parts: list[str]) -> None:
 # -----------------------------------------------------------------------------
 class Vault(inference_providers.OpenBaoCredentialStore):
     """transit/nettrades-audit signs and its private part never leaves.
-    secret/nettrades-audit/<name> may be created and read, not changed."""
+    secret/nettrades-audit/<name> may be created and read, not changed.
+    agent_packages.py signs with a key of its own in the same way."""
 
     async def _said(self, method: str, path: str, ok=(200,), **kw):
         try:
@@ -265,14 +266,14 @@ class Vault(inference_providers.OpenBaoCredentialStore):
         except (inference_providers.CredentialStoreError, ValueError) as e:
             raise NoVault(str(e)) from None
 
-    async def sign(self, text: bytes) -> str:
+    async def sign(self, text: bytes, key: str = KEY) -> str:
         body = {"input": base64.b64encode(text).decode()}
-        _, data = await self._said("POST", f"/v1/transit/sign/{KEY}", json=body)
+        _, data = await self._said("POST", f"/v1/transit/sign/{key}", json=body)
         return data["signature"]
 
-    async def public_keys(self) -> dict[str, str]:
+    async def public_keys(self, key: str = KEY) -> dict[str, str]:
         """By version, as base64 of the 32 bytes of Ed25519."""
-        _, data = await self._said("GET", f"/v1/transit/keys/{KEY}")
+        _, data = await self._said("GET", f"/v1/transit/keys/{key}")
         return {str(v): k["public_key"] for v, k in data["keys"].items()}
 
     async def keep(self, name: str, checkpoint: dict) -> bool:

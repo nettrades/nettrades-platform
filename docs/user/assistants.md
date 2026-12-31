@@ -27,6 +27,16 @@ Only you see an assistant until you press **Share**. Then everybody in the works
 
 **Stop sharing** makes it yours alone again. An administrator can delete a shared one.
 
+## Take it to another Coordinator
+
+Press **Save as a file**. You get one file, such as `letters.nettrades.zip`. It holds the name, the instructions, the questions to begin with and the name of the model. It never holds documents, chats, or who built it.
+
+On the other side, press **Add from a file**. You first see everything that is in it. Read the instructions, because the assistant will follow them, and then press **Add it**. Only you see it until you share it. If it answered from documents, press **Change** and choose yours.
+
+**Is it the original?** The file is signed. If a single byte was changed, it is refused. The screen also shows the key that signed it, such as `3F2A-…`. Ask whoever sent you the file whether they saw the same key.
+
+An administrator can turn these files off, under **Settings, Agents**.
+
 ## Change it, or go back
 
 Press **Change**. Every save makes a new version. Under **Earlier versions**, press **Go back to this** to have an old one again; nothing is lost.
