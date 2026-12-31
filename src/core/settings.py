@@ -72,6 +72,7 @@ _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
+_BACKUPS = "Backups"
 _SIGNING_IN = "Signing in"
 _API = "The description of the API"
 _MCP = "Other AI programs (MCP)"
@@ -342,6 +343,18 @@ SETTINGS = {
             high=10,
             hint="From 2 on, the result also says how much the answers of a model"
             " change by themselves.",
+        ),
+        Setting(
+            "backup.kit_reminder_days",
+            _BACKUPS,
+            "How often administrators are reminded while there is no recovery kit,"
+            " or only one that is out of date",
+            "days",
+            default=7,
+            low=1,
+            high=90,
+            hint="Without the kit, the backups can't be opened on another computer."
+            " So this can't be switched off.",
         ),
         Setting(
             "wireguard.computers",
