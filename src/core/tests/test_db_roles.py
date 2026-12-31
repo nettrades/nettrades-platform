@@ -200,6 +200,23 @@ def test_tenancy_and_rls_work_for_the_app_role(setup):
     assert unscoped == 2
 
 
+def test_the_app_role_reaches_every_table_with_row_level_security(setup):
+    # A table with Row-Level Security and no policy for the application looks
+    # empty to it and takes no row. Most tests connect as a superuser,
+    # for whom that doesn't count, so every table is looked at here.
+    with psycopg.connect(setup["infra"]) as c:
+        tables = c.execute(
+            "SELECT relname, relforcerowsecurity, EXISTS (SELECT 1 FROM pg_policies p"
+            " WHERE p.tablename = relname AND p.cmd = 'ALL' AND p.qual = 'true'"
+            " AND p.with_check = 'true' AND p.roles @> ARRAY[%s, %s]::name[])"
+            " FROM pg_class WHERE relrowsecurity AND relkind IN ('r', 'p')"
+            " AND NOT relispartition",
+            (db_roles.APP_ROLE, db_roles.MIGRATE_ROLE),
+        ).fetchall()
+    assert len(tables) > 5
+    assert [name for name, forced, app in tables if not (forced and app)] == []
+
+
 def test_the_password_file_is_created_once_private_and_never_printed(setup):
     f = setup["password_file"]
     assert stat.S_IMODE(f.stat().st_mode) == 0o600

@@ -64,7 +64,16 @@ CREATE OR REPLACE VIEW nettrades_workspace_access WITH (security_invoker = true)
 GRANT SELECT ON nettrades_group_member, nettrades_group_workspace, nettrades_workspace_access
     TO nettrades_workspace_scope;
 ALTER TABLE nettrades_group_member ENABLE ROW LEVEL SECURITY;
+ALTER TABLE nettrades_group_member FORCE ROW LEVEL SECURITY;
 ALTER TABLE nettrades_group_workspace ENABLE ROW LEVEL SECURITY;
+ALTER TABLE nettrades_group_workspace FORCE ROW LEVEL SECURITY;
+-- The application reads and changes all of them.
+DROP POLICY IF EXISTS application ON nettrades_group_member;
+CREATE POLICY application ON nettrades_group_member
+    TO nettrades_app, nettrades_migrate USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS application ON nettrades_group_workspace;
+CREATE POLICY application ON nettrades_group_workspace
+    TO nettrades_app, nettrades_migrate USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS workspace_scope ON nettrades_group_workspace;
 CREATE POLICY workspace_scope ON nettrades_group_workspace
     FOR SELECT TO nettrades_workspace_scope
