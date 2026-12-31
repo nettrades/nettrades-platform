@@ -73,7 +73,7 @@ test('only somebody who is signed in asks who they are, and a new key is in no l
     for (const name of Object.keys(real)) console[name] = (...what) => said.push(what.join(' '));
     try {
         const withKey = world();
-        assert.match((await passOn(withKey.deps, { method: 'GET', path: '/identity/me' })).error, /does not pass this request on/);
+        for (const path of ['/identity/me', '/my-connections']) assert.match((await passOn(withKey.deps, { method: 'GET', path })).error, /does not pass this request on/);
         assert.deepStrictEqual(withKey.asked, []);
 
         const w = world({ status: 201, data: { key: 'ntk_c_shown-once' } });
