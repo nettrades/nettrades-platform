@@ -23,7 +23,7 @@ from gateway_world import OpenBao, Tape
 from adapters import ADAPTERS  # isort: skip
 from adapters.odoo import WRITES, Odoo  # isort: skip
 from gateway.app import create_app  # isort: skip
-from gateway.capabilities import CHANGES, wanted  # isort: skip
+from gateway.capabilities import CAPABILITIES, CHANGES, wanted  # isort: skip
 from gateway.errors import ConnectorError  # isort: skip
 
 UPDATE, CREATE = "crm.leads.update", "crm.leads.create"
@@ -274,3 +274,12 @@ def test_nobody_says_more_than_they_know(world, answer, kind, name):
     assert "SECRET" not in str(said)
     assert len(sent) == 1  # never a second time
     assert ("may have been made" in said["error"]["message"]) == (kind == "unknown")
+
+
+def test_the_coordinator_knows_which_ones_change_something():
+    """It goes by the last word, because it can't ask the gateway each time."""
+    import connections
+
+    assert [n for n in CAPABILITIES if connections.changes(n)] == []
+    assert [n for n in CHANGES if not connections.changes(n)] == []
+    assert connections.changes("something.new.nobody_knows")

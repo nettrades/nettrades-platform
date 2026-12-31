@@ -32,6 +32,19 @@ They are saved on this computer only, encrypted, so that you can go on later.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
 
+## Chat with your organisation's models
+
+Sign in to your organisation under **Settings, General**. Its models and agents are then in the **Model** menu of the chat, with 🏢 and 🤖 before their names, beside those on this computer (💻).
+
+- **Your organisation keeps these chats,** not this computer. Go on with them here or in the browser, on any computer. The list beside the chat has them under **Organisation**; the field above it looks in everything that was said.
+- **What you delete there** is gone in the browser too. Your organisation may keep it for a time; the Launcher says so before.
+- **Going on with a chat at the other place:** choose another model and write on. When a chat that is only on this computer would go to your organisation, the Launcher asks first. The other way round, it goes on here, and a copy stays with your organisation.
+- **Several workspaces?** Choose one beside the model. A chat stays in the workspace that it was begun in.
+
+- **Files and pictures:** press 📎, drop them on the chat, or paste a picture. PDF, Word, Excel, PowerPoint, OpenDocument and text files work, up to 50 with one question. They go to your organisation with the question and are kept with it. A picture is made smaller first, and what a camera writes in it, such as the place, isn't sent. Whether a model can look at pictures depends on the model.
+
+Answers from the documents of a workspace are only in the browser for now, as are your saved assistants.
+
 ## Ask about your own files
 
 A model can look things up in folders that you choose, and answer from them: "What did we plan to spend on training?"

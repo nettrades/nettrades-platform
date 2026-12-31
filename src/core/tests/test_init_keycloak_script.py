@@ -16,7 +16,12 @@ import pytest
 
 from conftest import REPO
 
-SECRETS = {"ui": "the-client-secret", "people": "another-secret"}
+# Whose: (its folder, its file, the secret).
+SECRETS = {
+    "ui": ("ui", "keycloak_client_secret", "the-client-secret"),
+    "people": ("people", "keycloak_client_secret", "another-secret"),
+    "providers": ("people", "providers_client_secret", "a-third-secret"),
+}
 
 # Answers as the containers would; keeps the arguments and the first password.
 DOCKER = textwrap.dedent("""
@@ -25,6 +30,7 @@ DOCKER = textwrap.dedent("""
     case "$*" in
         *"client-secret nettrades-ui"*) echo the-client-secret ;;
         *"client-secret nettrades-people"*) echo another-secret ;;
+        *"client-secret nettrades-providers"*) echo a-third-secret ;;
         *identity.first_administrator*)
             [[ -z "${FAIL:-}" ]] || exit 1
             printf '%s\\n' "$KC_FIRST_PASSWORD" >> "$STAND_IN/first-passwords" ;;
@@ -77,16 +83,17 @@ def _calls(root):
     return (root / "calls").read_text().splitlines()
 
 
-@pytest.mark.parametrize("folder", ["ui", "people"])
-def test_each_service_gets_its_secret_in_a_file_of_its_own(install, folder):
+@pytest.mark.parametrize("whose", ["ui", "people", "providers"])
+def test_each_service_gets_its_secret_in_a_file_of_its_own(install, whose):
+    folder, name, secret = SECRETS[whose]
     r = install("init-keycloak.sh")
     assert r.returncode == 0, r.stderr
-    assert SECRETS[folder] not in r.stdout + r.stderr
-    kept = install.root / "bao" / f"KEYCLOAK_{folder.upper()}_CLIENT_SECRET"
-    assert kept.read_text() == SECRETS[folder]
-    folder_name, folder = folder, install.root / "deploy/docker/secrets" / folder
-    file = folder / "keycloak_client_secret"
-    assert file.read_text() == SECRETS[folder_name]
+    assert secret not in r.stdout + r.stderr
+    kept = install.root / "bao" / f"KEYCLOAK_{whose.upper()}_CLIENT_SECRET"
+    assert kept.read_text() == secret
+    folder = install.root / "deploy/docker/secrets" / folder
+    file = folder / name
+    assert file.read_text() == secret
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     before = file.stat().st_mtime_ns

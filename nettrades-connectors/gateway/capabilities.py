@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .errors import ConnectorError
@@ -32,14 +32,38 @@ MAX_ROWS = 100
 MAX_TEXT = 200
 # A longer text field, such as the description of a job, is cut here.
 MAX_FIELD = 4000
+MAX_LIST = 100
 
 
 @dataclass(frozen=True)
 class Capability:
     about: str
     takes: dict[str, type]
+    # Empty: the caller names the fields.
     returns: tuple[str, ...]
+    # For a model: the JSON Schema of an argument that isn't a simple value.
+    schemas: dict[str, dict] = field(default_factory=dict)
 
+
+def _things(about: str, **of) -> dict:
+    """The schema of a list of objects."""
+    return {
+        "type": "array",
+        "description": about,
+        "items": {
+            "type": "object",
+            "properties": of,
+            "required": list(of),
+            "additionalProperties": False,
+        },
+    }
+
+
+_TEXT = {"type": "string"}
+_NAMES = {"type": "array", "items": _TEXT}
+_SIMPLE = [_TEXT, {"type": "number"}, {"type": "boolean"}]
+_VALUE = {"anyOf": _SIMPLE + [{"type": "array", "items": {"anyOf": _SIMPLE[:2]}}]}
+_OPS = ["eq", "ne", "lt", "lte", "gt", "gte", "in", "is_null", "contains"]
 
 CAPABILITIES: dict[str, Capability] = {
     "crm.leads.search": Capability(
@@ -67,6 +91,52 @@ CAPABILITIES: dict[str, Capability] = {
         "Projects",
         {"text": str, "id": int},
         ("id", "name", "customer", "description", "start", "end"),
+    ),
+    "data.views.list": Capability(
+        "Which figures there are: the open views of a database and their columns",
+        {"text": str},
+        ("view", "about", "columns"),
+    ),
+    "data.views.query": Capability(
+        "Figures from one open view of a database, whose names and columns the list"
+        " of open views has",
+        {"view": str, "columns": list, "filters": list, "group_by": list}
+        | {"aggregates": list, "sort": list},
+        (),
+        {
+            "view": _TEXT | {"description": "a name from the list of open views"},
+            "columns": _NAMES
+            | {"description": "with aggregates, only columns of group_by"},
+            "filters": _things(
+                "all of them must be true",
+                column=_TEXT,
+                op={"type": "string", "enum": _OPS},
+                value=_VALUE,
+            ),
+            "group_by": _NAMES | {"description": "only with aggregates"},
+            "aggregates": _things(
+                "in the answer they are aggregate_0, aggregate_1 and so on",
+                function={
+                    "type": "string",
+                    "enum": ["count", "sum", "avg", "min", "max"],
+                },
+                column=_TEXT,
+            ),
+            "sort": {
+                "type": "array",
+                "description": "by a column, or by the number of an aggregate, from 0",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "column": _TEXT,
+                        "aggregate": {"type": "integer"},
+                        "descending": {"type": "boolean"},
+                    },
+                    "required": ["descending"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     ),
 }
 
@@ -174,6 +244,8 @@ def arguments(name: Any, args: Any) -> dict:
                 raise ConnectorError("invalid", f"{key}: up to {MAX_TEXT} characters")
             if not value:
                 continue
+        if kind is list and len(value) > MAX_LIST:
+            raise ConnectorError("invalid", f"{key}: up to {MAX_LIST} entries")
         if kind is int and not 0 < value < 2**53:
             raise ConnectorError("invalid", f"{key} must be a positive number")
         checked[key] = value

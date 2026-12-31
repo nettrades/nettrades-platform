@@ -25,6 +25,7 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `update` | Administrators | A new major version waits for them, or [an update](coordinator-updates.md) didn't work |
 | `conversation_rules` | Administrators and auditors | A change of [the rules for conversations](conversation-rules.md) deletes more from a day on |
 | `fairness_failed` | Administrators | [A model treats people differently](fairness.md) |
+| `join_asked` | Administrators | The first of those who wait asks to [join](identity.md#joining-without-an-invitation) |
 | `invitation_accepted` | Administrators | Somebody signed in for the first time |
 | `node_offline`, `node_online` | Administrators, operators | A computer went away, or is back |
 | `alert`, `alert_over` | Administrators, operators | [The monitoring](monitoring.md#the-alerts) found something wrong, or it is over |

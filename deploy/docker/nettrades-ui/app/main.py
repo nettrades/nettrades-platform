@@ -440,7 +440,7 @@ async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
                 # Coordinator says which one, why, and when to ask again.
                 yield _event({"error": {"message": r.json()["detail"]}})
                 return
-            if r.status_code in (400, 401, 403, 409, 422) and who:
+            if r.status_code in (400, 401, 403, 404, 409, 422) and who:
                 # About the person or their workspace: they can do something.
                 yield _event({"error": {"message": coordinator.reason(r)}})
                 return

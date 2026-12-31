@@ -14,10 +14,13 @@
 //     steps      what it looked at in the person's folders (agent-view.js)
 //     by         who wrote it: { model }, its name, on this computer;
 //                { model, where } through the Coordinator, where is as its
-//                inference API says it; { track, intent } of its agents
+//                inference API says it; { track, intent } or
+//                { agents: true } of its agents
 //     speed      { tokens, perSecond }, from the model on this computer
 //     note       a line under it: stopped, cut off, failed
+//   A question can have files (page/chat-attachments.js), named in its note.
 //     isError    true when the content is an error message, not an answer
+//   What the organisation answers, page/organisation-chats.js asks.
 //
 //   Each message is drawn once and then brought up to date, never drawn
 //   again as a whole. So what is finished stays in place while the next
@@ -26,7 +29,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, ChatCode, ChatOrganisation, Documents, Programs, AgentView */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, AgentView */
 (function (root) {
     'use strict';
 
@@ -94,6 +97,7 @@
 
     /** Who wrote an answer, and where. */
     function byText(by) {
+        if (by.agents) return 'Written by the agents of your organisation';
         if (by.intent) return `Coordinator, track: ${by.track}, intent: ${by.intent}`;
         const where = { own_computers: 'on your organisation\'s computers', registered_engine: 'in a data centre that your administrator added' }[by.where];
         return by.where ? `Written by ${by.model || 'a model'} ${where || 'through your Coordinator'}` : `Written on this computer by ${by.model}`;
@@ -162,6 +166,7 @@
         ui = {
             select: make('select'), clear: button('New chat', 'btn btn-secondary', 'Start again with an empty chat. This one stays in the list', fresh),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
+            workspace: OrganisationChats.control(anotherWorkspace),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
             think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools), organisation: ChatOrganisation.control(() => chosen().tools, () => draw()),
         };
@@ -171,7 +176,7 @@
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, ui.organisation.el, temperature(), ui.clear);
+        controls.append(model, ui.workspace.el, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, ui.organisation.el, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -179,7 +184,7 @@
         ui.list.setAttribute('aria-label', 'Messages');
 
         ui.editing.append(make('span', '', 'You are changing an earlier message. What came after it is replaced when you send.'),
-            button('Cancel', 'btn-plain', '', () => { editing = null; setDraft(''); draw(); }));
+            button('Cancel', 'btn-plain', '', () => { editing = null; setDraft('', []); draw(); }));
 
         ui.input.id = 'chat-input';
         ui.input.rows = 1;
@@ -192,11 +197,14 @@
         ui.send.id = 'chat-send';
         ui.stop.id = 'chat-stop';
         const box = make('div', 'chat-input-container');
-        box.append(ui.input, ui.send, ui.stop);
+        const talk = make('div', 'chat-talk');
+        ui.attached = ChatAttachments.control(() => OrganisationChats.takesFiles(), ui.input, talk);
+        box.append(ui.attached.pick, ui.attached.button, ui.input, ui.send, ui.stop);
 
         if (!state.talk) state.talk = SavedChats.newTalk();
         const notice = make('div', 'chat-unsaved', 'This chat isn\'t saved on this computer. It is gone when you open another one or close the Launcher.');
-        const saved = SavedChats.panel({ talk: () => state.talk, show, fresh, notice });
+        const given = { talk: () => state.talk, show, fresh, notice };
+        const saved = OrganisationChats.panel(given, SavedChats.panel(given));
         const lists = button('☰ Chats', 'btn btn-secondary', 'Show or hide the saved chats', () => showList(saved.hidden));
         const showList = (open) => {
             saved.hidden = !open;
@@ -205,8 +213,7 @@
         };
         showList(!state.listHidden);
         controls.prepend(lists);
-        const talk = make('div', 'chat-talk');
-        talk.append(notice, ui.list, ui.editing, box, ui.where);
+        talk.append(notice, ui.list, ui.editing, ui.attached.chips, box, ui.where);
         const both = make('div', 'chat-both');
         both.append(saved, talk);
         container.append(make('h2', 'unseen', 'Chat'), controls, both);
@@ -288,11 +295,14 @@
             drawModels(state.chatModelList);
             draw();
         };
-        // The Coordinator's models and agents are offered where this Launcher
-        // has its key. This computer's own don't wait for its answer.
-        const organisation = window.api.coordinatorModels().catch(no);
+        // The Coordinator's models and agents are offered to somebody who is
+        // signed in, and where this Launcher has its key. This computer's own
+        // don't wait for its answer.
+        const organisation = window.api.coordinatorModels(state.talk.workspace || OrganisationChats.workspace()).catch(no);
         show(await window.api.nodeModelAdmission().catch(no));
-        show({ org: await organisation });
+        const org = await organisation;
+        OrganisationChats.offered(org);
+        show({ org });
     }
 
     function drawModels(r) {
@@ -311,7 +321,7 @@
         drawTools();
     }
 
-    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation].forEach((x) => x.draw());
+    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation, ui.workspace, ui.attached].forEach((x) => x.draw());
 
     function drawThinking() {
         const m = chosen();
@@ -446,17 +456,21 @@
 
     // ─── What a person can do ────────────────────────────────────────────────
 
-    function setDraft(text) {
+    function setDraft(text, files) {
         draft = text;
         ui.input.value = text;
+        ui.attached.set(files);
     }
 
     async function send() {
         const content = draft.trim();
-        if (!content || state.isLoading || !state.selectedModel) return;
+        const files = ui.attached.ready(); // null while one is being read, or when this model takes none
+        if (!files || !(content || files.length) || state.isLoading || !state.selectedModel) return;
+        const earlier = editing === null ? state.messages : state.messages.slice(0, editing);
+        if (!await OrganisationChats.settle(earlier, state.talk, isLocal(), become)) return;
         if (editing !== null) { cut(editing); editing = null; }
-        state.messages.push({ role: 'user', content, ...now() });
-        setDraft('');
+        state.messages.push({ role: 'user', content, ...now(), ...(files.length && { files, note: ChatAttachments.line(files) }) });
+        setDraft('', []);
         await answer();
     }
 
@@ -468,15 +482,16 @@
 
     /** Asks for the last answer again, from the model that is chosen now. */
     async function tryAgain() {
-        if (state.isLoading) return;
+        if (state.isLoading || !await OrganisationChats.settle(state.messages, state.talk, isLocal(), become)) return;
         while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant') cut(state.messages.length - 1);
         if (state.messages.length) await answer();
     }
 
-    function edit(msg) {
-        if (state.isLoading) return;
+    async function edit(msg) {
+        const files = await OrganisationChats.filesOf(msg, state.talk);
+        if (state.isLoading || !files || !state.messages.includes(msg)) return;
         editing = state.messages.indexOf(msg);
-        setDraft(msg.content);
+        setDraft(msg.content, files);
         draw();
         ui.input.focus();
     }
@@ -495,8 +510,30 @@
         state.talk = talk;
         state.threadId = null; // a new conversation for the Coordinator too
         editing = null;
+        if (messages.length && state.chatModelList) {
+            // It goes on where it is, unless the person chooses otherwise.
+            const { org, loaded } = state.chatModelList;
+            if (talk.elsewhere && isLocal() && org.success) state.selectedModel = talk.agents ? 'coordinator' : 'org:';
+            else if (!talk.elsewhere && !isLocal()) state.selectedModel = choice([...ui.select.options].map((o) => o.value), '', loaded) || state.selectedModel;
+            drawModels(state.chatModelList);
+        }
+        OrganisationChats.opened(talk);
         draw({ toEnd: true });
         ui.input.focus();
+    }
+
+    /** The chat goes on as this copy, at another place (page/organisation-chats.js). */
+    function become(messages, talk) {
+        state.messages = messages;
+        state.talk = talk;
+        state.threadId = null;
+        SavedChats.draw();
+    }
+
+    /** Another workspace has models of its own, and a chat stays in the one it was begun in. */
+    function anotherWorkspace() {
+        if (state.talk.conversation) fresh();
+        listModels();
     }
 
     function fresh() {
@@ -516,8 +553,7 @@
         state.isLoading = true;
         try {
             if (isLocal()) await fromThisComputer(msg, messages);
-            else if (state.selectedModel === 'coordinator') await fromTheAgents(msg, messages);
-            else await fromTheCoordinator(msg, messages);
+            else await OrganisationChats.answer(msg, all.slice(0, -1), talk, { asWritten, finish, toSend, draw });
         } catch (e) {
             finish(msg, { success: false, error: e.message || String(e) }, isLocal() ? undefined : 'The Coordinator');
         }
@@ -567,65 +603,5 @@
             draw();
         });
         try { return await ask(id) || {}; } finally { off(); }
-    }
-
-    /** A model of the organisation: its Coordinator decides which computer answers. */
-    async function fromTheCoordinator(msg, messages) {
-        msg.waiting = 'Waiting for the Coordinator…';
-        const body = { model: state.selectedModel.slice('org:'.length), messages };
-        if (state.temperature !== null) body.temperature = state.temperature;
-        const r = await asWritten(msg, (id) => window.api.coordinatorChatStream(id, body));
-        if (r.by) msg.by = r.by;
-        finish(msg, r, 'The Coordinator');
-    }
-
-    /**
-     * The Coordinator's agents. The conversation keeps one thread, so the
-     * Coordinator can keep it on the same machines from one question to the
-     * next.
-     */
-    async function fromTheAgents(msg, messages) {
-        msg.waiting = 'Waiting for the Coordinator…';
-        draw({ toEnd: true });
-        if (!state.threadId) state.threadId = crypto.randomUUID();
-        const r = await window.api.chatInvoke({ messages, threadId: state.threadId });
-        msg.writing = false;
-        msg.waiting = '';
-        if (r.success) {
-            msg.content = r.reply || '';
-            if (!msg.content) msg.note = 'The Coordinator gave no answer.';
-            msg.by = { track: r.active_track || 'unknown', intent: r.intent || 'general' };
-            state.activeTrack = msg.by.track;
-            tellOfFailover();
-            return;
-        }
-        msg.isError = true;
-        if (r.status === 503) {
-            // The computers this conversation runs on can't be reached now,
-            // and no other may be used for it.
-            const seconds = r.retryAfter || 30;
-            msg.content = `⏳ The computers this chat runs on are recovering. Try again in ${seconds} seconds: nothing is lost.`;
-            return;
-        }
-        msg.content = `❌ The Coordinator did not answer: ${r.error || 'the request failed'}`;
-    }
-
-    let lastFailover = null; // told once
-
-    /** Says so when the Coordinator had to use other machines than usual. */
-    async function tellOfFailover() {
-        let r;
-        try { r = await window.api.getRoutingEvents(1); } catch (_) { return; }
-        const ev = r && r.success && Array.isArray(r.events) ? r.events[r.events.length - 1] : null;
-        if (!ev || !String(ev.event).startsWith('failover_tier') || ev.ts === lastFailover) return;
-        lastFailover = ev.ts;
-        const text = {
-            failover_tier2: '⚠️ RPC cluster unreachable — routing to data-centre tier.',
-            failover_tier3: '⚠️ Partial RPC rebuild — running on fewer workers.',
-            failover_tier4: '⚠️ Falling back to GPU marketplace.',
-            failover_tier5: '⚠️ Falling back to external API. Prompt leaves the network.',
-            failover_tier6: '❌ Cluster recovering — no fallback permitted. Please retry.',
-        }[ev.event] || `⚠️ Failover event: ${ev.event}`;
-        showToast(text, ev.event === 'failover_tier6' ? 'error' : 'warning', 8000);
     }
 })(typeof window !== 'undefined' ? window : globalThis);
