@@ -20,7 +20,7 @@ const server = require('./backups-stand-in')(EVIL);
 
 function answer({ method, pathname, body, json }) {
     if (pathname.startsWith('/ui/notifications')) return json({ notifications: [], unread: 0, again_in: 60 });
-    if (pathname.startsWith('/admin/api/coordinator/recovery-kit')) return json({ state: 'current', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64) });
+    if (pathname.startsWith('/admin/api/coordinator/recovery-kit')) return json(server.kit());
     if (!pathname.startsWith('/admin/api/coordinator/backups')) return false;
     return json(...server.answer(method, body));
 }
@@ -47,6 +47,8 @@ app.whenReady().then(async () => {
     checks.saysWhatIsMissing = await p.js(says('Backups are only on the server itself. If it is lost, they are lost too.'));
     checks.namesTheWayBack = await p.js(says('./scripts/restore.sh /home/ada/.nettrades/backups/nettrades-backup-1 <img'));
     checks.listIsText = await p.js(harmless);
+    await p.until('the recovery kit', says('It holds the key files as they are.'));
+    checks.aGoodKitAsksForNothing = await p.js(`!${says('./scripts/recovery-kit.sh create')}`);
     await picture('backups.png');
 
     // A backup now. The first order is taken back.
@@ -83,6 +85,7 @@ app.whenReady().then(async () => {
     checks.sendsWhatWasTyped = last() === JSON.stringify(['POST', { what: 'use', place: 'rest:https://SERVER/nettrades', own: true, user: 'me', secret: 'right' }]);
     server.come();
     await p.until('that it is used', `${says('Every backup is sent to rest:https://SERVER/nettrades')} && ${says('make a new recovery kit')} && ${says('Nothing was sent there yet.')}`);
+    await p.until('that the kit is out of date', `${says('so it is out of date.')} && ${says('./scripts/recovery-kit.sh create')}`);
     checks.formIsGone = await p.js(`!${box}.querySelector('form') && !${says('right')}`);
     await press(labelled('Test it'));
     await p.until('that it waits', says('A place is being tested.'));

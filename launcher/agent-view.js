@@ -95,8 +95,10 @@
         }
     }
 
-    /** What was done, for the person. */
-    function stepText({ tool, path, text, ok, program, why, sources = [] }) {
+    /** What was done, for the person. organisation: a system that is connected on the Coordinator (connected-tools.js). */
+    function stepText({ tool, path, text, ok, program, why, sources = [], organisation, systems = [] }) {
+        if (organisation && !tool) return `🏢 Your organisation's systems can't be used: ${why}`;
+        if (organisation) return ok ? `🏢 Asked ${systems.join(', ')}: ${tool}${why ? ` (${why})` : ''}` : `🏢 ${tool}: ${why}`;
         if (program && !tool) return `🔧 ${program} can't be used: ${why}`;
         if (program) return `🔧 ${ok ? 'Used' : 'Tried'} ${program}: ${tool}${ok ? '' : ', without success'}`;
         const place = path.replace(/^[/\\]+|[/\\]+$/g, '');

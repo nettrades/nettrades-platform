@@ -13,7 +13,8 @@ from test_backup_restore import REPO, only_backup
 
 pytestmark = test_backup_restore.pytestmark
 MIGRATIONS = REPO / "deploy/docker/migrations/nettrades_infra"
-# Applies what the database lacks, as schema_migrate.py does.
+# Applies what the database lacks, as schema_migrate.py does. Nobody works with
+# this database meanwhile, so an index is made in the transaction like the rest.
 MIGRATE = """\
   infra-migrate:
     image: postgres:16-alpine
@@ -34,7 +35,7 @@ MIGRATE = """\
         q -c 'CREATE TABLE IF NOT EXISTS applied (name text PRIMARY KEY)'
         for f in $$(ls /m); do
           [ -n "$$(q -tAc "SELECT 1 FROM applied WHERE name = '$$f'")" ] && continue
-          { cat "/m/$$f"; echo "; INSERT INTO applied VALUES ('$$f');"; } | q -1
+          { sed 's/ CONCURRENTLY / /' "/m/$$f"; echo "; INSERT INTO applied VALUES ('$$f');"; } | q -1
         done
     depends_on:
       postgres:

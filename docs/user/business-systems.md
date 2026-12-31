@@ -39,6 +39,17 @@ Open the chat in the browser and choose **🤖 Agents** at the top. For example:
 
 Every answer is a proposal. If you don't name the position or the project, the answer lists them.
 
+### With the model on your own computer
+
+A model in the Launcher can look things up in these systems too, once an administrator has allowed it: **Settings**, **Connected systems**.
+
+1. Sign in to your organisation in the Launcher: **Settings, General**.
+2. Open **Chat** and choose a model on this computer that can use tools.
+3. Above the chat, turn on **Ask my organisation's systems**. The switch is there when a system is connected for you.
+4. Ask. Above the answer you see which system was asked.
+
+What the model looks up goes to your organisation, and the answer stays in the chat on your computer. When your organisation can't be reached, the page says so.
+
 ## What you see
 
 | You see | It means |
