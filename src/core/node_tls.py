@@ -89,6 +89,8 @@ NODE_PATHS = (
     "/nodes/heartbeat",
     "/nodes/models",
     "/nodes/models/file",
+    "/nodes/work",
+    "/nodes/work/answer",
     "/health",
 )
 # Set in the request scope's state by the NODE listener.

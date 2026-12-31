@@ -154,6 +154,18 @@
         return { ok: typeof on === 'boolean', on: typeof on === 'boolean' ? on : null };
     }
 
+    /** Whether this computer answers for other people (#611). health: the NODE's /health. Null when that is no question here. */
+    function othersView(r, health) {
+        const now = health && health.answers_others;
+        const on = r && r.success === true && isObj(r.data) ? r.data.answer_others : undefined;
+        if (!isObj(now) || typeof on !== 'boolean') return null;
+        const allowed = Boolean(health.coordinator && health.coordinator.answers);
+        const says = !allowed ? 'Your administrator hasn\'t turned this on for this computer, so it answers nobody else.'
+            : { refused: 'It answers nobody else.', no_model: 'No model is loaded, so it doesn\'t answer now.', not_ours: 'The model that is loaded isn\'t one of your organisation\'s, so it doesn\'t answer now.', busy: 'You use the model or have paused it, so it takes no question now.', waiting: 'It is ready for a question.', answering: 'It is answering a question now.', no_contact: 'The Coordinator can\'t be reached now.' }[now.state] || '';
+        const n = Number.isInteger(now.answered) ? now.answered : 0;
+        return { on, allowed, says: n ? `${says} Answered since the NODE started: ${n}.` : says };
+    }
+
     // ─── Pause: the computer is wanted for something else ───
     const PAUSES = [['hour', 'For 1 hour'], ['tomorrow', 'Until tomorrow, 06:00'], ['resumed', 'Until I continue']];
 
@@ -178,10 +190,11 @@
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake', 'paused_until'].includes(k)) return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake', 'answer_others', 'paused_until'].includes(k)) return false;
         if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('unload_after_minutes' in b && b.unload_after_minutes !== null && !wholeMinutes(b.unload_after_minutes)) return false;
         if ('stay_awake' in b && b.stay_awake !== null && typeof b.stay_awake !== 'boolean') return false;
+        if ('answer_others' in b && b.answer_others !== null && typeof b.answer_others !== 'boolean') return false;
         if ('paused_until' in b && b.paused_until !== null && b.paused_until !== 'resumed' && !(typeof b.paused_until === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(b.paused_until) && !Number.isNaN(Date.parse(b.paused_until)))) return false;
         if ('operational_mode' in b && b.operational_mode !== null && RANK[b.operational_mode] === undefined) return false;
         if ('api_formats' in b && b.api_formats !== null) {
@@ -211,7 +224,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView, PAUSES, pauseUntil, pauseText };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView, othersView, PAUSES, pauseUntil, pauseText };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
