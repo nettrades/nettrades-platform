@@ -119,6 +119,8 @@ const REQUESTS = {
     organisationChatsSearch: 'organisation-chats-search',
     organisationChat: 'organisation-chat',
     organisationChatDelete: 'organisation-chat-delete',
+    organisationChatFiles: 'organisation-chat-files',
+    organisationFileText: 'organisation-file-text',
     chatInvoke: 'chat-invoke',
     operationalModeGet: 'operational-mode-get',
     operationalModeSet: 'operational-mode-set',

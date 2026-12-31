@@ -18,6 +18,7 @@
 //                { agents: true } of its agents
 //     speed      { tokens, perSecond }, from the model on this computer
 //     note       a line under it: stopped, cut off, failed
+//   A question can have files (page/chat-attachments.js), named in its note.
 //     isError    true when the content is an error message, not an answer
 //   What the organisation answers, page/organisation-chats.js asks.
 //
@@ -28,7 +29,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, AgentView */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, AgentView */
 (function (root) {
     'use strict';
 
@@ -183,7 +184,7 @@
         ui.list.setAttribute('aria-label', 'Messages');
 
         ui.editing.append(make('span', '', 'You are changing an earlier message. What came after it is replaced when you send.'),
-            button('Cancel', 'btn-plain', '', () => { editing = null; setDraft(''); draw(); }));
+            button('Cancel', 'btn-plain', '', () => { editing = null; setDraft('', []); draw(); }));
 
         ui.input.id = 'chat-input';
         ui.input.rows = 1;
@@ -196,7 +197,9 @@
         ui.send.id = 'chat-send';
         ui.stop.id = 'chat-stop';
         const box = make('div', 'chat-input-container');
-        box.append(ui.input, ui.send, ui.stop);
+        const talk = make('div', 'chat-talk');
+        ui.attached = ChatAttachments.control(() => OrganisationChats.takesFiles(), ui.input, talk);
+        box.append(ui.attached.pick, ui.attached.button, ui.input, ui.send, ui.stop);
 
         if (!state.talk) state.talk = SavedChats.newTalk();
         const notice = make('div', 'chat-unsaved', 'This chat isn\'t saved on this computer. It is gone when you open another one or close the Launcher.');
@@ -210,8 +213,7 @@
         };
         showList(!state.listHidden);
         controls.prepend(lists);
-        const talk = make('div', 'chat-talk');
-        talk.append(notice, ui.list, ui.editing, box, ui.where);
+        talk.append(notice, ui.list, ui.editing, ui.attached.chips, box, ui.where);
         const both = make('div', 'chat-both');
         both.append(saved, talk);
         container.append(make('h2', 'unseen', 'Chat'), controls, both);
@@ -319,7 +321,7 @@
         drawTools();
     }
 
-    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation, ui.workspace].forEach((x) => x.draw());
+    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation, ui.workspace, ui.attached].forEach((x) => x.draw());
 
     function drawThinking() {
         const m = chosen();
@@ -454,19 +456,21 @@
 
     // ─── What a person can do ────────────────────────────────────────────────
 
-    function setDraft(text) {
+    function setDraft(text, files) {
         draft = text;
         ui.input.value = text;
+        ui.attached.set(files);
     }
 
     async function send() {
         const content = draft.trim();
-        if (!content || state.isLoading || !state.selectedModel) return;
+        const files = ui.attached.ready(); // null while one is being read, or when this model takes none
+        if (!files || !(content || files.length) || state.isLoading || !state.selectedModel) return;
         const earlier = editing === null ? state.messages : state.messages.slice(0, editing);
         if (!await OrganisationChats.settle(earlier, state.talk, isLocal(), become)) return;
         if (editing !== null) { cut(editing); editing = null; }
-        state.messages.push({ role: 'user', content, ...now() });
-        setDraft('');
+        state.messages.push({ role: 'user', content, ...now(), ...(files.length && { files, note: ChatAttachments.line(files) }) });
+        setDraft('', []);
         await answer();
     }
 
@@ -483,10 +487,11 @@
         if (state.messages.length) await answer();
     }
 
-    function edit(msg) {
-        if (state.isLoading) return;
+    async function edit(msg) {
+        const files = await OrganisationChats.filesOf(msg, state.talk);
+        if (state.isLoading || !files || !state.messages.includes(msg)) return;
         editing = state.messages.indexOf(msg);
-        setDraft(msg.content);
+        setDraft(msg.content, files);
         draw();
         ui.input.focus();
     }
