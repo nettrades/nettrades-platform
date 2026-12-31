@@ -3,17 +3,21 @@
 # FILE: src/core/connected_tools.py
 # PURPOSE:
 #   The connected business systems as tools for a model that doesn't run on the
-#   Coordinator (#829): the one on a person's own computer.
+#   Coordinator: the one on a person's own computer (#829), and the one behind
+#   an AI program that a person connected by MCP (#31).
 #
 #   The Launcher offers these tools to the model on its NODE, and asks here
-#   when the model wants one. Every question is one of a person, in one of
-#   their workspaces, and goes the way of every other question to a system
-#   (connections.ask): the same rules, the same record. The computer gets the
-#   answer and never the address or the credential of a system.
+#   when the model wants one. An MCP program asks at POST /mcp. Every question
+#   is one of a person, in one of their workspaces, and goes the way of every
+#   other question to a system (connections.ask): the same rules, the same
+#   record. They get the answer and never the address or the credential of a
+#   system.
 #
-#   An administrator allows it (connections.on_computers), because the answer
-#   then is on a person's computer. That is looked up for each question, so
-#   switching it off counts at once, also in the middle of an answer.
+#   An administrator allows each of the two by itself, because the answer then
+#   is on a person's computer (connections.on_computers), or with a program that
+#   can pass it on to the AI service it uses (mcp.connected_systems). That is
+#   looked up for each question, so switching it off counts at once, also in the
+#   middle of an answer.
 #
 #   All of these tools only read, as all capabilities do.
 #
@@ -30,6 +34,7 @@ import settings
 from agents.common import as_data
 
 ALLOWED = "connections.on_computers"
+FOR_PROGRAMS = "mcp.connected_systems"
 # As much as the NODE's own tool gives of a file at once: a model on a person's
 # computer can hold less than one on a server.
 MAX_TEXT = 12_000
@@ -37,7 +42,7 @@ _TYPES = {"str": "string", "int": "integer", "bool": "boolean"}
 
 
 class NotAllowed(Exception):
-    """An administrator hasn't allowed this for people's computers."""
+    """An administrator hasn't allowed this."""
 
 
 class NoSuchTool(Exception):
@@ -55,15 +60,22 @@ async def _by_name(pool, workspace_id: str) -> dict[str, tuple[str, list[str]]]:
     return {_name(c): (c, titles) for c, titles in sorted(found.items())}
 
 
-async def allowed(pool) -> bool:
-    return bool(await settings.value(pool, ALLOWED))
+async def allowed(pool, switch: str = ALLOWED) -> bool:
+    return bool(await settings.value(pool, switch))
 
 
-async def offered(pool, workspace_id: str) -> list[dict]:
+async def names(pool, workspace_id: str, *, switch: str = ALLOWED) -> set[str]:
+    """The tools that a person may use now, without asking the gateway."""
+    if not await allowed(pool, switch):
+        return set()
+    return set(await _by_name(pool, workspace_id))
+
+
+async def offered(pool, workspace_id: str, *, switch: str = ALLOWED) -> list[dict]:
     """The tools of a person, with what a model needs to know to use them.
     Raises NotAllowed, connections.Unavailable when the gateway is away, and
     agent_stop.Stopped while an administrator has stopped the agents."""
-    if not await allowed(pool):
+    if not await allowed(pool, switch):
         raise NotAllowed
     if await agent_stop.in_force(pool):
         raise agent_stop.Stopped
@@ -122,12 +134,18 @@ def _within(answers: list[dict]) -> tuple[list[dict], bool]:
 
 
 async def use(
-    pool, tool: str, arguments: dict, *, workspace_id: str, person: str
+    pool,
+    tool: str,
+    arguments: dict,
+    *,
+    workspace_id: str,
+    person: str,
+    switch: str = ALLOWED,
 ) -> dict:
     """What the systems answer: {text, systems, records}. text is for the model:
     it says what is missing, and that the rest is information. Raises
     NotAllowed, NoSuchTool, connections.Unavailable, and agent_stop.Stopped."""
-    if not await allowed(pool):
+    if not await allowed(pool, switch):
         raise NotAllowed
     capability, _ = (await _by_name(pool, workspace_id)).get(tool, (None, None))
     if capability is None:

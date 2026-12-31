@@ -105,6 +105,8 @@ A model on a NODE can ask the same systems, for the person who is signed in to t
 - **At most 12,000 characters** for one question, a row of each system in turn. When there is more, the text says so.
 - The computer never gets the address or the credential of a system.
 
+An AI program that a person connected gets the same tools through [the MCP server](mcp-server.md#the-connected-business-systems), with a setting of its own.
+
 How the Launcher uses them is in [The assistant's tools on a NODE](node-agent.md#systems-of-the-organisation).
 
 ## Errors
