@@ -59,6 +59,21 @@ CREATE OR REPLACE VIEW nettrades_workspace_access WITH (security_invoker = true)
               JOIN nettrades_group_workspace w USING (group_id)) every_way
      GROUP BY workspace_id, principal_id;
 
+-- Limited to one workspace (Row-Level Security, 0007), a transaction sees that
+-- workspace's groups only, and only who is in one of them. It changes nothing.
+GRANT SELECT ON nettrades_group_member, nettrades_group_workspace, nettrades_workspace_access
+    TO nettrades_workspace_scope;
+ALTER TABLE nettrades_group_member ENABLE ROW LEVEL SECURITY;
+ALTER TABLE nettrades_group_workspace ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS workspace_scope ON nettrades_group_workspace;
+CREATE POLICY workspace_scope ON nettrades_group_workspace
+    FOR SELECT TO nettrades_workspace_scope
+    USING (workspace_id = current_setting('nettrades.workspace_id', true));
+DROP POLICY IF EXISTS workspace_scope ON nettrades_group_member;
+CREATE POLICY workspace_scope ON nettrades_group_member
+    FOR SELECT TO nettrades_workspace_scope
+    USING (group_id IN (SELECT group_id FROM nettrades_group_workspace));
+
 ALTER TABLE nettrades_tenancy_change
     DROP CONSTRAINT IF EXISTS nettrades_tenancy_change_action_check;
 ALTER TABLE nettrades_tenancy_change

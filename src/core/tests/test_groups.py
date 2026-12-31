@@ -181,6 +181,37 @@ def test_a_group_that_goes_closes_what_it_opened(org):
     ]
 
 
+def test_limited_to_one_workspace_only_its_groups_are_seen(org):
+    """The database itself shows no other workspace's groups (Row-Level
+    Security), and lets nobody change them there."""
+    books, deals = org.workspace("Books"), org.workspace("Deals")
+    accounts, sales = org.group("Accounts", books), org.group("Sales", deals)
+    ids = {n: org.person(n)[1] for n in ("mia", "rob")}
+    org.move(ids["mia"], accounts)
+    org.move(ids["rob"], sales)
+    with psycopg.connect(org.dsn) as conn:
+        conn.execute("SET LOCAL ROLE nettrades_workspace_scope")
+        see = {
+            "nettrades_group_workspace": "group_id",
+            "nettrades_group_member": "principal_id",
+            "nettrades_workspace_access": "principal_id",
+        }
+        for workspace, group, who in (
+            (books, accounts, "mia"),
+            (deals, sales, "rob"),
+            ("", None, None),
+        ):
+            conn.execute(
+                "SELECT set_config('nettrades.workspace_id', %s, true)", (workspace,)
+            )
+            for table, column in see.items():
+                got = {r[0] for r in conn.execute(f"SELECT {column} FROM {table}")}
+                want = group if column == "group_id" else ids.get(who)
+                assert got - {org.ada_id} == ({want} if want else set()), table
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("DELETE FROM nettrades_group_member")
+
+
 def test_an_archived_workspace_stays_closed(org):
     books = org.workspace("Books")
     a = org.group("Accounts", books)
