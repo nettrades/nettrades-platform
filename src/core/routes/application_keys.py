@@ -56,6 +56,13 @@ class _Create(BaseModel):
     quota_per_day: Optional[int] = Field(
         default=None, ge=1, le=application_keys.MAX_PER_DAY
     )
+    # For each visitor of a website that asks with this key (#843).
+    visitor_per_minute: Optional[int] = Field(
+        default=None, ge=1, le=application_keys.MAX_PER_MINUTE
+    )
+    visitor_per_day: Optional[int] = Field(
+        default=None, ge=1, le=application_keys.MAX_PER_DAY
+    )
 
 
 class _Revoke(BaseModel):
@@ -173,6 +180,8 @@ async def create_application_key(
             expires_in_days=req.expires_in_days,
             quota_per_minute=req.quota_per_minute,
             quota_per_day=req.quota_per_day,
+            visitor_per_minute=req.visitor_per_minute,
+            visitor_per_day=req.visitor_per_day,
             created_by=caller.changed_by,
         )
     except (application_keys.Invalid, tenancy.Invalid) as e:

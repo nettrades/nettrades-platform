@@ -45,6 +45,7 @@ test('a key says how long it lasts, and stands out before its end', () => {
 test('its use, its limits and why it does not work', () => {
     const one = facts(key({ last_used_at: '2026-12-25T10:00:00Z', total_requests: 1, quota_per_minute: 60, quota_per_day: 5000, workspace_archived: true }), NOW).text;
     assert.match(one, /last used on .*, 1 request · at most 60 a minute and 5.000 a day · stopped while the workspace is archived$/);
+    assert.match(facts(key({ visitor_per_minute: 5, visitor_per_day: 50 }), NOW).text, / · for each visitor at most 5 a minute and 50 a day$/);
     const off = facts(key({ revoked: true, revoked_at: '2026-12-20T00:00:00Z', revoked_by_name: 'Ada', revoked_reason: 'lost laptop', expires_at: '2026-12-28T00:00:00Z' }), NOW);
     assert.ok(/revoked on .* by Ada: lost laptop/.test(off.text) && !off.soon);
 });

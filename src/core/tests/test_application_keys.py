@@ -8,7 +8,8 @@ Covered here:
     at all for nettrades_workspace_scope;
   - authenticate(): unknown, revoked or expired keys, a disabled owner and an
     owner who left the workspace are all 401; a missing scope is 403; the
-    quotas per minute and per day give OverQuota with the seconds left, and
+    quotas per minute and per day, of the key and of each visitor of a website
+    (#843), give OverQuota with the seconds left, and
     many requests at once never take more than the quota;
   - disabling an owner, or removing it from the workspace, revokes its keys
     in the same transaction, with a change record each;
@@ -26,12 +27,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import jwt
@@ -136,8 +139,8 @@ def make_key(dsn, principal_id, scopes=("agents",), **kw):
     )
 
 
-def authenticate(dsn, key, scope="agents"):
-    return run(dsn, lambda pool: ak.authenticate(pool, key, scope))
+def authenticate(dsn, key, scope="agents", visitor=None):
+    return run(dsn, lambda pool: ak.authenticate(pool, key, scope, visitor))
 
 
 # -----------------------------------------------------------------------------
@@ -378,6 +381,110 @@ def test_requests_at_once_never_take_more_than_the_quota(infra):
     assert run(infra, fn, max_size=10).count("ok") == 5
 
 
+def test_each_visitor_has_a_limit_of_their_own(infra):
+    """#843: a website asks with one key and names each visitor."""
+    p = setup_people(infra)
+    limits = {"visitor_per_minute": 2, "visitor_per_day": 3, "quota_per_day": 5}
+    key, rec = make_key(infra, p["user"], ("agents", "models:read"), **limits)
+    assert (rec["visitor_per_minute"], rec["visitor_per_day"]) == (2, 3)
+    early_in_the_minute()
+    for _ in range(2):
+        authenticate(infra, key, visitor="customer-1")
+    with pytest.raises(ak.OverQuota, match="the visitor's quota per minute") as e:
+        authenticate(infra, key, visitor="customer-1")
+    assert 1 <= e.value.retry_after <= 60
+    authenticate(infra, key, visitor="customer-2")
+
+    def a_minute_later():
+        execute(
+            infra,
+            "UPDATE nettrades_visitor SET minute_start = minute_start"
+            " - interval '1 minute'",
+        )
+
+    def counts():
+        return sorted(
+            rows(infra, "SELECT minute_count, day_count FROM nettrades_visitor")
+        )
+
+    a_minute_later()
+    authenticate(infra, key, visitor="customer-1")
+    a_minute_later()
+    with pytest.raises(ak.OverQuota, match="the visitor's quota per day") as e:
+        authenticate(infra, key, visitor="customer-1")
+    assert 1 <= e.value.retry_after <= 86400
+    # What was refused took nothing from the others: 4 of the key's 5 are used.
+    authenticate(infra, key, visitor="customer-3")
+    before = counts()
+    with pytest.raises(ak.OverQuota, match="the key's quota per day"):
+        authenticate(infra, key, visitor="customer-4")
+    # And when the key's is used up, no visitor pays for it.
+    assert counts() == before and len(before) == 3
+
+
+def test_a_key_with_such_a_limit_needs_to_hear_who_asks(infra):
+    p = setup_people(infra)
+    key, _ = make_key(infra, p["user"], ("agents", "models:read"), visitor_per_minute=9)
+    for wrong in (None, "", "two words", "a\n", "ü", "x" * 201):
+        with pytest.raises(ak.Invalid, match="X-NETTRADES-Visitor"):
+            authenticate(infra, key, visitor=wrong)
+    authenticate(infra, key, "models:read")  # the same for all of them
+    authenticate(infra, key, visitor="x" * 200)
+    # Another key doesn't care, and keeps nothing about it.
+    other, _ = make_key(infra, p["user"])
+    authenticate(infra, other, visitor="customer-1")
+    authenticate(infra, other)
+    assert rows(infra, "SELECT count(*) FROM nettrades_visitor") == [(1,)]
+
+
+def test_the_visitors_name_cannot_be_found_out_and_goes_the_next_day(infra):
+    p = setup_people(infra)
+    one, _ = make_key(infra, p["user"], visitor_per_day=9)
+    two, _ = make_key(infra, p["user"], visitor_per_day=9)
+    for key in (one, two):
+        authenticate(infra, key, visitor="42")
+    kept = [bytes(v) for (v,) in rows(infra, "SELECT visitor FROM nettrades_visitor")]
+    hashes = [bytes.fromhex(ak.hash_key(k)) for k in (one, two)]
+    guesses = {hashlib.sha256(b"42").digest()}
+    guesses |= {hmac.digest(h, b"42", "sha256") for h in hashes}
+    # Another name for each key, and none that the stored hash could make.
+    assert len(set(kept)) == 2 and not guesses & set(kept)
+
+    def forget():
+        run(infra, lambda pool: ak._forget_visitors(SimpleNamespace(pool=pool)))
+
+    forget()
+    assert rows(infra, "SELECT count(*) FROM nettrades_visitor") == [(2,)]
+    execute(
+        infra,
+        "UPDATE nettrades_visitor SET day_start = day_start - interval '1 day'"
+        " WHERE visitor = %s",
+        kept[0],
+    )
+    forget()
+    assert rows(infra, "SELECT count(*) FROM nettrades_visitor") == [(1,)]
+
+
+def test_one_visitor_at_once_never_takes_more_than_their_limit(infra):
+    p = setup_people(infra)
+    key, _ = make_key(infra, p["user"], visitor_per_minute=5)
+
+    async def fn(pool):
+        async def one(who):
+            try:
+                await ak.authenticate(pool, key, "agents", who)
+                return who
+            except ak.OverQuota:
+                return "over"
+
+        who = [name for name in ("a", "b") for _ in range(10)]
+        return await asyncio.gather(*(one(w) for w in who))
+
+    early_in_the_minute()
+    got = run(infra, fn, max_size=10)
+    assert (got.count("a"), got.count("b"), got.count("over")) == (5, 5, 10)
+
+
 def test_only_the_owner_revokes_with_owner_set(infra):
     p = setup_people(infra)
     _, rec = make_key(infra, p["user"])
@@ -583,6 +690,25 @@ def test_over_quota_is_429_with_retry_after(coordinator):
     r = client.get("/assistants", headers=key)
     assert r.status_code == 429
     assert 1 <= int(r.headers["retry-after"]) <= 60
+
+
+def test_a_website_names_its_visitor_in_a_header(coordinator):
+    client, dsn = coordinator
+    me, _ = sign_in(client, dsn, "mia", "member")
+    made = new_key(client, me, visitor_per_minute=1)
+    assert made["visitor_per_minute"] == 1 and made["visitor_per_day"] is None
+    key = bearer(made["key"])
+    early_in_the_minute()
+
+    def ask(**more):
+        return client.get("/assistants", headers={**key, **more})
+
+    r = ask()
+    assert r.status_code == 422 and "X-NETTRADES-Visitor" in r.text
+    assert ask(**{"X-NETTRADES-Visitor": "customer-1"}).status_code == 200
+    r = ask(**{"X-NETTRADES-Visitor": "customer-1"})
+    assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= 60
+    assert ask(**{"X-NETTRADES-Visitor": "customer-2"}).status_code == 200
 
 
 def test_who_may_make_keys_for_whom(coordinator):
