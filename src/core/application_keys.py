@@ -247,7 +247,7 @@ async def create(
                     "SELECT p.disabled_at, w.archived_at, m.principal_id AS member"
                     " FROM nettrades_principal p"
                     " CROSS JOIN nettrades_workspace w"
-                    " LEFT JOIN nettrades_workspace_membership m"
+                    " LEFT JOIN nettrades_workspace_access m"
                     "   ON m.workspace_id = w.workspace_id"
                     "  AND m.principal_id = p.principal_id"
                     " WHERE p.principal_id = %s AND w.workspace_id = %s",
@@ -599,7 +599,7 @@ async def authenticate(pool, presented: Any, scope: str) -> KeyCaller:
                     " FROM nettrades_application_key k"
                     " JOIN nettrades_principal p ON p.principal_id = k.principal_id"
                     " JOIN nettrades_workspace w ON w.workspace_id = k.workspace_id"
-                    " LEFT JOIN nettrades_workspace_membership m"
+                    " LEFT JOIN nettrades_workspace_access m"
                     "   ON m.workspace_id = k.workspace_id"
                     "  AND m.principal_id = k.principal_id"
                     " WHERE k.key_hash = %s",

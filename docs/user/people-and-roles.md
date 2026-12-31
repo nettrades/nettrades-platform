@@ -43,6 +43,17 @@ Below the people you can **add**, **rename** and **archive** workspaces, and cho
 - **Remove** takes a person out of a workspace. Their API keys for it are revoked. What they wrote there stays.
 - **Archive** puts a workspace away: nobody gets into it, and its API keys stop. Tick **Archived** to find it and bring it back, with everybody who was in it.
 
+## Groups for departments
+
+A group is a department or another circle of people, and opens workspaces for everybody in it. Put somebody into *Accounts* once, and they are a member of every workspace that *Accounts* opens. When they change the department, one change takes the old workspaces and gives the new ones.
+
+- **Rights add up.** Somebody in two groups can open what either of them opens. No group takes away what another one, or you directly, gave.
+- **A group never makes an administrator,** neither of a workspace nor of the organisation. Roles are given to each person by name.
+- **When a workspace closes for somebody,** their API keys for it are revoked. What they wrote there stays.
+- You can see for each person what they can open, and which group each right comes from.
+
+There is no page for groups yet: today a program makes them, with the [routes of the Coordinator](../developer/identity.md).
+
 ## When somebody leaves
 
 Press **Close account**. At once:

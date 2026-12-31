@@ -45,6 +45,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034) | Shipped (0007) |
 | `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
 | `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
+| `nettrades_group`, `nettrades_group_member`, `nettrades_group_workspace` | Groups for departments: who is in them and which workspaces they open; the view `nettrades_workspace_access` adds them to the direct memberships (#842) | Shipped (0062) |
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
 | `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |

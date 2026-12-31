@@ -16,6 +16,7 @@ from .egress import router as egress_router
 from .fairness import router as fairness_router
 from .files import router as files_router
 from .first_page import router as first_page_router
+from .groups import router as groups_router
 from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
@@ -49,6 +50,7 @@ __all__ = [
     "api_description_router",
     "application_keys_router",
     "first_page_router",
+    "groups_router",
     "health_router",
     "metrics_router",
     "invoke_router",

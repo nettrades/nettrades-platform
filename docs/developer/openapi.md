@@ -2955,6 +2955,310 @@ Validation Error
 
 
 
+## GET /groups
+
+Find Groups
+
+The groups, by name, with how many people are in each and what it opens.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /groups
+
+Create Group
+
+Make a group. Nobody is in it, and it opens nothing yet.
+
+
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /groups/{group_id}
+
+Delete Group
+
+Remove a group. Its people lose what only this group opened.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /groups/{group_id}
+
+Rename Group
+
+Give a group another name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /groups/{group_id}/people
+
+List Group People
+
+The people in a group, by name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| q | string | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /groups/{group_id}/workspaces/{workspace_id}
+
+Close Workspace
+
+The group doesn't open the workspace any more.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| workspace_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /groups/{group_id}/workspaces/{workspace_id}
+
+Open Workspace
+
+The people of the group are members of the workspace too.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| workspace_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /health
 
 Health Check
@@ -3217,6 +3521,48 @@ Validation Error
 
 
 
+## GET /identity/people/{principal_id}/access
+
+Access Of
+
+What a person can open, and which group each right comes from.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/people/{principal_id}/disable
 
 Disable Person
@@ -3382,6 +3728,58 @@ in the background. It can't be undone.
 ### Responses
 
 #### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/people/{principal_id}/groups
+
+Set Groups
+
+The person is in these groups and no others.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+[_Groups](#_groups)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
 
 
 Successful Response
@@ -9310,6 +9708,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | name | string |  |
 | text | string |  |
+
+
+## _Groups
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| groups | array |  |
 
 
 ## _HeartbeatRequest

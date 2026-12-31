@@ -65,6 +65,7 @@ api:
   /egress: [outside.nothing-left]
   /files: [person.documents]
   /governance: "untested: unit tests"
+  /groups: [use.kept-apart]
   /inference: "untested: unit tests"
   /invoke: "untested: unit tests"
   /jobs: "untested: unit tests"

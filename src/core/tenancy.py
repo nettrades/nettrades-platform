@@ -71,12 +71,13 @@ PREFIXES = (
     "acs",
     "mem",
     "ast",
+    "grp",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem|ast)_[0-9A-HJKMNP-TV-Z]{26}$"
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem|ast|grp)_[0-9A-HJKMNP-TV-Z]{26}$"
 )
 
 
@@ -437,7 +438,7 @@ async def _load_principal(cur, where: str, args: tuple) -> Optional[dict]:
     )
     roles = [r["role"] for r in await cur.fetchall()]
     await cur.execute(
-        "SELECT m.workspace_id, m.role FROM nettrades_workspace_membership m"
+        "SELECT m.workspace_id, m.role FROM nettrades_workspace_access m"
         " JOIN nettrades_workspace w ON w.workspace_id = m.workspace_id"
         " WHERE m.principal_id = %s AND w.archived_at IS NULL"
         " ORDER BY m.workspace_id",
@@ -492,7 +493,7 @@ async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
     """The names a screen shows for who made a change, by what the change
     records hold (access.Caller.changed_by): a person's display name, or the
     name that a service gave ("service:Ada"). For what was changed it knows
-    people and the address of an invitation. "" when there is none to show.
+    people, the address of an invitation and the groups. "" when there is none to show.
     Reading names never fails: a screen without them is still useful."""
     names = {}
     for value in changed_by:
@@ -500,15 +501,18 @@ async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
         names[value] = name if kind in ("service", "development") else ""
     people = [value for value in names if value.startswith("prn_")]
     invitations = [value for value in names if value.startswith("inv_")]
-    if people or invitations:
+    groups = [value for value in names if value.startswith("grp_")]
+    if people or invitations or groups:
         try:
             async with pool.connection() as conn:
                 cur = await conn.execute(
                     "SELECT principal_id, display_name FROM nettrades_principal"
                     " WHERE principal_id = ANY(%s) UNION ALL"
                     " SELECT invitation_id, email FROM nettrades_invitation"
-                    " WHERE invitation_id = ANY(%s)",
-                    (people, invitations),
+                    " WHERE invitation_id = ANY(%s) UNION ALL"
+                    " SELECT group_id, name FROM nettrades_group"
+                    " WHERE group_id = ANY(%s)",
+                    (people, invitations, groups),
                 )
                 names.update(await cur.fetchall())
         except Exception as e:
@@ -671,13 +675,20 @@ async def remove_member(
                         {"workspace_id": workspace_id},
                         changed_by,
                     )
-                    await application_keys.revoke_for_principal(
-                        cur,
-                        principal_id,
-                        reason="owner left the workspace",
-                        changed_by=changed_by,
-                        workspace_id=workspace_id,
+                    # A group may still open the same workspace (groups.py).
+                    await cur.execute(
+                        "SELECT 1 FROM nettrades_workspace_access"
+                        " WHERE workspace_id = %s AND principal_id = %s",
+                        (workspace_id, principal_id),
                     )
+                    if await cur.fetchone() is None:
+                        await application_keys.revoke_for_principal(
+                            cur,
+                            principal_id,
+                            reason="owner left the workspace",
+                            changed_by=changed_by,
+                            workspace_id=workspace_id,
+                        )
 
 
 # -----------------------------------------------------------------------------

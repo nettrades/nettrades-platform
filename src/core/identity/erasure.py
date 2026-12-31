@@ -84,6 +84,7 @@ _DELETE = {
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_reviewer WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_workspace_membership WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_group_member WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_tenant_role WHERE principal_id = %(who)s",
     ),
 }
