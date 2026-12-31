@@ -18,7 +18,8 @@
 #   set up wrongly never shuts everybody out.
 #
 #   WHO COMES IN. A provider says who somebody is, and gives nobody access: that
-#   takes an invitation, as for everybody (principals.py). What is always so:
+#   takes an invitation, as for everybody (principals.py), as long as an
+#   administrator doesn't let people join with it (joining.py). What is always so:
 #     - it is fixed to one organisation: the tenant of Entra, the domain of
 #       Google, the exact issuer of another one;
 #     - people are known by the provider's permanent ID (at Microsoft the object
@@ -50,7 +51,7 @@ from urllib.parse import quote, urlsplit
 from psycopg.types.json import Jsonb
 
 import tenancy
-from identity import accounts
+from identity import accounts, joining
 from identity.keycloak_admin import PROVIDERS_CLIENT, KeycloakAdmin, KeycloakError
 
 _logger = logging.getLogger(__name__)
@@ -267,6 +268,11 @@ async def _there(kind: str) -> dict:
     return there
 
 
+async def organisation_of(kind: str) -> str:
+    """The organisation of one that is set up."""
+    return _shown(kind, await _there(kind), False)["organisation"]
+
+
 async def every() -> list[dict]:
     """Those that are set up, without their secrets."""
     kinds = {alias: kind for kind, (alias, *_) in KINDS.items()}
@@ -308,13 +314,28 @@ async def owner_with_a_password(pool, issuer: str) -> bool:
 # -----------------------------------------------------------------------------
 # Changing it
 # -----------------------------------------------------------------------------
-async def _record(pool, kind: str, before: Any, after: Any, by: str) -> None:
-    async with pool.connection() as conn:
+async def _record(
+    pool, kind: str, before: Any, after: Any, by: str, state: Optional[str] = None
+) -> None:
+    """state: when it isn't in after."""
+    async with pool.connection() as conn, conn.transaction():
         await conn.execute(
             "INSERT INTO nettrades_setting_change (key, previous, value, changed_by)"
             " VALUES (%s, %s, %s, %s)",
             (f"sign_in.{kind}", Jsonb(before), Jsonb(after), by),
         )
+        await _keep_state(conn, kind, state or (after or {}).get("state", OFF), by)
+
+
+async def _keep_state(conn, kind: str, state: str, by: str) -> None:
+    """What identity/leavers.py goes by: whether people have to come in through
+    it."""
+    await conn.execute(
+        "INSERT INTO nettrades_setting (key, value, changed_by) VALUES (%s, %s, %s)"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value,"
+        " changed_by = EXCLUDED.changed_by, changed_at = now()",
+        (f"sign_in.{kind}", Jsonb({"state": state}), by),
+    )
 
 
 async def _recorded(pool, kind: str, before: Any, after: Any, by: str, work) -> None:
@@ -324,7 +345,8 @@ async def _recorded(pool, kind: str, before: Any, after: Any, by: str, work) -> 
     try:
         await _ask(work)
     except Unavailable:
-        await _record(pool, kind, after, {"not_confirmed": True}, by)
+        was = (before or {}).get("state")
+        await _record(pool, kind, after, {"not_confirmed": True}, by, was)
         raise Unavailable(
             "the sign-in service did not confirm the change: look here again whether"
             " it was made"
@@ -392,6 +414,8 @@ async def save(
         by,
         lambda k: k.put_provider(want, new=there is None, known_by=_KNOWN_BY.get(kind)),
     )
+    if before and org != before["organisation"]:  # chosen for another one
+        await joining.forget(pool, kind, by=by)
     return after
 
 
@@ -438,3 +462,4 @@ async def remove(pool, kind: str, *, by: str) -> None:
     before = _known(_shown(kind, there, False))
     alias = KINDS[kind][0]
     await _recorded(pool, kind, before, None, by, lambda k: k.remove_provider(alias))
+    await joining.forget(pool, kind, by=by)

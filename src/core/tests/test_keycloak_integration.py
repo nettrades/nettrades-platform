@@ -185,6 +185,25 @@ def test_configure_is_idempotent_and_prints_no_secret(configured):
 
 
 @docker_required
+def test_every_sign_in_says_which_provider_it_came_through(configured):
+    """identity/leavers.py asks for it, so no application may leave it out."""
+    from identity.keycloak_admin import PROVIDER_MAPPER_SPEC, KeycloakAdmin
+
+    a = KeycloakAdmin(configured["base"], *configured["glass"], log=lambda *_: None)
+    clients = a._call("GET", "/realms/nettrades/clients").json()
+    without = {
+        c["clientId"]
+        for c in clients
+        if c["clientId"].startswith("nettrades-")
+        and c["standardFlowEnabled"]
+        and PROVIDER_MAPPER_SPEC["name"]
+        not in [m["name"] for m in c.get("protocolMappers", [])]
+    }
+    a.close()
+    assert not without
+
+
+@docker_required
 def test_realm_settings(configured):
     from identity.keycloak_admin import KeycloakAdmin
 
@@ -1249,6 +1268,7 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     assert signed_in, page
     claims = _claims(signed_in["access_token"])
     assert claims["email"] == "paula@example.org"
+    assert claims["identity_provider"] == "own-oidc" and claims["auth_time"]
     # Whatever the provider says about the address, it opens nothing here.
     assert claims["email_verified"] is False
     r = coordinator.post(
@@ -1307,6 +1327,29 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
     signed_in, page = _with_the_work_account(configured, noah)
     assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
+    # So the password that he has here is no way around the organisation's
+    # sign-in, except for an owner (identity/leavers.py).
+    t = _session(configured, "noah@example.org", his)[0]
+    assert "identity_provider" not in _claims(t["access_token"])
+    assert me(t).status_code == 403
+    olga = _session(configured, "olga@example.org", own)[0]
+    assert me(olga).status_code == 200
+
+    # Somebody without an invitation asks to join, and an administrator approves.
+    eva = _with_the_work_account(configured, work("eva"))[0]
+    assert me(eva).json()["detail"] == "not invited"
+    put(f"{path}/joining", {"who": "approved"})
+    assert "waits for an administrator" in me(eva).json()["detail"]
+    asked = coordinator.get("/identity/join-requests", headers=service).json()
+    (hers,) = asked["requests"]
+    assert hers["email"] == "eva@example.org"
+    r = coordinator.post(
+        "/identity/join-requests/decide",
+        headers=service,
+        json={"request_ids": [hers["request_id"]], "approve": True},
+    )
+    assert r.json() == {"decided": 1}, r.text
+    assert me(eva).json()["roles"] == ["member"]
 
     # Off: nobody comes in with it, and Olga does.
     put(f"{path}/state", {"state": "off"})

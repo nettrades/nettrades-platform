@@ -268,6 +268,31 @@ SETTINGS = {
             hint="Changing this setting needs a recent sign-in too.",
         ),
         Setting(
+            "signin.provider_hours",
+            _SIGNING_IN,
+            "After how long somebody has to sign in again who uses your"
+            " organisation's own sign-in. So whoever leaves the organisation loses"
+            " the access here too.",
+            "hours",
+            default=24,
+            low=12,
+            high=720,
+            hint="It counts for the Launcher and other programs. A browser asks"
+            " after 10 hours at most.",
+        ),
+        Setting(
+            "keys.pause_days",
+            _KEYS,
+            "When the API keys of a person pause who uses your organisation's own"
+            " sign-in and hasn't signed in for so long. They work again after the"
+            " next sign-in.",
+            "days",
+            default=7,
+            low=1,
+            high=90,
+            hint="A program that has to run without a person uses a service account.",
+        ),
+        Setting(
             "keys.people_may_make",
             _KEYS,
             "People can make API keys for themselves",

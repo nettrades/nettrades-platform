@@ -502,6 +502,27 @@ def test_a_person_without_an_invitation_is_told_so(site):
     assert b.get("/who").json() == {"token": ""}
 
 
+def test_who_has_to_use_the_organisations_own_sign_in_is_told_so(site):
+    b = site.browser()
+    begin(site, b)
+    site.world.me = (403, {"detail": "Use the sign-in of your organisation"})
+    r = come_back(site, b)
+    assert r.status_code == 403 and "the button of your organisation" in r.text
+    assert "not invited" not in r.text and 'href="/auth/logout"' in r.text
+    assert b.get("/who").json() == {"token": ""}
+
+
+def test_who_has_asked_to_join_is_told_so(site):
+    b = site.browser()
+    begin(site, b)
+    detail = "Your request to join waits for an administrator"
+    site.world.me = (403, {"detail": detail})
+    r = come_back(site, b)
+    assert r.status_code == 403 and "when they have approved it" in r.text
+    assert "not invited" not in r.text and 'href="/auth/logout"' in r.text
+    assert b.get("/who").json() == {"token": ""}
+
+
 def test_when_keycloak_is_away_or_not_set_up_the_page_says_so(site):
     b = site.browser()
     begin(site, b)

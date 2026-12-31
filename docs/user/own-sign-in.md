@@ -2,7 +2,7 @@
 
 People sign in to NETTRADES with the account that they already have at work: Microsoft Entra ID, Google Workspace, or another provider that speaks OpenID Connect (Okta, Keycloak and many others). They have one password less, and the rules of your organisation count here too, such as a second factor.
 
-It lets nobody in by itself. You still [invite each person](people-and-roles.md#inviting-somebody).
+At first it lets nobody in by itself: you [invite each person](people-and-roles.md#inviting-somebody). You can also [let people join by themselves](#let-people-join-by-themselves).
 
 You need to be an administrator here, and to be allowed to add an application at your provider. It takes about ten minutes.
 
@@ -56,12 +56,26 @@ Invite them under **People**, and tick **They use my organisation's own sign-in*
 2. They are told that somebody with their e-mail address exists. They press **Add to existing account**.
 3. They enter the password that they have here, once. From then on they use the account that they have at work, and stay the same person with everything that is theirs.
 
+## Let people join by themselves
+
+You don't have to invite everybody. Under the sign-in, choose **Who can join**:
+
+- **Only whom you invite:** so it is at first.
+- **Whoever signs in with it, after an administrator has approved them:** people press the button of your organisation, sign in, and read that an administrator lets them in. You get a notification 🔔 when the first one waits. Tick the people under **They would like to join** and press **Let them join** or **Refuse**.
+- **Whoever signs in with it, at once:** nobody has to approve. Look first who can sign in there: guests and outside staff often can. At Microsoft you can limit it to chosen people and groups: open the application under **Enterprise applications**, **Properties**, and set **Assignment required** to **Yes**.
+
+Everybody who joins is a member. Give other roles under **People** afterwards. Requests are deleted after 30 days, and somebody whom you refused can ask again then.
+
+This isn't possible with a sign-in where anybody can make an account, such as personal Google or Microsoft accounts.
+
 ## Good to know
 
 - **A client secret at Microsoft ends after two years at most.** From that day on nobody can sign in with it. Make a new one in time, press **Change**, and enter it. Nothing else changes.
 - **At Microsoft and Google you can register the application anew.** Press **Change**, and enter the new client ID and its secret. Everybody stays who they are. The organisation stays the same.
 - **When your provider is away,** nobody can sign in newly. Who is signed in goes on working. The owner with a password gets in.
-- **When somebody leaves,** close their account here too, under **People**.
+- **When somebody leaves** and their account at work is closed, they lose their access here within a day, and their own API keys pause after 7 days. An administrator can choose other times under **Settings**. To end it at once, close their account under **People**. For an owner who leaves, always do that.
+- **The Launcher asks once a day** to sign in again. Usually that is one press, because the browser knows you.
+- **Programs that run by themselves** should use the key of a service account, not of a person. See [API keys](api-keys.md).
 - **To pause it,** press **Turn it off**.
 - **Remove** also forgets who is who at your provider. People then need a password here: press **New password** next to them under **People**. When you connect a sign-in again, they join it as above.
 - Your provider learns who signs in and when, and nothing of what they do in NETTRADES.
