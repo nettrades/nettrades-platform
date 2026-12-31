@@ -10679,6 +10679,90 @@
         ]
       }
     },
+    "/studio/assistants/from-file": {
+      "post": {
+        "description": "Add the assistant in a file, as a private one of this person. It answers\nfrom no documents until the person chooses some. keep_model=false: without\nthe model that the file names.",
+        "operationId": "add_from_a_file_studio_assistants_from_file_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keep_model",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Keep Model",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add From A File",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/from-file/look": {
+      "post": {
+        "description": "What is in a file, before it is added. Nothing is kept. documents: which\nones it answered from where it was made (none, all, chosen); they are not in\nthe file. from_here: whether this Coordinator signed it, null when that can't\nbe said now.",
+        "operationId": "look_into_a_file_studio_assistants_from_file_look_post",
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Look Into A File",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
     "/studio/assistants/{assistant_id}": {
       "delete": {
         "description": "With all its versions. Its owner does it, or, when it is shared, an\nadministrator.",
@@ -10815,6 +10899,62 @@
           }
         },
         "summary": "Change An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/file": {
+      "get": {
+        "description": "One version as a signed file, for another Coordinator. It holds the\ninstructions, and neither documents nor who built it. The header\nX-NETTRADES-Key has the short form of the key that signed it.",
+        "operationId": "assistant_as_a_file_studio_assistants__assistant_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assistant As A File",
         "tags": [
           "studio"
         ]

@@ -18,6 +18,9 @@ def test_the_page_reaches_the_assistants():
         ("DELETE", f"/{ONE}"),
         ("PUT", f"/{ONE}/sharing"),
         ("GET", f"/{ONE}/versions"),
+        ("GET", f"/{ONE}/file?version=2"),
+        ("POST", "/from-file"),
+        ("POST", "/from-file/look"),
         ("POST", f"/{ONE}/versions/2/restore"),
     ]
     out, asked = run(*(step(m, f"{HERE}{p}") for m, p in requests))
