@@ -14,11 +14,13 @@ architecture record. This file is the contract; those are the references.
 When two of these conflict, the higher one wins.
 1. **Secure and private.** Deny by default. If it can't be protected, don't offer it.
 2. **Safe for data.** Only a confirmed reset deletes people's data, never an install, update or repair.
-3. **Honest when it fails.** No silent fallback. The message says what happened and what to do.
+3. **Correct, and honest when it fails.** Several steps are done together or not at all (a transaction, or one that can be repeated or taken back). A retry has a limit and never does a thing twice. No silent fallback. The message says what happened and what to do.
 4. **Easy to use.** Works with its defaults and without a terminal. A NODE works alone and installs as easily as LM Studio: no Docker, WSL, Python, account or Coordinator (ADR-025).
-5. **Scalable to millions of users.** Any number of replicas; no work that grows with all users. Give a measurement.
+5. **Scalable to millions of users and the largest organisations.** Any number of replicas; no work that grows with all users. Give a measurement.
 6. **Easy to deploy and update.** Automatic, signed, can be undone. Migrations only add; versions and digests are pinned.
 7. **Easy to maintain.** The simplest design, one way to do each thing. Use what is there before you add a service or a dependency. Remove what you replace.
+
+The platform is commercial software for organisations of every size, and it has to **work with the systems that they already have**. Use open standards (OpenID Connect, MCP, OpenAPI, CloudEvents, the OpenAI API). Ask another system only through the Connector Gateway, with no vendor's name in the core (ADR-043). An API that others use changes only by adding.
 
 ## How to work
 - **Research first:** the code on `main`, the ADRs, related issues and pull requests, then outside sources. The platform moves fast, so an issue may be out of date. If it is, say so with evidence.
