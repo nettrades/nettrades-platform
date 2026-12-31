@@ -744,12 +744,38 @@ class KeycloakAdmin:
         )
         return r.json() if r.status_code == 200 else None
 
-    def put_provider(self, spec: dict, *, new: bool = False) -> None:
+    def put_provider(
+        self, spec: dict, *, new: bool = False, known_by: Optional[str] = None
+    ) -> None:
+        """known_by: the claim with a person's permanent ID, when it isn't "sub".
+        Nobody can sign in with a new provider before that is set."""
+        path = f"{_PROVIDERS}/instances/{quote(spec['alias'])}"
         if new:
-            self._call("POST", f"{_PROVIDERS}/instances", json=spec)
-        else:
-            path = f"{_PROVIDERS}/instances/{quote(spec['alias'])}"
+            first = {**spec, "enabled": False} if known_by else spec
+            self._call("POST", f"{_PROVIDERS}/instances", json=first)
+        if known_by:
+            self._known_by(path, spec["alias"], known_by)
+        if known_by or not new:
             self._call("PUT", path, json=spec)
+
+    def _known_by(self, path: str, alias: str, claim: str) -> None:
+        want = {
+            "name": "permanent ID",
+            "identityProviderAlias": alias,
+            "identityProviderMapper": "oidc-username-idp-mapper",
+            "config": {
+                "syncMode": "INHERIT",
+                "target": "BROKER_ID",
+                "template": f"${{CLAIM.{claim}}}",
+            },
+        }
+        for there in self._call("GET", f"{path}/mappers").json():
+            if there["name"] == want["name"]:
+                if there["config"] != want["config"]:
+                    want["id"] = there["id"]
+                    self._call("PUT", f"{path}/mappers/{there['id']}", json=want)
+                return
+        self._call("POST", f"{path}/mappers", json=want)
 
     def remove_provider(self, alias: str) -> None:
         """One that is gone already is fine."""
@@ -760,6 +786,20 @@ class KeycloakAdmin:
         """Whether somebody has signed in with it (a right about people)."""
         asked = {"idpAlias": alias, "max": 1, "briefRepresentation": "true"}
         return bool(self._call("GET", f"/realms/{REALM}/users", params=asked).json())
+
+    def ids_at_provider(self, alias: str) -> list[str]:
+        """The permanent IDs of some who have signed in with it (a right about
+        people)."""
+        users = f"/realms/{REALM}/users"
+        asked = {"idpAlias": alias, "max": 5, "briefRepresentation": "true"}
+        found = self._call("GET", users, params=asked).json()
+        links = [
+            self._call("GET", f"{users}/{quote(u['id'])}/federated-identity").json()
+            for u in found
+        ]
+        return [
+            i["userId"] for of in links for i in of if i["identityProvider"] == alias
+        ]
 
 
 def main(argv=None) -> int:

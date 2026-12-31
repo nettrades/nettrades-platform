@@ -22,13 +22,15 @@
 #   administrator doesn't let people join with it (joining.py). What is always so:
 #     - it is fixed to one organisation: the tenant of Entra, the domain of
 #       Google, the exact issuer of another one;
-#     - people are known by the provider's permanent ID. The e-mail address it
+#     - people are known by the provider's permanent ID (at Microsoft the object
+#       ID in the directory). The e-mail address it
 #       sends is never taken as confirmed, so it opens no invitation and no
 #       account that is there;
 #     - its tokens are checked against its keys, and not kept.
-#   As soon as somebody has signed in with it, the organisation and the program's
-#   ID can't be changed: the same ID could be another person there. Who wants
-#   another one removes this one first.
+#   As soon as somebody has signed in with it, the organisation can't be changed:
+#   the same ID could be another person there. Nor can the program's ID, where a
+#   provider may give each program other IDs. Who wants another one removes this
+#   one first.
 #
 #   The Coordinator signs in to Keycloak as the client nettrades-providers, which
 #   may manage providers and nothing else. The program's secret goes to Keycloak
@@ -68,7 +70,14 @@ KINDS = {
     "google": ("own-google", "Google", "domain"),
     "oidc": ("own-oidc", "Your organisation", "issuer"),
 }
-_TENANT = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# The claim with a person's permanent ID, where it isn't "sub". Microsoft's "sub"
+# is another one for each application; "oid" is the person's object in the
+# directory, for every application and also for synchronisation.
+_KNOWN_BY = {"entra": "oid"}
+# Where the ID belongs to the organisation, not to the program: the program can be
+# registered anew there, and everybody stays who they are.
+_ANY_PROGRAM = ("entra", "google")
+_GUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _DOMAIN = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 # What Keycloak needs from the provider's own description.
 _ADDRESSES = ("authorizationUrl", "tokenUrl", "jwksUrl", "userInfoUrl", "logoutUrl")
@@ -146,7 +155,7 @@ def organisation(kind: str, value: str) -> str:
     if kind == "oidc":
         return _checked_address(value)
     value = value.strip().lower()
-    if kind == "entra" and not _TENANT.fullmatch(value):
+    if kind == "entra" and not _GUID.fullmatch(value):
         raise tenancy.Invalid(
             "the tenant is the Directory (tenant) ID of your organisation, such as"
             " 1b4e28ba-2fa1-41d2-883f-0016d3cca427"
@@ -374,11 +383,15 @@ async def save(
             raise tenancy.Invalid("the secret of the program is missing")
     else:
         before = _shown(kind, there, await _used(kind))
-        moved = (org, client_id) != (before["organisation"], before["client_id"])
-        if moved and before["used"]:
+        elsewhere = org != before["organisation"]
+        moved = elsewhere or client_id != before["client_id"]
+        if before["used"] and (elsewhere or (moved and kind not in _ANY_PROGRAM)):
+            what = "its organisation" + (
+                " stays" if kind in _ANY_PROGRAM else " and the program's ID stay"
+            )
             raise NotNow(
-                "people have signed in with it, so its organisation and the"
-                " program's ID stay. Remove it first to connect another one"
+                f"people have signed in with it, so {what}. Remove it first to"
+                " connect another one"
             )
         if moved and client_secret is None:
             raise tenancy.Invalid("the secret of the program is missing")
@@ -399,7 +412,7 @@ async def save(
         before and _known(before),
         _known(after) | ({"new_secret": True} if client_secret else {}),
         by,
-        lambda k: k.put_provider(want, new=there is None),
+        lambda k: k.put_provider(want, new=there is None, known_by=_KNOWN_BY.get(kind)),
     )
     if before and org != before["organisation"]:  # chosen for another one
         await joining.forget(pool, kind, by=by)
@@ -419,6 +432,13 @@ async def set_state(pool, issuer: str, kind: str, state: str, *, by: str) -> dic
                 "nobody has signed in with it yet: try it with the address for the"
                 " test first"
             )
+        if kind in _KNOWN_BY:
+            ids = await _people_say(lambda k: k.ids_at_provider(KINDS[kind][0]))
+            if not ids or not all(_GUID.fullmatch(i) for i in ids):
+                raise NotNow(
+                    "the provider doesn't say who somebody is (object ID): remove"
+                    " this sign-in, and connect it again"
+                )
         if not await owner_with_a_password(pool, issuer):
             raise NotNow(
                 "first an owner needs a password here, and has to sign in with it"

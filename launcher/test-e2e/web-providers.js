@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
 
     // A new secret. Who the organisation is stays, because people have used it.
     await press(labelled('Change'));
-    checks.whoItIsStays = await p.js(`${field('Directory (tenant) ID')}.readOnly && ${field('Application (client) ID')}.readOnly && !${field('Client secret')}.required`);
+    checks.whoItIsStays = await p.js(`${field('Directory (tenant) ID')}.readOnly && !${field('Application (client) ID')}.readOnly && !${field('Client secret')}.required`);
     await type(field('Name on the button'), 'Work account');
     await press(labelled('Save'));
     await p.until('the new name', says('Work account'));
