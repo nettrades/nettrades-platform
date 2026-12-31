@@ -95,7 +95,7 @@ def states(dsn):
     return [
         s
         for s, in rows(
-            dsn, "SELECT state FROM nettrades_connected_change ORDER BY change_id"
+            dsn, "SELECT state FROM nettrades_change_request ORDER BY change_id"
         )
     ]
 
@@ -143,7 +143,7 @@ def test_no_and_no_answer_change_nothing(mia):
     late = propose(client, me)
     execute(
         dsn,
-        "UPDATE nettrades_connected_change SET until = now() WHERE change_id = %s",
+        "UPDATE nettrades_change_request SET until = now() WHERE change_id = %s",
         late["change_id"],
     )
     answer(client, me, late, status=409)
@@ -187,7 +187,7 @@ def test_only_the_person_it_was_proposed_to(mia):
         async with pool.connection() as conn, conn.transaction():
             async with tenancy.person_scope(conn, person):
                 cur = await conn.execute(
-                    "UPDATE nettrades_connected_change SET until = until"
+                    "UPDATE nettrades_change_request SET until = until"
                 )
                 return cur.rowcount
 
@@ -290,7 +290,7 @@ def test_a_server_that_stops_in_the_middle(mia):
     change, young = propose(client, me), propose(client, me)
     execute(
         dsn,
-        "UPDATE nettrades_connected_change SET state = 'doing',"
+        "UPDATE nettrades_change_request SET state = 'doing',"
         " decided_at = now() - make_interval(mins => CASE change_id WHEN %s THEN 6"
         " ELSE 1 END)",
         change["change_id"],
@@ -322,7 +322,7 @@ def test_the_record_has_who_and_what_and_no_values(mia):
     kept = [
         str(r)
         for table in (
-            "nettrades_connected_change",
+            "nettrades_change_request",
             "nettrades_connection_change",
             "nettrades_egress_audit",
         )
@@ -399,7 +399,7 @@ def test_pages_and_what_is_old(mia):
     assert client.get("/connected-changes?before=x", headers=me).status_code == 422
     execute(
         dsn,
-        "UPDATE nettrades_connected_change SET asked_at = now() - interval '366 days'"
+        "UPDATE nettrades_change_request SET asked_at = now() - interval '366 days'"
         " WHERE change_id = ANY(%s)",
         made[:2],
     )

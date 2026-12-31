@@ -2,7 +2,7 @@
 -- 0066_connected_changes.sql: changes in business systems that a person
 --                             approves, one by one (#293, ADR-049)
 -- =============================================================================
---   nettrades_connected_change  a change that a model proposed to a person: in
+--   nettrades_change_request    a change that a model proposed to a person: in
 --                               which system, and what became of it. What
 --                               exactly was proposed, with the values before
 --                               and after as the person saw them, is encrypted.
@@ -20,7 +20,7 @@
 -- Expand only (ADR-041): a new table.
 -- =============================================================================
 
-CREATE TABLE IF NOT EXISTS nettrades_connected_change (
+CREATE TABLE IF NOT EXISTS nettrades_change_request (
     change_id    TEXT        PRIMARY KEY
                              CHECK (change_id ~ '^chg_[0-9A-HJKMNP-TV-Z]{26}$'),
     principal_id TEXT        NOT NULL REFERENCES nettrades_principal (principal_id),
@@ -43,27 +43,27 @@ CREATE TABLE IF NOT EXISTS nettrades_connected_change (
     ended_at     TIMESTAMPTZ
 );
 -- A person's own, the newest first.
-CREATE INDEX IF NOT EXISTS nettrades_connected_change_of
-    ON nettrades_connected_change (principal_id, change_id DESC);
+CREATE INDEX IF NOT EXISTS nettrades_change_request_of
+    ON nettrades_change_request (principal_id, change_id DESC);
 -- How many of a person are waiting, at each new one.
-CREATE INDEX IF NOT EXISTS nettrades_connected_change_waiting
-    ON nettrades_connected_change (principal_id, until) WHERE state = 'waiting';
+CREATE INDEX IF NOT EXISTS nettrades_change_request_waiting
+    ON nettrades_change_request (principal_id, until) WHERE state = 'waiting';
 -- What a stopped server left, and what is old enough to go.
-CREATE INDEX IF NOT EXISTS nettrades_connected_change_doing
-    ON nettrades_connected_change (decided_at) WHERE state = 'doing';
-CREATE INDEX IF NOT EXISTS nettrades_connected_change_old
-    ON nettrades_connected_change (asked_at);
+CREATE INDEX IF NOT EXISTS nettrades_change_request_doing
+    ON nettrades_change_request (decided_at) WHERE state = 'doing';
+CREATE INDEX IF NOT EXISTS nettrades_change_request_old
+    ON nettrades_change_request (asked_at);
 
-ALTER TABLE nettrades_connected_change ENABLE ROW LEVEL SECURITY;
-ALTER TABLE nettrades_connected_change FORCE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS application ON nettrades_connected_change;
-CREATE POLICY application ON nettrades_connected_change
+ALTER TABLE nettrades_change_request ENABLE ROW LEVEL SECURITY;
+ALTER TABLE nettrades_change_request FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS application ON nettrades_change_request;
+CREATE POLICY application ON nettrades_change_request
     TO nettrades_app, nettrades_migrate USING (true) WITH CHECK (true);
-REVOKE ALL ON nettrades_connected_change FROM nettrades_workspace_scope;
+REVOKE ALL ON nettrades_change_request FROM nettrades_workspace_scope;
 -- A person sees and decides only what was proposed to them.
-DROP POLICY IF EXISTS person_scope ON nettrades_connected_change;
-CREATE POLICY person_scope ON nettrades_connected_change TO nettrades_workspace_scope
+DROP POLICY IF EXISTS person_scope ON nettrades_change_request;
+CREATE POLICY person_scope ON nettrades_change_request TO nettrades_workspace_scope
     USING (principal_id = current_setting('nettrades.principal_id', true))
     WITH CHECK (principal_id = current_setting('nettrades.principal_id', true));
-GRANT SELECT, INSERT, UPDATE ON nettrades_connected_change
+GRANT SELECT, INSERT, UPDATE ON nettrades_change_request
     TO nettrades_workspace_scope;

@@ -209,7 +209,7 @@ async def propose(
     there = fitting[0]
     async with _mine(pool, person) as cur:
         await cur.execute(
-            "SELECT count(*) AS n FROM nettrades_connected_change"
+            "SELECT count(*) AS n FROM nettrades_change_request"
             " WHERE principal_id = %s AND state = 'waiting' AND until > now()",
             (person,),
         )
@@ -240,7 +240,7 @@ async def propose(
     key_id, key = await files.current().key_in_use(pool)
     async with _mine(pool, person) as cur:
         await cur.execute(
-            "INSERT INTO nettrades_connected_change (change_id, principal_id,"
+            "INSERT INTO nettrades_change_request (change_id, principal_id,"
             " workspace_id, connection, capability, key_id, sealed, until)"
             " VALUES (%s, %s, %s, %s, %s, %s, %s, now() + make_interval(mins => %s))"
             f" RETURNING {_COLUMNS}",
@@ -254,7 +254,7 @@ async def propose(
 async def _taken(cur, change_id: str, person: str, state: str) -> dict:
     """The change, which waited and now has this state. Only one can do it."""
     await cur.execute(
-        "UPDATE nettrades_connected_change SET state = %s, decided_at = now(),"
+        "UPDATE nettrades_change_request SET state = %s, decided_at = now(),"
         " ended_at = CASE WHEN %s = 'refused' THEN now() END"
         " WHERE change_id = %s AND principal_id = %s"
         " AND state = 'waiting' AND until > now()"
@@ -291,7 +291,7 @@ async def approve(pool, change_id: str, *, person: str) -> dict:
     agent_stop.Stopped; then it goes on waiting."""
     async with _mine(pool, person) as cur:
         await cur.execute(
-            f"SELECT {_COLUMNS} FROM nettrades_connected_change WHERE change_id = %s",
+            f"SELECT {_COLUMNS} FROM nettrades_change_request WHERE change_id = %s",
             (change_id,),
         )
         row = await cur.fetchone()
@@ -348,7 +348,7 @@ async def _ended(pool, row, kept, state, said, record) -> dict:
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "UPDATE nettrades_connected_change SET state = %s, said = %s,"
+            "UPDATE nettrades_change_request SET state = %s, said = %s,"
             " record = %s, ended_at = now()"
             f" WHERE change_id = %s AND state = 'doing' RETURNING {_COLUMNS}",
             (state, said, record, row["change_id"]),
@@ -356,7 +356,7 @@ async def _ended(pool, row, kept, state, said, record) -> dict:
         now = await cur.fetchone()
         if now is None:  # the job below was first
             await cur.execute(
-                f"SELECT {_COLUMNS} FROM nettrades_connected_change"
+                f"SELECT {_COLUMNS} FROM nettrades_change_request"
                 " WHERE change_id = %s",
                 (row["change_id"],),
             )
@@ -379,7 +379,7 @@ async def page(
         raise connections.Invalid("before must be the next of an earlier page")
     async with _mine(pool, person) as cur:
         await cur.execute(
-            f"SELECT {_COLUMNS} FROM nettrades_connected_change"
+            f"SELECT {_COLUMNS} FROM nettrades_change_request"
             " WHERE principal_id = %s AND change_id < %s"
             " ORDER BY change_id DESC LIMIT %s",
             (person, before or _LAST, limit + 1),
@@ -406,9 +406,9 @@ async def _tidy(work: jobs.Work) -> None:
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "UPDATE nettrades_connected_change SET state = 'unknown', said = %s,"
+            "UPDATE nettrades_change_request SET state = 'unknown', said = %s,"
             " ended_at = now() WHERE change_id IN (SELECT change_id"
-            "  FROM nettrades_connected_change WHERE state = 'doing'"
+            "  FROM nettrades_change_request WHERE state = 'doing'"
             "  AND decided_at < now() - make_interval(mins => %s)"
             "  LIMIT 500 FOR UPDATE SKIP LOCKED)"
             f" RETURNING {_COLUMNS}, principal_id",
@@ -436,8 +436,8 @@ async def _tidy(work: jobs.Work) -> None:
     days = await settings.value(pool, KEEP)
     await jobs.delete_in_portions(
         pool,
-        "DELETE FROM nettrades_connected_change WHERE change_id IN (SELECT change_id"
-        " FROM nettrades_connected_change WHERE state <> 'doing'"
+        "DELETE FROM nettrades_change_request WHERE change_id IN (SELECT change_id"
+        " FROM nettrades_change_request WHERE state <> 'doing'"
         " AND asked_at < now() - make_interval(days => %s) LIMIT %s)",
         (days,),
     )
