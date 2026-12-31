@@ -59,6 +59,7 @@ from typing import Any, Optional
 
 from psycopg.rows import dict_row
 
+import agent_stop
 import conversation_rules
 
 _logger = logging.getLogger(__name__)
@@ -295,7 +296,11 @@ async def for_nodes() -> dict:
     """The policy for the heartbeat answer; the strictest if unreadable.
     A stored model source that isn't one of MODEL_SOURCES (the CHECK makes
     that impossible) is sent as the strictest, never passed through."""
-    return {**(await _policy_for_nodes()), "chats": await _rule_for_chats()}
+    policy = await _policy_for_nodes()
+    if await agent_stop.in_force(_pool):
+        # What the administrator chose stays stored for afterwards.
+        policy |= {"agent_tools": False, "agent_changes": False, "agent_servers": []}
+    return {**policy, "chats": await _rule_for_chats()}
 
 
 async def _policy_for_nodes() -> dict:

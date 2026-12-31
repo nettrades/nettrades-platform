@@ -85,3 +85,17 @@ cd src/core && python -m pytest tests/test_agents.py -q
 ```
 
 To try it by hand, open the chat, choose **Agents**, and ask.
+
+## Stopping all agents
+
+An administrator stops every agent under **Settings → Agents → Stop all agents now** (`agents.stopped`, `src/core/agent_stop.py`, ADR-049 decision 6). It counts:
+
+| Where | From when |
+|---|---|
+| No agent of the Coordinator starts. The person who asked reads why | The next request, on every replica |
+| No agent asks a business system any more, also one that is at work already | Its next step |
+| No model on a NODE uses files or programs with tools | The next heartbeat, within 10 seconds. A NODE that can't reach the Coordinator hears of it when it is back |
+
+Models go on answering questions, because an answer changes nothing. What the administrator had chosen for the NODEs stays stored and counts again afterwards. While the setting can't be read, the agents are stopped. Who stopped them and who let them work again is under [Changes](changes-and-audit.md).
+
+**When you write an agent:** `supervisor._agent_for()` names it, so the stop covers it from the start. A step that does something outside the Coordinator asks `await agent_stop.in_force()` right before it, as `connections.ask()` does. `test_agent_stop.py` fails for an agent that it doesn't know.
