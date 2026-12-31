@@ -17,6 +17,11 @@ import ssl
 
 import httpx
 import pytest
+
+from gateway_world import KEY, RECORDED, ROOT
+from gateway_world import Odoo as RecordedOdoo
+from gateway_world import OpenBao
+
 from gateway.capabilities import (  # isort: skip
     CAPABILITIES,
     CHANGES,
@@ -24,9 +29,6 @@ from gateway.capabilities import (  # isort: skip
     arguments,
 )
 
-from gateway_world import KEY, RECORDED, ROOT
-from gateway_world import Odoo as RecordedOdoo
-from gateway_world import OpenBao
 
 from adapters import ADAPTERS, OWN  # isort: skip
 from adapters.odoo import TABLES, Odoo, text_of  # isort: skip
