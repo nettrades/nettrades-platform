@@ -35,8 +35,8 @@ from .model_store import router as model_store_router
 from .my_connections import router as my_connections_router
 from .notifications import router as notifications_router
 from .people import router as people_router
-from .providers import router as providers_router
 from .projects import router as projects_router
+from .providers import router as providers_router
 from .ratings import router as ratings_router
 from .reviews import router as reviews_router
 from .routing import router as routing_router
