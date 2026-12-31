@@ -76,7 +76,7 @@
         return {
             goes: [
                 some.length ? some.join(' and ') : 'There are no conversations and questions that can go now',
-                'Their account for signing in, their roles, ratings and notifications',
+                'Their account for signing in, their roles, their own access to business systems, ratings and notifications',
                 stays.length ? 'Their name and e-mail address, as soon as nothing of the list below is kept any more' : 'Their name and e-mail address',
             ],
             stays: stays.map(({ what, count, why, holds, until }) => (why === 'hold'

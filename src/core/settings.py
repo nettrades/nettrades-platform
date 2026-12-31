@@ -352,6 +352,19 @@ SETTINGS = {
             " that it uses. Tell people which programs they may connect.",
         ),
         Setting(
+            "mcp.connected_systems",
+            _MCP,
+            "These programs may also ask the connected business systems, for the"
+            " person who signed in to them",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="Only for people who sign in, never with an API key. It only"
+            " reads, and every question is recorded. The answers can go on to the"
+            " AI service that the program uses.",
+        ),
+        Setting(
             "retention.mcp_calls_days",
             _KEEPING,
             "What other AI programs did here (MCP): who, with which tool, and"
@@ -453,8 +466,21 @@ SETTINGS = {
             low=0,
             high=1,
             hint="For people who are signed in to the Launcher, with their own"
-            " rights. It only reads, and every question is recorded. The answers"
-            " are then on that computer, and in the chats that are kept there.",
+            " rights. Every question is recorded. It changes something only when"
+            " you allow that for a system, and the person says yes to each change."
+            " The answers are then on that computer, and in the chats that are kept"
+            " there.",
+        ),
+        Setting(
+            "connections.keep_changes_days",
+            _CONNECTIONS,
+            "Changes that people approved, with the values before and after",
+            "days",
+            default=365,
+            low=1,
+            high=3650,
+            hint="Only the person who approved a change sees its values. Who approved"
+            " which change stays in the record of changes.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

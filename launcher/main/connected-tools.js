@@ -13,9 +13,10 @@
 const { registerSafe } = require('./context');
 const { coordinatorDeps } = require('./coordinator');
 const { useOrganisation } = require('./node-chat');
+const { askPerson } = require('./node-questions');
 const connectedTools = require('../connected-tools');
 
-useOrganisation((asked) => connectedTools.chat({ ...asked, deps: coordinatorDeps }));
+useOrganisation((asked) => connectedTools.chat({ ...asked, deps: coordinatorDeps, askPerson }));
 
 // What is connected, for the switch above the chat.
 registerSafe('connected-tools', async () => {

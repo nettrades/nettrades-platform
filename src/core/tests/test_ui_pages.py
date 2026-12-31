@@ -326,6 +326,7 @@ def test_the_image_shares_files_with_the_launcher():
         "fairness-admin.css",
         "connections-admin.js",
         "connections-admin.css",
+        "my-changes.js",
         "mail-admin.js",
         "providers-admin.js",
         "cluster-admin.js",

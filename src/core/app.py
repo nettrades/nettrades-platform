@@ -97,6 +97,7 @@ import audit_chain
 import changes
 import cluster_models
 import cluster_store
+import connected_changes
 import connections
 import conversations
 import db
@@ -118,6 +119,7 @@ import node_tls
 import node_work
 import notifications
 import operational_mode
+import own_access
 import placement
 import ratings
 import retention
@@ -151,6 +153,7 @@ from routes import (
     assistants_router,
     audit_router,
     backups_router,
+    connected_changes_router,
     connected_tools_router,
     connections_router,
     conversation_access_router,
@@ -174,6 +177,7 @@ from routes import (
     metrics_router,
     model_rules_router,
     model_store_router,
+    my_connections_router,
     notifications_router,
     people_router,
     providers_router,
@@ -364,6 +368,8 @@ JOB_MODULES = (
     fairness,
     usage,
     connections,
+    connected_changes,
+    own_access,
     mail,
     document_search,
     conversations,
@@ -788,6 +794,11 @@ app.include_router(connections_router)
 # The same systems for the model on a person's computer (#829): each route
 # declares require_principal.
 app.include_router(connected_tools_router)
+# What such a model may change there, after its person's yes (#293): each route
+# declares require_principal.
+app.include_router(connected_changes_router)
+# A person's own access to them (#844): each route declares require_principal.
+app.include_router(my_connections_router)
 # The mail server for the notifications (#624): each route declares
 # require_principal.
 app.include_router(mail_router)
