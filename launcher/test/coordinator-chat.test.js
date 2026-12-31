@@ -18,11 +18,12 @@ const { EventEmitter } = require('node:events');
 
 const KEY = 'service-key-of-the-coordinator';
 const handlers = {};
+let session = null; // who is signed in
 const deps = { baseUrl: '', apiKey: KEY, person: 'Zoë', fetch };
 const main = (name) => path.join(__dirname, '..', 'main', name);
 const stand = {
     [main('context.js')]: { registerSafe: (channel, handler) => { handlers[channel] = handler; }, logInfo: () => {} },
-    [main('coordinator.js')]: { keyDeps: () => deps },
+    [main('coordinator.js')]: { coordinatorDeps: () => (session ? { fetch, baseUrl: deps.baseUrl, session } : deps) },
 };
 const load = Module._load;
 Module._load = (name, parent, ...rest) => {
@@ -40,8 +41,8 @@ let count = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`;
 
 /** Runs fn with a Coordinator that answers like this. fn gets what it was asked and the page's window. */
-async function withCoordinator(answer, fn) {
-    const seen = [];
+async function withCoordinator(answer, fn, log = {}) {
+    const seen = log.all = [];
     const server = http.createServer((req, res) => {
         let body = '';
         req.on('data', (c) => { body += c; });
@@ -133,10 +134,166 @@ test('a stream needs an id of its own', async () => {
 test('the models that the Coordinator offers', async () => {
     const list = { default_model: 'big', data: [{ id: 'auto' }, { id: 'big' }, { nothing: 1 }] };
     await withCoordinator((res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(list)); }, async (seen) => {
-        assert.deepStrictEqual(await handlers['coordinator-models'](), { success: true, models: ['auto', 'big'], standard: 'big' });
+        assert.deepStrictEqual(await handlers['coordinator-models'](), { success: true, models: ['auto', 'big'], standard: 'big', signedIn: false, workspaces: [], workspace: '' });
         assert.strictEqual(seen[0].url, '/api/v1/models');
         deps.apiKey = '';
         try { assert.strictEqual((await handlers['coordinator-models']()).success, false); } finally { deps.apiKey = KEY; }
         assert.strictEqual(seen.length, 1, 'without a key nothing is asked');
+    });
+});
+
+// ─── Somebody who is signed in (organisation-chats.js) ───────────────────────
+
+const CHAT = `cnv_${'0'.repeat(25)}1`;
+const HOME = `wsp_${'0'.repeat(25)}1`;
+const LAB = `wsp_${'0'.repeat(25)}2`;
+
+/** As withCoordinator, for a person. answers: "GET /path" -> body, [status, body], or a function of (res, seen). */
+async function signedIn(answers, fn) {
+    const tokens = [];
+    session = { token: async (again) => { tokens.push(again); return `token-${tokens.filter(Boolean).length}`; } };
+    const seen = [];
+    try {
+        await withCoordinator((res, req) => {
+            const { url, body, headers } = seen.all[seen.all.length - 1];
+            const what = `${req.method} ${url.replace(/^\/api/, '')}`;
+            seen.push([what, body, headers]);
+            const answer = answers[what];
+            assert.ok(answer, `asked ${what}`);
+            if (typeof answer === 'function') { answer(res, seen); return; }
+            const [status, said] = Array.isArray(answer) ? answer : [200, answer];
+            res.writeHead(status, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(said));
+        }, async (all, sender) => { await fn(seen, sender, tokens); }, seen);
+    } finally { session = null; }
+}
+const stream = (...parts) => (res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(parts.join('')); };
+const place = (question, answer, more) => event({ choices: [], nettrades: { conversation: { id: CHAT, question, answer, ...more } } });
+const user = (content, number) => ({ role: 'user', content, ...(number && { number }) });
+const model = (content, number) => ({ role: 'assistant', content, ...(number && { number }) });
+const chatStream = (sender, body) => handlers['coordinator-chat-stream']({ sender }, newId(), { model: 'big', ...body });
+const last = (seen) => seen[seen.length - 1];
+
+test('the first question makes the chat at the Coordinator, and only what is new is sent', async () => {
+    await signedIn({
+        'POST /conversations': [201, { conversation_id: CHAT, workspace_id: LAB }],
+        'POST /v1/chat/completions': stream(place(1, 2), BY, word('Hello'), place(1, 2, { kept: true }), END),
+    }, async (seen, sender) => {
+        const r = await chatStream(sender, { messages: [user('hi')], chat: { id: '', workspace: LAB } });
+        assert.deepStrictEqual([r.success, r.content, r.by.model], [true, 'Hello', 'big']);
+        assert.deepStrictEqual(r.chat, { id: CHAT, workspace: LAB, brought: 0, question: 1, answer: 2, kept: true });
+        const [, body, headers] = last(seen);
+        assert.deepStrictEqual(body.messages, [user('hi')]);
+        assert.deepStrictEqual(body.nettrades, { answered_by: true, conversation: { id: CHAT, parent: 0 } });
+        assert.strictEqual(headers.authorization, 'Bearer token-0');
+        assert.ok(seen.every(([, , h]) => h['x-nettrades-workspace'] === LAB && !h['x-api-key']));
+        assert.ok(!JSON.stringify([r, sender.got]).includes('token-'), 'the sign-in stays in the main process');
+    });
+});
+
+test('the next question follows the last answer, also after one that failed; again and another one take its place', async () => {
+    await signedIn({ 'POST /v1/chat/completions': stream(place(7, 8), word('x'), END) }, async (seen, sender) => {
+        const chat = { id: CHAT, workspace: HOME };
+        for (const [messages, parent, sent] of [
+            [[user('a', 1), model('b', 2), user('c')], 2, [user('c')]],
+            [[user('a', 1), model('b', 2), user('never sent'), user('c')], 2, [user('c')]],
+            [[user('a', 1), model('b', 2), user('c', 3)], 3, []],
+            [[user('another')], 0, [user('another')]]]) {
+            const r = await chatStream(sender, { messages, chat });
+            assert.strictEqual(r.chat.answer, 8);
+            assert.deepStrictEqual([last(seen)[1].nettrades.conversation.parent, last(seen)[1].messages], [parent, sent]);
+        }
+    });
+});
+
+test('a chat that began on this computer goes there first', async () => {
+    await signedIn({
+        'POST /conversations/upload': [201, { conversation_id: CHAT, workspace_id: HOME }],
+        'POST /v1/chat/completions': stream(place(3, 4), word('x'), END),
+    }, async (seen, sender) => {
+        const r = await chatStream(sender, { messages: [user('a'), model('b'), user('c')], chat: { id: '', workspace: HOME, title: 'a', begun: '2026-12-31T10:00:00Z' } });
+        assert.deepStrictEqual(seen[0][1], { title: 'a', created_at: '2026-12-31T10:00:00Z', messages: [user('a'), model('b')] });
+        assert.strictEqual(last(seen)[1].nettrades.conversation.parent, 2);
+        assert.strictEqual(r.chat.brought, 2);
+    });
+});
+
+test('a token that was refused is replaced once, and a refusal says where the question is', async () => {
+    let times = 0;
+    await signedIn({
+        'POST /v1/chat/completions': (res) => {
+            times += 1;
+            res.writeHead(times === 1 ? 401 : 403);
+            res.end(JSON.stringify(times === 1 ? { detail: 'expired' } : { error: { message: 'not this model' }, nettrades: { conversation: { id: CHAT, question: 5, answer: 6 } } }));
+        },
+    }, async (seen, sender, tokens) => {
+        const r = await chatStream(sender, { messages: [user('c')], chat: { id: CHAT, workspace: HOME } });
+        assert.deepStrictEqual([r.success, r.error, r.chat.question, r.chat.answer], [false, 'not this model', 5, 6]);
+        assert.deepStrictEqual([times, tokens], [2, [false, true]]);
+    });
+});
+
+test('without numbers in a failure, the Coordinator is asked for them', async () => {
+    const stored = (content) => ({ messages: [{ ...user(content), number: 3 }, { ...model(''), number: 4 }] });
+    for (const [content, question] of [['c', 3], ['what somebody asked elsewhere', undefined]]) {
+        await signedIn({ 'POST /runs': [500, { detail: 'the agents could not finish it' }], [`GET /conversations/${CHAT}?limit=2`]: stored(content) }, async (seen, sender) => {
+            const r = await chatStream(sender, { agents: true, messages: [user('c')], chat: { id: CHAT, workspace: HOME } });
+            assert.deepStrictEqual([r.success, r.error, r.chat.question], [false, 'the agents could not finish it', question]);
+        });
+    }
+});
+
+test('the agents answer as a whole, and Stop ends the request', async () => {
+    let answer = (res) => { res.writeHead(200); res.end(JSON.stringify({ messages: [model('Done.')], nettrades: { conversation: { id: CHAT, question: 1, answer: 2, kept: true } } })); };
+    await signedIn({ 'POST /runs': (res) => answer(res), [`GET /conversations/${CHAT}?limit=2`]: { messages: [] } }, async (seen, sender) => {
+        const asking = { agents: true, messages: [user('go')], chat: { id: CHAT, workspace: HOME } };
+        const r = await chatStream(sender, asking);
+        assert.deepStrictEqual([r.success, r.content, r.by, r.chat.answer], [true, 'Done.', { agents: true }, 2]);
+        assert.deepStrictEqual(seen[0][1], { messages: [user('go')], nettrades: { conversation: { id: CHAT, parent: 0 } } });
+        const id = newId();
+        answer = () => { setTimeout(() => handlers['chat-stop']({ sender }, id), 20); };
+        assert.strictEqual((await handlers['coordinator-chat-stream']({ sender }, id, asking)).stopped, true);
+    });
+});
+
+test('a chat that nobody keeps is sent as a whole, and belongs to no conversation', async () => {
+    await signedIn({ 'POST /v1/chat/completions': stream(word('x'), END) }, async (seen, sender) => {
+        const r = await chatStream(sender, { messages: [user('a'), model('b'), user('c')], chat: null });
+        assert.deepStrictEqual([r.success, 'chat' in r], [true, false]);
+        assert.deepStrictEqual([seen[0][1].messages.length, seen[0][1].nettrades], [3, { answered_by: true }]);
+    });
+});
+
+test("the list, a long chat in pages, and only the person's own", async () => {
+    const one = { conversation_id: CHAT, workspace_id: HOME, title: 'Plan', changed_at: '2026-12-31T10:00:00Z', agents: false };
+    const mine = { id: CHAT, workspace: HOME, title: 'Plan', changed_at: one.changed_at, agents: false };
+    await signedIn({
+        'GET /conversations?limit=50': { conversations: [one], next: 'n/1' },
+        'GET /conversations?limit=50&before=n%2F1': { conversations: [], next: null },
+        'GET /conversations/rules': { workspaces: [{ workspace_id: HOME }] },
+        'GET /conversations/search?text=two%20words': { found: [{ ...one, excerpt: 'two' }] },
+        [`GET /conversations/${CHAT}`]: { ...one, messages: [{ ...user('b'), number: 3 }], earlier: true },
+        [`GET /conversations/${CHAT}?before=3`]: { ...one, messages: [{ ...user('a'), number: 1 }], earlier: false },
+        [`DELETE /conversations/${CHAT}`]: [404, { detail: 'no such conversation' }],
+    }, async () => {
+        assert.deepStrictEqual(await handlers['organisation-chats'](), { success: true, chats: [mine], next: 'n/1', rules: [{ workspace_id: HOME }] });
+        assert.deepStrictEqual(await handlers['organisation-chats']({}, 'n/1'), { success: true, chats: [], next: '' });
+        assert.strictEqual((await handlers['organisation-chats-search']({}, 'two words')).chats[0].excerpt, 'two');
+        const r = await handlers['organisation-chat']({}, CHAT);
+        assert.deepStrictEqual([r.messages.map((m) => m.content), r.earlier, r.chat], [['a', 'b'], false, mine]);
+        assert.deepStrictEqual(await handlers['organisation-chat-delete']({}, CHAT), { success: false, status: 404, error: 'no such conversation' });
+        for (const id of ['../nodes', undefined, `${CHAT}/download`]) assert.strictEqual((await handlers['organisation-chat']({}, id)).success, false);
+    });
+    assert.strictEqual((await handlers['organisation-chats']()).success, false, 'a key has no chats');
+});
+
+test('the models of the workspace that the person asks in', async () => {
+    const me = { workspace_names: { [HOME]: 'Home', [LAB]: 'Lab', other: 'x' }, default_workspace_id: HOME };
+    await signedIn({ 'GET /identity/me': me, 'GET /v1/models': { data: [{ id: 'big' }], default_model: 'big' } }, async (seen) => {
+        for (const [asks, gets] of [[undefined, HOME], [LAB, LAB], ['wsp_x', HOME]]) {
+            const r = await handlers['coordinator-models']({}, asks);
+            assert.deepStrictEqual([r.signedIn, r.workspace, r.workspaces], [true, gets, [{ id: HOME, name: 'Home' }, { id: LAB, name: 'Lab' }]]);
+            assert.strictEqual(last(seen)[2]['x-nettrades-workspace'], gets);
+        }
     });
 });

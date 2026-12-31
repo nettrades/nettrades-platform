@@ -40,6 +40,15 @@
 .saved-foot .saved-note { flex-basis: 100%; padding: 0; font-size: 12px; }
 .saved-chats > .btn-plain { padding: 0 8px; font-size: 13px; text-align: start; }
 .saved-chats .saved-pick { flex: none; width: 16px; margin: 0 0 0 8px; }
+.chat-lists { display: flex; flex: none; flex-direction: column; width: 236px; border-inline-end: 1px solid var(--border); }
+.chat-lists[hidden] { display: none; }
+.chat-lists .saved-chats { flex: 1; width: auto; min-height: 0; border: 0; }
+/* The chats of this computer, or those with the organisation (page/organisation-chats.js). */
+.chat-places { display: flex; gap: 2px; margin: 12px 10px 0; padding: 2px; background: var(--hover); border-radius: var(--radius-small); }
+.chat-places[hidden] { display: none; }
+.chat-places button { flex: 1; min-height: 28px; padding: 4px 6px; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-small); cursor: pointer; }
+.chat-places button[aria-pressed="true"] { font-weight: 600; color: var(--text); background: var(--panel); outline: 1px solid var(--border); }
+.saved-open small { display: block; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .chat-unsaved { padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px dashed var(--border); }
 .chat-temperature { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 
@@ -53,7 +62,7 @@
 /* What is said in a chat can be selected and copied. */
 .message-text, .message-note, .message-thinking-text { user-select: text; cursor: text; }
 .message .message-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
-.message.message-user .message-foot, .message.message-user .message-action { color: inherit; }
+.message.message-user .message-foot, .message.message-user .message-note, .message.message-user .message-action { color: inherit; }
 .md .md-copy, .message .message-action { padding: 2px 8px; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
 .md .md-copy:hover, .message .message-action:hover { color: var(--text); background: var(--hover); }
 .message.message-user .message-action:hover { color: inherit; background: rgba(255, 255, 255, 0.18); }
