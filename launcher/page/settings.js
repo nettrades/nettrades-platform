@@ -148,7 +148,7 @@ views.updates = page('Updates', 'New versions come in the background. You are as
             action('Update now', () => openDeployStep({ action: 'update' })),
             action('Choose when, and approve a new major version', () => switchTab('org-updates'), 'btn-plain')))
             : h('p', { class: 'muted' }, reason(coordinator)),
-        h('p', { class: 'muted' }, 'Computers that joined a Coordinator get their updates from it.'),
+        h('p', { class: 'muted' }, 'On a computer that joined a Coordinator, its administrators decide whether updates come by themselves, and how soon.'),
     ];
 });
 

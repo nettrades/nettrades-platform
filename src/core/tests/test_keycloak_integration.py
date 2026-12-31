@@ -21,7 +21,9 @@ Covered here:
     there is one, and the new token says when that was (#571);
   - the Coordinator's own client makes accounts for people, gives first
     passwords and closes accounts, which ends the sessions, and may do nothing
-    else in Keycloak (#272).
+    else in Keycloak (#272);
+  - people sign in with the account of their organisation, which another realm
+    stands for: tried first, turned on, turned off, removed (#638).
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ import struct
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 import pytest
@@ -180,6 +182,25 @@ def test_configure_is_idempotent_and_prints_no_secret(configured):
     for line in configured["out"]:
         assert configured["ui_secret"] not in line
         assert configured["tmp_password"] not in line
+
+
+@docker_required
+def test_every_sign_in_says_which_provider_it_came_through(configured):
+    """identity/leavers.py asks for it, so no application may leave it out."""
+    from identity.keycloak_admin import PROVIDER_MAPPER_SPEC, KeycloakAdmin
+
+    a = KeycloakAdmin(configured["base"], *configured["glass"], log=lambda *_: None)
+    clients = a._call("GET", "/realms/nettrades/clients").json()
+    without = {
+        c["clientId"]
+        for c in clients
+        if c["clientId"].startswith("nettrades-")
+        and c["standardFlowEnabled"]
+        and PROVIDER_MAPPER_SPEC["name"]
+        not in [m["name"] for m in c.get("protocolMappers", [])]
+    }
+    a.close()
+    assert not without
 
 
 @docker_required
@@ -899,14 +920,13 @@ def people_client(configured, monkeypatch, tmp_path):
     return accounts
 
 
-@docker_required
-def test_an_invited_person_signs_in_and_a_closed_one_does_not(
-    configured, people_client, monkeypatch, pg_database
-):
+@pytest.fixture
+def coordinator(configured, people_client, monkeypatch, pg_database):
+    """The Coordinator's own program, with this Keycloak and new databases."""
     from fastapi.testclient import TestClient
 
     import schema_migrate as sm
-    from identity import access, erasure, tokens
+    from identity import access, tokens
 
     infra, ckpt = pg_database(), pg_database()
     sm.migrate(
@@ -918,6 +938,7 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
         "ODOO_URL": "http://127.0.0.1:9",
         "ODOO_PROXY_URL": "http://127.0.0.1:9",
         "LANGGRAPH_API_KEY": "test-service-key-0123456789",
+        "NETTRADES_WEB_URL": "https://ai.example.org",
         "ENVIRONMENT": "production",
     }.items():
         monkeypatch.setenv(k, v)
@@ -926,8 +947,6 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
     monkeypatch.setattr(access, "_recorder", access._Recorder())
     import app as app_module
 
-    service = {"X-API-Key": "test-service-key-0123456789"}
-    email, own = "mia@example.org", secrets.token_urlsafe(18) + "aA1!"
     with TestClient(app_module.app, raise_server_exceptions=False) as client:
         monkeypatch.setattr(
             app_module.app.state,
@@ -937,71 +956,82 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
                 audience="nettrades-api",
             ),
         )
-        r = client.post(
-            "/identity/invitations",
-            headers=service,
-            json={"email": email, "role": "member"},
-        )
-        assert r.status_code == 201 and r.json()["account"] == "ready", r.text
-        first = r.json()["first_password"]
-        signed_in, forms = _session(configured, email, first, own)
-        assert ["password-confirm", "password-new"] in forms and signed_in
+        yield client
 
-        def me(t):
-            h = {"Authorization": f"Bearer {t['access_token']}"}
-            return client.get("/identity/me", headers=h)
 
-        mia = me(signed_in).json()["principal_id"]
-        path = f"/identity/people/{mia}"
+@docker_required
+def test_an_invited_person_signs_in_and_a_closed_one_does_not(configured, coordinator):
+    import app as app_module
+    from identity import erasure
 
-        # Closed: no access at once, no renewal, no sign-in.
-        r = client.post(f"{path}/disable", headers=service)
-        assert r.json()["account"] == "done", r.text
-        assert me(signed_in).status_code == 401
-        assert not _renews(configured, signed_in)
-        assert _session(configured, email, own)[0] is None
+    service = {"X-API-Key": "test-service-key-0123456789"}
+    email, own = "mia@example.org", secrets.token_urlsafe(18) + "aA1!"
+    client = coordinator
+    r = client.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": email, "role": "member"},
+    )
+    assert r.status_code == 201 and r.json()["account"] == "ready", r.text
+    first = r.json()["first_password"]
+    signed_in, forms = _session(configured, email, first, own)
+    assert ["password-confirm", "password-new"] in forms and signed_in
 
-        # Open again: the old session stays ended, and the password is theirs.
-        r = client.post(f"{path}/enable", headers=service)
-        assert r.json()["account"] == "done", r.text
-        assert not _renews(configured, signed_in)
-        signed_in, forms = _session(configured, email, own)
-        assert me(signed_in).status_code == 200
-        assert forms == [["password", "username"]]
+    def me(t):
+        h = {"Authorization": f"Bearer {t['access_token']}"}
+        return client.get("/identity/me", headers=h)
 
-        # Forgotten: a new first password, and the sessions end.
-        r = client.post(f"{path}/password", headers=service)
-        assert r.json()["account"] == "ready", r.text
-        assert not _renews(configured, signed_in)
-        assert _session(configured, email, own)[0] is None
-        again = secrets.token_urlsafe(18) + "aA1!"
-        signed_in, _ = _session(configured, email, r.json()["first_password"], again)
-        assert me(signed_in).json()["principal_id"] == mia
+    mia = me(signed_in).json()["principal_id"]
+    path = f"/identity/people/{mia}"
 
-        # Invited again by mistake: nothing changes for them.
-        r = client.post(
-            "/identity/invitations",
-            headers=service,
-            json={"email": email, "role": "admin"},
-        )
-        assert r.status_code == 409 and _renews(configured, signed_in)
+    # Closed: no access at once, no renewal, no sign-in.
+    r = client.post(f"{path}/disable", headers=service)
+    assert r.json()["account"] == "done", r.text
+    assert me(signed_in).status_code == 401
+    assert not _renews(configured, signed_in)
+    assert _session(configured, email, own)[0] is None
 
-        # Their data are deleted: the account is gone, and the same address is
-        # somebody new.
-        client.post(f"{path}/disable", headers=service)
-        assert client.post(f"{path}/erasure", headers=service).status_code == 202
-        client.portal.call(erasure.carry_out, app_module.app.state.db.infra, mia)
-        assert _session(configured, email, again)[0] is None
-        r = client.get(f"{path}/erasure", headers=service).json()
-        assert r["erasure"]["finished_at"] and r["name"] == erasure.NO_NAME
-        r = client.post(
-            "/identity/invitations",
-            headers=service,
-            json={"email": email, "role": "member"},
-        )
-        assert r.json()["account"] == "ready", r.text
-        signed_in, _ = _session(configured, email, r.json()["first_password"], own)
-        assert me(signed_in).json()["principal_id"] != mia
+    # Open again: the old session stays ended, and the password is theirs.
+    r = client.post(f"{path}/enable", headers=service)
+    assert r.json()["account"] == "done", r.text
+    assert not _renews(configured, signed_in)
+    signed_in, forms = _session(configured, email, own)
+    assert me(signed_in).status_code == 200
+    assert forms == [["password", "username"]]
+
+    # Forgotten: a new first password, and the sessions end.
+    r = client.post(f"{path}/password", headers=service)
+    assert r.json()["account"] == "ready", r.text
+    assert not _renews(configured, signed_in)
+    assert _session(configured, email, own)[0] is None
+    again = secrets.token_urlsafe(18) + "aA1!"
+    signed_in, _ = _session(configured, email, r.json()["first_password"], again)
+    assert me(signed_in).json()["principal_id"] == mia
+
+    # Invited again by mistake: nothing changes for them.
+    r = client.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": email, "role": "admin"},
+    )
+    assert r.status_code == 409 and _renews(configured, signed_in)
+
+    # Their data are deleted: the account is gone, and the same address is
+    # somebody new.
+    client.post(f"{path}/disable", headers=service)
+    assert client.post(f"{path}/erasure", headers=service).status_code == 202
+    client.portal.call(erasure.carry_out, app_module.app.state.db.infra, mia)
+    assert _session(configured, email, again)[0] is None
+    r = client.get(f"{path}/erasure", headers=service).json()
+    assert r["erasure"]["finished_at"] and r["name"] == erasure.NO_NAME
+    r = client.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": email, "role": "member"},
+    )
+    assert r.json()["account"] == "ready", r.text
+    signed_in, _ = _session(configured, email, r.json()["first_password"], own)
+    assert me(signed_in).json()["principal_id"] != mia
 
 
 @docker_required
@@ -1041,3 +1071,470 @@ def test_the_people_client_may_do_nothing_else(configured, people_client):
     ]
     a.close()
     k.close()
+
+
+# ---------------------------------------------------------------------------
+# The organisation's own sign-in (#638)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def work(configured):
+    """The organisation's own provider: another realm of the same Keycloak,
+    which reaches itself at INSIDE. An account that came with it stays in the
+    Keycloak that the tests share, so each test needs names of its own."""
+    a = _admin(configured, *configured["glass"])
+    a._call("POST", "/realms", json={"realm": "work", "enabled": True})
+    back = f"{configured['base']}/realms/nettrades/broker/own-oidc/endpoint"
+    a._call(
+        "POST",
+        "/realms/work/clients",
+        json={
+            "clientId": "nettrades",
+            "secret": "the-secret-at-work",
+            "redirectUris": [back],
+            "attributes": {"pkce.code.challenge.method": "S256"},
+        },
+    )
+
+    def person(name):
+        password = secrets.token_urlsafe(18)
+        a._call(
+            "POST",
+            "/realms/work/users",
+            json={
+                "username": name,
+                "email": f"{name}@example.org",
+                "emailVerified": True,
+                "firstName": name.title(),
+                "lastName": "Test",
+                "enabled": True,
+                "credentials": [{"type": "password", "value": password}],
+            },
+        )
+        return {"username": name, "password": password}
+
+    person.keycloak = a
+    yield person
+    # Also after a test that failed, so that the next one begins without any.
+    for provider in a.providers():
+        a.remove_provider(provider["alias"])
+    a._call("DELETE", "/realms/work")
+    a.close()
+
+
+INSIDE = "http://127.0.0.1:8080"
+
+
+class _TwoSites:
+    """A browser between two realms. Each has its own cookies, and the address
+    that Keycloak has for itself is reached at the port that the test sees."""
+
+    def __init__(self, base):
+        self.base, self.kept = base, {}
+        self.http = httpx.Client(timeout=ANSWER_SECONDS)
+
+    def ask(self, method, address, **kw):
+        realm = re.search(r"/realms/(\w+)/", address)[1]
+        kept = self.kept.setdefault(realm, {})
+        headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in kept.items())}
+        if address.startswith(INSIDE):
+            headers["Host"] = INSIDE.removeprefix("http://")
+        self.http.cookies.clear()
+        there = address.replace(INSIDE, self.base, 1)
+        r = self.http.request(method, there, headers=headers, **kw)
+        kept.update(r.cookies.items())
+        return r
+
+    def go(self, address, fill, password=None):
+        """The address back at the program, or the text of the page where it
+        ended. fill is entered at the organisation's own provider only. With a
+        password, whoever has an account here already joins the two: they press
+        the button for it and enter the password that they have here."""
+        r = self.ask("GET", address)
+        for _ in range(15):
+            if r.status_code in (302, 303):
+                address = r.headers["location"]
+                if "/realms/" not in address:
+                    return address
+                r = self.ask("GET", address)
+                continue
+            form = re.search(r'<form[^>]*action="([^"]+)"', r.text)
+            if "/realms/work/" in address:
+                data, fill = fill, None
+            elif password and 'value="linkAccount"' in r.text:
+                data = {"submitAction": "linkAccount"}
+            elif password and 'name="password"' in r.text:
+                who = re.search(r'name="username" value="([^"]+)"', r.text)[1]
+                data, password = {"username": who, "password": password}, None
+            else:
+                data = None
+            if not form or data is None:
+                return r.text
+            address = html.unescape(form[1])
+            r = self.ask("POST", address, data=data)
+        raise AssertionError("too many pages")
+
+
+def _with_the_work_account(configured, account, password=None, **more):
+    """Signs in as somebody who presses the button of the own sign-in."""
+    verifier, challenge = _pkce()
+    realm = f"{configured['base']}/realms/nettrades/protocol/openid-connect"
+    params = {
+        "client_id": "nettrades-ui",
+        "response_type": "code",
+        "scope": "openid email profile",
+        "redirect_uri": REDIRECT,
+        "state": secrets.token_hex(8),
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "kc_idp_hint": "own-oidc",
+        **more,
+    }
+    back = _TwoSites(configured["base"]).go(
+        str(httpx.URL(f"{realm}/auth", params=params)), account, password
+    )
+    if not back.startswith(REDIRECT):
+        return None, back
+    r = httpx.post(
+        f"{realm}/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": parse_qs(urlparse(back).query)["code"][0],
+            "redirect_uri": REDIRECT,
+            "client_id": "nettrades-ui",
+            "client_secret": configured["ui_secret"],
+            "code_verifier": verifier,
+        },
+        timeout=ANSWER_SECONDS,
+    )
+    assert r.status_code == 200, r.text
+    return r.json(), ""
+
+
+@pytest.fixture
+def providers_client(configured, monkeypatch, tmp_path):
+    from identity import providers
+
+    a = _admin(configured, *configured["glass"])
+    secret = tmp_path / "providers-secret"
+    secret.write_text(a.client_secret("nettrades-providers"))
+    a.close()
+    monkeypatch.setenv("NETTRADES_KEYCLOAK_URL", configured["base"])
+    monkeypatch.setenv("NETTRADES_PROVIDERS_SECRET_FILE", str(secret))
+    monkeypatch.setattr(providers, "ANSWER_SECONDS", ANSWER_SECONDS)
+    return providers
+
+
+@docker_required
+def test_people_sign_in_with_the_account_they_have_at_work(
+    configured, coordinator, providers_client, work, monkeypatch
+):
+    # The other realm speaks plain http, inside one container. The rule for
+    # addresses has tests of its own in test_providers.py.
+    monkeypatch.setattr(providers_client, "_checked_address", lambda a: a)
+    service = {"X-API-Key": "test-service-key-0123456789"}
+    path = "/identity/providers/oidc"
+    paula, noah = work("paula"), work("noah")
+
+    def put(to, body, status=200):
+        r = coordinator.put(to, headers=service, json=body)
+        assert r.status_code == status, r.text
+        return r.json()
+
+    def me(t):
+        h = {"Authorization": f"Bearer {t['access_token']}"}
+        return coordinator.get("/identity/me", headers=h)
+
+    def on_the_page():
+        return "own-oidc" in _with_the_work_account(configured, None, kc_idp_hint="")[1]
+
+    # An issuer that isn't there, or that is another one, is refused.
+    entry = {
+        "name": "Our own",
+        "organisation": f"{INSIDE}/realms/nobody",
+        "client_id": "nettrades",
+        "client_secret": "the-secret-at-work",
+    }
+    assert "no description" in put(path, entry, 422)["detail"]
+    entry["organisation"] = f"{INSIDE}/realms/work/"
+    assert "calls itself" in put(path, entry, 422)["detail"]
+    entry["organisation"] = f"{INSIDE}/realms/work"
+    made = put(path, entry)
+    assert made["state"] == "test" and made["used"] is False
+
+    # Test: who has the address gets there, and the sign-in page doesn't say so.
+    assert not on_the_page()
+    put(f"{path}/state", {"state": "on"}, 409)
+    signed_in, page = _with_the_work_account(configured, paula)
+    assert signed_in, page
+    claims = _claims(signed_in["access_token"])
+    assert claims["email"] == "paula@example.org"
+    assert claims["identity_provider"] == "own-oidc" and claims["auth_time"]
+    # Whatever the provider says about the address, it opens nothing here.
+    assert claims["email_verified"] is False
+    r = coordinator.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": "paula@example.org", "role": "member", "account": False},
+    )
+    assert r.status_code == 201, r.text
+    assert me(signed_in).status_code == 403
+    link = r.json()["invitation_link"].partition("#")[2]
+    r = coordinator.post(
+        "/identity/invitations/accept",
+        headers={"Authorization": f"Bearer {signed_in['access_token']}"},
+        json={"link": link},
+    )
+    assert r.status_code == 200, r.text
+    who = me(signed_in).json()["principal_id"]
+
+    # On: only after an owner has a password here.
+    assert "an owner" in put(f"{path}/state", {"state": "on"}, 409)["detail"]
+    r = coordinator.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": "olga@example.org", "role": "owner"},
+    )
+    own = secrets.token_urlsafe(18) + "aA1!"
+    olga = _session(configured, "olga@example.org", r.json()["first_password"], own)[0]
+    assert me(olga).status_code == 200
+    assert put(f"{path}/state", {"state": "on"})["state"] == "on"
+    assert on_the_page()
+
+    # She joins the two and keeps her password, so there still is a way in.
+    at_work = work("olga")
+    assert _with_the_work_account(configured, at_work, own)[0]
+    for state in ("off", "on"):
+        assert put(f"{path}/state", {"state": state})["state"] == state
+
+    # A new name doesn't touch the secret, and the same person stays the same.
+    put(path, {k: v for k, v in entry.items() if k != "client_secret"} | {"name": "Us"})
+    signed_in, page = _with_the_work_account(configured, paula)
+    assert signed_in and me(signed_in).json()["principal_id"] == who, page
+
+    # The same address as somebody here: that person only with the password that
+    # they have here, once. Then they are the same person, with either.
+    r = coordinator.post(
+        "/identity/invitations",
+        headers=service,
+        json={"email": "noah@example.org", "role": "admin"},
+    )
+    his = own + "x"
+    t = _session(configured, "noah@example.org", r.json()["first_password"], his)[0]
+    noah_is = me(t).json()["principal_id"]
+    assert _with_the_work_account(configured, noah)[0] is None
+    assert _with_the_work_account(configured, noah, "not-his")[0] is None
+    signed_in, page = _with_the_work_account(configured, noah, his)
+    assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
+    signed_in, page = _with_the_work_account(configured, noah)
+    assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
+    # So the password that he has here is no way around the organisation's
+    # sign-in, except for an owner (identity/leavers.py).
+    t = _session(configured, "noah@example.org", his)[0]
+    assert "identity_provider" not in _claims(t["access_token"])
+    assert me(t).status_code == 403
+    olga = _session(configured, "olga@example.org", own)[0]
+    assert me(olga).status_code == 200
+
+    # Somebody without an invitation asks to join, and an administrator approves.
+    eva = _with_the_work_account(configured, work("eva"))[0]
+    assert me(eva).json()["detail"] == "not invited"
+    put(f"{path}/joining", {"who": "approved"})
+    assert "waits for an administrator" in me(eva).json()["detail"]
+    asked = coordinator.get("/identity/join-requests", headers=service).json()
+    (hers,) = asked["requests"]
+    assert hers["email"] == "eva@example.org"
+    r = coordinator.post(
+        "/identity/join-requests/decide",
+        headers=service,
+        json={"request_ids": [hers["request_id"]], "approve": True},
+    )
+    assert r.json() == {"decided": 1}, r.text
+    assert me(eva).json()["roles"] == ["member"]
+
+    # Off: nobody comes in with it, and Olga does.
+    put(f"{path}/state", {"state": "off"})
+    assert not on_the_page()
+    assert _with_the_work_account(configured, paula)[0] is None
+    assert _session(configured, "olga@example.org", own)[0]
+
+    # Removed, and connected again: nobody is taken for who they were there.
+    assert coordinator.delete(path, headers=service).status_code == 204
+    r = coordinator.get("/identity/providers", headers=service)
+    assert r.json()["providers"] == []
+    assert put(path, entry)["used"] is False
+    assert (
+        coordinator.get("/identity/providers", headers=service).json()["providers"][0][
+            "used"
+        ]
+        is False
+    )
+    assert _with_the_work_account(configured, paula)[0] is None
+    # An administrator gives her a first password, and with it she is Paula again.
+    r = coordinator.post(f"/identity/people/{who}/password", headers=service)
+    assert r.json()["account"] == "ready", r.text
+    t = _session(configured, "paula@example.org", r.json()["first_password"], his)[0]
+    assert me(t).json()["principal_id"] == who
+    signed_in, page = _with_the_work_account(configured, paula, his)
+    assert signed_in and me(signed_in).json()["principal_id"] == who, page
+    put(f"{path}/state", {"state": "off"})
+    assert coordinator.delete(path, headers=service).status_code == 204
+
+
+@docker_required
+def test_at_microsoft_people_are_known_by_their_object_id(
+    configured, coordinator, providers_client, work, monkeypatch
+):
+    """The other realm does as Microsoft: "sub" is another one for each program,
+    and "oid" the same for all."""
+    p = providers_client
+    monkeypatch.setattr(p, "_checked_address", lambda a: a)
+    monkeypatch.setattr(p, "_issuer", lambda kind, org: f"{INSIDE}/realms/work")
+    tenant, shown = "1b4e28ba-2fa1-41d2-883f-0016d3cca427", p._shown
+    monkeypatch.setattr(
+        p, "_shown", lambda *there: shown(*there) | {"organisation": tenant}
+    )
+    service = {"X-API-Key": "test-service-key-0123456789"}
+    path = "/identity/providers/entra"
+    back = f"{configured['base']}/realms/nettrades/broker/own-entra/endpoint"
+    a = work.keycloak
+
+    def mapper(kind, **config):
+        shown = {"id.token.claim": "true", "access.token.claim": "true"}
+        return {
+            "name": kind,
+            "protocol": "openid-connect",
+            "protocolMapper": f"oidc-{kind}-mapper",
+            "config": {**shown, "userinfo.token.claim": "true", **config},
+        }
+
+    def program(name, oid):
+        says = [mapper("sha256-pairwise-sub", pairwiseSubAlgorithmSalt=name)]
+        if oid:
+            claim = {"claim.name": "oid", "jsonType.label": "String"}
+            says.append(mapper("hardcoded-claim", **claim, **{"claim.value": oid}))
+        spec = {
+            "clientId": name,
+            "secret": "the-secret-at-work",
+            "redirectUris": [back],
+            "protocolMappers": says,
+        }
+        a._call("POST", "/realms/work/clients", json=spec)
+
+    def connect(name, status=200):
+        entry = {
+            "organisation": tenant,
+            "client_id": name,
+            "client_secret": "the-secret-at-work",
+        }
+        r = coordinator.put(path, headers=service, json=entry)
+        assert r.status_code == status, r.text
+
+    def signs_in(who):
+        t, page = _with_the_work_account(configured, who, kc_idp_hint="own-entra")
+        assert t, page
+        return _claims(t["access_token"])["sub"]
+
+    oid = "6e7a1b2c-0000-4000-8000-00000000000a"
+    program("first", oid)
+    program("second", oid)
+    program("silent", None)
+    petra = work("petra")
+    connect("first")
+    who = signs_in(petra)
+    connect("second")
+    assert signs_in(petra) == who
+    assert a.ids_at_provider("own-entra") == [oid]
+    # Without the object ID everybody would be the same person, so it can't be
+    # turned on. (The owner's password, which is asked for after it, isn't.)
+    connect("silent")
+    signs_in(work("mona"))
+    assert sorted(a.ids_at_provider("own-entra")) == ["", oid]
+    r = coordinator.put(f"{path}/state", headers=service, json={"state": "on"})
+    assert r.status_code == 409 and "object ID" in r.json()["detail"], r.text
+    r = coordinator.put(f"{path}/state", headers=service, json={"state": "off"})
+    assert r.status_code == 200, r.text
+    assert coordinator.delete(path, headers=service).status_code == 204
+
+
+@docker_required
+def test_the_providers_client_may_do_nothing_else(configured, providers_client):
+    from identity.keycloak_admin import KeycloakError
+
+    k = providers_client._keycloak()
+    assert k.providers() == [] and k.provider("own-entra") is None
+    realm = "/realms/nettrades"
+    for method, path, body in (
+        ("GET", f"{realm}/users", None),
+        ("POST", f"{realm}/users", {"username": "eve"}),
+        ("GET", f"{realm}/clients", None),
+        ("PUT", realm, {"registrationAllowed": True}),
+        ("GET", "/realms/master/users", None),
+    ):
+        with pytest.raises(KeycloakError, match="403"):
+            k._call(method, path, json=body)
+    k.close()
+
+
+@docker_required
+def test_the_long_session_of_the_launcher_ends_with_the_account(
+    configured, people_client
+):
+    """And stays ended when the account is opened again."""
+    k = people_client._keycloak()
+    a = _admin(configured, *configured["glass"])
+    email, password = "off@example.org", secrets.token_urlsafe(18) + "aA1!"
+    person = {
+        "username": email,
+        "email": email,
+        "emailVerified": True,
+        "enabled": True,
+        "firstName": "O",
+        "lastName": "F",
+        "credentials": [{"type": "password", "value": password}],
+    }
+    a._call("POST", "/realms/nettrades/users", json=person)
+    a.close()
+    uid = k.person_by_email(email)["id"]
+    realm = f"{configured['base']}/realms/nettrades/protocol/openid-connect"
+    launcher = {"client_id": "nettrades-launcher"}
+    back = {"redirect_uri": "http://127.0.0.1:4567/callback"}
+
+    def tokens(**data):
+        return httpx.post(f"{realm}/token", data=launcher | data)
+
+    def signed_in():
+        verifier, challenge = _pkce()
+        ask = {
+            "response_type": "code",
+            "scope": "openid email offline_access",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "x",
+        }
+        at, _ = _Browser().go(
+            f"{realm}/auth?" + urlencode(launcher | back | ask),
+            [{"username": email, "password": password}],
+        )
+        r = tokens(
+            grant_type="authorization_code",
+            code=parse_qs(urlparse(at).query)["code"][0],
+            code_verifier=verifier,
+            **back,
+        )
+        return r.json()["refresh_token"]
+
+    def renewed(token):
+        return tokens(grant_type="refresh_token", refresh_token=token)
+
+    r = renewed(signed_in())
+    assert r.status_code == 200, r.text
+    time.sleep(1.1)  # Keycloak ends what began before this second
+    k.end_sessions(uid)
+    r = renewed(r.json()["refresh_token"])
+    assert r.status_code == 400 and "session not found" in r.text, r.text
+    token = signed_in()
+    time.sleep(1.1)
+    k.set_enabled(uid, False)
+    assert renewed(token).status_code == 400
+    k.set_enabled(uid, True)
+    assert renewed(token).status_code == 400

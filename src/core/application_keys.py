@@ -74,6 +74,7 @@ import jobs
 import notifications
 import settings
 import tenancy
+from identity import leavers
 
 _logger = logging.getLogger(__name__)
 
@@ -265,7 +266,7 @@ async def create(
                     "SELECT p.disabled_at, w.archived_at, m.principal_id AS member"
                     " FROM nettrades_principal p"
                     " CROSS JOIN nettrades_workspace w"
-                    " LEFT JOIN nettrades_workspace_membership m"
+                    " LEFT JOIN nettrades_workspace_access m"
                     "   ON m.workspace_id = w.workspace_id"
                     "  AND m.principal_id = p.principal_id"
                     " WHERE p.principal_id = %s AND w.workspace_id = %s",
@@ -690,7 +691,7 @@ async def authenticate(
                     " FROM nettrades_application_key k"
                     " JOIN nettrades_principal p ON p.principal_id = k.principal_id"
                     " JOIN nettrades_workspace w ON w.workspace_id = k.workspace_id"
-                    " LEFT JOIN nettrades_workspace_membership m"
+                    " LEFT JOIN nettrades_workspace_access m"
                     "   ON m.workspace_id = k.workspace_id"
                     "  AND m.principal_id = k.principal_id"
                     " WHERE k.key_hash = %s",
@@ -710,6 +711,13 @@ async def authenticate(
                     if row is not None:
                         _logger.info("application key %s refused", row["key_id"])
                     raise Refused(401, "Unauthorized")
+                days = await leavers.keys_paused(conn, row["principal_id"])
+                if days:
+                    raise Refused(
+                        403,
+                        "this key is paused: its owner has not signed in for more"
+                        f" than {days} days. It works again after they do",
+                    )
                 if scope not in row["scopes"]:
                     raise Refused(403, f"this key does not have the {scope} scope")
                 # The visitor first: who is over their own limit takes nothing

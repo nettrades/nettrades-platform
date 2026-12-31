@@ -404,7 +404,7 @@ async def ask(
             " special_category, training_consent, share)"
             " SELECT %s, m.workspace_id, f.field_id, m.principal_id,"
             " %s, %s, %s, %s, %s, %s, %s, %s, %s"
-            " FROM nettrades_workspace_membership m, nettrades_review_field f"
+            " FROM nettrades_workspace_access m, nettrades_review_field f"
             " WHERE m.workspace_id = %s AND m.principal_id = %s"
             " AND f.field_id = %s AND f.retired_at IS NULL",
             (

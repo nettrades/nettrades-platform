@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0065_assistant_checks.sql - a new version counts after its checks (#288)
+-- 0073_assistant_checks.sql - a new version counts after its checks (#288)
 -- =============================================================================
 --   nettrades_assistant_version.counts
 --                                whether this version was ever the one in use.

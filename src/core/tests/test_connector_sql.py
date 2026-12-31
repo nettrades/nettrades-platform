@@ -121,7 +121,10 @@ def test_read_only_account_can_connect_and_read_open_views(database):
         try:
             found = await system.test()
             assert found["version"].startswith("PostgreSQL ")
-            assert found["capabilities"] == {"data.views.query": ""}
+            assert found["capabilities"] == {
+                "data.views.list": "",
+                "data.views.query": "",
+            }
             materialized = await system.call(
                 "data.views.query",
                 {
@@ -152,12 +155,17 @@ def test_connection_check_rejects_an_open_table(database):
     run(main())
 
 
-def test_sql_adapter_is_not_offered_before_connection_setup():
+def test_without_rules_no_view_is_open():
     from adapters import ADAPTERS, OWN
-    from gateway.capabilities import CAPABILITIES
 
-    assert "sql" not in ADAPTERS and "sql" not in OWN
-    assert "data.views.query" not in CAPABILITIES
+    assert ADAPTERS["postgresql"] is Sql and "postgresql" not in OWN
+    access = {"endpoint": "postgresql://db.example.org", "database": "d"}
+    system = Sql(access | {"user": "u", "api_key": "p"})
+    question = {"view": "report.metrics", "columns": ["name"]}
+    for rules in ({}, {"views": {}}, {"views": None}):
+        with pytest.raises(ConnectorError) as e:
+            run(system.under(rules).call("data.views.query", question))
+        assert e.value.kind == "not_allowed"
 
 
 def test_queries_only_open_views_and_columns(database):

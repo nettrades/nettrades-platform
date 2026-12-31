@@ -59,7 +59,8 @@ function reasonOf(text, status) {
  * or { success: false, error, status?, stopped?, content, reasoning }.
  * content and reasoning are always the text received so far, so a stopped or
  * failed answer can still be shown. by, if the server says it, is who answers:
- * { model, where }. Lines that are not `data:` (comments, other events) and
+ * { model, where }; conversation is where the Coordinator keeps the question
+ * and the answer (organisation-chats.js), also when it refuses. Lines that are not `data:` (comments, other events) and
  * data that is not JSON are skipped.
  */
 function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReasoning = () => {}, onStep = () => {}, onItem = () => {}, signal, firstMs, idleMs = STREAM_IDLE_MS, maxBytes = STREAM_MAX_BYTES, needsEnd = false }) {
@@ -72,6 +73,7 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
         let speed; // how fast the answer was written, from the last piece
         let named = null; // the model, as the engine calls it
         let by = null;
+        let conversation = null;
         let settled = false;
         let timer = null;
         let req = null;
@@ -81,7 +83,7 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
             clearTimeout(timer);
             if (signal) signal.removeEventListener('abort', onAbort);
             if (req) req.destroy();
-            resolve({ ...r, ...(by && { by: { ...by, model: by.model || named || '' } }), content, reasoning });
+            resolve({ ...r, ...(by && { by: { ...by, model: by.model || named || '' } }), ...(conversation && { conversation }), content, reasoning });
         };
         const arm = (ms, why) => {
             clearTimeout(timer);
@@ -112,6 +114,7 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
                 return false;
             }
             if (j && typeof j.model === 'string') named = j.model;
+            if (j && j.nettrades && j.nettrades.conversation) conversation = j.nettrades.conversation;
             const about = j && j.nettrades && j.nettrades.answered_by;
             if (about) by = { model: typeof about.model === 'string' ? about.model : '', where: String(about.where) };
             const t = j && j.timings;
@@ -146,7 +149,10 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
                 // A refusal or an error is a JSON body, not a stream.
                 let text = '';
                 res.on('data', (c) => { if (text.length < 65536) text += c; });
-                res.on('end', () => finish({ success: false, status: res.statusCode, error: reasonOf(text, res.statusCode) }));
+                res.on('end', () => {
+                    try { conversation = JSON.parse(text).nettrades.conversation || null; } catch (_) { /* it isn't kept anywhere */ }
+                    finish({ success: false, status: res.statusCode, error: reasonOf(text, res.statusCode) });
+                });
                 return;
             }
             // Until the first data arrives the first-answer timer keeps

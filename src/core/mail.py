@@ -86,6 +86,7 @@ KINDS = {
     "conversation_rules": Kind(
         "More conversations will be deleted", ("admin", "auditor")
     ),
+    "join_asked": Kind("Somebody asks to join", _ADMINS),
     "invitation_accepted": Kind(
         "Somebody signed in for the first time", _ADMINS, False
     ),
@@ -402,7 +403,7 @@ WITH n AS MATERIALIZED (
     SELECT principal_id FROM (
         (SELECT principal_id FROM n WHERE principal_id > %(after)s)
         UNION ALL
-        (SELECT m.principal_id FROM nettrades_workspace_membership m
+        (SELECT m.principal_id FROM nettrades_workspace_access m
           WHERE (SELECT workspace_id IS NOT NULL FROM n)
             AND m.workspace_id = (SELECT workspace_id FROM n)
             AND m.principal_id > %(after)s

@@ -82,7 +82,7 @@ from fastapi import HTTPException, Request
 import application_keys
 import settings
 import tenancy
-from identity import principals
+from identity import joining, leavers, principals
 from identity.tokens import TokenError, looks_like_jwt
 from middleware.auth import (
     auth_bypassed,
@@ -219,10 +219,18 @@ async def require_recent_sign_in(request: Request, pool) -> None:
     known = isinstance(at, (int, float)) and not isinstance(at, bool)
     if known and time.time() - at <= minutes * 60:
         return
-    raise HTTPException(
-        status_code=401,
-        detail="Confirm that it's you: this step needs a sign-in of the last"
+    raise _sign_in_again(
+        "Confirm that it's you: this step needs a sign-in of the last"
         f" {minutes} minutes",
+        minutes,
+    )
+
+
+def _sign_in_again(detail: str, minutes: int) -> HTTPException:
+    """The 401 of RFC 9470, which the web pages and the Launcher understand."""
+    return HTTPException(
+        status_code=401,
+        detail=detail,
         headers={
             "WWW-Authenticate": 'Bearer error="insufficient_user_authentication",'
             ' error_description="A more recent sign-in is needed",'
@@ -339,7 +347,7 @@ def require_principal(
         pool, issuer, claims = await _token_of(request, presented, verifier_of)
 
         try:
-            p, first = await principals.principal_for_claims(pool, issuer, claims)
+            p, first = await joining.principal_for_claims(pool, issuer, claims)
         except principals.Refused as r:
             # The subject is Keycloak's ID; it goes to the log, not the table.
             _logger.warning(
@@ -349,7 +357,32 @@ def require_principal(
                 await _record(pool, request, "refused", reason=r.reason)
             if r.status == 401:
                 raise _unauthorized(request, "Unauthorized") from None
-            raise HTTPException(status_code=403, detail="not invited") from None
+            detail = (
+                "Your request to join waits for an administrator"
+                if isinstance(r, joining.Waits)
+                else "not invited"
+            )
+            raise HTTPException(status_code=403, detail=detail) from None
+
+        try:
+            await leavers.check(pool, issuer, claims, p["roles"])
+        except leavers.SignInAgain as e:
+            raise _sign_in_again(
+                f"Sign in again: your organisation asks for it every {e.hours} hours",
+                e.hours * 60,
+            ) from None
+        except leavers.ThroughTheProvider:
+            if _recorder.may_record_refusal():
+                await _record(
+                    pool,
+                    request,
+                    "refused",
+                    reason="own_sign_in",
+                    principal_id=p["principal_id"],
+                )
+            raise HTTPException(
+                status_code=403, detail="Use the sign-in of your organisation"
+            ) from None
 
         session = (
             p["principal_id"],

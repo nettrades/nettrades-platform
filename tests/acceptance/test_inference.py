@@ -122,6 +122,9 @@ def test_a_program_made_for_claude_gets_an_answer(target, make_key):
         ("GET", "/conversations"),
         ("GET", "/connected-tools"),  # only for a person who is signed in
         ("POST", "/connected-tools"),
+        ("GET", "/connected-changes"),
+        ("POST", "/connected-changes"),
+        ("GET", "/my-connections"),
     ],
 )
 def test_a_key_can_do_nothing_else(target, make_key, method, path):

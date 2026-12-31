@@ -212,8 +212,10 @@ async def _must_be_there(cur, documents: Optional[dict]) -> None:
     if not named:
         return
     await cur.execute(
+        # Of the workspace: a project's documents are for its members only, and
+        # an assistant can be shared with others.
         "SELECT count(*) AS n FROM nettrades_file"
-        " WHERE file_id = ANY(%s) AND state = 'ready'",
+        " WHERE file_id = ANY(%s) AND state = 'ready' AND project_id IS NULL",
         (named,),
     )
     if (await cur.fetchone())["n"] != len(named):

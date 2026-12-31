@@ -265,3 +265,134 @@ def test_what_was_to_be_forgotten_is_forgotten_again(stack, tmp_path):
     assert "memories deleted again: 2" in out
     left = s.psql("SELECT memory_id FROM nettrades_memory ORDER BY 1").split("\n")
     assert left == [memory[1], memory[3], memory[4]]
+
+
+def test_a_project_is_as_closed_as_before(stack, tmp_path):
+    """#281: who was taken out of a project stays out, and a deleted one is
+    deleted again, with its documents."""
+    s = stack
+    with_migrations(s)(1, 9999)
+    here, gone = ident("prj", 1), ident("prj", 2)
+
+    def project(p, *members):
+        file = p.replace("prj", "fil")
+        return (
+            "INSERT INTO nettrades_project (project_id, workspace_id, key_id,"
+            f" sealed, created_by) VALUES ('{p}', '{HOME}', '{ident('fky', 1)}',"
+            f" 'x', '{MIA}');\n"
+            + "".join(
+                "INSERT INTO nettrades_project_member (project_id, workspace_id,"
+                f" principal_id, role, added_by) VALUES ('{p}', '{HOME}', '{who}',"
+                " 'manager', 't');\n"
+                for who in members
+            )
+            + "INSERT INTO nettrades_file (file_id, workspace_id, project_id, kind,"
+            " name, key_id, state, media_type, sha256, created_by) VALUES"
+            f" ('{file}', '{HOME}', '{p}', 'document', 'n', '{ident('fky', 1)}',"
+            f" 'ready', 'text/plain', '{'a' * 64}', '{MIA}');\n"
+            "INSERT INTO nettrades_document (file_id, workspace_id, project_id)"
+            f" VALUES ('{file}', '{HOME}', '{p}');\n"
+        )
+
+    s.psql(
+        BEFORE
+        + people(MIA, ROB, EVE)
+        + "INSERT INTO nettrades_workspace_membership (workspace_id, principal_id,"
+        f" role, granted_by) SELECT '{HOME}', p, 'member', 't'"
+        f" FROM unnest(ARRAY['{MIA}', '{ROB}', '{EVE}']) p;"
+        + f"INSERT INTO nettrades_file_key (key_id, tenant_id, wrapped) VALUES ('{ident('fky', 1)}', '{ident('tnt', 1)}', '{'x' * 20}');"  # fmt: skip
+        + project(here, MIA, ROB, EVE) + project(gone, MIA)
+    )
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    s.psql(
+        f"DELETE FROM nettrades_project_member WHERE principal_id = '{ROB}';"
+        f"UPDATE nettrades_project_member SET role = 'member' WHERE principal_id = '{EVE}';"  # fmt: skip
+        + record("remove_member", here, {"principal_id": ROB}, MIA, "project")
+        + record("put_member", here, {"principal_id": EVE}, MIA, "project")
+        + record("delete", gone, {}, MIA, "project")
+    )
+    r = s.script("restore.sh", str(only_backup(bk)), "--auto")
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+    assert r.returncode == 0, out
+    for line in (
+        "people taken out of projects again: 1",
+        "roles in projects: 1",
+        "projects deleted again: 1",
+    ):
+        assert line in out
+    left = "SELECT project_id, principal_id, role FROM nettrades_project_member"
+    assert set(s.psql(left).split("\n")) == {
+        f"{here}|{MIA}|manager",
+        f"{here}|{EVE}|member",
+    }
+    assert s.psql("SELECT project_id FROM nettrades_document") == here
+    states = "SELECT project_id, state FROM nettrades_file ORDER BY 1"
+    assert s.psql(states) == f"{here}|ready\n{gone}|deleted"
+    closed = "SELECT project_id FROM nettrades_project WHERE sealed IS NULL"
+    assert s.psql(closed) == gone
+
+
+def test_what_groups_no_longer_open_stays_closed(stack, tmp_path):
+    s = stack
+    with_migrations(s)(1, 9999)
+    kept, gone, left = (ident("grp", n) for n in (1, 2, 3))
+
+    def joined(who, group):
+        return (
+            "INSERT INTO nettrades_group_member (principal_id, group_id, added_by)"
+            f" VALUES ('{who}', '{group}', 'boss');\n"
+        )
+
+    def opens(group, workspace):
+        return (
+            "INSERT INTO nettrades_group_workspace (group_id, workspace_id, opened_by)"
+            f" VALUES ('{group}', '{workspace}', 'boss');\n"
+        )
+
+    s.psql(
+        BEFORE
+        + people(MIA, ROB)
+        + "INSERT INTO nettrades_group (group_id, tenant_id, name, created_by) VALUES "
+        + ", ".join(
+            f"('{g}', '{ident('tnt', 1)}', '{name}', 'boss')"
+            for g, name in ((kept, "Accounts"), (gone, "Garden"), (left, "Law"))
+        )
+        + ";\n"
+        + "".join(joined(who, g) for who in (MIA, ROB) for g in (kept, gone, left))
+        + opens(kept, HOME)
+        + opens(kept, LAW)
+        + opens(gone, LAW)
+        + opens(left, LAW)
+    )
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    s.psql(
+        f"DELETE FROM nettrades_group WHERE group_id = '{gone}';"
+        + record("delete_group", gone, {}, "boss", "tenancy")
+        + "DELETE FROM nettrades_group_member"
+        f" WHERE principal_id = '{ROB}' AND group_id = '{left}';"
+        + record("leave_group", ROB, {"group_id": left}, "boss", "tenancy")
+        # Mia left and came back.
+        + record("leave_group", MIA, {"group_id": left}, "boss", "tenancy")
+        + "DELETE FROM nettrades_group_workspace"
+        f" WHERE group_id = '{kept}' AND workspace_id = '{LAW}';"
+        + record("group_closes", kept, {"workspace_id": LAW}, "boss", "tenancy")
+    )
+    r = s.script("restore.sh", str(only_backup(bk)), "--auto")
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+    assert r.returncode == 0, out
+    for line in (
+        "groups deleted again: 1",
+        "people taken out of groups again: 1",
+        "workspaces closed for groups again: 1",
+    ):
+        assert line in out
+    may = "SELECT principal_id || ' ' || workspace_id FROM nettrades_workspace_access"
+    assert set(s.psql(may).split("\n")) == {
+        f"{MIA} {HOME}",
+        f"{MIA} {LAW}",
+        f"{ROB} {HOME}",
+    }

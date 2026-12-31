@@ -40,11 +40,17 @@
 #   workspace_scope(), where the database shows no other workspace. A passage
 #   goes in the transaction that deletes its file.
 #
+#   A DOCUMENT OF A PROJECT (projects.py) is found by the project's members, when
+#   they search in the project. Every other search leaves it out from the start,
+#   so it takes no place among the results either. And if a search went wrong,
+#   the database would still not give anybody else the text.
+#
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import itertools
@@ -161,16 +167,16 @@ async def _read(work: jobs.Work) -> None:
     file_id, pool = work.payload["file_id"], work.pool
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT workspace_id FROM nettrades_document"
+            "SELECT workspace_id, project_id FROM nettrades_document"
             " WHERE file_id = %s AND state = 'waiting'",
             (file_id,),
         )
         row = await cur.fetchone()
     if row is None:
         return  # deleted since, or done
-    workspace_id = row[0]
+    workspace_id, project_id = row
     try:
-        file, content = await files.current().get(pool, workspace_id, file_id)
+        file, content = await files.current().get_as_platform(pool, file_id)
         found = await documents.read(file["name"], content, limit=NO_LIMIT)
         keys = await _keys(pool, workspace_id)
     except files.NotFound:
@@ -204,8 +210,9 @@ async def _read(work: jobs.Work) -> None:
                 return
             await cur.executemany(
                 "INSERT INTO nettrades_document_part"
-                " (workspace_id, file_id, number, sealed, word_count, words)"
-                " VALUES (%s, %s, %s, %s, %s, array_to_tsvector(%s::text[]))",
+                " (workspace_id, file_id, number, sealed, word_count, words,"
+                " project_id)"
+                " VALUES (%s, %s, %s, %s, %s, array_to_tsvector(%s::text[]), %s)",
                 [
                     (
                         workspace_id,
@@ -214,6 +221,7 @@ async def _read(work: jobs.Work) -> None:
                         keys.seal(file_id, n, p),
                         sum(stems[w] != [] for w in own),
                         list({keys.word(x) for w in own for x in (w, *(stems[w] or ()))}),
+                        project_id,
                     )
                     for n, (p, own) in enumerate(zip(cut, words))
                 ],  # fmt: skip
@@ -303,19 +311,22 @@ async def _embed_one(pool, workspace_id: str, file_id: str, until: float) -> boo
         async with pool.connection() as conn, conn.transaction():
             # The lock keeps the file from being deleted in between.
             cur = await conn.execute(
-                "SELECT 1 FROM nettrades_document WHERE file_id = %s FOR SHARE",
+                "SELECT project_id FROM nettrades_document WHERE file_id = %s"
+                " FOR SHARE",
                 (file_id,),
             )
-            if await cur.fetchone() is None:
+            document = await cur.fetchone()
+            if document is None:
                 return True
             await conn.execute(
                 f"INSERT INTO {embeddings.TABLE}"
-                " (workspace_id, file_id, number, embedding)"
-                " SELECT %s, %s, n, v::halfvec(512)"
+                " (workspace_id, file_id, number, embedding, project_id)"
+                " SELECT %s, %s, n, v::halfvec(512), %s"
                 " FROM unnest(%s::int[], %s::text[]) AS x (n, v) ON CONFLICT DO NOTHING",
                 (
                     workspace_id,
                     file_id,
+                    document[0],
                     [r[0] for r in rows],
                     [embeddings.written(v) for v in vectors],
                 ),
@@ -326,11 +337,24 @@ async def _embed_one(pool, workspace_id: str, file_id: str, until: float) -> boo
 # -----------------------------------------------------------------------------
 # Search
 # -----------------------------------------------------------------------------
+# Which documents a search looks at: those of the workspace, and with a project
+# its own as well; with files, only these of them.
+_WHERE = (
+    " WHERE workspace_id = %(workspace)s"
+    " AND (project_id IS NULL OR project_id = %(project)s::text)"
+    " AND (%(files)s::text[] IS NULL OR file_id = ANY(%(files)s::text[]))"
+)
+
+# How many passages they have together.
+_TOTAL = (
+    "SELECT coalesce(sum(parts), 0) AS parts FROM nettrades_document"
+    f"{_WHERE} AND state = 'ready'"
+)
+
 # In how many passages each word is; LOOKED_AT stands for "in many".
 _HOW_MANY = (
     "SELECT (SELECT count(*) FROM (SELECT FROM nettrades_document_part"
-    " WHERE workspace_id = %(workspace)s AND words @@ a.q::tsquery"
-    " AND (%(files)s::text[] IS NULL OR file_id = ANY(%(files)s::text[]))"
+    f"{_WHERE} AND words @@ a.q::tsquery"
     " LIMIT %(looked_at)s) x) AS n"
     " FROM unnest(%(asked)s::text[]) WITH ORDINALITY a (q, place) ORDER BY place"
 )
@@ -340,16 +364,15 @@ _BY_WORDS = (
     " FROM unnest(%(asked)s::text[]) WITH ORDINALITY u (q, place))"
     " SELECT file_id, number, word_count,"
     " (SELECT array_agg((p.words @@ q) ORDER BY place) FROM asked) AS has"
-    " FROM nettrades_document_part p WHERE workspace_id = %(workspace)s"
+    f" FROM nettrades_document_part p{_WHERE}"
     " AND words @@ %(near)s::tsquery"
-    " AND (%(files)s::text[] IS NULL OR file_id = ANY(%(files)s::text[]))"
     " LIMIT %(looked_at)s"
 )
 
 _BY_MEANING = (
     "SELECT file_id, number, -(embedding <#> %(vector)s::halfvec(512)) AS similarity"
-    " FROM {table} WHERE workspace_id = %(workspace)s"
-    " AND (%(files)s::text[] IS NULL OR file_id = ANY(%(files)s::text[]))"
+    " FROM {table}"
+    f"{_WHERE}"
     " ORDER BY embedding <#> %(vector)s::halfvec(512) LIMIT %(limit)s"
 )
 
@@ -431,9 +454,12 @@ async def search(
     *,
     limit: int = 8,
     file_ids: Optional[list[str]] = None,
+    person: Optional[str] = None,
+    project_id: Optional[str] = None,
 ) -> list[dict]:
     """The passages that have most to do with the question, the best first.
-    file_ids: only in these files."""
+    file_ids: only in these files. project_id: also in the documents of this
+    project, for person, one of its members."""
     question = question[:MAX_QUESTION].strip()
     limit = max(1, min(limit, MAX_FOUND))
     if not question or file_ids == []:
@@ -447,14 +473,10 @@ async def search(
             vector = await embeddings.of_question(question)
         except embeddings.Unavailable as e:
             _logger.warning("documents are searched by words only: %s", e)
-    given = {"workspace": workspace_id, "files": file_ids}
+    given = {"workspace": workspace_id, "files": file_ids, "project": project_id}
     async with pool.connection() as conn, conn.transaction():
         async with conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(
-                "SELECT coalesce(sum(parts), 0) AS parts FROM nettrades_document"
-                " WHERE workspace_id = %s AND state = 'ready'",
-                (workspace_id,),
-            )
+            await cur.execute(_TOTAL, given, prepare=False)
             total = (await cur.fetchone())["parts"]
             if not total:
                 return []
@@ -468,7 +490,13 @@ async def search(
                     scores[place] = scores.get(place, 0) + weight / (RANK + rank)
             # Some may be of files whose time has just ended.
             best = sorted(scores, key=lambda x: (-scores[x], x))[: limit + EACH // 2]
-            async with tenancy.workspace_scope(conn, workspace_id):
+            # The text itself: here the database decides who may have it.
+            async with contextlib.AsyncExitStack() as scopes:
+                if person is not None:
+                    await scopes.enter_async_context(tenancy.person_scope(conn, person))
+                await scopes.enter_async_context(
+                    tenancy.workspace_scope(conn, workspace_id)
+                )
                 await cur.execute(
                     "SELECT p.file_id, p.number, p.sealed, f.name"
                     " FROM unnest(%s::text[], %s::int[]) AS b (file_id, number)"
@@ -497,24 +525,26 @@ async def search(
     return result
 
 
-async def states(pool, workspace_id: str, file_ids: list[str]) -> dict[str, dict]:
+async def states(
+    pool, workspace_id: str, file_ids: list[str], *, person: Optional[str] = None
+) -> dict[str, dict]:
     """How far documents are, by their IDs: "waiting", "ready" or "failed",
     and why."""
-    async with pool.connection() as conn, conn.transaction():
-        async with tenancy.workspace_scope(conn, workspace_id):
-            async with conn.cursor(row_factory=dict_row) as cur:
-                await cur.execute(
-                    "SELECT file_id, state, reason, parts, without_text, cut,"
-                    " embedded_by = %s AS by_meaning"
-                    " FROM nettrades_document WHERE file_id = ANY(%s)",
-                    (embeddings.MODEL, file_ids),
-                )
-                return {row["file_id"]: row for row in await cur.fetchall()}
+    async with files.in_workspace(pool, workspace_id, person) as cur:
+        await cur.execute(
+            "SELECT file_id, state, reason, parts, without_text, cut,"
+            " embedded_by = %s AS by_meaning"
+            " FROM nettrades_document WHERE file_id = ANY(%s)",
+            (embeddings.MODEL, file_ids),
+        )
+        return {row["file_id"]: row for row in await cur.fetchall()}
 
 
-async def state(pool, workspace_id: str, file_id: str) -> dict:
+async def state(
+    pool, workspace_id: str, file_id: str, *, person: Optional[str] = None
+) -> dict:
     """How far one document is."""
-    found = await states(pool, workspace_id, [file_id])
+    found = await states(pool, workspace_id, [file_id], person=person)
     if file_id not in found:
         raise files.NotFound("no such document in this workspace")
     return found[file_id]
