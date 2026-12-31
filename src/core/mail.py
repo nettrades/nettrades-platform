@@ -16,7 +16,8 @@
 #   WHO GETS ONE. Whoever can see the notification, chose its kind, has an
 #   account that is open, and hasn't read it on a page meanwhile. A mail waits
 #   WAIT seconds, so somebody who is at the page isn't written to. The address
-#   is the one of the person's invitation, which the sign-in service confirmed.
+#   is the one of the person's invitation: the sign-in service confirmed it, or
+#   an administrator gave the person a link for it.
 #
 #   NEVER TWICE. notify() queues one run for each notification, in its own
 #   transaction. The run takes the people in portions. It writes a row of

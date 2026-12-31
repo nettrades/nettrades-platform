@@ -12,6 +12,7 @@
     <link rel="manifest" href="/static/manifest.json">
     {% if go_on %}<meta http-equiv="refresh" content="0;url={{ action }}">{% endif %}
     <script defer src="/static/signed-in-again.js"></script>
+    <script defer src="/static/invited.js"></script>
     <link rel="stylesheet" href="/static/login.css">
 </head>
 <body>
@@ -19,6 +20,9 @@
         <div class="logo" aria-hidden="true">🧠</div>
         <h1>{{ title }}</h1>
         {% if text %}<p>{{ text }}</p>{% endif %}
+        {% if invited %}<p id="invited-status" role="status"></p>
+        <button type="button" id="invited-go" class="btn-login" hidden>Sign in</button>
+        <noscript><p>This page needs JavaScript.</p></noscript>{% endif %}
         {% if action %}<a href="{{ action }}" class="btn-login">{{ label }}</a>{% endif %}
     </main>
 </body>

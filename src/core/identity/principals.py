@@ -12,6 +12,12 @@ identity.tokens checks the token. This module answers who it is:
                                        change record for each
       otherwise                     -> 403; there is no automatic sign-up
 
+  join(pool, issuer, claims, secret)
+      the invitation that the secret of a personal link names, for somebody
+      who signs in with the organisation's own accounts (#638). The e-mail
+      address of the sign-in decides nothing, and such an invitation can be
+      used in no other way.
+
 Only standard claims are read: sub, email, email_verified and name.
 Authorisation uses NETTRADES' own tables, never Keycloak's roles.
 
@@ -23,8 +29,10 @@ refused identity in the service log.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import secrets
 from typing import Any, Optional
 
 import psycopg
@@ -44,8 +52,11 @@ _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
 
 _INVITATION_COLUMNS = (
     "invitation_id, email, role, invited_by, created_at, expires_at,"
-    " accepted_at, accepted_by, revoked_at, revoked_by"
+    " accepted_at, accepted_by, revoked_at, revoked_by,"
+    " link_hash IS NOT NULL AS by_link"
 )
+
+_LINK = re.compile(r"^nti_[A-Za-z0-9_-]{43}$")
 
 
 class Refused(Exception):
@@ -71,11 +82,27 @@ def normalise_email(value: Any) -> str:
 # -----------------------------------------------------------------------------
 # Invitations
 # -----------------------------------------------------------------------------
+def new_link() -> str:
+    """The secret of a personal link. Only its hash is kept."""
+    return f"nti_{secrets.token_urlsafe(32)}"
+
+
+def _hash(link: str) -> str:
+    return hashlib.sha256(link.encode()).hexdigest()
+
+
 async def create_invitation(
-    pool, email: Any, role: str, *, invited_by: str, days: int = INVITATION_DAYS
+    pool,
+    email: Any,
+    role: str,
+    *,
+    invited_by: str,
+    days: int = INVITATION_DAYS,
+    link: Optional[str] = None,
 ) -> dict:
     """Invite an address with a tenant role. An open invitation for the same
-    address is revoked in the same transaction, so the newest one counts."""
+    address is revoked in the same transaction, so the newest one counts.
+    link: from new_link(); the invitation is then used with it only."""
     email = normalise_email(email)
     if role not in tenancy.TENANT_ROLES:
         raise tenancy.Invalid(f"role must be one of {', '.join(tenancy.TENANT_ROLES)}")
@@ -102,10 +129,17 @@ async def create_invitation(
                     )
                 await cur.execute(
                     "INSERT INTO nettrades_invitation (invitation_id, email, role,"
-                    " invited_by, expires_at) VALUES (%s, %s, %s, %s,"
-                    " now() + make_interval(days => %s))"
+                    " invited_by, expires_at, link_hash) VALUES (%s, %s, %s, %s,"
+                    " now() + make_interval(days => %s), %s)"
                     f" RETURNING {_INVITATION_COLUMNS}",
-                    (invitation_id, email, role, invited_by, days),
+                    (
+                        invitation_id,
+                        email,
+                        role,
+                        invited_by,
+                        days,
+                        _hash(link) if link else None,
+                    ),
                 )
                 row = await cur.fetchone()
                 await tenancy.record_change(
@@ -186,6 +220,26 @@ async def revoke_invitation(pool, invitation_id: str, *, revoked_by: str) -> Non
                 )
 
 
+async def replace_link(pool, invitation_id: str, *, changed_by: str) -> str:
+    """A new link for an open invitation that is used with one; the one before
+    stops working. NotFound when there is no such invitation."""
+    invitation_id = tenancy._check_id(invitation_id, "inv", "invitation_id")
+    link = new_link()
+    async with pool.connection() as conn, conn.transaction():
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE nettrades_invitation SET link_hash = %s WHERE invitation_id = %s"
+                f" AND link_hash IS NOT NULL AND {_OPEN} RETURNING invitation_id",
+                (_hash(link), invitation_id),
+            )
+            if await cur.fetchone() is None:
+                raise tenancy.NotFound("no open invitation with a link")
+            await tenancy.record_change(
+                cur, "invitation_link", invitation_id, {}, changed_by
+            )
+    return link
+
+
 # -----------------------------------------------------------------------------
 # Claims -> principal
 # -----------------------------------------------------------------------------
@@ -196,20 +250,32 @@ def _display_name(claims: dict, email: str) -> str:
     return email[:200]
 
 
-async def _accept(pool, issuer: str, subject: str, email: str, claims: dict) -> bool:
-    """Use the open invitation for email, if there is one. Returns False when
-    there is none. The invitation row is locked, so two first sign-ins at
-    once use it only once."""
+async def _accept(
+    pool,
+    issuer: str,
+    subject: str,
+    claims: dict,
+    *,
+    email: Optional[str] = None,
+    link: Optional[str] = None,
+) -> bool:
+    """Use the open invitation that link names, or else the one for email that
+    has no link. Returns False when there is none. The invitation row is
+    locked, so two first sign-ins at once use it only once."""
+    which, value = (
+        ("link_hash = %s", _hash(link))
+        if link
+        else ("link_hash IS NULL AND email = %s", email)
+    )
     tenant = await tenancy.get_tenant(pool)
     principal_id = tenancy.new_id("prn")
     async with pool.connection() as conn:
         async with conn.transaction():
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
-                    "SELECT invitation_id, role, invited_by FROM nettrades_invitation"
-                    " WHERE email = %s AND accepted_at IS NULL AND revoked_at IS NULL"
-                    " AND expires_at > now() FOR UPDATE",
-                    (email,),
+                    "SELECT invitation_id, email, role, invited_by"
+                    f" FROM nettrades_invitation WHERE {which} AND {_OPEN} FOR UPDATE",
+                    (value,),
                 )
                 inv = await cur.fetchone()
                 if inv is None:
@@ -218,7 +284,7 @@ async def _accept(pool, issuer: str, subject: str, email: str, claims: dict) -> 
                 # membership as granted by whoever invited.
                 by = inv["invitation_id"]
                 granted_by = inv["invited_by"]
-                name = _display_name(claims, email)
+                name = _display_name(claims, inv["email"])
                 await cur.execute(
                     "INSERT INTO nettrades_principal (principal_id, tenant_id, kind,"
                     " display_name) VALUES (%s, %s, 'user', %s)",
@@ -288,8 +354,7 @@ async def _accept(pool, issuer: str, subject: str, email: str, claims: dict) -> 
     return True
 
 
-async def principal_for_claims(pool, issuer: str, claims: dict) -> tuple[dict, bool]:
-    """(principal, first_sign_in) for checked claims, or Refused."""
+def _subject(issuer: str, claims: dict) -> str:
     subject = claims.get("sub")
     if (
         not isinstance(subject, str)
@@ -298,6 +363,30 @@ async def principal_for_claims(pool, issuer: str, claims: dict) -> tuple[dict, b
         or len(issuer) > 500
     ):
         raise Refused(401, "bad_subject")
+    return subject
+
+
+async def join(pool, issuer: str, claims: dict, link: str) -> bool:
+    """Use the invitation of a personal link for whoever signed in. False when
+    they belong to the organisation already: the link stays unused. Refused
+    when it was used, withdrawn or replaced, has ended, or never was one."""
+    subject = _subject(issuer, claims)
+    if await tenancy.resolve(pool, issuer, subject):
+        return False
+    if not isinstance(link, str) or not _LINK.match(link):
+        raise Refused(403, "invitation_link")
+    try:
+        accepted = await _accept(pool, issuer, subject, claims, link=link)
+    except psycopg.errors.UniqueViolation:
+        return False  # another request linked this identity first
+    if not accepted:
+        raise Refused(403, "invitation_link")
+    return True
+
+
+async def principal_for_claims(pool, issuer: str, claims: dict) -> tuple[dict, bool]:
+    """(principal, first_sign_in) for checked claims, or Refused."""
+    subject = _subject(issuer, claims)
     p = await tenancy.resolve(pool, issuer, subject)
     if p is None:
         email = claims.get("email")
@@ -308,7 +397,7 @@ async def principal_for_claims(pool, issuer: str, claims: dict) -> tuple[dict, b
         except tenancy.Invalid:
             raise Refused(403, "not_invited") from None
         try:
-            accepted = await _accept(pool, issuer, subject, email, claims)
+            accepted = await _accept(pool, issuer, subject, claims, email=email)
         except psycopg.errors.UniqueViolation:
             # Another request linked this identity first; use its principal.
             accepted = False
