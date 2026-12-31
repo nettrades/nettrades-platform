@@ -149,8 +149,9 @@ def test_without_a_cluster_the_coordinators_own_engine_answers(engines):
 def test_another_model_that_is_asked_for_by_name_isnt_the_clusters(engines):
     cluster, own = engines
     a_cluster.started()
-    with pytest.raises(placement.ModelNotFound, match="another-model"):
+    with pytest.raises(placement.ModelNotFound, match="another-model") as why:
         converse(model="another-model")  # it says what is missing
+    assert why.value.code == "model_not_found"
     assert cluster.asked == own.asked == []
     # A model that another engine has is answered there.
     after = converse(model=SMALL)

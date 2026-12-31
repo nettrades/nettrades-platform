@@ -328,8 +328,11 @@ def test_route_with_nothing_qualifying_fails_with_the_reason(monkeypatch):
     s, engine, node = _ready(
         monkeypatch, [provider(ceiling="shareable")], busy=False, local=()
     )
-    with pytest.raises(placement.NoPlacement, match="data class 'network'"):
+    with pytest.raises(placement.NoPlacement, match="data class 'network'") as why:
         run(supervisor.route(s))
+    # Waiting doesn't help here, and nothing secret is in the reason.
+    assert not isinstance(why.value, placement.ClusterRecovering)
+    assert KEY not in why.value.message
     assert engine.calls == [] and node.calls == []
 
 
