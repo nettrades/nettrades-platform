@@ -35,6 +35,27 @@ func TestHowLongAModelStaysLoaded(t *testing.T) {
 	}
 }
 
+func TestWhetherItAnswersOtherPeople(t *testing.T) {
+	s, err := Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		body string
+		want bool
+	}{{`{}`, true}, {`{"answer_others": false}`, false}, {`{"stay_awake": true}`, false}, {`{"answer_others": null}`, true}} {
+		if err := patch(t, s, c.body); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Effective(t0).AnswerOthers; got != c.want {
+			t.Errorf("%s: %v", c.body, got)
+		}
+	}
+	if err := patch(t, s, `{"answer_others": 1}`); err == nil {
+		t.Error("a number was taken")
+	}
+}
+
 func TestWhetherTheComputerStaysAwake(t *testing.T) {
 	for _, enrolled := range []bool{false, true} {
 		s, err := Open(t.TempDir(), enrolled)

@@ -603,6 +603,14 @@ refused before the token is sent.
   `scripts/init-node-tls.sh` again; it lasts 397 days) keeps the authority,
   so enrolled NODEs need nothing. A new authority means enrolling every
   NODE again.
+- **One installation is in force (#669).** A Coordinator that moves to another
+  computer takes its authority with it, so two computers can have it. The
+  server certificate therefore carries a number that the authority signed: the
+  second in which this installation took over. The NODE keeps the highest
+  number that it has seen (`in_force` in `coordinator.json`). It refuses a
+  lower one while it connects, sends nothing there, and says so in
+  `last_error`. Renewing keeps the number. `scripts/init-node-tls.sh
+  --take-over` raises it, and `restore.sh --recovery-kit` does that by itself.
 - The authority's private key is in `deploy/docker/secrets/node-tls-ca/`.
   No service mounts it: only `scripts/init-node-tls.sh` does, while it
   issues a certificate. The running Coordinator has the server certificate
@@ -616,7 +624,7 @@ refused before the token is sent.
 - The NODE never uses a proxy from the environment for this traffic and
   never follows redirects.
 - Only `/nodes/enrol`, `/nodes/heartbeat`, `/nodes/models`,
-  `/nodes/models/file` and `/health` are served on the NODE listener; the
+  `/nodes/models/file`, `/nodes/work`, `/nodes/work/answer` and `/health` are served on the NODE listener; the
   administrator API answers 404 there.
 - The worker traffic itself (llama.cpp's RPC protocol, Coordinator to
   `rpc-server`) has no TLS of its own; it runs inside WireGuard (ADR-047).
@@ -736,6 +744,72 @@ on serving. A stricter policy applies from the next request.
 The Launcher shows the formats under **Connect apps**
 (`launcher/policy-view.js`). For an enrolled NODE, what the organisation
 switched off is greyed out with "Set by your organisation".
+
+### Computers that answer for the organisation (#611)
+
+A NODE can answer questions of other people in the organisation with the model
+that it has loaded. To the [AI Router](ai-router.md) all these computers
+together are one engine, "Computers".
+
+**Who decides.** Both have to agree:
+
+- An administrator turns it on for each computer, under *Nodes*
+  (`PUT /nodes/{node_key}/answers`, with a recent sign-in; it is in the record
+  of changes). It is off at first.
+- The person at the computer can refuse in the Launcher under *Settings,
+  Models* (`answer_others` in `PUT /v1/policy`). It is on at first, and does
+  nothing until the administrator has turned it on.
+
+**The person at the computer comes first.** It takes no question while they use
+the model or have paused it, and one at a time. The NODE never loads a model
+for somebody else, and never changes the one that is loaded. A question of
+others counts as a use, so the model isn't stopped
+[for lack of use](#a-model-gives-its-memory-back-173) while it is asked. After
+it was stopped, the computer answers again when its person loads a model. For a
+computer that should always answer, choose *Never* there. A GPU worker answers
+none: its memory belongs to the cluster.
+
+**Which model.** One that is in the Coordinator's folder, known by its SHA-256.
+People choose it by the same name as everywhere else, and never see which
+computer answered.
+
+**How it works** (`internal/answering`, `internal/coordlink/work.go`,
+`src/core/node_work.py`). No port is opened on the computer:
+
+1. The NODE sends `POST /nodes/work` with the SHA-256 of its model, signed like
+   a heartbeat. The Coordinator keeps the request open until there is a
+   question, or answers 204 after a while.
+2. The NODE asks its own engine and sends the answer back in the body of
+   `POST /nodes/work/answer` while it is written.
+3. When the person who asked goes away, or the administrator turns the computer
+   off, the engine is stopped at once.
+
+Until the first piece of an answer has come, another computer is asked when one
+goes away. After that, the caller gets a message that says so, and asks again.
+
+`/health` says `answers_others`: how many questions were answered since the
+start, and `state`:
+
+| `state` | |
+|---|---|
+| `off` | The administrator hasn't turned it on |
+| `refused` | The person at the computer doesn't want it |
+| `no_model` | No model is loaded |
+| `not_ours` | The model that is loaded isn't in the Coordinator's folder |
+| `busy` | The person uses the model, or has paused it |
+| `waiting` | Ready for a question |
+| `answering` | Answering one |
+| `no_contact` | The Coordinator can't be reached |
+
+**Privacy.** The connection is encrypted, and the NODE keeps neither question
+nor answer, on disk or in a log. But they are in the memory of that computer,
+so **whoever manages it could read them.** That's why it is chosen for each
+computer, and the screen says it first.
+
+**Size.** Each replica of the Coordinator uses the computers that wait at it,
+and keeps nothing about them elsewhere, so replicas can be added. A test has
+2,000 computers waiting at one replica answer 2,000 questions and must end
+within 10 seconds (`src/core/tests/test_node_work.py`).
 
 ### Which models may run (#616)
 

@@ -140,6 +140,9 @@ worker_uninstall() {
     systemctl daemon-reload
     rm -rf /opt/nettrades/node /opt/nettrades/engine /opt/nettrades/llama.cpp
     rm -f /usr/local/bin/rpc-server
+    # shellcheck source=scripts/lib/dedicated.sh
+    source "$SCRIPT_DIR/lib/dedicated.sh"
+    dedicated_off "$DATA_DIR"
     log_success "The GPU worker is removed"
     echo "Its enrolment stays in /var/lib/nettrades/node, so that it can be installed again without a token."
     echo "If it isn't coming back, remove the NODE on the Coordinator too, and delete that folder."

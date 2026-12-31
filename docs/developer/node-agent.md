@@ -277,4 +277,4 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 
 ## Still to come
 
-The Coordinator's list of allowed programs (#646).
+More from the programs with tools: #829.
