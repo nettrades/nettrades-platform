@@ -6080,7 +6080,9 @@ Validation Error
 
 Rate Answer
 
-Whether an answer of a model helped, and if not, why.
+Whether an answer of a model helped, and if not, why. With "example",
+administrators may read this answer and its question; without it, they
+can't, also when they could before.
 
 
 ### Parameters
@@ -6106,6 +6108,53 @@ Whether an answer of a model helped, and if not, why.
 
 
 Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /ratings/examples
+
+Rated Examples
+
+Rated answers with their questions, where the person who asked allows
+administrators to read them. They don't say who it was. Each page that is
+read is on record. next: what to send as before to get the page after.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| days | integer | False |  |
+| workspace_id |  | False |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
 
 
 
@@ -6219,7 +6268,8 @@ Validation Error
 Session Choice
 
 Whether this person wants to be asked, and how often people are asked: at
-most once in ask_days days, 0 for never.
+most once in ask_days days, 0 for never. examples: whether a rating can come
+with its question and answer.
 
 
 
@@ -9423,6 +9473,7 @@ Validation Error
 
 | Field | Type | Description |
 |-------|------|-------------|
+| example |  |  |
 | helpful |  |  |
 | reason |  |  |
 
@@ -9488,6 +9539,18 @@ Validation Error
 | reason | string |  |
 
 
+## Example
+
+
+Where the answer is in the person's own conversations.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| conversation_id | string |  |
+| number | integer |  |
+
+
 ## FieldBody
 
 
@@ -9546,6 +9609,7 @@ Validation Error
 
 | Field | Type | Description |
 |-------|------|-------------|
+| example |  |  |
 | rating |  |  |
 | reason |  |  |
 | review |  |  |

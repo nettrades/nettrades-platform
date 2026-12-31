@@ -161,9 +161,9 @@ A session lasts for hours, and a computer can be left alone. So the most sensiti
 - making and stopping application keys
 - connections to business systems, the mail server and its sender, adding or removing an inference provider
 - enrolment tokens for NODEs, removing a NODE, letting a WireGuard device in or out
-- letting somebody read other people's conversations
+- letting somebody read other people's conversations, and downloading the [rated answers](expert-review.md#examples) that people let administrators read
 
-Whoever signed in longer ago is asked to **confirm that it's them**. The sign-in page opens in a window of its own and asks for the password, and for the second factor if they have one. After that the same step goes on: nothing is typed twice. Looking at things never needs it.
+Whoever signed in longer ago is asked to **confirm that it's them**. The sign-in page opens in a window of its own and asks for the password, and for the second factor if they have one. After that the same step goes on: nothing is typed twice. Looking at anything else never needs it.
 
 How long is the setting `signin.recent_minutes`, from 5 minutes to 8 hours. Changing it needs a recent sign-in too.
 

@@ -34,7 +34,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Assistants, Conversations, Experts, Markdown, Memory, SessionRating, Sources */
+/* global h, Assistants, Conversations, Experts, Markdown, Memory, RatingExamples, SessionRating, Sources */
 'use strict';
 
 const state = {
@@ -270,12 +270,20 @@ async function askExpert(index) {
 const REASONS = { wrong: "It's wrong", outdated: 'Out of date', incomplete: 'Something is missing', unclear: 'Hard to understand', refused: "It didn't answer", other: 'Something else' };
 const canRate = (m, isLast) => canAskExperts && m.role === 'assistant' && m.request && m.content && !(isLast && writing.has(state.currentId));
 
-/** 👍 and 👎 under an answer, and after 👎 why, for who wants to say. Only that is sent: no question and no answer. */
+/**
+ * 👍 and 👎 under an answer, and after 👎 why, for who wants to say. Only that
+ * is sent: no question and no answer. For an answer that the Coordinator keeps
+ * there is a tick beside it, with which administrators may read both.
+ */
 function rateAnswer(m) {
     const why = h('span', { class: 'rating-reasons' });
-    const send = async (helpful, reason) => {
-        await Experts.call('PUT', `/ratings/answers/${m.request}`, { helpful, reason });
-        Object.assign(m, { rating: helpful ?? undefined, reason });
+    const allow = h('span', {});
+    const conv = state.conversations.find((c) => c.messages.includes(m));
+    const canAllow = conv && isKept(conv) && m.number;
+    const send = async (helpful, reason, example = m.example) => {
+        const allowed = helpful !== null && canAllow && example === true;
+        await Experts.call('PUT', `/ratings/answers/${m.request}`, { helpful, reason, example: allowed ? { conversation_id: conv.id, number: m.number } : undefined });
+        Object.assign(m, { rating: helpful ?? undefined, reason, example: allowed || undefined });
         keepMarks(m);
         show();
     };
@@ -286,9 +294,12 @@ function rateAnswer(m) {
                 send(false, chosen ? undefined : reason).catch((err) => { e.target.title = `Not saved: ${err.message}.`; });
             } }, label);
         })));
+        const rated = canAllow && m.rating !== undefined;
+        if (!rated) allow.replaceChildren();
+        else if (!allow.firstChild) allow.append(RatingExamples.tick(m, (yes) => send(m.rating, m.reason, yes)));
     }
     show();
-    return h('div', { class: 'rating' }, Experts.thumbs(m.rating, send), why);
+    return h('div', { class: 'rating' }, Experts.thumbs(m.rating, (helpful) => send(helpful)), why, allow);
 }
 
 /**

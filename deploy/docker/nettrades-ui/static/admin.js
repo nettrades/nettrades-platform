@@ -71,7 +71,8 @@ async function askCoordinator(method, path, body) {
 const modelPanel = ModelRule.panel({ call: askCoordinator });
 const ratingsList = h('section', { class: 'card' });
 const sessionsList = h('section', { class: 'card' });
-byId('tab-models').append(modelPanel, ratingsList, sessionsList);
+const examplesPanel = h('section', { class: 'card' }, RatingExamples.panel({ call: askCoordinator }));
+byId('tab-models').append(modelPanel, ratingsList, examplesPanel, sessionsList);
 
 /**
  * How sessions went, for each model and each version of the platform. A version

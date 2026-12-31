@@ -71,6 +71,7 @@
     "test:web-services": "electron test-e2e/web-services.js",
     "test:web-assistants": "electron test-e2e/web-assistants.js",
     "test:web-memory": "electron test-e2e/web-memory.js",
+    "test:web-rating-examples": "electron test-e2e/web-rating-examples.js",
     "test:web-session-rating": "electron test-e2e/web-session-rating.js",
     "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",

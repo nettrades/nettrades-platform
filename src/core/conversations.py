@@ -88,7 +88,7 @@ PORTION = 5000  # messages that are removed at once
 BATCH = 200  # conversations
 CLEAN_EVERY = 600
 _NONCE = 12
-_MARKS = {"review": str, "rating": bool, "reason": str}
+_MARKS = {"review": str, "rating": bool, "reason": str, "example": bool}
 
 
 class Invalid(ValueError):
@@ -722,6 +722,37 @@ async def message(pool, principal_id: str, conversation_id: str, number: int) ->
     return _for_the_screen(known[number], stored[number], seal, whole=True)
 
 
+async def pair(pool, principal_id: str, conversation_id: str, number: int) -> dict:
+    """An answer and the question before it, as the person sees them, for a
+    rating that allows others to read them (ratings.py). Instructions and
+    what was in files are not part of it, only how many files there were."""
+    row, seal = await _known(pool, principal_id, conversation_id)
+    async with _mine(pool, principal_id) as cur:
+        await cur.execute(
+            "SELECT a.sealed AS answer, q.sealed AS question, q.number, q.parent"
+            " FROM nettrades_message a JOIN nettrades_message q"
+            " ON q.principal_id = a.principal_id"
+            " AND q.conversation_id = a.conversation_id AND q.number = a.parent"
+            " WHERE a.principal_id = %s AND a.conversation_id = %s"
+            " AND a.number = %s AND a.role = 'assistant' AND q.role = 'user'"
+            " AND a.sealed IS NOT NULL AND q.sealed IS NOT NULL",
+            (principal_id, conversation_id, number),
+        )
+        found = await cur.fetchone()
+    if found is None:
+        raise NotFound("no such answer")
+    answer = seal.open(number, found["answer"])
+    question = seal.open(found["number"], found["question"])
+    return {
+        "workspace_id": row["workspace_id"],
+        "request": answer.get("request"),
+        "question": text_of(_written(question)),
+        "answer": text_of(_written(answer)),
+        "files": len(question.get("files") or ()),
+        "follows": found["parent"] > 0,
+    }
+
+
 async def change(
     pool,
     principal_id: str,
@@ -754,7 +785,8 @@ async def mark(
     pool, principal_id: str, conversation_id: str, number: int, marks: dict
 ) -> None:
     """What the person noted about a message: the question to an expert that
-    it became, and whether it helped. None takes a mark away."""
+    it became, whether it helped, and whether administrators may read it.
+    None takes a mark away."""
     if set(marks) - set(_MARKS) or not all(
         v is None or (isinstance(v, _MARKS[k]) and (v is True or v is False or len(v) <= 60))
         for k, v in marks.items()

@@ -62,6 +62,8 @@ def test_the_routes_that_need_a_recent_sign_in_are_exactly_these():
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("POST", "/identity/service-accounts"),
             ("POST", "/identity/service-accounts/{principal_id}/disable"),
+            # What people wrote
+            ("GET", "/ratings/examples"),
             # Secrets and keys
             ("POST", "/application-keys"),
             ("POST", "/application-keys/{key_id}/revoke"),

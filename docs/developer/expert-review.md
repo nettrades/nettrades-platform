@@ -85,6 +85,21 @@ Who gave a rating is shown to nobody. Reviewers see their own numbers, from 5 ra
 
 Few people rate, and rather those who are unhappy. So the numbers compare models with many ratings; they don't measure how good one is.
 
+### Examples
+
+Numbers say that something is wrong, not what. So whoever rates an answer can let administrators read it with its question. It is a tick of its own, off for every answer until the person sets it.
+
+- `PUT /ratings/answers/{request_id}` takes `example: {conversation_id, number}`. The Coordinator checks that this message is the rated answer, in a conversation of the same person. A rating sent without `example` ends the permission.
+- **There is no copy.** The rating only says where the answer is. The texts stay encrypted in the person's conversation and are read from there each time. So the permission ends when the person takes the tick or the rating away, deletes the conversation, or leaves the workspace, and with the record of the request.
+- `GET /ratings/examples?days=90&workspace_id=&limit=100&before=` gives them to administrators, the newest first. It needs a recent sign-in. Each page is on record as `read_examples`, before anything is shown.
+- A line has the question, the answer, the rating, the reason, the model and the workspace. It has no person; the IDs are hashed. `files` is how many files the question had, and `follows` says that something was said before it: neither is included, so such an example may make no sense alone.
+- Answers in a conversation that only the browser keeps have no tick.
+- `feedback.examples` turns it off for everybody.
+
+A backup has the permissions as they were when it was made. After a restore, a tick that was taken away since then is there again.
+
+**AI models** in the admin console saves the lines as a file for [`scripts/evals/feedback.py`](testing-strategy.md), which proposes test cases. A person accepts or refuses each one. `allows.training` is always false.
+
 ### How a session went
 
 In the chat, people are asked now and then: **How is this session going? Bad, Fine, Good.** The question stands above the box for the next message, covers nothing, and nobody has to answer.
