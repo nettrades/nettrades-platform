@@ -61,6 +61,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import agent_stop
 import egress
 import inference_providers
 import jobs
@@ -713,8 +714,11 @@ async def ask(
     """Ask every system that may answer this, or only the one named: an ID that
     came from a system means something only there. person: the principal ID of
     somebody who is signed in, for the systems that are asked as each person.
-    Raises NotConnected when there is none, and Unavailable when the gateway is
-    away."""
+    Raises NotConnected when there is none, Unavailable when the gateway is
+    away, and agent_stop.Stopped while an administrator has stopped the
+    agents."""
+    if await agent_stop.in_force(pool):
+        raise agent_stop.Stopped()
     fitting, others = await _fitting(pool, capability, workspace_id)
     if connection is not None:
         fitting = [c for c in fitting if c["name"] == connection]

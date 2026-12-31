@@ -89,6 +89,7 @@ from pydantic import (
 )
 
 import agent_memory
+import agent_stop
 import alerts
 import application_keys
 import audit_chain
@@ -430,6 +431,7 @@ async def lifespan(app: FastAPI):
     # What leaves the organisation is recorded there (#623), or stays.
     egress.configure(pools.infra)
     node_policy.configure(pools.infra)
+    agent_stop.configure(pools.infra)
     # RPC clusters (#24): the scheduler and the supervisor read them here.
     cluster_store.configure(pools.infra)
     # The file store (#274): its folder, and the key in OpenBao.
@@ -627,6 +629,7 @@ async def lifespan(app: FastAPI):
         egress.configure(None)
         operational_mode.configure(None)
         node_policy.configure(None)
+        agent_stop.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
         await connections.close()
