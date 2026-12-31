@@ -1025,6 +1025,7 @@ async def _clean(work: jobs.Work) -> None:
     "Removes the conversations that are older than the rules allow",
     every=24 * 3600,
     timeout=6 * 3600,
+    quiet=True,
 )
 async def _expire(work: jobs.Work) -> None:
     await expire(work.pool)

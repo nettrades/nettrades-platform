@@ -58,6 +58,32 @@ def test_the_files_are_made_once_for_each_version(copy):
     assert fetch(copy).returncode == 0 and runs(copy) == 3
 
 
+def test_old_files_that_cant_be_written_to_are_replaced(copy):
+    """As those of another account: only the folder is one's own."""
+    assert fetch(copy).returncode == 0
+    out = copy / "repo/nettrades-node/amd64"
+    for name in ("tunnel.dll", "wireguard.dll", "SOURCE"):
+        (out / name).write_text("old")
+        (out / name).chmod(0o444)
+    r = fetch(copy)
+    assert r.returncode == 0, r.stderr
+    assert (out / "wireguard.dll").read_text().startswith("MZ")
+    assert "there already" in fetch(copy).stdout
+
+
+def test_a_folder_that_cant_be_written_to_says_what_to_do(copy):
+    assert fetch(copy).returncode == 0
+    out = copy / "repo/nettrades-node/amd64"
+    (out / "SOURCE").write_text("old")
+    out.chmod(0o555)
+    try:
+        r = fetch(copy)
+    finally:
+        out.chmod(0o755)
+    assert r.returncode == 1 and f"sudo rm -r '{out}'" in r.stderr
+    assert (out / "tunnel.dll").exists()
+
+
 def test_what_is_no_program_is_not_kept(copy):
     r = fetch(copy, makes="<html>")
     assert r.returncode == 1 and "tunnel.dll was not made" in r.stderr

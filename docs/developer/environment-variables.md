@@ -36,7 +36,7 @@ The installation makes all of them. `./scripts/nettrades-setup.sh coordinator --
 | `LANGGRAPH_API_KEY` | The service key of the Coordinator's API, for its own services. Programs use [application keys](application-keys.md) |
 | `UI_API_KEY` | The key with which the web pages ask the speech-to-text service |
 | `SESSION_SECRET` | Signs the web session, 32 characters or more. Without it, everyone signs in again after a restart |
-| `GRAFANA_PASSWORD`, `PROMETHEUS_PASSWORD` | Sign-in to Grafana and Prometheus |
+| `GRAFANA_PASSWORD`, `PROMETHEUS_PASSWORD` | Sign-in to Prometheus, and to Grafana when Keycloak is away (name `admin`) |
 | `DYNAMO_API_KEY` | The key of the engine at `LLM_BASE_URL` |
 
 ## Who may use it

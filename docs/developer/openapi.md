@@ -3284,6 +3284,29 @@ Successful Response
 
 
 
+## GET /identity/applications/grafana
+
+Grafana
+
+Who this is in Grafana, for its sign-in (GF_AUTH_GENERIC_OAUTH_API_URL).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /identity/invitations
 
 List Invitations
@@ -8009,7 +8032,7 @@ Change a setting; null is its default. Returns all of them.
 
 ### Request Body
 
-[_Change](#_change)
+[routes__settings___Change](#routes__settings___change)
 
 
 
@@ -8915,6 +8938,77 @@ Successful Response
 
 
 
+## GET /working-hours
+
+Read Working Hours
+
+The organisation's working hours, and what is now.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /working-hours
+
+Change Working Hours
+
+Set the working hours; null takes them away. Big background jobs wait
+until they are over.
+
+
+
+
+### Request Body
+
+[routes__working_hours___Change](#routes__working_hours___change)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /workspaces
 
 Find Workspaces
@@ -9732,15 +9826,6 @@ null: as a wider rule says.
 | text | string |  |
 
 
-## _Change
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| value |  |  |
-
-
 ## _Close
 
 
@@ -10141,6 +10226,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspace_ids |  |  |
 
 
+## routes__settings___Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| value |  |  |
+
+
 ## routes__studio__New
 
 
@@ -10169,3 +10263,12 @@ What is left out stays as it is; null is the default again.
 | defer_days |  |  |
 | window_end |  |  |
 | window_start |  |  |
+
+
+## routes__working_hours___Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| hours |  |  |

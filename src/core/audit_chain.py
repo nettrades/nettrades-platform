@@ -624,6 +624,7 @@ async def check(pool) -> dict:
     "Checks that nothing was changed in the record of changes",
     every=24 * 3600,
     timeout=6 * 3600,
+    quiet=True,
 )
 async def _check_daily(work: jobs.Work) -> None:
     try:

@@ -44,6 +44,6 @@
 .chat-dialog input { width: 100%; margin-top: 12px; padding: 9px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .chat-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .chat-dialog button { padding: 8px 16px; font: inherit; color: var(--text); background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
-.chat-dialog .main { color: #fff; background: var(--accent); border-color: var(--accent); }
+.chat-dialog .main { flex: none; color: #fff; background: var(--accent); border-color: var(--accent); }
 .chat-dialog .danger { color: #fff; background: #c62828; border-color: #c62828; }
 .conversation-search:focus-visible, .conv-item :focus-visible, .chat-dialog :focus-visible, .move-offer :focus-visible, .conv-next:focus-visible, .earlier:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

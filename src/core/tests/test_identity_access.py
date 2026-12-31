@@ -309,6 +309,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/nodes"),
             ("GET", "/routing/events"),
             ("GET", "/identity/me"),
+            # with a token of another audience
+            ("GET", "/identity/applications/grafana"),
             ("GET", "/identity/people"),
             ("GET", "/identity/people/{principal_id}/erasure"),
             ("GET", "/identity/invitations"),
@@ -319,6 +321,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             # somebody who is not known here yet, with the link they were given
             ("POST", "/identity/invitations/accept"),
             ("PUT", "/identity/people/{principal_id}/roles"),
+            ("GET", "/working-hours"),
+            ("PUT", "/working-hours"),
             ("GET", "/workspaces"),
             ("POST", "/workspaces"),
             ("PUT", "/workspaces/{workspace_id}"),

@@ -240,6 +240,24 @@ def test_a_setting_reaches_people_and_is_recorded(target, person, colleague):
     assert "keys.people_may_make" in recorded[0]["target"]
 
 
+@pytest.mark.scenario("use.settings")
+def test_the_working_hours_say_what_is_now(target, person, colleague):
+    path = f"{ADMIN}/working-hours"
+    assert ask(target, colleague.browser, "GET", path).status == 403
+    before = _good(ask(target, person, "GET", path)).json()["hours"]
+    days = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    always = {day: [["00:00", "24:00"]] for day in days}
+    hours = {"time_zone": "Europe/London", "week": always, "closed": []}
+    try:
+        said = _good(ask(target, person, "PUT", path, {"hours": hours})).json()
+        assert said["working_now"] is True and said["until"] is None
+        nowhere = {"hours": {**hours, "time_zone": "Nowhere"}}
+        assert ask(target, person, "PUT", path, nowhere).status == 422
+        assert _good(ask(target, person, "GET", path)).json()["hours"] == hours
+    finally:
+        _good(ask(target, person, "PUT", path, {"hours": before}))
+
+
 @pytest.mark.scenario("use.model-rules")
 def test_a_workspace_uses_the_model_it_was_given(target, person, private):
     rules = f"{ADMIN}/model-rules"

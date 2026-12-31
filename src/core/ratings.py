@@ -307,6 +307,7 @@ async def received(
     "Deletes old ratings of the models' answers and of sessions, with the records of the"
     " requests",
     every=24 * 3600,
+    quiet=True,
 )
 async def _prune(work: jobs.Work) -> None:
     days = await settings.value(work.pool, "retention.requests_days")

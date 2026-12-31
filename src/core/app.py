@@ -105,6 +105,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import key_files
 import mail
 import model_rules
 import node_enrolment
@@ -142,6 +143,7 @@ from node_health import get_health_monitor
 from routes import (
     api_description_router,
     application_keys_router,
+    applications_router,
     assistants_router,
     audit_router,
     backups_router,
@@ -182,6 +184,7 @@ from routes import (
     updates_router,
     usage_router,
     wireguard_router,
+    working_hours_router,
     workspaces_router,
 )
 from routes.inference import finish_cleanups, messages_router
@@ -348,6 +351,7 @@ JOB_MODULES = (
     document_search,
     conversations,
     agent_memory,
+    key_files,
 )
 
 
@@ -464,6 +468,10 @@ async def lifespan(app: FastAPI):
     # Tokens for the MCP server name another audience (routes/mcp.py).
     app.state.mcp_token_verifier = identity_tokens.TokenVerifier.from_env(
         audience=keycloak_admin.MCP_AUDIENCE
+    )
+    # And those that Grafana gets (routes/applications.py).
+    app.state.grafana_token_verifier = identity_tokens.TokenVerifier.from_env(
+        audience=keycloak_admin.GRAFANA_AUDIENCE
     )
     if app.state.token_verifier is None:
         logger.info(
@@ -740,7 +748,9 @@ app.include_router(application_keys_router)
 # require_principal.
 app.include_router(people_router)
 app.include_router(groups_router)
+app.include_router(applications_router)
 app.include_router(workspaces_router)
+app.include_router(working_hours_router)
 # Whether models treat people alike (#276): each route declares
 # require_principal.
 app.include_router(fairness_router)

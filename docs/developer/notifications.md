@@ -19,7 +19,7 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `review_asked`, `review_answered` | The expert, who asked | [Questions to experts](expert-review.md) |
 | `review_unanswered` | Administrators | Nobody is left who could answer |
 | `key_ending` | The owner of the key; administrators for a machine's key | [Before a key ends](application-keys.md#before-a-key-ends) |
-| `security` | The person, administrators, auditors | Somebody may read other people's [conversations](conversation-rules.md) |
+| `security` | The person, administrators, auditors | Somebody may read other people's [conversations](conversation-rules.md); there is no good [recovery kit](backup-and-restore.md#recovery-kit) |
 | `connection` | Administrators | [A business system](connector-architecture.md) stopped answering, or its credential ends soon |
 | `update` | Administrators | A new major version waits for them, or [an update](coordinator-updates.md) didn't work |
 | `conversation_rules` | Administrators and auditors | A change of [the rules for conversations](conversation-rules.md) deletes more from a day on |

@@ -1,7 +1,7 @@
 # =============================================================================
 # FILE: nettrades-connectors/Dockerfile
 # The Connector Gateway (ADR-043). Small on purpose: it holds the credentials of
-# business systems, so there is nothing in it but Python and three packages.
+# business systems, so there is nothing in it but Python and four packages.
 #   docker compose build connector-gateway
 # =============================================================================
 FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76

@@ -93,7 +93,10 @@ async def _count(work: jobs.Work) -> None:
 
 
 @jobs.job(
-    "usage.prune", "Deletes old sums of how much the models are used", every=24 * 3600
+    "usage.prune",
+    "Deletes old sums of how much the models are used",
+    every=24 * 3600,
+    quiet=True,
 )
 async def _prune(work: jobs.Work) -> None:
     days = await settings.value(work.pool, "retention.usage_days")

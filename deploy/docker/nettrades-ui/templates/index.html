@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/static/conversations.css">
     <link rel="stylesheet" href="/static/experts.css">
     <link rel="stylesheet" href="/static/memory.css">
+    <link rel="stylesheet" href="/static/assistants.css">
     <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/markdown.js"></script>
     <script defer src="/static/dom.js"></script>
@@ -28,6 +29,7 @@
     <script defer src="/static/sources.js"></script>
     <script defer src="/static/conversations.js"></script>
     <script defer src="/static/memory.js"></script>
+    <script defer src="/static/assistants.js"></script>
     <script defer src="/static/chat.js"></script>
     <script defer src="/static/chat-list.js"></script>
 </head>
@@ -51,6 +53,7 @@
         <div class="move-offer" id="move-offer" hidden></div>
         <div class="conversations" id="conversations"></div>
         <details class="kept-for" id="kept-for" hidden></details>
+        <button type="button" class="sidebar-link" id="assistants-open" hidden>🧩 Assistants</button>
         <button type="button" class="sidebar-link" id="memory-open" hidden>🧠 Memory</button>
         <a class="sidebar-link" id="experts-link" href="/experts" hidden>🙋 Questions to experts</a>
         <a class="sidebar-link" id="workspaces-link" href="/workspaces" hidden>👥 My workspaces</a>
@@ -114,6 +117,7 @@
 
         <div class="input-area">
             <div class="session-rating" id="session-rating" role="group" hidden></div>
+            <div class="assistant-asked" id="assistant-asked" hidden></div>
             <div class="attachments-preview" id="attachments-preview"></div>
             <div class="input-wrap">
                 <button class="attach-btn" id="attach-btn" title="Attach file">📎</button>

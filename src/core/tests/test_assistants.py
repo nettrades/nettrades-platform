@@ -97,6 +97,7 @@ def test_built_and_shared_and_used_by_a_colleague(setup, model, mia, max_):
     do(setup, hers, "PUT", f"/{one}/sharing", {"shared": "workspace"}, 204)
     (listed,) = do(setup, his, "GET")["assistants"]
     assert (listed["name"], listed["mine"]) == ("Tutor", False)
+    assert listed["owner_name"] == "mia"
     assert listed["starters"] == TUTOR["starters"]
     assert "instructions" not in listed
     ask(setup, his, one)
