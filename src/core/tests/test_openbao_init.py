@@ -937,6 +937,13 @@ OLD_POLICIES = {
         path "transit/decrypt/nettrades-files" { capabilities = ["update"] }
         path "secret/data/nettrades-connections/*" {
         capabilities = ["create", "update"] }""",
+    # From before the saved assistants (#288).
+    "no_packages": """path "transit/datakey/plaintext/nettrades-files" {
+        capabilities = ["update"] }
+        path "transit/decrypt/nettrades-files" { capabilities = ["update"] }
+        path "secret/data/nettrades-connections/*" {
+        capabilities = ["create", "update"] }
+        path "transit/sign/nettrades-audit" { capabilities = ["update"] }""",
 }
 
 
@@ -972,9 +979,13 @@ def test_an_existing_install_gets_the_rights_once_and_keeps_the_key(
     connection = ("kv", "put", "-mount=secret", "nettrades-connections/a/rules", "a=1")
     sign = ("write", "transit/sign/nettrades-audit", "input=YQ==")
     r = ready.bao(*connection, token=provider_token(ready))
-    if before != "no_audit":
+    if before not in ("no_audit", "no_packages"):
         assert "Code: 403" in r.stderr, r.stderr
     r = ready.bao(*sign, token=provider_token(ready))
+    if before != "no_packages":
+        assert "Code: 403" in r.stderr, r.stderr
+    package = ("write", "transit/sign/nettrades-packages", "input=YQ==")
+    r = ready.bao(*package, token=provider_token(ready))
     assert "Code: 403" in r.stderr, r.stderr
 
     r = ready.script("ensure")
@@ -982,6 +993,7 @@ def test_an_existing_install_gets_the_rights_once_and_keeps_the_key(
     token = provider_token(ready)
     assert ready.bao(*connection, token=token).returncode == 0
     assert ready.bao(*sign, token=token).returncode == 0
+    assert ready.bao(*package, token=token).returncode == 0
     r = ready.script("ensure")
     assert "rights in OpenBao" not in r.stdout + r.stderr
     assert provider_token(ready) == token

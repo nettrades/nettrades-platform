@@ -102,8 +102,10 @@ enrol again.
   `init-openbao.sh`, or after renewing or replacing the NODE authority.
   `backup.sh` reminds you when no kit in the backup folder is newer than the
   key files.
-- The administrator screen (**Backup & Restore**) shows when the last kit was
-  made, and warns when a key file has changed since. The scripts record the
+- The page **Backups** (in the web console, and in the Launcher under
+  **Organisation**) shows when the last kit was made, and warns when there is
+  none or a key file has changed since: at once after a second place was chosen
+  or given up there. The scripts record the
   two times and the SHA-256 of the kit in the Coordinator's database, never
   the passphrase, a key or where the kit is. If the database was away, the
   next backup makes up for it.

@@ -3,7 +3,8 @@
 // PURPOSE:
 //   The backups of the Coordinator (#636, src/core/routes/backups.py): the last
 //   one, the next one, a backup now, and another place where each one is kept as
-//   well. For the Launcher's Organisation and the Coordinator's admin console:
+//   well; and whether there is a good recovery kit (#240, src/core/key_files.py),
+//   without which they can't be opened on another computer. For the Launcher's Organisation and the Coordinator's admin console:
 //     BackupsAdmin.panel({ call })
 //   It looks as the connections do (connections-admin.css). The image of the web
 //   pages holds a copy of this file and dom.js.
@@ -96,6 +97,13 @@
         return [`${result.place ? `${result.place}: ` : ''}${WHY[result.code] || 'It didn\'t work.'}${detail}`, true];
     }
 
+    /** The recovery kit: [text, whether somebody has to do something]. */
+    function kit({ state: how, last_kit_at: made, keys_changed_at: changed }) {
+        if (how === 'none') return ['There is no recovery kit yet. If the server is lost, its backups can\'t be opened without one.', true];
+        if (how === 'outdated') return [`The last recovery kit is from ${time(made)}. The key files changed after it, on ${time(changed)}, so it is out of date.`, true];
+        return [`The last recovery kit is from ${time(made)}. It holds the key files as they are.`, false];
+    }
+
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
     const field = (label, input, hint) => h('label', { class: 'connections-field' }, h('span', {}, label), input, hint && h('small', {}, hint));
     const input = (more) => h('input', { type: 'text', autocomplete: 'off', spellcheck: false, ...more });
@@ -109,6 +117,7 @@
         const inside = h('div', { class: 'backups-inside' });
         const place = h('div', {});
         const list = h('div', {});
+        const keys = h('div', { id: 'recovery-kit', class: 'backups-inside', role: 'status' });
         const status = h('p', { class: 'connections-status', role: 'status' });
         const say = (text, bad = false) => {
             status.className = `connections-status${bad ? ' failed' : ''}`;
@@ -240,6 +249,7 @@
             const news = data.result && data.result.id !== seen ? data.result : null;
             seen = data.result ? data.result.id : '';
             if (news && news.ok && news.what === 'use') draft = null; // else what was typed stays
+            if (news && !first && news.ok) loadKit(); // the kit may be out of date now
             if (news && !first) say(...said(news));
             show();
             if (Date.now() < until && (data.asked || !data.server || (data.report && data.report.running))) {
@@ -253,21 +263,38 @@
             else inside.replaceChildren(h('p', { class: 'failed' }, failure(r)));
         }
 
+        async function loadKit() {
+            const r = await call('GET', '/recovery-kit');
+            const line = (text, look) => h('p', { class: look ? 'connections-look' : '' }, `${look ? '⚠️' : '✅'} ${text}`);
+            if (!r.ok) {
+                keys.replaceChildren(h('p', { class: 'failed' }, `Whether there is a recovery kit can't be said now: ${failure(r)}`));
+                return;
+            }
+            const [text, look] = kit(r.data);
+            keys.replaceChildren(line(text, look),
+                ...(look ? [h('p', { class: 'connections-hint' }, 'Make a new one on the server, in the NETTRADES folder. Keep it apart from the server and its backups, and the passphrase apart from both:'),
+                    h('code', {}, './scripts/recovery-kit.sh create')] : []),
+                h('p', { class: 'connections-hint' }, 'The guide is in the same folder: ', h('code', {}, 'docs/developer/backup-and-restore.md')));
+        }
+
         async function refresh() {
             until = Date.now() + LOOK_FOR;
             say('');
-            await load();
+            await Promise.all([load(), loadKit()]);
         }
 
         const box = h('section', { class: 'connections-admin backups-admin card' },
             h('h3', {}, 'Backups'),
             h('p', { class: 'connections-hint' }, 'Every night the server saves the databases, the files and the settings. Models aren\'t saved: they can be downloaded again.'),
-            inside, place, list, status);
+            inside, place, list, status,
+            h('h4', {}, 'Recovery kit'),
+            h('p', { class: 'connections-hint' }, 'A backup holds no keys. To start again on another computer you also need a recovery kit: one encrypted file with the key files.'),
+            keys);
         box.refresh = refresh;
         return box;
     }
 
-    const api = { KINDS, WHY, kindOf, panel, said, state };
+    const api = { KINDS, WHY, kindOf, kit, panel, said, state };
     root.BackupsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

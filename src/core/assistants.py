@@ -327,10 +327,27 @@ async def versions(
         return await cur.fetchall()
 
 
+async def saved_as_file(
+    pool, principal_id: str, workspace_id: str, assistant: dict, *, by: str
+) -> None:
+    """The record says who took which version away as a file."""
+    async with _here(pool, principal_id, workspace_id) as cur:
+        detail = {"workspace_id": workspace_id, "version": assistant["version"]}
+        await _record(cur, "save_as_file", assistant["assistant_id"], detail, by)
+
+
 async def create(
-    pool, principal_id: str, workspace_id: str, asked: dict, shared: str, *, by: str
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    asked: dict,
+    shared: str,
+    *,
+    by: str,
+    from_file: Optional[dict] = None,
 ) -> str:
-    """A new assistant. Returns its ID."""
+    """A new assistant. Returns its ID. from_file: what the record says of the
+    file that it comes from."""
     definition, shared = checked(asked), _shared(shared)
     key_id, key = await files.current().key_in_use(pool)
     assistant_id = tenancy.new_id("ast")
@@ -355,7 +372,10 @@ async def create(
         )
         await _version(cur, assistant_id, 1, key_id, key, definition, principal_id)
         detail = {"workspace_id": workspace_id, "shared": shared, "version": 1}
-        await _record(cur, "create", assistant_id, detail, by)
+        if from_file is not None:
+            detail["file"] = from_file
+        action = "create" if from_file is None else "add_from_file"
+        await _record(cur, action, assistant_id, detail, by)
     return assistant_id
 
 

@@ -22,6 +22,8 @@ module.exports = function backupsStandIn(mark = '') {
         },
     };
     let order = null;
+    let changed = null; // when a key file changed after the last kit
+    const kit = () => ({ state: changed ? 'outdated' : 'current', last_kit_at: at(-200), last_kit_sha256: 'a'.repeat(64), keys_changed_at: changed || at(-300) });
     let count = 0;
     function answer(method, body) {
         const sent = body ? JSON.parse(body) : null;
@@ -39,11 +41,12 @@ module.exports = function backupsStandIn(mark = '') {
         if (how === 'begins') { now.report.running = { what: order.what, since: at(0) }; return; }
         const ok = how === undefined;
         now.result = { id: `r${++count}`, what: order.what, place: order.place || '', ok, ...(!ok && { code: how, detail: mark }) };
+        if (ok && ['use', 'forget'].includes(order.what)) changed = at(0);
         if (ok && order.what === 'use') { now.report.place = order.place; now.own = order.own; }
         if (ok && order.what === 'forget') { now.report.place = null; now.own = null; }
         if (ok && order.what === 'run') now.report.backups.unshift({ name: 'nettrades-backup-2.tar.gz', bytes: 1.5e9, encrypted: true, at: at(0) });
         now.report.running = null;
         now.asked = null;
     }
-    return { answer, asked, come, now };
+    return { answer, asked, come, kit, now };
 };

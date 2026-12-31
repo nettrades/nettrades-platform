@@ -58,6 +58,7 @@ api:
   /assistants: "untested: unit tests"
   /backups: "untested: unit tests; the scripts are in data.backup-restore"
   /cluster: "untested: needs two computers with GPUs"
+  /connected-tools: [inference.key-rights]
   /connections: "untested: unit tests"
   /conversation-access: "untested: unit tests"
   /conversation-rules: [use.keeping-rules]
