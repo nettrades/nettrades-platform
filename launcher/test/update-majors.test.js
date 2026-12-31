@@ -1,7 +1,8 @@
 // =============================================================================
 // FILE: launcher/test/update-majors.test.js
 // PURPOSE:
-//   Patches of the installed major version go on beside a new one (#629):
+//   Patches of the installed major version go on beside a new one (#629), and
+//   an organisation's rule for updates is followed (#321):
 //   main/updates.js with stand-ins for electron-updater and for GitHub's list
 //   of releases. Nothing goes to the internet.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -22,15 +23,15 @@ const RELEASES = ['v1.4.0', 'v1.5.0', 'v1.10.0', 'v2.0.0'].map((tag_name) => ({ 
     .concat({ tag_name: 'v1.11.0', draft: true }, { tag_name: 'v1.12.0', prerelease: true });
 
 /** A Launcher with this version. latest: what GitHub marks as the latest. */
-function launcher({ current = '1.4.0', latest = '2.0.0', releases = RELEASES, listStatus = 200, config = {} } = {}) {
-    const it = { latest, downloads: [], lists: 0, feeds: [], errors: [], sent: [], config: { ...config }, handlers: {} };
+function launcher({ current = '1.4.0', latest = '2.0.0', releases = RELEASES, listStatus = 200, config = {}, policy = null, releaseDate } = {}) {
+    const it = { policy, latest, downloads: [], lists: 0, feeds: [], errors: [], sent: [], config: { ...config }, handlers: {} };
     const up = Object.assign(new EventEmitter(), {
         setFeedURL(feed) { it.feeds.push(feed); },
         async checkForUpdates() {
             up.emit('checking-for-update');
             const feed = it.feeds.at(-1);
             const version = feed.provider === 'github' ? it.latest : feed.url.split('/v').at(-1);
-            up.emit(version === current ? 'update-not-available' : 'update-available', { version });
+            up.emit(version === current ? 'update-not-available' : 'update-available', { version, releaseDate });
         },
         // As in electron-updater: while one is on its way, no other begins.
         async downloadUpdate() { if (!it.coming) { it.coming = it.state().then((s) => s.version); it.downloads.push(await it.coming); } },
@@ -43,7 +44,7 @@ function launcher({ current = '1.4.0', latest = '2.0.0', releases = RELEASES, li
         '../update-signature': { checkDownloadedUpdate: async () => ({ ok: true }) },
         './context': { registerSafe: (name, f) => { it.handlers[name] = f; }, logInfo() {}, logError: (m) => it.errors.push(m), send: (_channel, data) => it.sent.push(data) },
         './config': { readConfig: () => it.config, changeConfig: (c) => Object.assign(it.config, c) },
-        './node': { stopForGood: async () => {}, nodeBusy: async () => false },
+        './node': { stopForGood: async () => {}, nodeBusy: async () => false, nodeCall: async () => it.policy || { success: false } },
         './deploy': { deployRunning: () => false },
         '../updater': { ...require('../updater'), updateSupport: () => ({ enabled: true }) },
     };
@@ -126,4 +127,44 @@ test('only the version that is offered can be chosen, and one that is withdrawn 
     assert.strictEqual((await it.state()).next, null);
     assert.strictEqual((await it.approve('2.0.0')).success, false);
     assert.strictEqual(it.config.approvedMajor, undefined);
+});
+
+// ─── The rule of an organisation (#321) ───
+const ruled = (updates) => ({ success: true, data: { enrolled: true, organisation: { updates } } });
+const daysAgo = (n) => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString();
+
+test('where the organisation stops updates, nothing is asked for on the internet', async () => {
+    const it = launcher({ latest: '1.5.0', policy: ruled({ by_themselves: false, wait_days: 0 }) });
+    await it.look();
+    assert.deepStrictEqual([it.feeds, it.downloads, (await it.state()).status], [[], [], 'stopped']);
+    const asked = await it.handlers['check-for-update']();
+    assert.match(asked.error, /organisation has stopped updates/);
+    // With the next look after the administrator allows it again, it comes.
+    it.policy = ruled({ by_themselves: true, wait_days: 0 });
+    assert.deepStrictEqual(await it.handlers['check-for-update'](), { success: true });
+    await settled();
+    assert.deepStrictEqual(it.downloads, ['1.5.0']);
+});
+
+test('a version waits as many days as the organisation chose, and then comes', async () => {
+    const policy = ruled({ by_themselves: true, wait_days: 7 });
+    const early = launcher({ latest: '1.5.0', policy, releaseDate: daysAgo(6) });
+    await early.look();
+    const { status, version, until } = await early.state();
+    assert.deepStrictEqual([early.downloads, status, version], [[], 'later', '1.5.0']);
+    assert.ok(until > Date.now() && until < Date.now() + 25 * 3600 * 1000);
+    const later = launcher({ latest: '1.5.0', policy, releaseDate: daysAgo(8) });
+    await later.look();
+    assert.deepStrictEqual(later.downloads, ['1.5.0']);
+});
+
+test('while the NODE doesn\'t answer, the last rule counts; after leaving, none', async () => {
+    const it = launcher({ latest: '1.5.0', policy: ruled({ by_themselves: false, wait_days: 0 }) });
+    await it.look();
+    it.policy = null;
+    await it.look();
+    assert.deepStrictEqual(it.downloads, []);
+    it.policy = { success: true, data: { enrolled: false } };
+    await it.look();
+    assert.deepStrictEqual([it.downloads, it.config.organisationUpdates], [['1.5.0'], null]);
 });

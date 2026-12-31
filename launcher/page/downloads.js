@@ -18,16 +18,21 @@ views.deploy = () => DeployView.render();
 /** Opens the NETTRADES screen with a step, such as { action: 'backup' }. */
 function openDeployStep(step) { DeployView.start(step); switchTab('deploy'); }
 
+/** The organisation's rule for updates (#321), in words. */
+const whatTheOrganisationSays = ({ by_themselves: come, wait_days: days }) => (!come ? 'Set by your organisation: no updates for now.'
+    : `Set by your organisation: they come by themselves${days ? `, ${days === 1 ? 'a day' : `${days} days`} after a version is out` : ''}.`);
+
 /** What the updater says, in words: { mode, state }. */
 function updateText(u) {
     if (!u) return { mode: 'The update state is not available.', state: '' };
     const version = u.version || '(new)';
     const when = u.checkedAt ? `, checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
     return {
-        mode: u.status === 'waiting' ? '' : u.enabled ? 'They come by themselves. Only an administrator can turn them off.' : `Updates do not come by themselves: ${u.reason || 'unknown reason'}.`,
+        mode: u.status === 'waiting' ? '' : u.enabled && u.organisation ? whatTheOrganisationSays(u.organisation) : u.enabled ? 'They come by themselves. Only an administrator can turn them off.' : `Updates do not come by themselves: ${u.reason || 'unknown reason'}.`,
         state: u.downloaded || u.status === 'downloaded' ? `Version ${version} is ready. It installs when NETTRADES closes or restarts.`
             : u.status === 'downloading' ? `Version ${version} is being downloaded${typeof u.percent === 'number' ? `: ${u.percent}%` : ''}.`
                 : u.status === 'waiting' ? `Version ${version} is there. It is a new major version, so something can work differently. It comes only when you say so.`
+                : u.status === 'later' ? `Version ${version} is out. It comes on ${new Date(u.until).toLocaleDateString([], { dateStyle: 'medium' })}.`
                 : u.status === 'checking' ? 'Looking for a new version…' : u.status === 'uptodate' ? `Up to date${when}.`
                     : u.status === 'error' ? `The last try failed: ${u.error || 'unknown error'}${when}.` : '',
         next: u.next && u.next !== u.version ? `Version ${u.next} is there too. It is a new major version, so something can work differently. It comes only when you say so.` : '',

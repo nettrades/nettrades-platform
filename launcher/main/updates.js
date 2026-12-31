@@ -17,7 +17,7 @@ const updater = require('../updater');
 const { UPDATE_SIGNING_PUBLIC_KEY } = require('../update-signing-key');
 const { registerSafe, logInfo, logError, send } = require('./context');
 const { readConfig, changeConfig } = require('./config');
-const { stopForGood, nodeBusy } = require('./node');
+const { stopForGood, nodeBusy, nodeCall } = require('./node');
 const { deployRunning } = require('./deploy');
 
 // Auto-Updater
@@ -43,7 +43,7 @@ let updateNoticeTimer = null;
 
 // What Settings shows: whether updates are on (and why not), and the
 // last thing the updater did.
-const updateState = { enabled: false, reason: '', status: 'idle', version: null, next: null, error: null, checkedAt: null, percent: null };
+const updateState = { enabled: false, reason: '', status: 'idle', version: null, next: null, error: null, checkedAt: null, percent: null, organisation: null, until: null };
 
 // updateState.next is a new major version that waits for the person's word
 // (#629). Until they say it, the patches of the version they have go on: they
@@ -55,7 +55,24 @@ let patchFeed = false;
 
 let chosen = null;
 
-function look() {
+// The organisation's rule for updates (#321), or null. The last one is kept in
+// the configuration: the NODE may not run when the Launcher begins.
+async function organisationRule() {
+    const last = readConfig().organisationUpdates || null;
+    const rule = updater.organisationRule(await nodeCall((c) => c.policyGet()).catch(() => null), last);
+    if (JSON.stringify(rule) !== JSON.stringify(last)) changeConfig({ organisationUpdates: rule });
+    updateState.organisation = rule;
+    return rule;
+}
+
+async function look() {
+    const rule = await organisationRule();
+    if (rule && !rule.by_themselves) {
+        // Nothing is asked for on the internet. What is ready stays ready.
+        if (updateDownloadedAt === null) Object.assign(updateState, { status: 'stopped', version: null, percent: null, error: null });
+        send('update-status', { status: 'stopped' });
+        return undefined;
+    }
     patchFeed = false;
     autoUpdater.setFeedURL({ provider: 'github', ...RELEASES });
     return autoUpdater.checkForUpdates().catch((e) => logError(`Update check failed: ${e.message}`));
@@ -163,6 +180,14 @@ function setupAutoUpdater() {
         }
         // The latest release is no new major version, or one they said yes to.
         if (!patchFeed) updateState.next = null;
+        const until = updater.heldUntil({ rule: updateState.organisation, releaseDate: info && info.releaseDate, now: Date.now() });
+        if (until !== null) {
+            // Looked at again every 6 hours, so it comes on that day.
+            if (updateDownloadedAt === null) Object.assign(updateState, { status: 'later', version, until, percent: null });
+            logInfo(`[updater] ${version} waits until ${new Date(until).toISOString()}, as the organisation decided`);
+            send('update-status', { status: 'later' });
+            return;
+        }
         download(version);
     });
 
@@ -262,7 +287,8 @@ registerSafe('update-state-get', async () => ({
 // "Look now" in Settings. What it finds is told as with every other check.
 registerSafe('check-for-update', async () => {
     if (!updateState.enabled) return { success: false, error: updateState.reason };
-    if (updateDownloadedAt === null) checkForUpdatesSafe();
+    if (updateDownloadedAt === null) await look();
+    if (updateState.status === 'stopped') return { success: false, error: 'your organisation has stopped updates for now.' };
     return { success: true };
 });
 

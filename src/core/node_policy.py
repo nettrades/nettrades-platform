@@ -35,6 +35,8 @@
 #   With it goes the rule for the chats that people save on their NODEs
 #   (#644). It is no part of this policy: it comes from the rules for
 #   conversations (conversation_rules.py), which have a screen of their own.
+#   So do two of the settings (settings.py): whether NETTRADES on these
+#   computers updates itself, and how long a new version waits (#321).
 #
 #   Stored in nettrades_infra (migrations 0005, 0010, 0046 and 0057), one row, with a change
 #   record written in the same transaction as each change. The heartbeat
@@ -61,6 +63,7 @@ from psycopg.rows import dict_row
 
 import agent_stop
 import conversation_rules
+import settings
 
 _logger = logging.getLogger(__name__)
 
@@ -101,15 +104,19 @@ CHATS_UNREADABLE = {
 # Every heartbeat of every NODE asks for the rule, so it is read again after
 # this many seconds only. A NODE hears of a change with its next heartbeat.
 CHATS_FOR_SECONDS = 5.0
+# While the settings for updates can't be read none is looked for: what the
+# administrator chose isn't known. The next heartbeat asks again.
+UPDATES_UNREADABLE = {"by_themselves": False, "wait_days": 0}
 
 _pool: Optional[Any] = None
 _chats: Optional[tuple[float, dict]] = None  # until when it is used, the rule
+_updates: Optional[tuple[float, dict]] = None
 
 
 def configure(pool) -> None:
     """Set the nettrades_infra pool for_nodes() reads; None to unset."""
-    global _pool, _chats
-    _pool, _chats = pool, None
+    global _pool, _chats, _updates
+    _pool, _chats, _updates = pool, None, None
 
 
 def strictest() -> dict:
@@ -292,6 +299,26 @@ async def _rule_for_chats() -> dict:
     return _chats[1]
 
 
+async def _rule_for_updates() -> dict:
+    global _updates
+    now = time.monotonic()
+    if _updates is None or now >= _updates[0]:
+        if _pool is None:
+            return UPDATES_UNREADABLE
+        try:
+            rule = {
+                "by_themselves": bool(
+                    await settings.value(_pool, "computers.update_by_themselves")
+                ),
+                "wait_days": await settings.value(_pool, "computers.update_wait_days"),
+            }
+        except Exception as e:
+            _logger.error("settings for updates unreadable, NODEs wait: %s", e)
+            return UPDATES_UNREADABLE
+        _updates = (now + CHATS_FOR_SECONDS, rule)
+    return _updates[1]
+
+
 async def for_nodes() -> dict:
     """The policy for the heartbeat answer; the strictest if unreadable.
     A stored model source that isn't one of MODEL_SOURCES (the CHECK makes
@@ -300,7 +327,11 @@ async def for_nodes() -> dict:
     if await agent_stop.in_force(_pool):
         # What the administrator chose stays stored for afterwards.
         policy |= {"agent_tools": False, "agent_changes": False, "agent_servers": []}
-    return {**policy, "chats": await _rule_for_chats()}
+    return {
+        **policy,
+        "chats": await _rule_for_chats(),
+        "updates": await _rule_for_updates(),
+    }
 
 
 async def _policy_for_nodes() -> dict:

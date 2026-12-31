@@ -240,3 +240,18 @@ test('why an update failed is one plain sentence', () => {
     assert.strictEqual(up.plainError(`${'a'.repeat(300)}`).length, 160);
     assert.strictEqual(up.plainError(undefined), 'unknown error');
 });
+
+test('the rule of an organisation is read strictly, and an older Coordinator has none', () => {
+    const { organisationRule, heldUntil } = require('../updater');
+    const of = (updates) => organisationRule({ success: true, data: { enrolled: true, organisation: { updates } } });
+    assert.equal(of(undefined), null);
+    assert.deepEqual(of({ by_themselves: 'yes', wait_days: '7' }), { by_themselves: false, wait_days: 0 });
+    assert.deepEqual(of({ by_themselves: true, wait_days: 400 }), { by_themselves: true, wait_days: 30 });
+    const last = { by_themselves: true, wait_days: 3 };
+    for (const none of [null, {}, { success: false }]) assert.equal(organisationRule(none, last), last);
+    assert.equal(heldUntil({ rule: last, releaseDate: undefined, now: 0 }), null);
+    assert.equal(heldUntil({ rule: null, releaseDate: '2027-01-01T00:00:00Z', now: 0 }), null);
+    const out = Date.parse('2027-01-01T00:00:00Z');
+    assert.equal(heldUntil({ rule: last, releaseDate: '2027-01-01T00:00:00Z', now: out }), out + 3 * 24 * 3600 * 1000);
+    assert.equal(heldUntil({ rule: last, releaseDate: '2027-01-01T00:00:00Z', now: out + 3 * 24 * 3600 * 1000 }), null);
+});

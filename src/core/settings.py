@@ -81,6 +81,7 @@ _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
 _FEEDBACK = "What people think of the answers"
+_COMPUTERS = "NETTRADES on people's computers"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -243,6 +244,30 @@ SETTINGS = {
             hint="At most once in this time. Nobody has to answer, and everybody"
             " can turn it off for themselves. You see numbers from 5 people on,"
             " never who said what.",
+        ),
+        Setting(
+            "computers.update_by_themselves",
+            _COMPUTERS,
+            "NETTRADES on the computers of this organisation gets its updates by"
+            " itself",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="If not, none is looked for until you set it back to Yes. Repairs"
+            " for security wait then too, so do that for a short time only. It"
+            " reaches each computer with its next heartbeat.",
+        ),
+        Setting(
+            "computers.update_wait_days",
+            _COMPUTERS,
+            "How long a new version is out before these computers get it",
+            "days",
+            default=0,
+            low=0,
+            high=30,
+            hint="Time to try it on a computer that doesn't belong to the"
+            " organisation. Repairs for security wait too.",
         ),
         Setting(
             "signin.recent_minutes",

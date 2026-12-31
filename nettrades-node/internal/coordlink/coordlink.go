@@ -386,6 +386,9 @@ type heartbeatAnswer struct {
 		// AgentServers are the programs with tools that people may add; not
 		// sent is none (#646).
 		AgentServers []policy.AgentServer `json:"agent_servers"`
+		// Updates is nil when the Coordinator doesn't send it (one from
+		// before #321): it has no rule for updates.
+		Updates *policy.UpdateRule `json:"updates"`
 		// Answers is false when the Coordinator doesn't send it (#611).
 		Answers bool `json:"answers"`
 	} `json:"policy"`
@@ -501,6 +504,7 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 		org.OwnModels = &own
 		org.AgentTools, org.AgentChanges = answer.Policy.AgentTools, answer.Policy.AgentChanges
 		org.AgentServers = answer.Policy.AgentServers
+		org.Updates = policy.KnownUpdates(answer.Policy.Updates)
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt
