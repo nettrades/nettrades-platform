@@ -69,6 +69,8 @@ def test_the_routes_that_need_a_recent_sign_in_are_exactly_these():
             ("PUT", "/connections/{name}"),
             ("PUT", "/connections/{name}/access"),
             ("DELETE", "/connections/{name}"),
+            ("PUT", "/my-connections/{name}"),
+            ("DELETE", "/my-connections/{name}"),
             ("POST", "/inference-providers"),
             ("DELETE", "/inference-providers/{name}"),
             ("PUT", "/mail/server"),

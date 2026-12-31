@@ -159,7 +159,7 @@ A session lasts for hours, and a computer can be left alone. So the most sensiti
 
 - every change of accounts, roles, passwords, invitations and service accounts
 - making and stopping application keys
-- connections to business systems, the mail server and its sender, adding or removing an inference provider
+- connections to business systems, somebody's own access to one, the mail server and its sender, adding or removing an inference provider
 - enrolment tokens for NODEs, removing a NODE, letting a WireGuard device in or out
 - letting somebody read other people's conversations
 

@@ -51,14 +51,17 @@ USE = {"title": "Our ERP", "capabilities": [LEADS], "workspaces": None, "enabled
 
 class Systems:
     """The Odoos by their address. READER00 stands for the key READER, as a key
-    has at least eight characters."""
+    has at least eight characters, and LITTLE00 for LITTLE, who may see less."""
 
     def __init__(self):
         self.by_host = {"erp.example.org": RecordedOdoo("19")}
 
     def __call__(self, r):
         given = r.headers.get("authorization", "")
-        known = {"bearer READER00": "bearer READER"}.get(given, "bearer WRONG")
+        known = {
+            "bearer READER00": "bearer READER",
+            "bearer LITTLE00": "bearer LITTLE",
+        }.get(given, "bearer WRONG")
         if given:
             r.headers["authorization"] = known
         if r.url.host not in self.by_host:

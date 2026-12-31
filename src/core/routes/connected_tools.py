@@ -76,6 +76,6 @@ async def ask(
             body.tool,
             body.arguments,
             workspace_id=workspace_id,
-            asked_by=caller.principal_id,
+            person=caller.principal_id,
         )
     )

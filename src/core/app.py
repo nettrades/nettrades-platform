@@ -116,6 +116,7 @@ import node_tls
 import node_work
 import notifications
 import operational_mode
+import own_access
 import placement
 import ratings
 import retention
@@ -170,6 +171,7 @@ from routes import (
     metrics_router,
     model_rules_router,
     model_store_router,
+    my_connections_router,
     notifications_router,
     people_router,
     ratings_router,
@@ -358,6 +360,7 @@ JOB_MODULES = (
     fairness,
     usage,
     connections,
+    own_access,
     mail,
     document_search,
     conversations,
@@ -778,6 +781,8 @@ app.include_router(connections_router)
 # The same systems for the model on a person's computer (#829): each route
 # declares require_principal.
 app.include_router(connected_tools_router)
+# A person's own access to them (#844): each route declares require_principal.
+app.include_router(my_connections_router)
 # The mail server for the notifications (#624): each route declares
 # require_principal.
 app.include_router(mail_router)

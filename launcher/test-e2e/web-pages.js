@@ -259,9 +259,21 @@ function fairness(method, path, body) {
     return [{ sets: fairSets, models: [`qwen ${EVIL}`], results: fairResults, check_days: 90, may_change: true }];
 }
 
+// Somebody's own access to business systems: src/core/routes/my_connections.py.
+const ownAsked = [];
+const ownSystem = { name: 'our-erp', title: `Our ERP ${EVIL}`, kind: 'odoo', endpoint: 'https://erp.example.org', connected_at: null, key_ends_on: null, moved: false };
+function ownAccess(method, sent) {
+    if (method === 'GET') return [{ connections: [ownSystem] }];
+    ownAsked.push([method, sent]);
+    if (sent && sent.api_key === 'wrongwrong') return [{ detail: `the system refuses the API key ${EVIL}` }, 422];
+    Object.assign(ownSystem, { connected_at: method === 'PUT' ? '2026-12-31T00:00:00Z' : null, key_ends_on: (sent && sent.key_ends_on) || null });
+    return [null, 204];
+}
+
 function apiKeys(method, path, body) {
     const p = new URL(path, 'http://x').searchParams;
     const sent = body ? JSON.parse(body) : null;
+    if (path.startsWith('/my-connections')) return ownAccess(method, sent);
     keysAsked.push([method, path, sent]);
     if (path === '/identity/me') return [{ workspace_names: { [WS2]: `Research ${EVIL}`, [WS]: 'Default' }, default_workspace_id: WS }];
     if (path.startsWith('/identity/service-accounts')) {
@@ -973,13 +985,14 @@ app.whenReady().then(async () => {
     await press(`${erp}.querySelector('form .btn-primary')`);
     await p.until('that one has to be chosen', `${erpText}.includes('Choose at least one workspace.')`);
     await press(`${place}.querySelector('input')`);
+    await p.js(`{ const s = ${erpField('With whose rights', 'select')}; s.value = 'each'; s.dispatchEvent(new Event('change')); }`);
     if (process.env.SHOTS) {
         await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
         require('node:fs').writeFileSync(`${process.env.SHOTS}/connections-admin.png`, (await p.win.webContents.capturePage()).toPNG());
     }
     await press(`${erp}.querySelector('form .btn-primary')`);
     await p.until('that it is saved', `${erpText}.includes('Saved.') && ${erpText}.includes('Our ERP OnOdoo 19.0') && ${erpText}.includes('May be asked for: Contacts · Research <img')`);
-    checks.onlyWhatWasTicked = erpAsked() === JSON.stringify(['PUT', '/connections/our-erp', { title: 'Our ERP', workspaces: [WS2], enabled: true, capabilities: ['contacts.search'] }]);
+    checks.onlyWhatWasTicked = erpAsked() === JSON.stringify(['PUT', '/connections/our-erp', { title: 'Our ERP', workspaces: [WS2], enabled: true, asks_as: 'each', capabilities: ['contacts.search'] }]) && await p.js(`${erpText}.includes('with the rights of each person')`);
     await press(labelled(erp, 'New key'));
     checks.theAddressIsThere = await p.js(`${erpField('Address')}.value === 'https://erp.example.org' && ${erpField('API key')}.value === ''`);
     await typeIn(erpField('API key'), 'wrongwrong');
@@ -1050,6 +1063,25 @@ app.whenReady().then(async () => {
         await p.js('new Promise((r) => setTimeout(r, 900))');
         require('node:fs').writeFileSync(`${process.env.SHOTS}/keys.png`, (await p.win.webContents.capturePage()).toPNG());
     }
+    // Their own access to a business system.
+    const own = "document.querySelector('.connections-admin')";
+    checks.saysThatTheyHaveToConnect = await p.js(`${own}.checkVisibility() && ${own}.textContent.includes('Our ERP <img') && ${own}.textContent.includes('Not connected yet')`);
+    const giveKey = async (key) => {
+        await p.js(`${own}.querySelector('input[type=password]').value = '${key}'; ${own}.querySelector('form .btn-primary').click(); 0;`);
+    };
+    await p.js(`${labelled(own, 'Connect')}.click(); 0;`);
+    await giveKey('wrongwrong');
+    await p.until('why not', `${own}.textContent.includes('Not connected: the system refuses the API key <img')`);
+    await p.js(`${own}.querySelector('input[type=date]').value = '2099-01-31'; 0;`);
+    await giveKey('my-own-key');
+    await p.until('that it is connected', `${own}.textContent.includes('for you now.') && !${own}.querySelector('form')`);
+    checks.theKeyIsNotShown = await p.js(`${harmless} && !document.documentElement.outerHTML.includes('my-own-key')`) && JSON.stringify(ownAsked.at(-1)) === JSON.stringify(['PUT', { api_key: 'my-own-key', key_ends_on: '2099-01-31' }]);
+    if (process.env.SHOTS) {
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/own-access.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await p.js(`${labelled(own, 'Remove')}.click(); 0;`);
+    await p.until('that it is forgotten', `${own}.textContent.includes('is forgotten') && ${own}.textContent.includes('Not connected yet')`);
     violations.push(...p.violations);
     p.win.destroy();
 

@@ -14,6 +14,16 @@
 #   business system, and the address belongs to the credential: neither can be
 #   changed without giving the other again.
 #
+#   A connection can ask as each person (#844, "each" in its rules). Then the
+#   caller names the access of that person as well:
+#
+#     secret/nettrades-connections/own-<id>/access  the address that it is for,
+#                                                   and that person's credential
+#
+#   Everything else comes from the connection. Such a connection is never asked
+#   with its own credential, and a person's credential goes only to the address
+#   that it was given for.
+#
 #   What was read counts for REMEMBER seconds. A connection that was switched
 #   off is refused by the Coordinator at once, and by the gateway after that.
 #
@@ -34,6 +44,8 @@ from .errors import ConnectorError
 
 NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 REMEMBER = 20.0
+OWN_ACCESS = "own-"  # the access of a person
+_NONE = "there is no such connection"
 MOST = 200  # connections kept open
 
 
@@ -44,7 +56,8 @@ def _no_store() -> ConnectorError:
 class Connection:
     """An adapter with the access and the rules as they were read."""
 
-    def __init__(self, access: dict, version: int, adapter):
+    def __init__(self, access: dict, version, adapter):
+        self.access = access
         self.access_version = version
         self.kind = access["kind"]
         self.adapter = adapter
@@ -105,13 +118,29 @@ class Connections:
             if not old.busy:
                 await old.adapter.close()
 
-    async def _refresh(self, name: str) -> Connection:
-        (access, version), (rules, _) = await asyncio.gather(
-            self._read(name, "access"), self._read(name, "rules")
-        )
+    async def _refresh(self, name: str, of: Optional[Connection]) -> Connection:
+        if of is None:
+            (access, version), (rules, _) = await asyncio.gather(
+                self._read(name, "access"), self._read(name, "rules")
+            )
+        else:
+            access, version, rules = *await self._read(name, "access"), None
         if access is None:
             await self._forget(name)
-            raise ConnectorError("not_connected", "there is no such connection")
+            raise ConnectorError(
+                "not_connected",
+                "there is no access of this person" if of else _NONE,
+            )
+        if of is not None:
+            if access.get("endpoint") != of.access["endpoint"]:
+                await self._forget(name)
+                raise ConnectorError(
+                    "not_connected",
+                    "the address of this system has changed, so this person has to"
+                    " connect again",
+                )
+            mine = {k: access.get(k) for k in ("api_key", "user")}
+            access, version = of.access | mine, (of.access_version, version)
         found = self._open.get(name)
         if found is None or found.access_version != version:
             await self._forget(name)
@@ -133,9 +162,12 @@ class Connections:
         found.read_at = self._clock()
         return found
 
-    async def get(self, name: str, *, fresh: bool = False) -> Connection:
+    async def get(
+        self, name: str, *, fresh: bool = False, of: Optional[Connection] = None
+    ) -> Connection:
+        """of: the connection that this access of a person is for."""
         if not NAME.fullmatch(name):
-            raise ConnectorError("not_connected", "there is no such connection")
+            raise ConnectorError("not_connected", _NONE)
         found = self._open.get(name)
         if found and not fresh and self._clock() - found.read_at < REMEMBER:
             return found
@@ -143,7 +175,7 @@ class Connections:
             found = self._open.get(name)
             if found and not fresh and self._clock() - found.read_at < REMEMBER:
                 return found  # another request has just read it
-            return await self._refresh(name)
+            return await self._refresh(name, of)
 
     async def _use(self, found: Connection, work):
         found.busy += 1
@@ -154,7 +186,14 @@ class Connections:
             if found.gone and not found.busy:
                 await found.adapter.close()
 
-    async def call(self, name: str, capability: str, arguments: dict) -> dict:
+    async def _own(self, found: Connection, own: str, *, fresh=False) -> Connection:
+        if not own.startswith(OWN_ACCESS):
+            raise ConnectorError("invalid", "this isn't the access of a person")
+        return await self.get(own, fresh=fresh, of=found)
+
+    async def call(
+        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
+    ) -> dict:
         found = await self.get(name)
         if found.rules.get("enabled") is not True:
             raise ConnectorError("not_allowed", "this connection is switched off")
@@ -162,6 +201,17 @@ class Connections:
             raise ConnectorError(
                 "not_allowed", f"{capability} isn't switched on for this connection"
             )
+        if (found.rules.get("each") is True) != (own is not None):
+            raise ConnectorError(
+                "not_allowed",
+                (
+                    "this connection is asked with one credential for all"
+                    if own is not None
+                    else "this connection is asked with the credential of each person"
+                ),
+            )
+        if own is not None:
+            found = await self._own(found, own)
         return await self._use(found, found.adapter.call(capability, arguments))
 
     async def send(self, name: str, mails: list) -> dict:
@@ -175,6 +225,8 @@ class Connections:
         sender = found.rules.get("sender"), found.rules.get("sender_name") or ""
         return await self._use(found, found.adapter.send(mails, *sender))
 
-    async def test(self, name: str) -> dict:
+    async def test(self, name: str, own: Optional[str] = None) -> dict:
         found = await self.get(name, fresh=True)
+        if own is not None:
+            found = await self._own(found, own, fresh=True)
         return await self._use(found, found.adapter.test())

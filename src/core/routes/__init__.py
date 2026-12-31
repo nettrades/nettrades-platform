@@ -30,6 +30,7 @@ from .memories import router as memories_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .model_store import router as model_store_router
+from .my_connections import router as my_connections_router
 from .notifications import router as notifications_router
 from .people import router as people_router
 from .ratings import router as ratings_router
@@ -62,6 +63,7 @@ __all__ = [
     "assistants_router",
     "wireguard_router",
     "inference_router",
+    "my_connections_router",
     "notifications_router",
     "routing_router",
     "memories_router",

@@ -9,7 +9,9 @@
                                      key_ends_on?} -> 201. The credential is
                                      tried first; 422 with the reason when it
                                      doesn't work. Nothing may be asked yet
-  PUT    /connections/{name}         {title, capabilities, workspaces, enabled}
+  PUT    /connections/{name}         {title, capabilities, workspaces, enabled,
+                                     asks_as?}: one credential for all, or that
+                                     of "each" person (my_connections.py)
   PUT    /connections/{name}/access  another credential, with its address
   POST   /connections/{name}/test    ask the system now whether it answers
   DELETE /connections/{name}         forget it, and its credential
@@ -17,7 +19,7 @@
 Administrators change; operators test; auditors read.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +44,8 @@ class _Use(BaseModel):
     capabilities: list[str] = Field(max_length=100)
     workspaces: Optional[list[str]] = Field(max_length=1000)
     enabled: bool
+    # Left out: as it is.
+    asks_as: Optional[Literal["one", "each"]] = None
 
 
 _STATUS = {

@@ -5133,6 +5133,102 @@ Validation Error
 
 
 
+## GET /my-connections
+
+Read
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /my-connections/{name}
+
+Disconnect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /my-connections/{name}
+
+Connect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /node-policy
 
 Get Node Policy
@@ -9978,6 +10074,7 @@ What a set is made of. governance/fairness.py checks the rest.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| asks_as |  |  |
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |

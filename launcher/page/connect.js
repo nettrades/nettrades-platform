@@ -68,9 +68,9 @@ function organisationCard() {
             fill(inside, h('div', { class: 'buttons' }, h('span', {}, 'You need to be signed in to your organisation for it.'), action('Sign in', () => switchTab('settings'), '', { id: 'my-keys-sign-in' })));
             return;
         }
-        const panel = KeysAdmin.mine({ call: callCoordinator });
-        fill(inside, h('p', {}, `You are signed in to ${s.organisation} as ${s.person.name}.`), panel);
-        panel.refresh();
+        const panels = [KeysAdmin, ConnectionsAdmin].map((x) => x.mine({ call: callCoordinator }));
+        fill(inside, h('p', {}, `You are signed in to ${s.organisation} as ${s.person.name}.`), ...panels);
+        for (const panel of panels) panel.refresh();
     });
     return card;
 }

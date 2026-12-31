@@ -27,6 +27,15 @@ You need to be an administrator.
 
 Until you have ticked something, the AI can ask nothing.
 
+## Let everybody see only their own
+
+At first, everybody in the chosen workspaces gets the same: what the user of your key may see. To give each person only what they may see in Odoo themselves:
+
+1. Press **Change** on the connection, and choose **With whose rights: Those of each person**.
+2. Tell people to connect themselves. They open **🔑 My API keys**, or **Connect apps** in the Launcher, press **Connect** beside the system and paste an API key of their own. In Odoo it's under **My Profile**, **Account Security**.
+
+Until they have done that, the AI finds nothing for them there, and says so. An API key of NETTRADES that a program uses can't ask such a system.
+
 ## Ask
 
 Open the chat in the browser and choose **🤖 Agents** at the top. For example:

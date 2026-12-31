@@ -21,6 +21,32 @@ flowchart LR
 - **An adapter** in the gateway knows one kind of system. Today there is one: Odoo.
 - The gateway also sends [notifications by e-mail](notifications.md#by-e-mail), so that the mail server's password is kept in the same way. The mail server is no business system: agents can't reach it.
 
+## With whose rights
+
+A connection is asked in one of two ways. An administrator chooses with `asks_as`:
+
+| `asks_as` | The system is asked with | Everybody gets |
+|---|---|---|
+| `one` (at first) | the credential of the connection | what the user of that credential may see |
+| `each` | the credential of the person who asks | what they may see in that system themselves |
+
+With `each`, the system decides with its own rights, down to a single record, and the platform needs no copy of them. How it works (`src/core/own_access.py`, #844):
+
+- **Everybody connects themselves once,** on the page with their API keys or in the Launcher under Connect apps. The credential is tried first. It is kept in OpenBao under a random name; `nettrades_connection_access` says whose it is.
+- **Without it nothing is asked,** and the person is told how to connect. It never falls back to the credential of the connection, which is only used for the daily test. The gateway refuses that as well, whatever it is asked.
+- **Nobody can name the credential of somebody else.** The Coordinator looks it up with the ID of the person who is signed in. An application key or a service has none, so it gets no answer.
+- **It goes only to the address that it was given for.** When an administrator changes the address, everybody connects again. The database and the certificate always come from the connection.
+- **It is forgotten** when the person removes it, when the connection is removed, and within an hour after an account was closed. A closed account can't ask from the first moment.
+- People are told 14 days and 3 days before the day that they gave as its end.
+
+| Request | What it does |
+|---|---|
+| `GET /my-connections` | The systems of this person's workspaces that are asked as each person, and whether they are connected |
+| `PUT /my-connections/{name}` with `{"api_key", "user"?, "key_ends_on"?}` | Tries it, and keeps it. Needs a recent sign-in |
+| `DELETE /my-connections/{name}` | Forgets it. Needs a recent sign-in |
+
+`connections.ask` needs `person=`, the principal ID of whoever asks, for such a system.
+
 ## Capabilities
 
 An agent asks for a *capability*, never for a table or a vendor. Its arguments and the fields it returns are fixed in `gateway/capabilities.py`, so the answer looks the same with every system.

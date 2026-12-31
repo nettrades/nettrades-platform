@@ -6,6 +6,10 @@
 //   it and for whom, test it, and give it a new key. For the Launcher's
 //   Settings and the Coordinator's admin console:
 //     ConnectionsAdmin.panel({ call })
+//     ConnectionsAdmin.mine({ call })   for everybody: their own access to the
+//                                       systems that are asked as each person
+//                                       (#844), on the page /keys and under
+//                                       Connect apps
 //   The image of the web pages holds a copy of this file,
 //   connections-admin.css and dom.js.
 //
@@ -31,9 +35,11 @@
         odoo: {
             name: 'Odoo',
             key: 'In Odoo, add a user for the AI that may only read what the AI should see. Sign in as that user and make an API key under My Profile, Account Security. Odoo lets a key last three months at most.',
+            mine: 'In Odoo, open My Profile, Account Security, and make an API key. It lasts three months at most.',
         },
     };
     const PLACES = [['own', 'On our own computers'], ['cloud', 'At a provider, over the internet']];
+    const RIGHTS = [['one', 'Those of the key that is connected here, for everybody'], ['each', 'Those of each person']];
     const DAY = 24 * 3600 * 1000;
     const SOON = 14; // days before the end from which it stands out
 
@@ -46,7 +52,7 @@
     /** A name for the Coordinator, made of the title: "Our ERP" is our-erp, and our-erp-2 when that is taken. */
     function nameFrom(title, taken) {
         const plain = title.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 55).replace(/^-+|-+$/g, '');
-        const base = !plain || /^(check|nettrades)-/.test(plain) ? `system${plain && `-${plain}`}` : plain;
+        const base = !plain || /^(check|nettrades|own)-/.test(plain) ? `system${plain && `-${plain}`}` : plain;
         let name = base;
         for (let i = 2; taken.includes(name); i += 1) name = `${base}-${i}`;
         return name;
@@ -131,6 +137,7 @@
                 h('input', { type: 'checkbox', disabled: why !== '', checked: why === '' && c.capabilities.includes(capability) })]);
             const chosen = new Map((c.workspaces || []).map((id) => [id, has.workspace_names[id] || id]));
             const some = h('select', {}, h('option', { value: '' }, 'Every workspace'), h('option', { value: 'some', selected: c.workspaces !== null }, 'Only these workspaces'));
+            const rights = h('select', {}, RIGHTS.map(([value, name]) => h('option', { value, selected: c.asks_as === value }, name)));
             const on = h('input', { type: 'checkbox', checked: c.enabled || !c.capabilities.length });
             const said = h('p', { class: 'connections-status failed', role: 'status' });
 
@@ -160,7 +167,7 @@
                 const workspaces = some.value ? [...chosen.keys()] : null;
                 if (workspaces && !workspaces.length) { said.textContent = 'Choose at least one workspace.'; return; }
                 const r = await call('PUT', `/connections/${c.name}`, {
-                    title: title.value.trim(), workspaces, enabled: on.checked,
+                    title: title.value.trim(), workspaces, enabled: on.checked, asks_as: rights.value,
                     capabilities: ticks.filter(([, , tick]) => tick.checked).map(([capability]) => capability),
                 });
                 if (!r.ok) { said.textContent = `Not saved: ${failure(r)}`; return; }
@@ -172,6 +179,7 @@
                 h('fieldset', {}, h('legend', {}, 'What the AI may ask'),
                     ticks.map(([capability, why, tick]) => h('label', {}, tick, h('span', {}, ` ${about(capability)}`, why && h('small', {}, `Not possible: ${why}`))))),
                 field('For whom', some), where,
+                field('With whose rights', rights, 'With those of each person: everybody gives a key of their own once, on the page with their API keys, and gets only what they may see in that system. The key here is then only for testing.'),
                 h('label', {}, on, ' Switched on'),
                 h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'), button('Cancel', cancel)), said);
         }
@@ -183,7 +191,7 @@
             const show = (form) => el.replaceChildren(h('div', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, c.title), ' ', h('span', { class: look ? 'connections-look' : '' }, text),
                     h('small', {}, `${kindName(c.kind)} ${c.version} · ${c.endpoint}${c.place === 'own' ? '' : ' · at a provider'}`),
-                    c.capabilities.length > 0 && h('small', {}, `May be asked for: ${c.capabilities.map(about).join(', ')} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}`),
+                    c.capabilities.length > 0 && h('small', {}, `May be asked for: ${c.capabilities.map(about).join(', ')} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}${c.asks_as === 'each' ? ' · with the rights of each person' : ''}`),
                     c.last_test_at && h('small', {}, `Tested on ${new Date(c.last_test_at).toLocaleString()}`)),
                 h('span', { class: 'connections-buttons' },
                     has.may_test && button('Test', test),
@@ -260,7 +268,78 @@
         return box;
     }
 
-    const api = { nameFrom, panel, state };
+    /** Whether somebody's own access works, in a few words: [text, whether they have to do something]. */
+    function mineState(c, now = Date.now()) {
+        if (!c.connected_at) return ['Not connected yet', true];
+        if (c.moved) return ['Its address has changed. Connect again', true];
+        return state({ ...c, status: 'ok', capabilities: [''], enabled: true }, now).map((v) => (v === 'On' ? 'Connected' : v));
+    }
+
+    // ─── Somebody's own access ───
+    // Nothing is there until a system is asked as each person.
+    function mine({ call }) {
+        const status = h('p', { class: 'connections-status', role: 'status' });
+        const list = h('ul', { class: 'connections-list' });
+        const say = (text, bad = false) => { status.className = `connections-status${bad ? ' failed' : ''}`; status.textContent = text; };
+
+        function row(c) {
+            const el = h('li', { 'data-name': c.name });
+            const [text, look] = mineState(c);
+            const show = (form) => el.replaceChildren(h('div', { class: 'connections-row' },
+                h('span', {}, h('strong', {}, c.title), ' ', h('span', { class: look ? 'connections-look' : '' }, text), h('small', {}, `${kindName(c.kind)} · ${c.endpoint}`)),
+                h('span', { class: 'connections-buttons' }, button(c.connected_at ? 'New key' : 'Connect', open, c.connected_at ? 'secondary' : 'primary'), c.connected_at && button('Remove', remove))), form || '');
+            const back = () => { show(); el.querySelector('button').focus(); };
+            function open() {
+                const key = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8, maxlength: 4096 });
+                const user = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, maxlength: 200 });
+                const ends = h('input', { type: 'date' });
+                const said = h('p', { class: 'connections-status failed', role: 'status' });
+                const go = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Connect');
+                const submit = async (e) => {
+                    e.preventDefault();
+                    const body = { api_key: key.value.trim() };
+                    if (user.value.trim()) body.user = user.value.trim();
+                    if (ends.value) body.key_ends_on = ends.value;
+                    go.disabled = true;
+                    said.textContent = '';
+                    say('Trying it…');
+                    const r = await call('PUT', `/my-connections/${c.name}`, body);
+                    go.disabled = false;
+                    if (!r.ok) { say(''); said.textContent = `Not connected: ${failure(r)}`; return; }
+                    await box.refresh();
+                    say(`The AI can look things up in ${c.title} for you now.`);
+                };
+                show(h('form', { class: 'connections-form', submit },
+                    h('label', { class: 'connections-field' }, h('span', {}, 'Your API key'), key, KINDS[c.kind] && h('small', {}, KINDS[c.kind].mine)),
+                    field('The key ends on (optional)', ends, 'You are told 14 days and 3 days before.'),
+                    h('details', {}, h('summary', {}, 'More, when the system needs it'), field('User name', user, 'For Odoo 18 and older: your user name there.')),
+                    h('div', { class: 'connections-buttons' }, go, button('Cancel', back)), said));
+                key.focus();
+            }
+            async function remove() {
+                const r = await call('DELETE', `/my-connections/${c.name}`);
+                if (r.ok) await box.refresh();
+                say(r.ok ? `Your key for ${c.title} is forgotten. Now delete it in that system too.` : `Not removed: ${failure(r)}`, !r.ok);
+            }
+            show();
+            return el;
+        }
+
+        const box = h('section', { class: 'connections-admin card', hidden: true },
+            h('h3', {}, 'My business systems'),
+            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It only reads. Your key goes into the vault, and nobody can read it again.'),
+            status, list);
+        box.refresh = async () => {
+            const r = await call('GET', '/my-connections');
+            // A Coordinator of before has none of this, and most people have no such system.
+            const all = r.ok ? r.data.connections : [];
+            list.replaceChildren(...all.map(row));
+            box.hidden = !all.length;
+        };
+        return box;
+    }
+
+    const api = { mine, mineState, nameFrom, panel, state };
     root.ConnectionsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -114,7 +114,7 @@ def _within(answers: list[dict]) -> tuple[list[dict], bool]:
 
 
 async def use(
-    pool, tool: str, arguments: dict, *, workspace_id: str, asked_by: str
+    pool, tool: str, arguments: dict, *, workspace_id: str, person: str
 ) -> dict:
     """What the systems answer: {text, systems, records}. text is for the model:
     it says what is missing, and that the rest is information. Raises
@@ -130,7 +130,8 @@ async def use(
             capability,
             arguments,
             workspace_id=workspace_id,
-            asked_by=asked_by,
+            asked_by=person,
+            person=person,
         )
     except connections.NotConnected:  # switched off a moment ago
         raise NoSuchTool from None

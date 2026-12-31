@@ -50,6 +50,7 @@ api:
   /health: [host.services]
   /ready: [host.services]
   /operational-mode: [inference.key-rights]
+  /my-connections: [inference.key-rights]
   /node-policy: [inference.key-rights]
   /inference-providers: [inference.key-rights]
   /audit: [inference.key-rights, use.settings]

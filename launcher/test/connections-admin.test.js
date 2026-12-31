@@ -11,7 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { nameFrom, state } = require('../connections-admin');
+const { mineState, nameFrom, state } = require('../connections-admin');
 
 test('a title becomes a name that the Coordinator takes', () => {
     const cases = [['Our ERP', 'our-erp'], ['  Büro: Köln  ', 'buro-koln'], ['会社', 'system'], ['check-in', 'system-check-in'], ['---', 'system'], [`${'a'.repeat(54)} b c`, 'a'.repeat(54)]];
@@ -32,5 +32,15 @@ test('a connection says how it is, and stands out when somebody has to look', ()
     assert.deepEqual(say({ key_ends_on: '2027-03-01' }), ['On', false]);
     assert.deepEqual(say({ key_ends_on: '2027-01-05' }), ['Its key ends in 10 days', true]);
     assert.deepEqual(say({ key_ends_on: '2026-12-26' }), ['Its key ends today', true]);
+    assert.deepEqual(say({ key_ends_on: '2026-12-01' }), ['Its key has ended', true]);
+});
+
+test('somebody\'s own access says whether they have to do something', () => {
+    const now = Date.parse('2026-12-26T12:00:00Z');
+    const say = (more) => mineState({ connected_at: '2026-12-01T00:00:00Z', key_ends_on: null, moved: false, ...more }, now);
+    assert.deepEqual(say({}), ['Connected', false]);
+    assert.deepEqual(say({ connected_at: null }), ['Not connected yet', true]);
+    assert.deepEqual(say({ moved: true }), ['Its address has changed. Connect again', true]);
+    assert.deepEqual(say({ key_ends_on: '2026-12-29' }), ['Its key ends in 3 days', true]);
     assert.deepEqual(say({ key_ends_on: '2026-12-01' }), ['Its key has ended', true]);
 });

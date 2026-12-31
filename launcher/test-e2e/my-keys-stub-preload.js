@@ -23,6 +23,7 @@ api.coordinatorRequest = async ({ method, path, body }) => {
     asked.push([method, path, body]);
     const at = path.split('?')[0];
     if (at === '/identity/me') return good({ principal_id: 'prn_1', default_workspace_id: 'wsp_1', workspace_names: { wsp_1: `Team ${EVIL}` } });
+    if (at === '/my-connections') return good({ connections: [] });
     if (method === 'GET') return good({ keys: [...keys], many: false, next: null, may_make: true, administers: false, max_days: 365, base_url: 'https://ai.example.org/api/v1' });
     if (refusal) { const { status, detail } = refusal; refusal = null; return { ok: false, status, data: { detail }, error: detail }; }
     if (at.endsWith('/revoke')) { keys.length = 0; return good({}); }

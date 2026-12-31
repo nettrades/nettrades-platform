@@ -22,6 +22,12 @@
 #   for. In 100% Sovereign AI only systems in the organisation's own place are
 #   asked. The gateway checks the first two again.
 #
+#   WITH WHOSE RIGHTS (#844). A connection asks with one credential for
+#   everybody, or as each person: then everybody gives one of their own
+#   (own_access.py), and what they may see there is what they get. Without it
+#   nothing is asked. It never falls back to the credential of the connection,
+#   and the gateway refuses that too.
+#
 #   ONLY QUESTIONS. No capability writes. That needs the policies, approvals
 #   and transactions of ADR-049 and ADR-029.
 #
@@ -63,6 +69,7 @@ import operational_mode
 
 _logger = logging.getLogger(__name__)
 
+ASKS_AS = ("one", "each")  # with one credential for all, or that of each person
 PLACES = ("own", "cloud")  # the organisation's own computers, or a provider's
 # The gateway gives an answer or a reason within its own limits (20 seconds for
 # its turn, 20 for the answer); this is the end of all patience.
@@ -72,6 +79,7 @@ WARN_DAYS = (14, 3)  # before a credential ends
 MAX_CONNECTIONS = 100
 _NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _CAPABILITY = re.compile(r"[a-z]+(\.[a-z_]+){1,3}")
+OWN = "own-"  # the credential of one person (own_access.py)
 _CHECK = "check-"  # the credential of a connection that is being tried
 _PLATFORM = "nettrades-"  # what the platform itself uses, such as the mail server
 SENDING = httpx.Timeout(200.0, connect=3.0)  # longer than the gateway may take
@@ -201,11 +209,15 @@ class Gateway:
     async def capabilities(self) -> dict:
         return await self._ask("GET", "/v1/capabilities")
 
-    async def test(self, name: str) -> dict:
-        return await self._ask("POST", f"/v1/connections/{name}/test")
+    async def test(self, name: str, own: Optional[str] = None) -> dict:
+        body = {"own": own} if own else None
+        return await self._ask("POST", f"/v1/connections/{name}/test", body)
 
-    async def call(self, name: str, capability: str, arguments: dict) -> dict:
+    async def call(
+        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
+    ) -> dict:
         body = {"capability": capability, "arguments": arguments}
+        body |= {"own": own} if own else {}
         return await self._ask("POST", f"/v1/connections/{name}/call", body)
 
     async def send(self, name: str, mails: list[dict]) -> dict:
@@ -270,21 +282,24 @@ def certificate(ca: Any) -> str:
     return ca
 
 
+def credential(key: Any) -> str:
+    if not isinstance(key, str) or not 8 <= len(key) <= 4096 or key != key.strip():
+        raise Invalid("api_key must be 8 to 4096 characters, without spaces around it")
+    return key
+
+
 def _access(spec: dict) -> dict:
     """The address with the credential, checked."""
     try:
         endpoint = inference_providers.normalise_endpoint(spec.get("endpoint"))
     except inference_providers.Invalid as e:
         raise Invalid(str(e)) from None
-    key = spec.get("api_key")
-    if not isinstance(key, str) or not 8 <= len(key) <= 4096 or key != key.strip():
-        raise Invalid("api_key must be 8 to 4096 characters, without spaces around it")
     return {
         "kind": _text(spec.get("kind"), "kind", 40),
         "endpoint": endpoint,
         "database": _text(spec.get("database") or "", "database", 100, empty=True),
         "user": _text(spec.get("user") or "", "user", 200, empty=True),
-        "api_key": key,
+        "api_key": credential(spec.get("api_key")),
         "ca": certificate(spec.get("ca")),
     }
 
@@ -326,11 +341,14 @@ async def _use_of(cur, spec: dict) -> dict:
             raise Invalid("one of the workspaces doesn't exist")
     if not isinstance(spec.get("enabled"), bool):
         raise Invalid("enabled must be true or false")
+    if spec.get("asks_as") not in (None, *ASKS_AS):
+        raise Invalid(f"asks_as must be one of {', '.join(ASKS_AS)}")
     return {
         "title": _text(spec.get("title"), "title", 100),
         "capabilities": sorted(set(capabilities)),
         "workspaces": workspaces,
         "enabled": spec["enabled"],
+        "asks_as": spec.get("asks_as"),
     }
 
 
@@ -338,7 +356,8 @@ async def _use_of(cur, spec: dict) -> dict:
 # Database
 # -----------------------------------------------------------------------------
 _COLUMNS = (
-    "name, title, kind, endpoint, place, capabilities, workspaces, enabled, available,"
+    "name, title, kind, endpoint, place, capabilities, workspaces, enabled, asks_as,"
+    " available,"
     " version, status, last_test_at, last_test_error, key_ends_on, created_by,"
     " created_at, changed_by, changed_at"
 )
@@ -374,6 +393,7 @@ async def _get(cur, name: str) -> dict:
 
 async def _put_rules(store: Store, name: str, row: dict) -> None:
     rules = {k: row[k] for k in ("enabled", "capabilities")}
+    rules["each"] = row["asks_as"] == "each"
     await store.put(name, "rules", rules)
 
 
@@ -439,11 +459,11 @@ async def add(pool, spec: Any, *, changed_by: str) -> dict:
     if (
         not isinstance(name, str)
         or not _NAME.fullmatch(name)
-        or name.startswith((_CHECK, _PLATFORM))
+        or name.startswith((_CHECK, _PLATFORM, OWN))
     ):
         raise Invalid(
             "name: lower-case letters, digits and '-', up to 63 characters, and not"
-            f" beginning with {_CHECK} or {_PLATFORM}"
+            f" beginning with {_CHECK}, {_PLATFORM} or {OWN}"
         )
     if spec.get("place") not in PLACES:
         raise Invalid(f"place must be one of {', '.join(PLACES)}")
@@ -498,6 +518,8 @@ async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
         cur = conn.cursor(row_factory=dict_row)
         old = await _get(cur, name)
         new = await _use_of(cur, spec)
+        # Left out by a caller that doesn't know it: as it was, never looser.
+        new["asks_as"] = new["asks_as"] or old["asks_as"]
     cannot = [c for c in new["capabilities"] if old["available"].get(c) != ""]
     if cannot:
         reason = old["available"].get(cannot[0]) or "this system doesn't have it"
@@ -508,10 +530,11 @@ async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
         old = await _get(cur, name)
         await cur.execute(
             "UPDATE nettrades_connection SET title = %s, capabilities = %s,"
-            " workspaces = %s, enabled = %s, changed_by = %s, changed_at = now()"
+            " workspaces = %s, enabled = %s, asks_as = %s, changed_by = %s,"
+            " changed_at = now()"
             f" WHERE name = %s RETURNING {_COLUMNS}",
             (new["title"], new["capabilities"], new["workspaces"], new["enabled"])
-            + (changed_by, name),
+            + (new["asks_as"], changed_by, name),
         )
         row = await cur.fetchone()
         differs = {k: v for k, v in new.items() if old[k] != v}
@@ -619,7 +642,7 @@ async def _fitting(
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "SELECT name, title, endpoint, place, capabilities"
+            "SELECT name, title, endpoint, place, capabilities, asks_as"
             " FROM nettrades_connection"
             " WHERE enabled AND (%s::text IS NULL OR %s = ANY(capabilities))"
             " AND (workspaces IS NULL OR %s = ANY(workspaces)) ORDER BY name",
@@ -651,6 +674,22 @@ async def connected(pool, capability: str, *, workspace_id: Optional[str]) -> bo
     )
 
 
+async def own_accesses(pool, names: list[str], person: Optional[str]) -> dict:
+    """Connection -> the name of this person's credential in the vault. None of
+    somebody whose account is closed."""
+    if not person:
+        return {}
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT a.connection, a.vault_name FROM nettrades_connection_access a"
+            " JOIN nettrades_principal p USING (principal_id)"
+            " WHERE a.principal_id = %s AND a.connection = ANY(%s)"
+            " AND p.disabled_at IS NULL",
+            (person, names),
+        )
+        return dict(await cur.fetchall())
+
+
 async def offered(pool, *, workspace_id: Optional[str]) -> dict[str, list[str]]:
     """What may be asked in this workspace now: each capability with the titles
     of the systems that answer it."""
@@ -668,11 +707,14 @@ async def ask(
     *,
     workspace_id: Optional[str],
     asked_by: str,
+    person: Optional[str] = None,
     connection: Optional[str] = None,
 ) -> dict:
     """Ask every system that may answer this, or only the one named: an ID that
-    came from a system means something only there. Raises NotConnected when
-    there is none, and Unavailable when the gateway is away."""
+    came from a system means something only there. person: the principal ID of
+    somebody who is signed in, for the systems that are asked as each person.
+    Raises NotConnected when there is none, and Unavailable when the gateway is
+    away."""
     fitting, others = await _fitting(pool, capability, workspace_id)
     if connection is not None:
         fitting = [c for c in fitting if c["name"] == connection]
@@ -685,16 +727,29 @@ async def ask(
         )
     _, gateway = _ready()
     turns = asyncio.Semaphore(AT_ONCE)
+    each = [c["name"] for c in fitting if c["asks_as"] == "each"]
+    theirs = await own_accesses(pool, each, person) if each else {}
 
     async def one(connection: dict) -> dict:
         async with turns:
             named = {"connection": connection["name"], "title": connection["title"]}
+            own = theirs.get(connection["name"])
+            if own is None and connection["asks_as"] == "each":
+                return named | {
+                    "kind": "not_yours",
+                    "message": (
+                        "you haven't connected your own access to it yet. The page"
+                        " with your API keys has the way"
+                        if person
+                        else "it answers only a person who is signed in"
+                    ),
+                }
             async with to_system(
                 pool, connection, capability, asked_by, workspace_id
             ) as left:
                 try:
                     answer = await gateway.call(
-                        connection["name"], capability, arguments
+                        connection["name"], capability, arguments, own
                     )
                 except _Failed as e:
                     left.result = e.kind
@@ -719,6 +774,8 @@ async def ask(
 # Every day
 # -----------------------------------------------------------------------------
 async def _tell_of_ending_keys(pool) -> None:
+    from own_access import tell_of_ending_keys  # it uses this file
+
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
@@ -738,6 +795,7 @@ async def _tell_of_ending_keys(pool) -> None:
                 link="/admin?tab=connections",
                 roles=["admin"],
             )
+        await tell_of_ending_keys(cur)
 
 
 @jobs.job(

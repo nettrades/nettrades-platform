@@ -94,6 +94,9 @@ class Odoo:
                 if a["answer"] is None:
                     return httpx.Response(a["status"], text="<html>")
                 return httpx.Response(a["status"], json=a["answer"])
+        for a in self.answers:  # a missing right, whatever is asked of the table
+            if (a["path"], a["key"], a["status"]) == (r.url.path, key, 403):
+                return httpx.Response(403, json=a["answer"])
         if key == "WRONG":  # refused in the same way, whatever is asked
             wrong = next(a for a in self.answers if a["key"] == key)
             return httpx.Response(wrong["status"], json=wrong["answer"])

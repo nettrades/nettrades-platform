@@ -8,7 +8,9 @@
 #     GET  /health                          the service runs
 #     GET  /v1/capabilities                 what can be asked, and which kinds of
 #                                           system there are
-#     POST /v1/connections/{name}/call      {"capability", "arguments"}
+#     POST /v1/connections/{name}/call      {"capability", "arguments"};
+#                                           "own": the access of a person, for a
+#                                           connection that asks as each (#844)
 #     POST /v1/connections/{name}/test      the credential, the version, and what
 #                                           this system can answer
 #     POST /v1/connections/{name}/send      {"mails": [{"id", "to", "subject",
@@ -35,6 +37,7 @@ import os
 import secrets
 import time
 from pathlib import Path
+from typing import Optional
 
 from adapters import ADAPTERS
 from fastapi import Depends, FastAPI, Request
@@ -70,12 +73,22 @@ def the_coordinator(request: Request) -> None:
         raise NoKey
 
 
-async def _body(request: Request, most: int = MAX_BODY) -> dict:
+def _own(body: dict) -> Optional[str]:
+    own = body.get("own")
+    if own is not None and not isinstance(own, str):
+        raise ConnectorError("invalid", "own must be a name")
+    return own
+
+
+async def _body(request: Request, most: int = MAX_BODY, *, nothing=False) -> dict:
+    """nothing: a request without a body is one with an empty object."""
     read = bytearray()
     async for piece in request.stream():
         read += piece
         if len(read) > most:
             raise ConnectorError("invalid", "the question is too long")
+    if nothing and not read:
+        return {}
     try:
         body = json.loads(bytes(read))
     except ValueError:
@@ -159,19 +172,23 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
     @app.post("/v1/connections/{name}/call", dependencies=coordinator)
     async def call(name: str, request: Request):
         body = await _body(request)
-        if set(body) - {"capability", "arguments"}:
-            raise ConnectorError("invalid", "only capability and arguments")
+        if set(body) - {"capability", "arguments", "own"}:
+            raise ConnectorError("invalid", "only capability, arguments and own")
         capability = body.get("capability")
         checked = arguments(capability, body.get("arguments") or {})
         return await noted(
             name,
             capability,
-            request.app.state.connections.call(name, capability, checked),
+            request.app.state.connections.call(name, capability, checked, _own(body)),
         )
 
     @app.post("/v1/connections/{name}/test", dependencies=coordinator)
     async def test(name: str, request: Request):
-        return await noted(name, "test", request.app.state.connections.test(name))
+        body = await _body(request, nothing=True)
+        if set(body) - {"own"}:
+            raise ConnectorError("invalid", "only own")
+        work = request.app.state.connections.test(name, _own(body))
+        return await noted(name, "test", work)
 
     @app.post("/v1/connections/{name}/send", dependencies=coordinator)
     async def send(name: str, request: Request):
