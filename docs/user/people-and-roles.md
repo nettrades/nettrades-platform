@@ -54,9 +54,18 @@ A group is a department or another circle of people, and opens workspaces for ev
 - **Rights add up.** Somebody in two groups can open what either of them opens. No group takes away what another one, or you directly, gave.
 - **A group never makes an administrator,** neither of a workspace nor of the organisation. Roles are given to each person by name.
 - **When a workspace closes for somebody,** their API keys for it are revoked. What they wrote there stays.
-- You can see for each person what they can open, and which group each right comes from.
 
-There is no page for groups yet: today a program makes them, with the [routes of the Coordinator](../developer/identity.md).
+**Make one** under **Groups for departments**, below the people:
+
+1. Type its name and press **Make a group**.
+2. Press **Workspaces**, and choose what it opens.
+3. Press **People**, and add everybody who belongs to it.
+
+**Somebody changes department:** find them under **People** and press **Access**. Take them out of the old group, add the new one and press **Save the groups**. Both happen in the same moment.
+
+**What can somebody open, and why?** Press **Access** beside their name. An auditor can look there too.
+
+**Delete** removes a group. Its people lose what only this group opened. The workspaces stay.
 
 ## When somebody leaves
 

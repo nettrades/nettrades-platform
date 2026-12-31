@@ -134,6 +134,7 @@
       "first-page.css",
       "people-admin.js",
       "people-admin.css",
+      "groups-admin.js",
       "workspaces-admin.js",
       "workspaces-admin.css",
       "keys-admin.js",

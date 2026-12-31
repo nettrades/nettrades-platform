@@ -132,6 +132,36 @@ function people(method, url, body) {
     return [{ people: page, next: found.length > from + 2 ? page[1].principal_id : null, me: ADA, may_change: true, is_owner: false }];
 }
 
+// The groups for departments, as src/core/routes/groups.py answers.
+const [GRP, GRP2, GRP3] = ['1', '2', '3'].map((n) => `grp_${n.repeat(26)}`);
+const allGroups = [{ group_id: GRP, name: `Accounts ${EVIL}`, opens: [`wsp_${'7'.repeat(26)}`], people: [MIA] }, { group_id: GRP2, name: 'Sales', opens: [], people: [] }];
+const groupsAsked = [];
+
+function groups(method, url, body) {
+    const u = new URL(url, 'http://coordinator');
+    const sent = body ? JSON.parse(body) : null;
+    const [what, id, part, third] = u.pathname.split('/coordinator/')[1].split('/');
+    if (method !== 'GET') groupsAsked.push([method, u.pathname.split('/coordinator')[1], sent]);
+    const shown = (g) => ({ group_id: g.group_id, name: g.name, people: g.people.length, workspaces: all.filter((w) => g.opens.includes(w.workspace_id)).map((w) => ({ workspace_id: w.workspace_id, name: w.name, archived: Boolean(w.archived_at) })) });
+    if (what === 'identity') { // .../people/{id}/access or groups
+        if (sent) allGroups.forEach((g) => { g.people = [...g.people.filter((p) => p !== part), ...(sent.groups.includes(g.group_id) ? [part] : [])]; });
+        const mine = allGroups.filter((g) => g.people.includes(part));
+        return [{ closed: false, roles: ['member'], groups: mine.map((g) => ({ group_id: g.group_id, name: g.name })), workspaces: all.filter((w) => mine.some((g) => g.opens.includes(w.workspace_id))).map((w) => ({ workspace_id: w.workspace_id, name: w.name, role: 'member', directly: false, groups: mine.filter((g) => g.opens.includes(w.workspace_id)).map((g) => g.name) })) }];
+    }
+    const g = allGroups.find((x) => x.group_id === id);
+    if (!id && sent) {
+        if (sent.name === 'Sales') return [{ detail: 'there is a group with this name already' }, 409];
+        allGroups.push({ group_id: GRP3, name: sent.name, opens: [], people: [] });
+        return [{ group_id: GRP3 }, 201];
+    }
+    if (!id) return [{ groups: allGroups.filter((x) => x.name.toLowerCase().includes((u.searchParams.get('q') || '').toLowerCase())).map(shown), next: null, count_max: 1000, may_change: true }];
+    if (part === 'people') return [{ people: everybody.filter((p) => g.people.includes(p.principal_id)), next: null }];
+    if (part) { g.opens = method === 'PUT' ? [...g.opens, third] : g.opens.filter((w) => w !== third); return [null, 204]; }
+    if (method === 'DELETE') { allGroups.splice(allGroups.indexOf(g), 1); return [null, 204]; }
+    g.name = sent.name;
+    return [shown(g)];
+}
+
 // The workspaces, as src/core/routes/workspaces.py answers. manages: somebody who manages the second one only.
 const [WS, WS2] = ['7', '8'].map((n) => `wsp_${n.repeat(26)}`);
 const inOne = [{ principal_id: ADA, name: 'Ada', email: null, workspace_role: 'admin' }];
@@ -330,6 +360,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname === `${passedOn}/node-policy`) return json(...nodeRules.answer(method, '', body));
         if (pathname.startsWith(`${passedOn}/updates`)) return json(...updating.answer(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/groups`) || /\/people\/prn_\w+\/(access|groups)$/.test(pathname)) return json(...groups(method, url, body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
@@ -573,7 +604,7 @@ app.whenReady().then(async () => {
     checks.notOnesOwnAccount = await p.js(`!!${inRowOf('Ada', 'Roles')} && !${inRowOf('Ada', 'Close account')}`);
     await press(`[...${panel}.querySelectorAll('button')].find((b) => b.textContent === 'Show more')`);
     await p.until('the next page', `${rows}.length === 3`);
-    checks.anOwnerIsLeftAlone = await p.js(`!${rowOf('Olga')}.querySelector('button') && ![...${inPeople('.people-invite')}.querySelectorAll('option')].some((o) => o.value === 'owner')`);
+    checks.anOwnerIsLeftAlone = await p.js(`[...${rowOf('Olga')}.querySelectorAll('button')].map((b) => b.textContent).join() === 'Access' && ![...${inPeople('.people-invite')}.querySelectorAll('option')].some((o) => o.value === 'owner')`);
 
     const inviteThem = async (address) => { await typeIn(inPeople('[type=email]'), address); await press(inPeople('.people-invite .btn-primary')); };
     await inviteThem('mia@example.org');
@@ -652,7 +683,71 @@ app.whenReady().then(async () => {
     await typeIn(inPeople('[type=search]'), 'olg');
     await p.until('who was looked for', `${rows}.length === 1 && !!${rowOf('Olga')}`);
 
-    // The workspaces, below the people.
+    // The groups for departments, below the people.
+    const inGroups = "document.querySelector('.groups-admin')";
+    const group = (name) => `[...${inGroups}.querySelectorAll('.people-list > li')].find((li) => li.textContent.includes('${name}'))`;
+    const inGroup = (name, label) => `[...${group(name)}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const groupsSay = `${inGroups}.querySelector('.people-status').textContent`;
+    const groupAsked = () => JSON.stringify(groupsAsked.at(-1));
+    checks.groupsAreText = await p.js(`${harmless} && ${group('Accounts')}.textContent.includes('1 person · opens Default') && ${group('Sales')}.textContent.includes('No people · opens nothing yet')`);
+    await typeIn(`${inGroups}.querySelector('form input')`, 'Sales');
+    await press(`${inGroups}.querySelector('form .btn-primary')`);
+    await p.until('that the name is taken', `${groupsSay} === 'Not done: there is a group with this name already'`);
+    await typeIn(`${inGroups}.querySelector('form input')`, 'Law');
+    await press(`${inGroups}.querySelector('form .btn-primary')`);
+    await p.until('the new group', `${groupsSay}.startsWith('Law is there.') && !!${group('Law')}`);
+    await press(inGroup('Law', 'Workspaces'));
+    await p.until('that it opens nothing', `${group('Law')}.textContent.includes('It opens nothing yet.')`);
+    await typeIn(`${group('Law')}.querySelector('input')`, 'res');
+    await p.until('the workspace', `!!${group('Law')}.querySelector('.people-close [aria-label^="Add Research"]')`);
+    await press(`${group('Law')}.querySelector('.people-close [aria-label^="Add Research"]')`);
+    await p.until('that it is open', `${groupsSay}.startsWith('Everybody in Law is a member of Research') && ${group('Law')}.textContent.includes('opens Research')`);
+    checks.aGroupOpensAWorkspace = groupAsked() === `["PUT","/groups/${GRP3}/workspaces/${WS2}",null]` && await p.js(harmless);
+    await press(inGroup('Law', 'People'));
+    await p.until('that nobody is in it', `${group('Law')}.textContent.includes('Nobody yet.')`);
+    await typeIn(`${group('Law')}.querySelector('input')`, 'mia');
+    await p.until('her name', `!!${group('Law')}.querySelector('.people-close [aria-label^="Add Mia"]')`);
+    await press(`${group('Law')}.querySelector('.people-close [aria-label^="Add Mia"]')`);
+    await p.until('that she is in it', `${groupsSay}.endsWith('is in Law now.') && !!${inGroup('Law', 'Take out')}`);
+    checks.addingKeepsTheOtherGroups = groupAsked() === `["PUT","/identity/people/${MIA}/groups",{"groups":["${GRP}","${GRP3}"]}]`;
+    if (process.env.SHOTS) {
+        await p.js(`${inGroups}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage(); // the first one can be of the page before
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/groups.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+
+    // Another department: one step at the person.
+    await typeIn(inPeople('[type=search]'), 'mia');
+    await p.until('her line', `${rows}.length === 1 && !!${rowOf('Mia')}`);
+    await press(inRowOf('Mia', 'Access'));
+    const herAccess = `${rowOf('Mia')}.querySelector('.people-close')`;
+    await p.until('what she can open and why', `${herAccess}?.textContent.includes('through Law')`);
+    if (process.env.SHOTS) {
+        await p.js(`${rowOf('Mia')}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/access.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    const soFar = groupsAsked.length;
+    await press(`${herAccess}.querySelector('[aria-label^="Take out of Accounts"]')`);
+    await typeIn(`${herAccess}.querySelector('input')`, 'sal');
+    await p.until('the other group', `!!${herAccess}.querySelector('[aria-label="Add Sales"]')`);
+    await p.js(`${herAccess}.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    await p.until('that Enter took it', `!!${herAccess}.querySelector('[aria-label="Take out of Sales"]')`);
+    checks.nothingIsSavedYet = groupsAsked.length === soFar;
+    await press(`${herAccess}.querySelector('.btn-primary')`);
+    await p.until('what she can open now', `${peopleSay}.startsWith('The groups of Mia') && ${peopleSay}.includes('They can open Research')`);
+    checks.anotherDepartmentInOneStep = groupAsked() === `["PUT","/identity/people/${MIA}/groups",{"groups":["${GRP3}","${GRP2}"]}]` && groupsAsked.length === soFar + 1 && await p.js(harmless);
+
+    await typeIn(`${inGroups}.querySelector('[type=search]')`, 'law');
+    await p.until('the group that was looked for', `${inGroups}.querySelectorAll('.people-list > li').length === 1`);
+    await press(inGroup('Law', 'Delete'));
+    checks.deletingAGroupAsksFirst = groupsAsked.length === soFar + 1 && await p.js(`${group('Law')}.textContent.includes('only this group opened')`);
+    await press(inGroup('Law', 'Delete the group'));
+    await p.until('that it is deleted', `${groupsSay} === 'Law is deleted.' && ${inGroups}.textContent.includes('No group has this name.')`);
+    await typeIn(inPeople('[type=search]'), 'olg');
+    await p.until('who was looked for before', `${rows}.length === 1 && !!${rowOf('Olga')}`);
+
+    // The workspaces, below the groups.
     const spaces = "document.querySelector('.workspaces-admin')";
     const space = (name) => `[...${spaces}.querySelectorAll('.workspaces-list > li')].find((li) => li.textContent.includes('${name}'))`;
     const inSpace = (name, label) => `[...${space(name)}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
