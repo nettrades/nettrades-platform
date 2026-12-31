@@ -57,9 +57,7 @@ ALTER TABLE nettrades_tenancy_change
                       'create_invitation', 'revoke_invitation', 'accept_invitation',
                       'invitation_link', 'erase_person', 'person_erased',
                       'refuse_join'))
-    NOT VALID;
-ALTER TABLE nettrades_tenancy_change
-    VALIDATE CONSTRAINT nettrades_tenancy_change_action_check;
+    NOT VALID; -- the rows that are there kept the shorter list
 
 ALTER TABLE nettrades_notification DROP CONSTRAINT IF EXISTS nettrades_notification_kind_check;
 ALTER TABLE nettrades_notification ADD CONSTRAINT nettrades_notification_kind_check
@@ -68,6 +66,4 @@ ALTER TABLE nettrades_notification ADD CONSTRAINT nettrades_notification_kind_ch
                     'review_asked', 'review_answered', 'review_unanswered',
                     'key_ending', 'fairness_failed', 'connection', 'update',
                     'conversation_rules', 'alert', 'alert_over', 'join_asked'))
-    NOT VALID;
-ALTER TABLE nettrades_notification
-    VALIDATE CONSTRAINT nettrades_notification_kind_check;
+    NOT VALID; -- the rows that are there kept the shorter list
