@@ -7912,6 +7912,96 @@ Validation Error
 
 
 
+## POST /studio/assistants/from-file
+
+Add From A File
+
+Add the assistant in a file, as a private one of this person. It answers
+from no documents until the person chooses some. keep_model=false: without
+the model that the file names.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| keep_model | boolean | False |  |
+
+
+### Request Body
+
+string
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/assistants/from-file/look
+
+Look Into A File
+
+What is in a file, before it is added. Nothing is kept. documents: which
+ones it answered from where it was made (none, all, chosen); they are not in
+the file. from_here: whether this Coordinator signed it, null when that can't
+be said now.
+
+
+
+
+### Request Body
+
+string
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## DELETE /studio/assistants/{assistant_id}
 
 Delete An Assistant
@@ -8017,6 +8107,51 @@ All of it, as a new version. 409 when version isn't the latest one.
 
 
 
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/assistants/{assistant_id}/file
+
+Assistant As A File
+
+One version as a signed file, for another Coordinator. It holds the
+instructions, and neither documents nor who built it. The header
+X-NETTRADES-Key has the short form of the key that signed it.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| version |  | False |  |
 
 
 ### Responses

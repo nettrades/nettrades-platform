@@ -89,6 +89,7 @@ from pydantic import (
 )
 
 import agent_memory
+import agent_packages
 import agent_stop
 import alerts
 import application_keys
@@ -442,6 +443,8 @@ async def lifespan(app: FastAPI):
     connections.configure_from(os.environ)
     # Signs the record of changes (#621). Nothing waits for it here.
     audit_chain.configure_from(os.environ)
+    # Signs the assistants that people save as a file (#288), likewise.
+    agent_packages.configure_from(os.environ)
     # The alerts of the monitoring (#624), when that module is on.
     alerts.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.

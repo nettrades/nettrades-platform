@@ -100,6 +100,16 @@ SETTINGS = {
             " to No.",
         ),
         Setting(
+            "assistants.files",
+            _AGENTS,
+            "People may save an assistant as a file, and add one from a file",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="Such a file holds the instructions, and never documents or chats.",
+        ),
+        Setting(
             "retention.requests_days",
             _KEEPING,
             "Requests to the models: who asked which model, when, and how long it"

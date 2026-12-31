@@ -60,6 +60,9 @@
 #   a checkpoint under secret/nettrades-audit/<hour> once: it can neither change
 #   nor delete one.
 #
+#   The assistants that people save as a file (#288) are signed with
+#   transit/nettrades-packages, in the same way.
+#
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
 #   token (reproduced against 2.5.0). 2.7.3 requires a token with sudo on
@@ -229,6 +232,12 @@ path "transit/sign/nettrades-audit" {
 path "transit/keys/nettrades-audit" {
   capabilities = ["read"]
 }
+path "transit/sign/nettrades-packages" {
+  capabilities = ["update"]
+}
+path "transit/keys/nettrades-packages" {
+  capabilities = ["read"]
+}
 path "secret/data/nettrades-audit/*" {
   capabilities = ["create", "read"]
 }
@@ -392,9 +401,16 @@ ensure_audit_key() {  # root_token
         || die "making the key of the record of changes failed"
 }
 
+# The key that signs the assistants that people save as a file (#288). It can't be
+# taken out either: the public key is in every file.
+ensure_packages_key() {  # root_token
+    bao env BAO_TOKEN="$1" bao write -f transit/keys/nettrades-packages type=ed25519 >/dev/null \
+        || die "making the key of the saved assistants failed"
+}
+
 # Exit 0 when the Coordinator's token may do all that PROVIDER_POLICY says: use
 # the key of the file store, store the credentials of connections, and sign the
-# record of changes.
+# record of changes and the saved assistants.
 provider_policy_current() {
     local can
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/decrypt/nettrades-files 2>/dev/null)" || return 1
@@ -402,6 +418,8 @@ provider_policy_current() {
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities secret/data/nettrades-connections/any 2>/dev/null)" || return 1
     [[ "$can" == *create* ]] || return 1
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/sign/nettrades-audit 2>/dev/null)" || return 1
+    [[ "$can" == *update* ]] || return 1
+    can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/sign/nettrades-packages 2>/dev/null)" || return 1
     [[ "$can" == *update* ]]
 }
 
@@ -413,6 +431,7 @@ issue_provider_token() {
     if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
     ensure_files_key "$root"
     ensure_audit_key "$root"
+    ensure_packages_key "$root"
     printf '%s\n' "$PROVIDER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-providers - >/dev/null
     [[ -f "$PROVIDER_TOKEN_FILE" ]] && old="$(cat "$PROVIDER_TOKEN_FILE")"
     new="$(create_provider_token "$root")"
