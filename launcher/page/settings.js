@@ -126,6 +126,10 @@ views.updates = page('Updates', 'New versions come in the background. You are as
     const update = r.success ? r : null;
     const words = updateText(update);
     const { restart = false, from = 2, to = 5 } = plan;
+    const updateActions = [];
+    if (update && update.next) updateActions.push(...majorButtons(update, again));
+    if (update && update.downloaded) updateActions.push(action('Restart now', restartForUpdate, 'btn-primary', { id: 'restart-now' }));
+    else if (update && update.enabled) updateActions.push(action('Look now', async () => { const c = await ask('checkForUpdate'); if (!c.success) showToast(reason(c), 'error', 9000); await again(); }, '', { id: 'check-now' }));
     const save = async (change) => wrongOf(await ask('updatePlanSet', { restart, from, to, ...change }).then((x) => { again(); return x; }));
     const time = (name, key, value) => h('select', { 'aria-label': name, change: async (e) => {
         const wrong = await save({ [key]: Number(e.target.value) });
@@ -134,10 +138,8 @@ views.updates = page('Updates', 'New versions come in the background. You are as
     return [
         h('h3', {}, 'This Launcher, its engine and the NODE'),
         rows(
-            setting(`NETTRADES ${versionLabel(update ? update.current : state.version)}`, [words.state, words.mode].filter(Boolean).join(' '),
-                update && update.downloaded ? action('Restart now', restartForUpdate, 'btn-primary', { id: 'restart-now' })
-                    : update && update.status === 'waiting' ? h('div', { class: 'buttons' }, majorButtons(update, again))
-                    : update && update.enabled && action('Look now', async () => { const c = await ask('checkForUpdate'); if (!c.success) showToast(reason(c), 'error', 9000); await again(); }, '', { id: 'check-now' })),
+            setting(`NETTRADES ${versionLabel(update ? update.current : state.version)}`, [words.state, words.next, words.mode].filter(Boolean).join(' '),
+                updateActions.length ? h('div', { class: 'buttons' }, updateActions) : ''),
             update && update.enabled && setting('Restart by itself at night', 'An update that is ready is installed then, and the Launcher opens again. It waits while the computer is used, or while an answer, a download or an installation is on its way.',
                 toggle('Restart by itself at night', restart, (on) => save({ restart: on }), { id: 'night-restart' })),
             update && update.enabled && restart && setting('Between', 'The time of this computer.', h('div', { class: 'buttons' }, time('From', 'from', from), 'and', time('To', 'to', to)))),

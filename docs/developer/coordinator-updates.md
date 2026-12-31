@@ -96,6 +96,8 @@ The images have to be reachable under the names in the release, for example thro
 
 ## What a release consists of
 
+**A patch of version 1 after 2.0.0 is out:** don't mark it as the "latest release" on GitHub. The Launcher learns from that mark that there is a version 2, and finds the patches of its own version beside it (#629).
+
 | File | What it is |
 |---|---|
 | `coordinator-release.json` | Version, channel, date, oldest version it can follow, checksum of the bundle, every image by digest |
