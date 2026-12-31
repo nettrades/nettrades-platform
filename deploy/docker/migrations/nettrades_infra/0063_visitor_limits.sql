@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0062_visitor_limits.sql: a limit for each visitor of a website (#843,
+-- 0063_visitor_limits.sql: a limit for each visitor of a website (#843,
 -- ADR-053 decision 5)
 -- =============================================================================
 -- A website with accounts of its own asks the Coordinator with one application

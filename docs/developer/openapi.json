@@ -2174,6 +2174,32 @@
             "title": "Scopes",
             "type": "array"
           },
+          "visitor_per_day": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visitor Per Day"
+          },
+          "visitor_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visitor Per Minute"
+          },
           "workspace_id": {
             "anyOf": [
               {

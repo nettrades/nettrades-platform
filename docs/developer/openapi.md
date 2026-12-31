@@ -9672,6 +9672,8 @@ What a set is made of. governance/fairness.py checks the rest.
 | quota_per_day |  |  |
 | quota_per_minute |  |  |
 | scopes | array |  |
+| visitor_per_day |  |  |
+| visitor_per_minute |  |  |
 | workspace_id |  |  |
 
 
