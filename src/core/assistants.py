@@ -327,7 +327,7 @@ async def get(
             raise NotFound("no such version")
         # None for somebody who only uses it: the policy of the table.
         await cur.execute(
-            "SELECT number, passed, outcome, checked_at FROM nettrades_assistant_check"
+            "SELECT number, good AS passed, outcome, checked_at FROM nettrades_assistant_check"
             " WHERE assistant_id = %s AND version = %s ORDER BY number",
             (assistant_id, kept["version"]),
         )
@@ -533,16 +533,16 @@ async def checked_once(
         row = await _own(cur, assistant_id, principal_id)
         await cur.execute(
             "INSERT INTO nettrades_assistant_check (assistant_id, version, number,"
-            " passed, outcome) VALUES (%s, %s, %s, %s, %s)"
+            " good, outcome) VALUES (%s, %s, %s, %s, %s)"
             " ON CONFLICT (assistant_id, version, number) DO UPDATE SET"
-            " passed = excluded.passed, outcome = excluded.outcome,"
+            " good = excluded.good, outcome = excluded.outcome,"
             " checked_at = excluded.checked_at",
             (assistant_id, version, number, not wrong, sealed),
         )
         await cur.execute(
             "SELECT v.counts, (SELECT count(*) FROM nettrades_assistant_check c"
             " WHERE c.assistant_id = v.assistant_id AND c.version = v.version"
-            " AND c.passed) AS passed FROM nettrades_assistant_version v"
+            " AND c.good) AS passed FROM nettrades_assistant_version v"
             " WHERE v.assistant_id = %s AND v.version = %s",
             (assistant_id, version),
         )

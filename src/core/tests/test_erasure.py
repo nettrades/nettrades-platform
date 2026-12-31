@@ -129,7 +129,7 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
         assert r.status_code == 201, r.text
     execute(  # how a check of each went
         setup.dsn,
-        "INSERT INTO nettrades_assistant_check (assistant_id, version, number, passed,"
+        "INSERT INTO nettrades_assistant_check (assistant_id, version, number, good,"
         " outcome) SELECT assistant_id, version, 1, true, '' FROM nettrades_assistant",
     )
     reviews.reviewer("mia")

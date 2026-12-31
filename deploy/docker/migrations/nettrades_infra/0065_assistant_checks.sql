@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS nettrades_assistant_check (
     assistant_id TEXT        NOT NULL,
     version      INTEGER     NOT NULL,
     number       INTEGER     NOT NULL CHECK (number >= 1),
-    passed       BOOLEAN     NOT NULL,
+    good         BOOLEAN     NOT NULL,
     outcome      BYTEA       NOT NULL,
     checked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (assistant_id, version, number),
