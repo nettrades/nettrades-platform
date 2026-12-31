@@ -79,7 +79,7 @@ class Keycloak:
         self._there()
         return self.users.get(sub)
 
-    def person_has_password(self, user):
+    def person_can_enter_here(self, user):
         return user["password"]
 
     def close(self):

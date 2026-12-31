@@ -291,7 +291,7 @@ async def owner_with_a_password(pool, issuer: str) -> bool:
 
     def one(k: KeycloakAdmin) -> bool:
         found = (k.person(s) for s in subjects)
-        return any(u and u.get("enabled") and k.person_has_password(u) for u in found)
+        return any(u and u.get("enabled") and k.person_can_enter_here(u) for u in found)
 
     return await _people_say(one)
 

@@ -604,6 +604,12 @@ class KeycloakAdmin:
         path = f"/realms/{REALM}/users/{quote(user['id'])}/federated-identity"
         return not self._call("GET", path).json()
 
+    def person_can_enter_here(self, user: dict) -> bool:
+        """Whether the account has a password of its own, also when it can come
+        in through another provider too."""
+        path = f"/realms/{REALM}/users/{quote(user['id'])}/credentials"
+        return any(c.get("type") == "password" for c in self._call("GET", path).json())
+
     def person(self, user_id: str) -> Optional[dict]:
         r = self._call("GET", f"/realms/{REALM}/users/{quote(user_id)}", ok=(200, 404))
         return r.json() if r.status_code == 200 else None

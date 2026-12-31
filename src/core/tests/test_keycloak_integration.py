@@ -1275,6 +1275,12 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     assert put(f"{path}/state", {"state": "on"})["state"] == "on"
     assert on_the_page()
 
+    # She joins the two and keeps her password, so there still is a way in.
+    at_work = work("olga")
+    assert _with_the_work_account(configured, at_work, own)[0]
+    for state in ("off", "on"):
+        assert put(f"{path}/state", {"state": state})["state"] == state
+
     # A new name doesn't touch the secret, and the same person stays the same.
     put(path, {k: v for k, v in entry.items() if k != "client_secret"} | {"name": "Us"})
     signed_in, page = _with_the_work_account(configured, paula)
