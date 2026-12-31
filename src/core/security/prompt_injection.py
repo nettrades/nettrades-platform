@@ -57,6 +57,9 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 # A conversation that a person uploads (routes/conversations.py) has a limit of
 # its own, and is kept as it was written.
 #
+# An assistant that comes as a file (routes/studio.py) is a ZIP file with a limit of
+# its own, and is checked before anything in it is used.
+#
 # The MCP server (routes/mcp.py) has a limit of its own, and its tools only read.
 #
 # What a computer answers (node_work.py) is a model's answer like any other
@@ -72,6 +75,8 @@ OWN_BODY = frozenset(
         "/first-page",
         "/conversations/upload",
         "/mcp",
+        "/studio/assistants/from-file",
+        "/studio/assistants/from-file/look",
         "/nodes/work/answer",
     }
 )

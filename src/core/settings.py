@@ -80,6 +80,7 @@ _MCP = "Other AI programs (MCP)"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
+_CONNECTIONS = "Connected systems"
 _FEEDBACK = "What people think of the answers"
 _COMPUTERS = "NETTRADES on people's computers"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
@@ -99,6 +100,16 @@ SETTINGS = {
             hint="It counts at once here and within 10 seconds on the NODEs. Models"
             " go on answering questions. The agents work again when you set it back"
             " to No.",
+        ),
+        Setting(
+            "assistants.files",
+            _AGENTS,
+            "People may save an assistant as a file, and add one from a file",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="Such a file holds the instructions, and never documents or chats.",
         ),
         Setting(
             "retention.requests_days",
@@ -407,6 +418,18 @@ SETTINGS = {
             hint="For computers that the Coordinator reaches over the internet or"
             " a network that others use too. In a network of your own it isn't"
             " needed, and answers are a little faster without it.",
+        ),
+        Setting(
+            "connections.on_computers",
+            _CONNECTIONS,
+            "The model on a person's own computer may ask the connected systems",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="For people who are signed in to the Launcher, with their own"
+            " rights. It only reads, and every question is recorded. The answers"
+            " are then on that computer, and in the chats that are kept there.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

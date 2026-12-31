@@ -22,6 +22,7 @@
 //     sign-in.js            who is signed in to it
 //     coordinator.js        what the Coordinator says
 //     coordinator-chat.js   a chat with one of its models
+//     connected-tools.js    its connected systems, for a model on this computer
 //     join-tokens.js        tokens for computers that join it
 //
 //     coordinator-host.js   a Coordinator on this computer: files, .env, Docker
@@ -47,7 +48,7 @@ const { startNodeDaemon } = require('./main/node');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
-for (const part of ['node-models', 'node-chat', 'node-chats', 'node-agent', 'node-questions', 'node-programs', 'node-documents', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'join-tokens',
+for (const part of ['node-models', 'node-chat', 'node-chats', 'node-agent', 'node-questions', 'node-programs', 'node-documents', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'connected-tools', 'join-tokens',
     'deploy', 'containers', 'backups', 'docker-models', 'computer']) require(`./main/${part}`);
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL
