@@ -185,6 +185,25 @@ def test_configure_is_idempotent_and_prints_no_secret(configured):
 
 
 @docker_required
+def test_every_sign_in_says_which_provider_it_came_through(configured):
+    """identity/leavers.py asks for it, so no application may leave it out."""
+    from identity.keycloak_admin import PROVIDER_MAPPER_SPEC, KeycloakAdmin
+
+    a = KeycloakAdmin(configured["base"], *configured["glass"], log=lambda *_: None)
+    clients = a._call("GET", "/realms/nettrades/clients").json()
+    without = {
+        c["clientId"]
+        for c in clients
+        if c["clientId"].startswith("nettrades-")
+        and c["standardFlowEnabled"]
+        and PROVIDER_MAPPER_SPEC["name"]
+        not in [m["name"] for m in c.get("protocolMappers", [])]
+    }
+    a.close()
+    assert not without
+
+
+@docker_required
 def test_realm_settings(configured):
     from identity.keycloak_admin import KeycloakAdmin
 

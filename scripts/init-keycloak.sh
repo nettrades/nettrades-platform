@@ -179,7 +179,8 @@ main() {
             && signs_in "$GLASS_USER" "$glass_password"; then
         export KC_ADMIN_USER="$GLASS_USER" KC_ADMIN_PASSWORD="$glass_password"
         export KC_NEW_ADMIN_PASSWORD="$glass_password"
-        adapter configure --ui-redirect "https://$d/auth/callback" --web-origin "https://$d"
+        adapter configure --ui-redirect "https://$d/auth/callback" --web-origin "https://$d" \
+            --grafana "https://grafana.$d"
         adapter ensure-admin --username "$GLASS_USER"
     else
         # Resume a half-finished first run, or start one.
@@ -198,7 +199,8 @@ main() {
         signs_in "$tmp_user" "$tmp_password" || bootstrap_admin "$tmp_user" "$tmp_password"
 
         export KC_ADMIN_USER="$tmp_user" KC_ADMIN_PASSWORD="$tmp_password"
-        adapter configure --ui-redirect "https://$d/auth/callback" --web-origin "https://$d"
+        adapter configure --ui-redirect "https://$d/auth/callback" --web-origin "https://$d" \
+            --grafana "https://grafana.$d"
 
         # Stored before it exists in Keycloak, so it can never be lost. A
         # resumed run reuses the one already stored.

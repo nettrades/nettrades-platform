@@ -1035,7 +1035,33 @@ services:
       - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/nettrades.yaml:ro
       - ./grafana/dashboards:/etc/nettrades/dashboards:ro
       - ./grafana-datasources:/etc/grafana/provisioning/datasources
+      - ./grafana/entrypoint.sh:/etc/nettrades/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/etc/nettrades/entrypoint.sh"]
     environment:
+      # One sign-in for the platform (#841). Keycloak says who it is, and the
+      # Coordinator what they may do here (src/core/routes/applications.py).
+      # Grafana's own administrator below stays, for when either is away.
+      - DOMAIN=${DOMAIN}
+      - ID_HOST=${NETTRADES_ID_HOST:-id.${DOMAIN}}
+      - MONITORING_ON_WEB=${NETTRADES_MONITORING_ON_WEB:-}
+      - OIDC_ISSUER=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}/realms/nettrades
+      - GF_AUTH_GENERIC_OAUTH_ENABLED=true
+      - GF_AUTH_GENERIC_OAUTH_NAME=NETTRADES
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_ID=nettrades-grafana
+      - GF_AUTH_GENERIC_OAUTH_SCOPES=openid
+      - GF_AUTH_GENERIC_OAUTH_USE_PKCE=true
+      - GF_AUTH_GENERIC_OAUTH_AUTH_URL=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}/realms/nettrades/protocol/openid-connect/auth
+      - GF_AUTH_GENERIC_OAUTH_TOKEN_URL=http://keycloak:8080/realms/nettrades/protocol/openid-connect/token
+      - GF_AUTH_GENERIC_OAUTH_API_URL=http://langgraph-server:8000/identity/applications/grafana
+      - GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH=login
+      - GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH=name
+      - GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH=email
+      - GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH=role
+      # Without a role from the Coordinator there is no way in.
+      - GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT=true
+      # The session is renewed at Keycloak every few minutes, so one that has
+      # ended there ends here too.
+      - GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN=true
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/nettrades/dashboards/overview.json

@@ -71,7 +71,9 @@ async def _keep_all_months(work: jobs.Work) -> None:
         await keep_months(work.pool, table)
 
 
-@jobs.job("jobs.prune", "Deletes old runs of the background jobs", every=DAILY)
+@jobs.job(
+    "jobs.prune", "Deletes old runs of the background jobs", every=DAILY, quiet=True
+)
 async def _prune_runs(work: jobs.Work) -> None:
     await jobs.delete_in_portions(
         work.pool,
@@ -82,7 +84,7 @@ async def _prune_runs(work: jobs.Work) -> None:
     )
 
 
-@jobs.job("notifications.prune", "Deletes old notifications", every=DAILY)
+@jobs.job("notifications.prune", "Deletes old notifications", every=DAILY, quiet=True)
 async def _prune_notifications(work: jobs.Work) -> None:
     days = await settings.value(work.pool, "retention.notifications_days")
     await notifications.prune(work.pool, days=days)
