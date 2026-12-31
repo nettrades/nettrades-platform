@@ -52,19 +52,21 @@ const whoHeaders = async (deps, again = false) => (deps.session ? { Authorizatio
  * is signed in (sign-in.js), with { confirm }, which asks them to sign in
  * again: a promise of whether they did; or { apiKey, person }. waitMs is for a request
  * that takes longer than others, headers goes with it, and signal, an
- * AbortSignal, ends it early. A promise of { ok: true, status, data }, or
+ * AbortSignal, ends it early. body is sent as JSON, a Uint8Array as it is.
+ * A promise of { ok: true, status, data }, or
  * { ok: false, error, status, data } where status and data are missing when
  * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.session && !deps.apiKey) return { ok: false, error: 'You are not signed in to your organisation. Settings, General has the button.' };
+    const asItIs = body instanceof Uint8Array; // what is in a file
     const send = async (again) => {
         const who = await whoHeaders(deps, again);
         const tooLate = AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS);
         return deps.fetch(`${deps.baseUrl}${path}`, {
             method, signal: deps.signal ? AbortSignal.any([deps.signal, tooLate]) : tooLate,
-            headers: { ...who, ...deps.headers, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-            ...(body !== undefined && { body: JSON.stringify(body) }),
+            headers: { ...who, ...deps.headers, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': asItIs ? 'application/octet-stream' : 'application/json' }) },
+            ...(body !== undefined && { body: asItIs ? body : JSON.stringify(body) }),
         });
     };
     let resp;

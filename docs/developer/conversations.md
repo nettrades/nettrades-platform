@@ -1,6 +1,6 @@
 # Conversations
 
-The Coordinator keeps people's conversations with models and agents (#643). A person goes on with one on any computer. The code is `src/core/conversations.py`, on migration 0040; the web chat is `chat.js`, `chat-list.js` and `conversations.js` in `deploy/docker/nettrades-ui/static/`. The Launcher has the same conversations for somebody who is signed in: `launcher/organisation-chats.js` asks, `launcher/page/organisation-chats.js` shows them (#620).
+The Coordinator keeps people's conversations with models and agents (#643). A person goes on with one on any computer. The code is `src/core/conversations.py`, on migration 0040; the web chat is `chat.js`, `chat-list.js` and `conversations.js` in `deploy/docker/nettrades-ui/static/`. The Launcher has the same conversations for somebody who is signed in: `launcher/organisation-chats.js` asks, `launcher/page/organisation-chats.js` shows them (#620). Files that go with a question there: `launcher/question-files.js` and `launcher/page/chat-attachments.js`.
 
 How long they are kept, and who may delete them, the administrator decides: [the rules](conversation-rules.md).
 

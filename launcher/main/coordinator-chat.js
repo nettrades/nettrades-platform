@@ -18,6 +18,7 @@
 
 const coordinatorApi = require('../coordinator-api');
 const chats = require('../organisation-chats');
+const questionFiles = require('../question-files');
 const { registerSafe, logInfo } = require('./context');
 const { streamTo } = require('./chat-streams');
 const { coordinatorDeps } = require('./coordinator');
@@ -47,6 +48,10 @@ registerSafe('organisation-chats', mine(chats.list));
 registerSafe('organisation-chats-search', mine(chats.search));
 registerSafe('organisation-chat', mine(chats.read));
 registerSafe('organisation-chat-delete', mine(chats.remove));
+registerSafe('organisation-chat-files', mine(chats.files));
+
+// A document that somebody added to a question: the Coordinator reads it.
+registerSafe('organisation-file-text', (_evt, name, bytes) => questionFiles.read(coordinatorDeps(), name, bytes));
 
 registerSafe('coordinator-chat-stream', async (event, id, asked) => {
     const deps = coordinatorDeps();

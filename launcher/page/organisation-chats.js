@@ -17,7 +17,8 @@
 //     elsewhere     true for one that the organisation answers
 //     conversation  its ID at the Coordinator, once it is kept there
 //     workspace     the workspace that it belongs to
-//   and each of its messages number, its number there.
+//   and each of its messages number, its number there. A question can have
+//   files (chat-attachments.js); of one that was opened again only their names.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -31,8 +32,7 @@
 
     /** The line under a stored message, or ''. */
     function noteOf(m) {
-        const files = (m.files || []).join(', ');
-        if (m.role === 'user') return files && `With: ${files}`;
+        if (m.role === 'user') return m.files && m.files.length ? `With: ${m.files.join(', ')}` : '';
         if (m.state === 'writing') return 'This answer is still being written.';
         if (m.state === 'stopped') return 'Stopped';
         if (m.state === 'failed') return m.content ? 'The answer stopped here.' : 'No answer.';
@@ -47,6 +47,7 @@
         const note = noteOf(m);
         return {
             role: m.role, content: m.content || '', number: m.number, at: m.created_at, time: timeText(m.created_at),
+            ...(m.files && m.files.length && { files: m.files.map((name) => ({ name })) }),
             ...(m.role === 'assistant' && { reasoning: m.reasoning || '', by: writtenBy(m.model) }),
             ...(note && { note }),
         };
@@ -62,7 +63,10 @@
     }
 
     /** The messages that count: without errors, and without the answer that is being written. */
-    const said = (messages) => messages.filter((m) => m.content && !m.isError && !m.writing);
+    const said = (messages) => messages.filter((m) => (m.content || m.files) && !m.isError && !m.writing);
+
+    /** A message as it goes on on this computer: without its number, and without its files, which stay where they are. */
+    const goingHome = ({ number, files, ...m }) => (files ? { ...m, content: m.content || m.note } : m);
 
     /** Puts what the main process says about a chat's place into it. sent: said() of the question. */
     function placed(talk, sent, msg, chat) {
@@ -75,7 +79,7 @@
         if (chat.kept === false) msg.note = "Your organisation couldn't store this answer. Copy it if you need it.";
     }
 
-    const api = { fromStored, deleting, said, placed };
+    const api = { fromStored, deleting, said, goingHome, placed };
     root.OrganisationChats = api;
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
@@ -219,7 +223,7 @@
         const before = said(messages);
         if (isLocal === !talk.elsewhere) return true;
         if (isLocal) {
-            become(messages.map(({ number, ...m }) => m), SavedChats.newTalk());
+            become(messages.map(goingHome), SavedChats.newTalk());
             if (before.length) showToast(`This chat goes on on this computer.${talk.conversation ? ' What was said before also stays with your organisation.' : ''}`, 'info', 6000);
             return true;
         }
@@ -230,6 +234,19 @@
         }
         become([...messages], { ...SavedChats.newTalk(), elsewhere: true, ...(talk.unsaved && { unsaved: true }) });
         return true;
+    };
+
+    // ─── Files ───────────────────────────────────────────────────────────────
+
+    /** Whether files can go with a question to what is chosen. The agents take them from somebody who is signed in. */
+    api.takesFiles = () => state.selectedModel.startsWith('org:') || (state.selectedModel === 'coordinator' && offered.signedIn);
+
+    /** The files of a question, to send it again in other words. Null when they can't be read now, and the person is told. */
+    api.filesOf = async (msg, talk) => {
+        if (!msg.files || msg.files.every((f) => f.dataUrl || f.text)) return msg.files || [];
+        const r = await ask('organisationChatFiles', talk.conversation, msg.number);
+        if (!r.success) showToast(`❌ The files of this message can't be read now: ${reason(r)}`, 'error');
+        return r.success ? r.files : null;
     };
 
     // ─── An answer ───────────────────────────────────────────────────────────
@@ -245,9 +262,9 @@
         if (agents && !offered.signedIn) { await fromTheAgents(msg, messages, view); return; }
         const kept = offered.signedIn && !talk.unsaved;
         const sent = said(messages);
-        const body = { ...(agents ? { agents } : { model: state.selectedModel.slice('org:'.length) }), messages: kept ? sent.map(({ role, content, number }) => ({ role, content, number })) : view.toSend(messages) };
+        const body = { ...(agents ? { agents } : { model: state.selectedModel.slice('org:'.length) }), messages: sent.map(({ role, content, files, number }) => ({ role, content, number, ...(files && !number && { files }) })) };
         if (state.temperature !== null && !agents) body.temperature = state.temperature;
-        if (offered.signedIn) body.chat = kept ? { id: talk.conversation || '', workspace: talk.workspace || offered.workspace, title: titleOf(sent), begun: sent[0].at } : null;
+        if (offered.signedIn) body.chat = kept ? { id: talk.conversation || '', workspace: talk.workspace || offered.workspace, title: titleOf(sent) || 'Files', begun: sent[0].at } : null;
         const r = await view.asWritten(msg, (id) => window.api.coordinatorChatStream(id, body));
         if (r.by) msg.by = r.by;
         view.finish(msg, r, 'The Coordinator');

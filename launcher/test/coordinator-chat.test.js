@@ -233,6 +233,14 @@ test('a token that was refused is replaced once, and a refusal says where the qu
     });
 });
 
+test('what is too long for the agents is said in words that help', async () => {
+    await signedIn({ 'POST /runs': [413, { detail: 'Request body too large' }], [`GET /conversations/${CHAT}?limit=2`]: { messages: [] } }, async (seen, sender) => {
+        const r = await chatStream(sender, { agents: true, messages: [user('c')], chat: { id: CHAT, workspace: HOME } });
+        assert.deepStrictEqual([r.success, r.status], [false, 413]);
+        assert.match(r.error, /too long for the agents\. Choose a model/);
+    });
+});
+
 test('without numbers in a failure, the Coordinator is asked for them', async () => {
     const stored = (content) => ({ messages: [{ ...user(content), number: 3 }, { ...model(''), number: 4 }] });
     for (const [content, question] of [['c', 3], ['what somebody asked elsewhere', undefined]]) {
@@ -262,6 +270,57 @@ test('a chat that nobody keeps is sent as a whole, and belongs to no conversatio
         assert.deepStrictEqual([r.success, 'chat' in r], [true, false]);
         assert.deepStrictEqual([seen[0][1].messages.length, seen[0][1].nettrades], [3, { answered_by: true }]);
     });
+});
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const withFiles = (content, files, number) => ({ ...user(content, number), files });
+
+test('files go with a question, after its words, and their names beside it', async () => {
+    await signedIn({
+        'POST /conversations/upload': [201, { conversation_id: CHAT, workspace_id: HOME }],
+        'POST /v1/chat/completions': stream(place(3, 4), word('x'), END),
+        'POST /runs': { messages: [model('Done.')], nettrades: { conversation: { id: CHAT, question: 3, answer: 4, kept: true } } },
+    }, async (seen, sender) => {
+        const chat = { id: CHAT, workspace: HOME };
+        const files = [{ name: 'a.png', dataUrl: PNG }, { name: 'b.txt', text: 'two' }, { name: 'only its name' }, { name: 'c.png', dataUrl: 'https://elsewhere/c.png' }, null];
+        const parts = [{ type: 'image_url', image_url: { url: PNG } }, { type: 'text', text: 'File: b.txt\ntwo' }];
+        for (const [content, agents] of [['look', false], ['', false], ['look', true]]) {
+            await chatStream(sender, { agents, messages: [user('a', 1), model('b', 2), withFiles(content, files)], chat });
+            const { messages, nettrades } = last(seen)[1];
+            assert.deepStrictEqual(messages, [{ role: 'user', content: content ? [{ type: 'text', text: content }, ...parts] : parts }]);
+            assert.deepStrictEqual(nettrades.conversation, { id: CHAT, parent: 2, files: ['a.png', 'b.txt'] });
+        }
+        // Answered again: the Coordinator has the files.
+        await chatStream(sender, { messages: [withFiles('', files, 1)], chat });
+        assert.deepStrictEqual([last(seen)[1].messages, last(seen)[1].nettrades.conversation], [[], { id: CHAT, parent: 1 }]);
+        // A question before it that never reached the Coordinator comes as text.
+        await chatStream(sender, { messages: [withFiles('a', files), user('c')], chat: { id: '', workspace: HOME, title: 'a' } });
+        assert.strictEqual(seen.find(([what]) => what.endsWith('/upload'))[1].messages[0].content, 'a\n\n(picture: a.png)\n\nFile: b.txt\ntwo');
+    });
+});
+
+test('a chat that nobody keeps takes its files along, also of a question without an answer', async () => {
+    await signedIn({ 'POST /v1/chat/completions': stream(word('x'), END) }, async (seen, sender) => {
+        const b = [{ name: 'b.txt', text: 'two' }];
+        await chatStream(sender, { messages: [withFiles('a', b), user('c'), model('d'), user('e'), user('f')], chat: null });
+        const text = (words) => ({ type: 'text', text: words });
+        assert.deepStrictEqual(last(seen)[1].messages, [{ role: 'user', content: [text('a'), text('File: b.txt\ntwo'), text('c')] }, model('d'), user('e\n\nf')]);
+        assert.ok(!('files' in last(seen)[1]));
+    });
+});
+
+test('the files of a question that is kept, to ask it in other words', async () => {
+    const at3 = `GET /conversations/${CHAT}/messages/3`;
+    const text = { type: 'text', text: 'File: b.txt\ntwo' };
+    for (const [answer, files] of [
+        [{ files: ['a.png', 'b.txt'], content: [{ type: 'text', text: 'look' }, { type: 'image_url', image_url: { url: PNG } }, text] }, [{ name: 'a.png', dataUrl: PNG }, { name: 'b.txt', text: 'two' }]],
+        [{ content: 'only words' }, []], [[404, { detail: 'no such message' }], undefined]]) {
+        await signedIn({ [at3]: answer }, async () => {
+            const r = await handlers['organisation-chat-files']({}, CHAT, 3);
+            assert.deepStrictEqual([r.success, r.files], [!!files, files]);
+            for (const [id, number] of [['../x', 3], [CHAT, '3/../4']]) assert.strictEqual((await handlers['organisation-chat-files']({}, id, number)).success, false);
+        });
+    }
 });
 
 test("the list, a long chat in pages, and only the person's own", async () => {

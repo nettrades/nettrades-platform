@@ -29,6 +29,7 @@ const http = require('node:http');
 const https = require('node:https');
 const coordinatorApi = require('./coordinator-api');
 const { readChat } = require('./chat-stream');
+const questionFiles = require('./question-files');
 
 // The Coordinator itself gives up on a model that writes nothing for two
 // minutes, and says so. The agents ask several times before they answer.
@@ -99,7 +100,7 @@ async function remove(deps, id) {
 
 /**
  * What to send for the last message, a question. messages: the chat up to it,
- * each { role, content, number }; those without a number aren't at the
+ * each { role, content, files, number }; those without a number aren't at the
  * Coordinator. { parent, question: '' when it is answered again }.
  */
 function follows(messages) {
@@ -109,6 +110,24 @@ function follows(messages) {
     return { parent: before ? before.number : 0, question: last.content };
 }
 
+/**
+ * A chat that nobody keeps, as a model takes it. A question that got no answer
+ * is joined with the next one, because many models refuse two messages in a
+ * row from the same side.
+ */
+function joined(messages) {
+    const partsOf = (content) => (typeof content === 'string' ? [{ type: 'text', text: content }] : content);
+    const out = [];
+    for (const m of messages) {
+        const content = questionFiles.contentOf(m);
+        const last = out[out.length - 1];
+        if (!last || last.role !== m.role) out.push({ role: m.role, content });
+        else if (typeof last.content === 'string' && typeof content === 'string') last.content += `\n\n${content}`;
+        else last.content = [...partsOf(last.content), ...partsOf(content)];
+    }
+    return out;
+}
+
 /** Makes the chat at the Coordinator, with what was said in it before. The messages get their numbers. */
 async function begin(deps, chat, messages) {
     const earlier = messages.slice(0, -1);
@@ -116,7 +135,8 @@ async function begin(deps, chat, messages) {
     const r = earlier.length
         ? await coordinatorApi.call(deps, 'POST', '/conversations/upload', {
             title: chat.title || 'New chat', created_at: chat.begun || new Date().toISOString(),
-            messages: earlier.map(({ role, content }) => ({ role, content })),
+            // An uploaded chat has only text. A question that got no answer yet can have files.
+            messages: earlier.map((m) => ({ role: m.role, content: questionFiles.asText(m) })),
         })
         : await coordinatorApi.call(deps, 'POST', '/conversations', {});
     if (!r.ok) return r;
@@ -124,11 +144,14 @@ async function begin(deps, chat, messages) {
     return { ok: true, id: r.data.conversation_id, workspace: r.data.workspace_id };
 }
 
-/** The numbers of the last question and answer, when a failure came without them. */
+/** What is in the files of a question of this chat, to ask it again in other words. */
+const files = (deps, id, number) => (isChat(id) && Number.isInteger(number) ? questionFiles.ofQuestion(deps, id, number) : NO_CHAT);
+
+/** The numbers of the last question and answer, when a failure came without them. question: its words, or null for one that is answered again. */
 async function numbers(deps, id, question) {
     const r = await coordinatorApi.call(deps, 'GET', `/conversations/${id}?limit=2`);
     const [asked, answered] = (r.ok && r.data.messages) || [];
-    return answered && answered.role === 'assistant' && asked.role === 'user' && (!question || asked.content === question)
+    return answered && answered.role === 'assistant' && asked.role === 'user' && (question === null || asked.content === question)
         ? { question: asked.number, answer: answered.number } : null;
 }
 
@@ -155,7 +178,9 @@ async function fromAModel(deps, { model, temperature, messages, nettrades }, how
 async function fromTheAgents(deps, { messages, nettrades }, how) {
     const r = await coordinatorApi.call({ ...deps, waitMs: AGENTS_MS, signal: how.signal }, 'POST', '/runs', { messages, ...(nettrades && { nettrades }) });
     if (how.signal && how.signal.aborted) return { success: false, stopped: true, error: 'stopped', content: '', reasoning: '' };
-    if (!r.ok) return { success: false, status: r.status, error: r.error, content: '', reasoning: '' };
+    // The agents take much less at once than a model does.
+    const error = r.status === 413 ? 'this is too long for the agents. Choose a model, or ask with less in the files' : r.error;
+    if (!r.ok) return { success: false, status: r.status, error, content: '', reasoning: '' };
     const [said] = r.data.messages || [];
     return { success: true, finishReason: 'stop', content: String((said && said.content) || ''), reasoning: '', by: { agents: true }, conversation: (r.data.nettrades || {}).conversation };
 }
@@ -175,12 +200,17 @@ async function fromTheAgents(deps, { messages, nettrades }, how) {
 async function ask(deps, { model, agents, temperature, messages, chat }, how = {}) {
     const from = agents ? fromTheAgents : fromAModel;
     const said = (Array.isArray(messages) ? messages : [])
-        .filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string' && m.content)
-        .map(({ role, content, number }) => ({ role, content, ...(Number.isInteger(number) && number > 0 && { number }) }));
+        .filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string')
+        .map(({ role, content, files, number }) => {
+            const added = role === 'user' ? questionFiles.usable(files) : [];
+            return { role, content, ...(added.length && { files: added }), ...(Number.isInteger(number) && number > 0 && { number }) };
+        })
+        // Of one that the Coordinator has, its number is enough: what is in its files is there.
+        .filter((m) => m.content || m.files || m.number);
     const no = (error, more) => ({ success: false, error, content: '', reasoning: '', ...more });
     if (!said.length || said[said.length - 1].role !== 'user') return no('there is no question');
     const at = inWorkspace(deps, chat ? chat.workspace : '');
-    if (!chat) return from(at, { model, temperature, messages: said.map(({ role, content }) => ({ role, content })) }, how);
+    if (!chat) return from(at, { model, temperature, messages: joined(said) }, how);
 
     let place = { id: chat.id, workspace: chat.workspace };
     let brought = 0;
@@ -193,13 +223,15 @@ async function ask(deps, { model, agents, temperature, messages, chat }, how = {
     if (how.signal && how.signal.aborted) return no('stopped', { stopped: true, chat: { ...place, brought } });
 
     const { parent, question } = follows(said);
+    const last = said[said.length - 1];
+    const names = last.number ? [] : (last.files || []).map((f) => f.name);
     const there = inWorkspace(deps, place.workspace);
     const { conversation, ...r } = await from(there, {
-        model, temperature, messages: question ? [{ role: 'user', content: question }] : [],
-        nettrades: { conversation: { id: place.id, parent } },
+        model, temperature, messages: last.number ? [] : [{ role: 'user', content: questionFiles.contentOf(last) }],
+        nettrades: { conversation: { id: place.id, parent, ...(names.length && { files: names }) } },
     }, how);
-    const found = conversation || await numbers(there, place.id, question);
+    const found = conversation || await numbers(there, place.id, last.number ? null : question);
     return { ...r, chat: { ...place, brought, ...(found && { question: found.question, answer: found.answer, kept: found.kept }) } };
 }
 
-module.exports = { workspaces, list, search, read, remove, ask, follows, inWorkspace };
+module.exports = { workspaces, list, search, read, remove, files, ask, follows, inWorkspace };

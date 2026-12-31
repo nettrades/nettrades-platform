@@ -103,6 +103,16 @@
 .chat-input-container button { min-height: 40px; padding: 8px 20px; font: inherit; font-weight: 600; color: var(--on-primary); background: var(--primary); border: 0; border-radius: 9px; cursor: pointer; }
 .chat-input-container button:hover:not(:disabled) { background: var(--primary-hover); }
 .chat-input-container button:disabled { opacity: 0.45; cursor: default; }
+.chat-input-container #chat-attach { padding: 8px 10px; font-size: 18px; color: var(--text); background: transparent; }
+.chat-input-container #chat-attach:hover { background: var(--hover); }
+/* The files that go with the next message, above its box. */
+.chat-attached { display: flex; flex-wrap: wrap; gap: 6px; max-height: 25vh; margin: 0; padding: 6px var(--column); overflow-y: auto; font-size: 13px; list-style: none; }
+.chat-attached li { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 4px 3px 8px; background: var(--raised); border: 1px solid var(--border); border-radius: 9px; }
+.chat-attached li span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-attached img { width: 32px; height: 32px; object-fit: cover; border-radius: 5px; }
+.chat-attached button { min-width: 24px; min-height: 24px; font: inherit; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
+.chat-attached button:hover { color: var(--text); background: var(--hover); }
+.chat-attached .warn { color: var(--warning); }
 .chat-where { padding: 8px var(--column) 12px; font-size: 12px; text-align: center; color: var(--muted); }
 
 /* An answer: the elements that markdown.js makes. */

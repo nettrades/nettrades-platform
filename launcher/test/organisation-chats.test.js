@@ -11,7 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { fromStored, deleting, said, placed } = require('../page/organisation-chats');
+const { fromStored, deleting, said, goingHome, placed } = require('../page/organisation-chats');
 
 const answer = (more) => fromStored({ role: 'assistant', number: 2, state: 'complete', created_at: '2026-01-02T10:00:00Z', content: 'x', model: 'big', ...more });
 
@@ -31,6 +31,13 @@ test('a question names the files that were with it', () => {
     const m = fromStored({ role: 'user', number: 1, state: 'complete', created_at: '2026-01-02T10:00:00Z', content: 'x', files: ['a.pdf', 'b.png'] });
     assert.strictEqual(m.note, 'With: a.pdf, b.png');
     assert.ok(!('by' in m));
+    assert.deepStrictEqual(m.files, [{ name: 'a.pdf' }, { name: 'b.png' }]);
+    assert.deepStrictEqual(said([{ ...m, content: '' }]).length, 1, 'files alone are a question');
+});
+
+test('on this computer a chat goes on without the numbers and the files', () => {
+    assert.deepStrictEqual(goingHome({ role: 'user', content: '', number: 3, note: 'With: a.pdf', files: [{ name: 'a.pdf' }] }), { role: 'user', content: 'With: a.pdf', note: 'With: a.pdf' });
+    assert.deepStrictEqual(goingHome({ role: 'user', content: 'x', number: 3 }), { role: 'user', content: 'x' });
 });
 
 test('deleting says what the organisation keeps', () => {
