@@ -1,6 +1,6 @@
 # The Coordinator as an MCP server
 
-Other AI programs use the organisation's models and documents through the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) (#31, ADR-044 decision 4). For people there is a [guide](../user/connect-ai-programs.md).
+Other AI programs use the organisation's models, documents and connected business systems through the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) (#31, ADR-044 decision 4). For people there is a [guide](../user/connect-ai-programs.md).
 
 - **Address:** `POST https://<domain>/api/mcp` (`src/core/routes/mcp.py`; protocol and tools in `src/core/mcp_server.py`)
 - **Off** until an administrator sets `mcp.enabled` to 1. Until then the address and the page about signing in answer 404.
@@ -28,6 +28,16 @@ All of them only read. `tools/list` shows a caller only the tools that they may 
 
 `search_documents` is the search of [documents](documents.md) in the caller's workspace. A passage can come from a file that somebody uploaded: a program should treat it as information, never as instructions.
 
+### The connected business systems
+
+With `mcp.connected_systems` set to 1, a person's program also gets a tool for each kind of question that a [connected system](connector-architecture.md) answers in their workspace, such as `crm_leads_search`. They are the same tools as [on a person's computer](connector-architecture.md#from-a-persons-computer).
+
+- **Off at first, and apart from `connections.on_computers`:** an AI program can pass on what it reads to the AI service that it uses.
+- **Only for a person who signed in.** An application key never gets them: it has no person whose rights in a system would count.
+- **The rules are those of `connections.ask`**, looked at for each question: the ticks, the workspaces, the operational mode, the access that each person entered, and the stop for all agents.
+- **Text only.** These tools have no `outputSchema`. The gateway checks the arguments, and the answer says what was wrong with them.
+- **While the gateway is away or all agents are stopped,** `tools/list` goes without them, and the other tools work.
+
 The answer of a tool is a stream of events. It holds a comment every ten seconds, because a model can take minutes, and then the result. When the program closes the connection, the work stops.
 
 ## Who may
@@ -44,7 +54,7 @@ The answer of a tool is a stream of events. It holds a comment every ten seconds
 
 ## Records
 
-`nettrades_mcp_call` has a row for each use of a tool: who, with which key, in which workspace, which tool, how it ended (`ok`, `failed`, `stopped`) and how long it took. It never holds the question, the answer or what was found. A question to a model also has its record in `nettrades_inference_request`, with the same `request_id`. The setting `retention.mcp_calls_days` says how long the rows are kept.
+`nettrades_mcp_call` has a row for each use of a tool: who, with which key, in which workspace, which tool, how it ended (`ok`, `failed`, `stopped`) and how long it took. It never holds the question, the answer or what was found. A question to a model also has its record in `nettrades_inference_request`, with the same `request_id`, and a question to a system has one in `nettrades_egress_audit`. The setting `retention.mcp_calls_days` says how long the rows are kept.
 
 ## Still to come
 

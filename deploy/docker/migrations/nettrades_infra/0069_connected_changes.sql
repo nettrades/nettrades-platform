@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0066_connected_changes.sql: changes in business systems that a person
+-- 0069_connected_changes.sql: changes in business systems that a person
 --                             approves, one by one (#293, ADR-049)
 -- =============================================================================
 --   nettrades_change_request    a change that a model proposed to a person: in

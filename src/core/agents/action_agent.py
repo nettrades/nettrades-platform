@@ -58,14 +58,14 @@ def create_action_agent(vla_model_name: str = None):
             reply = await placement.ask(asking, prompt, {"temperature": 0.0})
             plan = json.loads(reply)
             state["action_plan"] = plan
-        except placement.ClusterRecovering:
-            raise  # answered with 503 and the time to try again
+        except placement.NoPlacement:
+            raise  # answered with 503, the reason and the time to try again
         except Exception as e:
             _logger.error("Action planning failed: %s", e)
             state["action_plan"] = {
                 "action": "error",
                 "parameters": {},
-                "reasoning": str(e),
+                "reasoning": "the plan could not be made",  # why is in the log
             }
         return state
 

@@ -487,7 +487,15 @@ def test_the_routes_and_who_may_use_them(coordinator):
 
     found = client.get("/connections", headers=ada).json()
     assert found["may_test"] and found["workspace_names"] == {}
-    assert found["may_change"] and not found["problem"] and found["kinds"] == ["odoo"]
+    assert (
+        found["may_change"]
+        and not found["problem"]
+        and found["kinds"]
+        == [
+            "odoo",
+            "postgresql",
+        ]
+    )
     assert found["capabilities"][LEADS]["about"] == "Leads and opportunities"
     assert found["connections"][0]["capabilities"] == [LEADS]
     for headers, may in ((ops, (False, True)), (aud, (False, False))):

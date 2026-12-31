@@ -15,10 +15,11 @@
 #     3. A permanent break-glass administrator is generated, stored in
 #        OpenBao FIRST, then created.
 #     4. The temporary administrator is deleted from Keycloak and OpenBao.
-#     5. Two client secrets are stored in OpenBao, and each in a file for the
+#     5. Three client secrets are stored in OpenBao, and each in a file for the
 #        service that uses it: nettrades-ui in deploy/docker/secrets/ui for the
 #        web interface, nettrades-people in deploy/docker/secrets/people for the
-#        Coordinator, which makes the accounts of the people it invites.
+#        Coordinator, which makes the accounts of the people it invites, and
+#        nettrades-providers there too, for the organisation's own sign-in.
 #     6. While the platform has no owner: an account for ADMIN_EMAIL (or
 #        admin@nettrades.internal) and an invitation as owner. `nettrades first-sign-in` shows the password,
 #        which is changed at the first sign-in.
@@ -127,8 +128,9 @@ bootstrap_admin() {  # user password
 
 # A service reads the secret of its Keycloak client from a file that only it
 # mounts. OpenBao keeps a copy.
-hand_over_secret() {  # client, folder, name in OpenBao, for whom
-    local dir="${NETTRADES_SECRETS_DIR:-$DEPLOY_DIR/secrets}/$2" secret
+hand_over_secret() {  # client, folder, name in OpenBao, for whom, name of the file
+    local dir="${NETTRADES_SECRETS_DIR:-$DEPLOY_DIR/secrets}/$2" secret file
+    file="$dir/${5:-keycloak_client_secret}"
     secret="$(adapter client-secret "$1")"
     [[ -n "$secret" ]] || die "could not read the $1 client secret"
     if [[ "$secret" != "$(admin_get "$3" || true)" ]]; then
@@ -137,8 +139,8 @@ hand_over_secret() {  # client, folder, name in OpenBao, for whom
     fi
     mkdir -p "$dir"
     chmod 700 "$dir"
-    [[ "$(cat "$dir/keycloak_client_secret" 2>/dev/null)" == "$secret" ]] && return 0
-    ( umask 077; printf '%s' "$secret" > "$dir/keycloak_client_secret" )
+    [[ "$(cat "$file" 2>/dev/null)" == "$secret" ]] && return 0
+    ( umask 077; printf '%s' "$secret" > "$file" )
     log "$4 has its client secret"
 }
 
@@ -220,6 +222,8 @@ main() {
 
     hand_over_secret nettrades-ui ui KEYCLOAK_UI_CLIENT_SECRET "the web interface"
     hand_over_secret nettrades-people people KEYCLOAK_PEOPLE_CLIENT_SECRET "the Coordinator"
+    hand_over_secret nettrades-providers people KEYCLOAK_PROVIDERS_CLIENT_SECRET \
+        "the Coordinator, for the organisation's own sign-in," providers_client_secret
     first_administrator
     log "ready: sign-in at https://$(id_host "$d")/realms/nettrades"
 }
@@ -234,6 +238,6 @@ case "${1:-}" in
             die "break-glass administrator cannot sign in"
         fi
         ;;
-    -h|--help) sed -n '3,38p' "$0" ;;
+    -h|--help) sed -n '3,39p' "$0" ;;
     *)        die "usage: $0 [--check]" ;;
 esac

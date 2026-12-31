@@ -1,6 +1,6 @@
-# Connect your ERP or CRM
+# Connect your ERP, your CRM or a database
 
-The AI can look things up in the business system that your organisation already has, such as leads, contacts, open positions and projects. Today that is **Odoo 18, 19 or 20**.
+The AI can look things up in the business system that your organisation already has, such as leads, contacts, open positions and projects. Today that is **Odoo 18, 19 or 20**. It can also answer from chosen views of a [**PostgreSQL database**](#a-database-with-your-figures).
 
 You don't need one. Everything else in NETTRADES works without it.
 
@@ -26,6 +26,27 @@ You need to be an administrator.
 5. Tick what the AI may ask, choose for which workspaces, and press **Save**.
 
 Until you have ticked something, the AI can ask nothing.
+
+## A database with your figures
+
+Many organisations keep their figures in a PostgreSQL database. You open chosen **views** of it, and people ask in their own words: "Which three shops sold most in March?"
+
+**Before you start,** ask the administrator of the database for:
+
+- An **account that can only read**, and only the views that the AI may see. NETTRADES refuses an account that could change anything, and says which right to take away. The [commands for it](../developer/connector-architecture.md#postgresql-views) are in the developer pages.
+- An **encrypted connection** with a certificate. If the certificate comes from your own organisation, you need the one of its authority too.
+
+Then:
+
+1. Press **Connect a system** and choose **PostgreSQL database**.
+2. Give the address (`postgresql://db.example.org`), the database, the user name and the password. Press **Connect**.
+3. Under **The views that the AI may ask**, find a view and tick it. Then tick the columns that may be used. No column is open until you tick it.
+4. Say in a few words **what it holds**. The AI reads this to choose the right view.
+5. Choose for which workspaces, and press **Save**.
+
+The AI never writes a command for the database. It names a view, columns and filters, and NETTRADES checks each of them. Anything that you didn't open is refused, and the refusal is recorded. An answer has up to 100 rows, and a question ends after 10 seconds.
+
+People ask with the model on their own computer, [as described below](#with-the-model-on-your-own-computer). You can close a view at any time, also while the database is away.
 
 ## Let everybody see only their own
 
@@ -90,6 +111,7 @@ What the model looks up goes to your organisation, and the answer stays in the c
 | Switched off | It stays connected, and nothing is asked |
 | Nothing may be asked yet | Press **Change** and tick something |
 | Doesn't answer | The reason is next to it. Press **Test** to try again |
+| Nothing may be asked yet, for a database | Press **Change** and open a view |
 | Its key ends in … days | Make a new key in that system, then press **New key** |
 
 Administrators get a notification 🔔 when a system stops answering, and 14 days and 3 days before a key ends.

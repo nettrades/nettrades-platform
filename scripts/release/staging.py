@@ -2,7 +2,7 @@
 # =============================================================================
 # FILE: scripts/release/staging.py
 # PURPOSE:
-#   Staged rollout of NODE updates (ADR-041). A new version reaches a share
+#   Staged rollout of NODE and Coordinator updates (ADR-041). A new version reaches a share
 #   of installations first, then everyone, so a bad release can be stopped
 #   before it reaches millions of machines.
 #
@@ -16,12 +16,19 @@
 #              The id never changes, so raising N keeps earlier installs in.
 #
 #   This script edits only that one top-level line, so every checksum in
-#   the feed stays valid. Standard library only: it runs on any runner.
+#   the feed stays valid.
+#
+#   A Coordinator's updater reads coordinator-stable.json instead
+#   (coordinator_release.py): the newest release of each major version, each
+#   with a `percent` of the same meaning. --version says whose share is
+#   meant; those of the other major versions stay as they are.
+# Standard library only: it runs on any runner.
 #
 # USAGE:
 #   staging.py get FEED
 #   staging.py set PERCENT FEED...                    # 0..100; 100 = everyone
 #   staging.py advance --published-at ISO8601 FEED... # the automatic schedule
+#   Each needs --version X.Y.Z when a FEED is a coordinator-*.json.
 #
 # SCHEDULE (advance): 10% when published (release.yml), 50% after 2 days,
 #   everyone after 5 days. A paused release (0) is never advanced, and a
@@ -32,6 +39,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -87,6 +95,37 @@ def set_staging(text: str, percentage: int) -> str:
     return out + f"{KEY}: {percentage}\n"
 
 
+def _offer(text: str, version: str | None) -> tuple[dict, dict]:
+    """The list in a coordinator-*.json, and the release in it that is meant."""
+    if not version:
+        raise ValueError("a Coordinator's list of releases needs --version")
+    listed = json.loads(text)
+    try:
+        offer = next(o for o in listed["releases"] if o["version"] == version)
+        parse_percentage(offer["percent"])
+    except (KeyError, TypeError):
+        raise ValueError("not a Coordinator's list of releases") from None
+    except StopIteration:
+        raise ValueError(f"the list of releases doesn't name {version}") from None
+    return listed, offer
+
+
+def share(feed: Path, text: str, version: str | None) -> int:
+    """The percentage in a feed of either kind."""
+    if feed.suffix == ".json":
+        return int(_offer(text, version)[1]["percent"])
+    return get_staging(text)
+
+
+def with_share(feed: Path, text: str, version: str | None, percentage: int) -> str:
+    """The feed of either kind with another percentage."""
+    if feed.suffix != ".json":
+        return set_staging(text, percentage)
+    listed, offer = _offer(text, version)
+    offer["percent"] = percentage
+    return json.dumps(listed) + "\n"
+
+
 def next_percentage(current: int, published_at: datetime, now: datetime) -> int:
     """The automatic schedule. Paused (0) and full (100) are left alone."""
     if current <= 0 or current >= 100:
@@ -114,10 +153,12 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("advance")
     a.add_argument("--published-at", required=True)
     a.add_argument("feeds", type=Path, nargs="+")
+    for command in (g, s, a):
+        command.add_argument("--version", help="for a coordinator-*.json")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "get":
-            print(get_staging(args.feed.read_text()))
+            print(share(args.feed, args.feed.read_text(), args.version))
             return 0
         if args.cmd == "set":
             pct = parse_percentage(args.percentage)
@@ -128,9 +169,10 @@ def main(argv: list[str] | None = None) -> int:
         plan = []
         for f in args.feeds:
             text = f.read_text()
-            cur = get_staging(text)
+            cur = share(f, text, args.version)
             new = pct if args.cmd == "set" else next_percentage(cur, published, now)
-            plan.append((f, cur, new, set_staging(text, new) if new != cur else None))
+            changed = with_share(f, text, args.version, new) if new != cur else None
+            plan.append((f, cur, new, changed))
         for f, cur, new, updated in plan:
             if updated is not None:
                 f.write_text(updated)

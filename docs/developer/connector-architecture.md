@@ -18,7 +18,7 @@ flowchart LR
 
 - **The Coordinator** knows the person, the workspace and the operational mode. It decides who may ask what, and records it. It has no vendor's name in it.
 - **The Connector Gateway** is a small service of its own. It holds the credentials and speaks to the systems. It keeps no state, so more of them can run side by side, and it needs no database.
-- **An adapter** in the gateway knows one kind of system. Today there is one: Odoo.
+- **An adapter** in the gateway knows one kind of system. Today there are two: Odoo and PostgreSQL.
 - The gateway also sends [notifications by e-mail](notifications.md#by-e-mail), so that the mail server's password is kept in the same way. The mail server is no business system: agents can't reach it.
 
 ## With whose rights
@@ -58,8 +58,10 @@ An agent asks for a *capability*, never for a table or a vendor. Its arguments a
 | `jobs.search` | Open positions | `text`, `id` |
 | `applicants.search` | Applicants for a position, without their names | `job_id` |
 | `projects.search` | Projects | `text`, `id` |
+| `data.views.list` | The open views of a database, with what they hold and the types of their columns | `text` |
+| `data.views.query` | Figures from one open view | `view`, `columns`, `filters`, `group_by`, `aggregates`, `sort` |
 
-All take `limit`, from 1 to 100, 20 by default.
+All take `limit`, from 1 to 100, 20 by default. An argument that isn't a simple value has a JSON Schema in `gateway/capabilities.py`, so a model knows how to fill it in.
 
 **All of them read.** What changes something is separate:
 
@@ -165,6 +167,8 @@ A model on a NODE can ask the same systems, for the person who is signed in to t
 - The computer never gets the credential of a system.
 - **It can propose a change** only as [Changes](#changes) says.
 
+An AI program that a person connected gets the same tools through [the MCP server](mcp-server.md#the-connected-business-systems), with a setting of its own.
+
 How the Launcher uses them is in [The assistant's tools on a NODE](node-agent.md#systems-of-the-organisation).
 
 ## Errors
@@ -213,8 +217,14 @@ An API key of Odoo lasts three months at most. The platform tells administrators
 
 ## PostgreSQL views
 
-`adapters/sql.py` answers questions from views of an organisation's PostgreSQL database (#764). It is not offered yet: the next part brings the screen where an administrator opens views, and the capability `data.views.query`.
+`adapters/sql.py` answers questions from views of an organisation's PostgreSQL database (#764). For administrators: [A database with your figures](../user/business-systems.md#a-database-with-your-figures).
 
+- **What is open** is in the column `views` of `nettrades_connection`, and in the rules that the gateway reads: up to 100 views, with 100 columns each and 2,000 together. `PUT /connections/{name}` takes them all: `{"views": {"report.sales": {"about": "Sales by month", "columns": ["month", "amount"]}}}`. Left out, they stay as they are.
+- **`GET /connections/{name}/views?q=`** gives an administrator the views that the account can read, 200 at a time, with the comment that each has in the database. It is recorded like every question to a system.
+- **The types come from the database.** The Coordinator asks it only for what wasn't open before, so a view can be closed while it is away.
+- **The test** of the connection, and a new credential, also check that every open view and column can be read.
+- **With several databases,** a question goes to those that have the view open. If none has, all refuse it, and the record says so.
+- **As each person:** everybody gives an account of their own. It must be one that only reads as well, and PostgreSQL decides what it may see.
 - **Nobody sends SQL.** A question names one view, columns, filters, groups, sums and an order. Only views and materialised views that are open can be named, and only their open columns. Names are quoted by the driver and values are bound.
 - **Filters** are joined with AND, 20 at most: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in` (100 values of one kind at most), `is_null`, and `contains`, which takes capital and small letters as the same and `%` and `_` as they are.
 - **Aggregates** are `count`, `sum`, `avg`, `min` and `max`. In the answer they are `aggregate_0`, `aggregate_1` and so on; `sort` names one by its number.
@@ -239,12 +249,12 @@ For the many others, an adapter that speaks MCP can be added: it is one more kin
 
 ## Add a kind of system
 
-1. Write `nettrades-connectors/adapters/<kind>.py` with `test()`, `call(capability, arguments)` and `close()`. `adapters/__init__.py` says what each returns, and which three more an adapter has that can change something. Use `gateway/web.py` for HTTP: it has the limits for time, size and redirects.
+1. Write a module in `nettrades-connectors/adapters/` with `test()`, `call(capability, arguments)` and `close()`. `adapters/__init__.py` says what each returns, and which three more an adapter has that can change something. Use `gateway/web.py` for HTTP: it has the limits for time, size and redirects.
 2. Add it to `ADAPTERS` in `adapters/__init__.py`. The gateway names it from then on, and the screen offers it.
 3. Give it a name for people under `KINDS` in `launcher/connections-admin.js`.
 4. Record real answers and test against them, as `src/core/tests/test_connector_gateway.py` does for Odoo.
 
-Nothing in `src/core/` changes.
+Nothing in `src/core/` changes, unless the system has no web address: then its scheme and port go into `_PORTS` in `src/core/connections.py`.
 
 ## Keep it running
 

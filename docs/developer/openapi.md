@@ -1267,6 +1267,48 @@ Validation Error
 
 
 
+## GET /connections/{name}/views
+
+Views
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /conversation-access
 
 Every Access
@@ -3009,7 +3051,7 @@ Decide
 
 ### Request Body
 
-[_Decision](#_decision)
+[routes__fairness___Decision](#routes__fairness___decision)
 
 
 
@@ -3519,6 +3561,94 @@ Validation Error
 
 
 
+## GET /identity/join-requests
+
+Read Join Requests
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/join-requests/decide
+
+Decide Join Requests
+
+
+
+
+
+### Request Body
+
+[routes__joining___Decision](#routes__joining___decision)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/me
 
 Identity Me
@@ -3836,6 +3966,208 @@ Give a person exactly these roles.
 ### Request Body
 
 [_Roles](#_roles)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/providers
+
+Read Providers
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /identity/providers/{kind}
+
+Remove Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}
+
+Save Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/joining
+
+Choose Who Joins
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_Who](#_who)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/state
+
+Change State
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_State](#_state)
 
 
 
@@ -4314,10 +4646,12 @@ Authentication:
 Error responses:
 - 400: malformed JSON body
 - 401: missing or invalid API key
+- 404: the model that the request names isn't here
 - 422: missing required field
-- 500: unexpected failure inside the graph
-- 503: only the RPC cluster has the model of this request, and it is
-       away for a moment. The Retry-After header says when to ask again.
+- 500: the agents could not finish it; the log says why
+- 503: nothing may answer now, with the reason; or only the RPC cluster
+       has the model of this request, and it is away for a moment. The
+       Retry-After header says when to ask again.
 
 While the RPC cluster is away, no other model answers in its place
 unless the administrator allows it: people couldn't tell, and would take
@@ -10077,16 +10411,6 @@ null: as a wider rule says.
 | reason | string |  |
 
 
-## _Decision
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| decision | string |  |
-| note | string |  |
-
-
 ## _Disable
 
 
@@ -10402,6 +10726,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | set_ids |  |  |
 
 
+## _State
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| state | string |  |
+
+
 ## _Use
 
 
@@ -10412,7 +10745,27 @@ What a set is made of. governance/fairness.py checks the rest.
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |
+| views |  |  |
 | workspaces |  |  |
+
+
+## _View
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| columns | array |  |
+
+
+## _Who
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| who | string |  |
 
 
 ## _Wish
@@ -10470,6 +10823,16 @@ What a set is made of. governance/fairness.py checks the rest.
 | title | string |  |
 
 
+## routes__fairness___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| decision | string |  |
+| note | string |  |
+
+
 ## routes__jobs___Settings
 
 
@@ -10478,6 +10841,16 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## routes__joining___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| approve | boolean |  |
+| request_ids | array |  |
 
 
 ## routes__memories__New

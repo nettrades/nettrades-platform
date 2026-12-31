@@ -12,6 +12,10 @@ each tool that it uses. The token of a person was made for this route only
 (Keycloak's client nettrades-mcp): it opens nothing else, and no other token
 opens this.
 
+THE CONNECTED BUSINESS SYSTEMS are there for a person only, when an administrator
+allows it for these programs (mcp.connected_systems). A key has no person whose
+rights would count.
+
 A QUESTION TO A MODEL takes the way of POST /v1/chat/completions, as a request
 inside this process, so the same rules, quotas and records hold. Where the
 organisation doesn't allow chats without a record, the question becomes a
@@ -32,6 +36,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
+import agent_stop
+import connected_tools
+import connections
 import conversation_rules
 import conversations
 import document_search
@@ -79,6 +86,37 @@ def _may(caller: identity_access.Caller):
     return lambda scope: True
 
 
+def _asks_systems(caller: identity_access.Caller) -> bool:
+    return caller.kind == "principal" and bool(caller.workspace_id)
+
+
+async def _systems(pool, caller: identity_access.Caller) -> list[dict]:
+    """The tools of the connected systems for this caller. While they can't be
+    asked, the list goes without them: the other tools work."""
+    if not _asks_systems(caller):
+        return []
+    try:
+        found = await connected_tools.offered(
+            pool, caller.workspace_id, switch=connected_tools.FOR_PROGRAMS
+        )
+    except (connected_tools.NotAllowed, agent_stop.Stopped):
+        return []
+    except connections.ConnectionProblem as e:
+        logger.warning("MCP lists no connected systems: %s", type(e).__name__)
+        return []
+    return mcp_server.of_systems(found)
+
+
+async def _names(pool, caller: identity_access.Caller, name) -> set[str]:
+    """The names of those tools, when a program uses one that isn't built in."""
+    built_in = not isinstance(name, str) or name in mcp_server.TOOLS
+    if built_in or not _asks_systems(caller):
+        return set()
+    return await connected_tools.names(
+        pool, caller.workspace_id, switch=connected_tools.FOR_PROGRAMS
+    )
+
+
 async def _body(request: Request) -> bytes:
     read = bytearray()
     async for piece in request.stream():
@@ -114,10 +152,13 @@ class _Work:
     async def _run(self) -> dict:
         """The message with the result."""
         try:
-            why = mcp_server.wrong(self.name, self.given)
-            if why:
-                raise _Failed(why)
-            fields, text = await getattr(self, "_" + self.name)()
+            if self.name in mcp_server.TOOLS:
+                why = mcp_server.wrong(self.name, self.given)
+                if why:
+                    raise _Failed(why)
+                fields, text = await getattr(self, "_" + self.name)()
+            else:
+                fields, text = None, await self._ask_systems()
             self.outcome = "ok"
             return mcp_server.said(self.asked, fields, text)
         except _Left:
@@ -168,6 +209,26 @@ class _Work:
                 )
         except Exception as e:
             logger.error("MCP call not recorded: %s", type(e).__name__)
+
+    async def _ask_systems(self) -> str:
+        """The gateway checks the arguments, and says what is wrong with them."""
+        try:
+            found = await connected_tools.use(
+                self.pool,
+                self.name,
+                self.given,
+                workspace_id=self.caller.workspace_id,
+                person=self.caller.principal_id,
+                switch=connected_tools.FOR_PROGRAMS,
+            )
+        except (connected_tools.NotAllowed, connected_tools.NoSuchTool):
+            # Switched off a moment ago.
+            raise _Failed("no connected system answers this for you") from None
+        except (connections.ConnectionProblem, agent_stop.Stopped) as e:
+            raise _Failed(str(e)) from None
+        if not found["systems"]:  # none of them answered: the text says why
+            raise _Failed(found["text"])
+        return found["text"]
 
     async def _list_models(self) -> tuple[dict, str]:
         try:
@@ -280,8 +341,10 @@ async def mcp(request: Request, caller: identity_access.Caller = Depends(_caller
         if asked.is_notification:
             return Response(status_code=202, headers=headers)
         if asked.method != "tools/call":
-            return JSONResponse(mcp_server.answer(asked, may), headers=headers)
-        name, given = mcp_server.tool_of(asked, may)
+            more = await _systems(pool, caller) if asked.method == "tools/list" else []
+            return JSONResponse(mcp_server.answer(asked, may, more), headers=headers)
+        more = await _names(pool, caller, asked.params.get("name"))
+        name, given = mcp_server.tool_of(asked, may, more)
     except mcp_server.Refused as e:
         return JSONResponse(e.body, status_code=e.status, headers=headers)
     except ClientDisconnect:

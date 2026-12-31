@@ -63,6 +63,9 @@ FREE_CHATS = {
     "hold": False,
 }
 KEPT_CHATS = FREE_CHATS | {"people_delete": "list", "hold": True}
+# What the settings for updates say at first, and while nobody can read them.
+UPDATES = {"by_themselves": True, "wait_days": 0, "major": 0}
+NO_UPDATES = {"by_themselves": False, "wait_days": 0, "major": 0}
 
 
 @pytest.fixture
@@ -190,14 +193,15 @@ def test_for_nodes_is_the_strictest_when_unreadable(infra):
         return first, await np_.for_nodes()
 
     first, broken = run(infra, go)
-    assert first == DEFAULT | {"chats": FREE_CHATS}
-    # The rule for chats has its own table, which is still there.
-    assert broken == STRICTEST | {"chats": FREE_CHATS}
+    assert first == DEFAULT | {"chats": FREE_CHATS, "updates": UPDATES}
+    # The rules for chats and updates have their own tables, still there.
+    assert broken == STRICTEST | {"chats": FREE_CHATS, "updates": UPDATES}
 
 
 def test_for_nodes_without_a_database_is_the_strictest():
     np_.configure(None)
-    assert asyncio.run(np_.for_nodes()) == STRICTEST | {"chats": KEPT_CHATS}
+    expected = STRICTEST | {"chats": KEPT_CHATS, "updates": NO_UPDATES}
+    assert asyncio.run(np_.for_nodes()) == expected
 
 
 def test_chats_on_nodes_are_kept_while_their_rule_cannot_be_read(infra, monkeypatch):
@@ -214,8 +218,8 @@ def test_chats_on_nodes_are_kept_while_their_rule_cannot_be_read(infra, monkeypa
             np_.configure(None)
 
     before, after = run(infra, go)
-    assert before == DEFAULT | {"chats": FREE_CHATS}
-    assert after == DEFAULT | {"chats": KEPT_CHATS}
+    assert before == DEFAULT | {"chats": FREE_CHATS, "updates": UPDATES}
+    assert after == DEFAULT | {"chats": KEPT_CHATS, "updates": UPDATES}
 
 
 def test_a_thousand_heartbeats_read_the_rule_for_chats_once(infra, monkeypatch):

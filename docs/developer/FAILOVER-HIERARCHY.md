@@ -14,7 +14,7 @@ Where it is in the code:
 | The tiers, when only the cluster has the model | `src/core/supervisor.py` (`_instead_of_the_cluster`) |
 | Whether the cluster can answer, and starting it again | `src/core/rpc_scheduler.py` (`running`, `keep`, `ready_within`) |
 | Which computers are online | `src/core/node_health.py` |
-| `503` with `Retry-After` | `src/core/routes/_shared.py` (`cluster_recovering`), the same on every route for conversations |
+| `503` with `Retry-After` | `src/core/routes/_shared.py` (`no_answer`), the same on every route for conversations |
 | The settings of a cluster | `src/core/cluster_store.py`, [RPC clusters](rpc-clusters.md#settings) |
 
 This page is about conversations with the agents (`/invoke`, `/runs`,
