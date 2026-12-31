@@ -11,16 +11,19 @@
         keys_changed_at  when the key files last changed, or null
 
 The scripts on the Coordinator write the times (scripts/lib/key-files.sh,
-migration 0022). There is nothing here that changes them, and nothing that
+migration 0022), and key_files.py compares them. There is nothing here that changes them, and nothing that
 says where a kit is.
 
 Readers are the admin, operator and auditor roles. The service key also
 works; an application key never does.
 """
 
+import datetime as dt
+
 from fastapi import APIRouter, Depends, Request
 from psycopg.rows import dict_row
 
+import key_files
 from identity import access as identity_access
 from routes._shared import infra_pool
 
@@ -28,29 +31,13 @@ router = APIRouter(tags=["key-files"])
 
 _reader = identity_access.require_principal("admin", "operator", "auditor")
 
-_LAST = (
-    "SELECT DISTINCT ON (event) event, happened_at, kit_sha256"
-    " FROM nettrades_key_file_event ORDER BY event, happened_at DESC"
-)
-
 
 @router.get("/recovery-kit", dependencies=[Depends(_reader)])
 async def get_recovery_kit(request: Request):
     """When the last recovery kit was made, and whether it is out of date."""
     async with infra_pool(request).connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(_LAST)
-            last = {r["event"]: r for r in await cur.fetchall()}
-    kit, change = last.get("kit_created"), last.get("keys_changed")
-    if kit is None:
-        state = "none"
-    elif change is not None and change["happened_at"] > kit["happened_at"]:
-        state = "outdated"
-    else:
-        state = "current"
+            found = await key_files.last_kit(cur)
     return {
-        "state": state,
-        "last_kit_at": kit["happened_at"].isoformat() if kit else None,
-        "last_kit_sha256": kit["kit_sha256"] if kit else None,
-        "keys_changed_at": change["happened_at"].isoformat() if change else None,
+        k: v.isoformat() if isinstance(v, dt.datetime) else v for k, v in found.items()
     }

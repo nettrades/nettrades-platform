@@ -105,6 +105,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import key_files
 import mail
 import model_rules
 import node_enrolment
@@ -347,6 +348,7 @@ JOB_MODULES = (
     document_search,
     conversations,
     agent_memory,
+    key_files,
 )
 
 

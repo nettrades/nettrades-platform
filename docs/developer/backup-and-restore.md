@@ -107,6 +107,11 @@ enrol again.
   two times and the SHA-256 of the kit in the Coordinator's database, never
   the passphrase, a key or where the kit is. If the database was away, the
   next backup makes up for it.
+- **While there is no kit, or only one that is out of date, administrators are
+  reminded**: a day after the installation, then every
+  [`backup.kit_reminder_days`](settings-and-retention.md) (7), and the day
+  after a key file changed. The reminder is a notification, and an e-mail to
+  whoever gets those about security. A new kit ends it.
 - Keep the kit apart from the backups (offline, for example), and the
   passphrase apart from both. The passphrase is stored nowhere: without it
   the kit can't be opened.
