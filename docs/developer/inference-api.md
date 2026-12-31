@@ -54,7 +54,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 
 ## Who answers
 
-A person who is signed in can let the model have [what they wanted to be remembered](memory.md#in-an-answer) (#282): `"nettrades": {"memory": true}`. They can also put the question to [an assistant](agent-studio.md) that somebody built (#288): `"nettrades": {"assistant": "ast_..."}`.
+A person who is signed in can let the model have [what they wanted to be remembered](memory.md#in-an-answer) (#282): `"nettrades": {"memory": true}`. They can also put the question to [an assistant](agent-studio.md) that somebody built (#288): `"nettrades": {"assistant": "ast_..."}`, and ask in one of [their projects](projects.md#in-an-answer) (#281): `"nettrades": {"project": "prj_..."}`.
 
 A request can ask which model answers and where it runs (#620): `"nettrades": {"answered_by": true}`. The answer then has `{"nettrades": {"answered_by": {"model": "qwen3-0.6b", "where": "own_computers"}}}`: beside the answer, or, when it is streamed, in an event of its own before the first piece, with empty `choices`.
 

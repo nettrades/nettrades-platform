@@ -275,7 +275,7 @@ def test_agents_can_not_reach_the_mail_server(coordinator, post, infra, world):
     server = post()
     enter(client, ada, server)
     r = client.get("/connections", headers=ada).json()
-    assert r["connections"] == [] and r["kinds"] == ["odoo"]
+    assert r["connections"] == [] and r["kinds"] == ["odoo", "postgresql"]
     erp = {
         "name": "nettrades-mail",
         "title": "x",

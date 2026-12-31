@@ -796,12 +796,18 @@ Validation Error
 
 
 
-## GET /connected-tools
+## GET /connected-changes
 
-Offered
+Read
 
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
 
 
 ### Responses
@@ -811,6 +817,189 @@ Offered
 
 Successful Response
 
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes
+
+Propose
+
+
+
+
+
+### Request Body
+
+[_Proposal](#_proposal)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/approve
+
+Approve
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/refuse
+
+Refuse
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connected-tools
+
+Offered
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| changes | boolean | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -1048,6 +1237,48 @@ Test
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connections/{name}/views
+
+Views
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| q | string | False |  |
 
 
 ### Responses
@@ -1645,6 +1876,8 @@ Validation Error
 
 List Conversations
 
+The person's own. Also those in a project that they aren't in any more,
+because what they wrote stays theirs.
 
 
 ### Parameters
@@ -1653,6 +1886,7 @@ List Conversations
 |------|------|----------|-------------|
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2106,12 +2340,61 @@ Validation Error
 
 
 
+## PUT /conversations/{conversation_id}/project
+
+Put Conversation Into Project
+
+Put a chat into a project of its workspace, or take it out. It counts from
+the next question on. The chat stays the person's own.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Request Body
+
+[InProject](#inproject)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
 
-The documents of the workspace, the newest first. state, reason: how
-far each is, as in GET /documents/{file_id}.
+The documents of the workspace, or of one project, the newest first.
+state, reason: how far each is, as in GET /documents/{file_id}.
 
 
 ### Parameters
@@ -2120,6 +2403,7 @@ far each is, as in GET /documents/{file_id}.
 |------|------|----------|-------------|
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2375,7 +2659,7 @@ Validation Error
 
 List Files
 
-The files of the workspace, the newest first.
+The files of the workspace, or of one project, the newest first.
 
 
 ### Parameters
@@ -2385,6 +2669,7 @@ The files of the workspace, the newest first.
 | kind |  | False |  |
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2429,6 +2714,7 @@ Store the body as a file. Its type is found from its content.
 | kind | string | True |  |
 | name | string | True |  |
 | keep_days |  | False |  |
+| project |  | False |  |
 
 
 ### Request Body
@@ -2820,7 +3106,7 @@ Decide
 
 ### Request Body
 
-[_Decision](#_decision)
+[routes__fairness___Decision](#routes__fairness___decision)
 
 
 
@@ -2997,6 +3283,310 @@ Change Set
 
 
 
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /groups
+
+Find Groups
+
+The groups, by name, with how many people are in each and what it opens.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /groups
+
+Create Group
+
+Make a group. Nobody is in it, and it opens nothing yet.
+
+
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /groups/{group_id}
+
+Delete Group
+
+Remove a group. Its people lose what only this group opened.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /groups/{group_id}
+
+Rename Group
+
+Give a group another name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /groups/{group_id}/people
+
+List Group People
+
+The people in a group, by name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| q | string | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /groups/{group_id}/workspaces/{workspace_id}
+
+Close Workspace
+
+The group doesn't open the workspace any more.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| workspace_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /groups/{group_id}/workspaces/{workspace_id}
+
+Open Workspace
+
+The people of the group are members of the workspace too.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| group_id | string | True |  |
+| workspace_id | string | True |  |
 
 
 ### Responses
@@ -3330,6 +3920,94 @@ Validation Error
 
 
 
+## GET /identity/join-requests
+
+Read Join Requests
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/join-requests/decide
+
+Decide Join Requests
+
+
+
+
+
+### Request Body
+
+[routes__joining___Decision](#routes__joining___decision)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/me
 
 Identity Me
@@ -3368,6 +4046,48 @@ People by the start of a word of their name, or of their address.
 | closed | boolean | False |  |
 | after |  | False |  |
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/people/{principal_id}/access
+
+Access Of
+
+What a person can open, and which group each right comes from.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
 
 
 ### Responses
@@ -3588,6 +4308,58 @@ Validation Error
 
 
 
+## PUT /identity/people/{principal_id}/groups
+
+Set Groups
+
+The person is in these groups and no others.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+[_Groups](#_groups)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/people/{principal_id}/password
 
 New Password For Person
@@ -3647,6 +4419,208 @@ Give a person exactly these roles.
 ### Request Body
 
 [_Roles](#_roles)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/providers
+
+Read Providers
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /identity/providers/{kind}
+
+Remove Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}
+
+Save Provider
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/joining
+
+Choose Who Joins
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_Who](#_who)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/providers/{kind}/state
+
+Change State
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| kind | string | True |  |
+
+
+### Request Body
+
+[_State](#_state)
 
 
 
@@ -4125,10 +5099,12 @@ Authentication:
 Error responses:
 - 400: malformed JSON body
 - 401: missing or invalid API key
+- 404: the model that the request names isn't here
 - 422: missing required field
-- 500: unexpected failure inside the graph
-- 503: only the RPC cluster has the model of this request, and it is
-       away for a moment. The Retry-After header says when to ask again.
+- 500: the agents could not finish it; the log says why
+- 503: nothing may answer now, with the reason; or only the RPC cluster
+       has the model of this request, and it is away for a moment. The
+       Retry-After header says when to ask again.
 
 While the RPC cluster is away, no other model answers in its place
 unless the administrator allows it: people couldn't tell, and would take
@@ -5133,6 +6109,102 @@ Validation Error
 
 
 
+## GET /my-connections
+
+Read
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /my-connections/{name}
+
+Disconnect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /my-connections/{name}
+
+Connect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /node-policy
 
 Get Node Policy
@@ -6046,6 +7118,426 @@ Change the operational mode; the response is the mode now in force.
 
 
 
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects
+
+My Projects
+
+The projects that the person is in, the newest first. next goes into
+before for the next page.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /projects
+
+New Project
+
+Whoever makes a project manages it.
+
+
+
+
+### Request Body
+
+[Project](#project)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/without-manager
+
+Projects Without A Manager
+
+For an administrator, who can name a manager for them or delete them. The
+name and the number of members, and nothing that is in them.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /projects/{project_id}
+
+Delete A Project
+
+With its documents. The chats stay with the people they belong to.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}
+
+One Project
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /projects/{project_id}
+
+Change A Project
+
+All of what it says. 409 when somebody changed it since version.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Request Body
+
+[routes__projects__Changed](#routes__projects__changed)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}/members
+
+Members Of A Project
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /projects/{project_id}/members/{who}
+
+Take Out A Member
+
+A manager takes somebody out; everybody can leave. What they added to the
+project stays.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| who | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /projects/{project_id}/members/{who}
+
+Put A Member
+
+Add somebody of the workspace, or give a member another role.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| who | string | True |  |
+
+
+### Request Body
+
+[Role](#role)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}/people
+
+People To Add
+
+For a manager: people of the workspace who aren't in the project yet and
+have this text in their name, the first 20.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| text | string | False |  |
 
 
 ### Responses
@@ -8172,7 +9664,7 @@ version with checks waits for them: in_use says so.
 
 ### Request Body
 
-[Changed](#changed)
+[routes__studio__Changed](#routes__studio__changed)
 
 
 
@@ -9593,22 +11085,6 @@ Validation Error
 | capacity | integer |  |
 
 
-## Changed
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| about | string |  |
-| checks | array |  |
-| documents |  |  |
-| instructions | string |  |
-| model |  |  |
-| name | string |  |
-| starters | array |  |
-| version | integer |  |
-
-
 ## Check
 
 
@@ -9682,6 +11158,15 @@ Validation Error
 | workspaces | array |  |
 
 
+## InProject
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| project |  |  |
+
+
 ## Look
 
 
@@ -9730,6 +11215,17 @@ exactly one of the two.
 | public_key | string |  |
 
 
+## Project
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| instructions | string |  |
+| name | string |  |
+
+
 ## ReviewRating
 
 
@@ -9737,6 +11233,15 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Role
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| role | string |  |
 
 
 ## Rule
@@ -9763,6 +11268,7 @@ null: as a wider rule says.
 |-------|------|-------------|
 | file_ids |  |  |
 | limit | integer |  |
+| project |  |  |
 | question | string |  |
 
 
@@ -9943,16 +11449,6 @@ null: as a wider rule says.
 | reason | string |  |
 
 
-## _Decision
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| decision | string |  |
-| note | string |  |
-
-
 ## _Disable
 
 
@@ -10000,6 +11496,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | name | string |  |
 | text | string |  |
+
+
+## _Groups
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| groups | array |  |
 
 
 ## _HeartbeatRequest
@@ -10130,6 +11635,16 @@ null: as a wider rule says.
 | models | array |  |
 
 
+## _Proposal
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| arguments | object |  |
+| tool | string |  |
+
+
 ## _Question
 
 
@@ -10258,16 +11773,46 @@ What a set is made of. governance/fairness.py checks the rest.
 | set_ids |  |  |
 
 
+## _State
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| state | string |  |
+
+
 ## _Use
 
 
 
 | Field | Type | Description |
 |-------|------|-------------|
+| asks_as |  |  |
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |
+| views |  |  |
 | workspaces |  |  |
+
+
+## _View
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| columns | array |  |
+
+
+## _Who
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| who | string |  |
 
 
 ## _Wish
@@ -10322,7 +11867,18 @@ What a set is made of. governance/fairness.py checks the rest.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| project |  |  |
 | title | string |  |
+
+
+## routes__fairness___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| decision | string |  |
+| note | string |  |
 
 
 ## routes__jobs___Settings
@@ -10335,6 +11891,16 @@ What a set is made of. governance/fairness.py checks the rest.
 | every_seconds |  |  |
 
 
+## routes__joining___Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| approve | boolean |  |
+| request_ids | array |  |
+
+
 ## routes__memories__New
 
 
@@ -10343,6 +11909,18 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | conversation_id |  |  |
 | text | string |  |
+
+
+## routes__projects__Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| instructions | string |  |
+| name | string |  |
+| version | integer |  |
 
 
 ## routes__service_accounts___Create
@@ -10362,6 +11940,22 @@ What a set is made of. governance/fairness.py checks the rest.
 | Field | Type | Description |
 |-------|------|-------------|
 | value |  |  |
+
+
+## routes__studio__Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| checks | array |  |
+| documents |  |  |
+| instructions | string |  |
+| model |  |  |
+| name | string |  |
+| starters | array |  |
+| version | integer |  |
 
 
 ## routes__studio__New

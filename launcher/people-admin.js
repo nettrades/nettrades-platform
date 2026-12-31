@@ -16,7 +16,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h */
+/* global h, GroupsAdmin */
 
 (function (root) {
     'use strict';
@@ -76,7 +76,7 @@
         return {
             goes: [
                 some.length ? some.join(' and ') : 'There are no conversations and questions that can go now',
-                'Their account for signing in, their roles, ratings and notifications',
+                'Their account for signing in, their roles, their own access to business systems, ratings and notifications',
                 stays.length ? 'Their name and e-mail address, as soon as nothing of the list below is kept any more' : 'Their name and e-mail address',
             ],
             stays: stays.map(({ what, count, why, holds, until }) => (why === 'hold'
@@ -201,6 +201,12 @@
                 h('div', { class: 'people-buttons' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'), button('Cancel', back)));
         }
 
+        /** Which groups they are in, and what they can open (groups-admin.js). */
+        const accessForm = (person, back) => GroupsAdmin.access({
+            call, person, back, may: rights.may_change,
+            said: async (text) => { await box.refresh(); say(text); },
+        });
+
         function closeForm(person, back) {
             const why = h('input', { type: 'text', maxlength: 500, placeholder: 'Why (optional)', 'aria-label': 'Why the account is closed' });
             const send = async (e) => {
@@ -250,14 +256,14 @@
                 el.replaceChildren(h('div', { class: 'people-row' },
                     h('span', {}, h('strong', {}, person.name), person.principal_id === rights.me && ' (you)', ' ',
                         person.roles.map((r) => h('span', { class: 'people-role' }, roleName(r))), h('small', {}, facts)),
-                    may && h('span', { class: 'people-buttons' }, closed ? [
+                    h('span', { class: 'people-buttons' }, button('Access', () => open(accessForm)), may && (closed ? [
                         !person.erased_at && button('Open again', () => change('POST', `${path}/enable`, undefined, `The account of ${person.name} is open again. Their old API keys stay revoked.`)),
                         button(person.erased_at ? 'What is kept' : 'Delete their data', () => open(eraseForm)),
                     ] : [
                         button('Roles', () => open(rolesForm)),
                         close && button('New password', () => newPassword(`${path}/password`, person.email || person.name)),
                         close && button('Close account', () => open(closeForm)),
-                    ])), form || '');
+                    ]))), form || '');
             };
             const open = async (form) => {
                 say('');

@@ -127,6 +127,17 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
         body = {**built, "shared": shared}
         r = setup.client.post("/studio/assistants", headers=who, json=body)
         assert r.status_code == 201, r.text
+    projects = {}  # one of her own, and one that eve is in too
+    for name in ("Mias project", "Shared project"):
+        r = setup.client.post("/projects", headers=who, json={"name": name})
+        assert r.status_code == 201, r.text
+        projects[name] = r.json()["project_id"]
+        r = setup.upload(who, project=projects[name])
+        assert r.status_code == 201, r.text
+    shared = projects["Shared project"]
+    member = f"/projects/{shared}/members/{expert_id}"
+    r = setup.client.put(member, headers=who, json={"role": "member"})
+    assert r.status_code == 204, r.text
     execute(  # how a check of each went
         setup.dsn,
         "INSERT INTO nettrades_assistant_check (assistant_id, version, number, good,"
@@ -196,7 +207,20 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
         "nettrades_conversation_access",
         "nettrades_assistant",  # the one that others use
         "nettrades_assistant_version",
+        "nettrades_project",  # who made it
+        "nettrades_project_member",  # who added the others
+        "nettrades_file",
     } | {t for t in left if "_change" in t or "event" in t}
+    # The project that she shared goes on without her, with what is in it.
+    kept = "SELECT project_id FROM {} WHERE state = 'ready'"
+    assert rows(setup.dsn, kept.format("nettrades_file")) == [(shared,)]
+    there = "SELECT project_id, deleted_at IS NULL FROM nettrades_project"
+    assert set(rows(setup.dsn, there)) == {
+        (shared, True),
+        (projects["Mias project"], False),
+    }
+    members = "SELECT project_id, principal_id FROM nettrades_project_member"
+    assert rows(setup.dsn, members) == [(shared, expert_id)]
     kept = rows(setup.dsn, "SELECT shared FROM nettrades_assistant")
     assert kept == [("workspace",)]
     assert rows(setup.dsn, "SELECT count(*) FROM nettrades_assistant_check") == [(0,)]

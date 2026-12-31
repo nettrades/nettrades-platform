@@ -32,6 +32,7 @@ from test_application_keys import SERVICE, execute, infra, rows, run, sign_in
 
 from gateway.access import Connections  # isort: skip
 from gateway.app import create_app  # isort: skip
+from gateway.capabilities import CHANGES  # isort: skip
 
 base_coordinator = keys.coordinator
 __all__ = ["infra"]
@@ -51,14 +52,17 @@ USE = {"title": "Our ERP", "capabilities": [LEADS], "workspaces": None, "enabled
 
 class Systems:
     """The Odoos by their address. READER00 stands for the key READER, as a key
-    has at least eight characters."""
+    has at least eight characters, and LITTLE00 for LITTLE, who may see less."""
 
     def __init__(self):
         self.by_host = {"erp.example.org": RecordedOdoo("19")}
 
     def __call__(self, r):
         given = r.headers.get("authorization", "")
-        known = {"bearer READER00": "bearer READER"}.get(given, "bearer WRONG")
+        known = {
+            "bearer READER00": "bearer READER",
+            "bearer LITTLE00": "bearer LITTLE",
+        }.get(given, "bearer WRONG")
         if given:
             r.headers["authorization"] = known
         if r.url.host not in self.by_host:
@@ -154,7 +158,9 @@ def set_mode(dsn, mode):
 def test_connect_ask_and_remove(infra, world, caplog):
     with caplog.at_level(logging.DEBUG):
         made = add(infra)
-        assert made["available"] == RECORDED["19"]["test"]["capabilities"]
+        assert made["available"] == RECORDED["19"]["test"]["capabilities"] | {
+            name: "" for name in CHANGES
+        }
         assert (made["version"], made["enabled"], made["capabilities"]) == (
             "19.0",
             False,
@@ -481,7 +487,15 @@ def test_the_routes_and_who_may_use_them(coordinator):
 
     found = client.get("/connections", headers=ada).json()
     assert found["may_test"] and found["workspace_names"] == {}
-    assert found["may_change"] and not found["problem"] and found["kinds"] == ["odoo"]
+    assert (
+        found["may_change"]
+        and not found["problem"]
+        and found["kinds"]
+        == [
+            "odoo",
+            "postgresql",
+        ]
+    )
     assert found["capabilities"][LEADS]["about"] == "Leads and opportunities"
     assert found["connections"][0]["capabilities"] == [LEADS]
     for headers, may in ((ops, (False, True)), (aud, (False, False))):

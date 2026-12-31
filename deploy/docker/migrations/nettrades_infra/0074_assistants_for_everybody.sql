@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0066_assistants_for_everybody.sql: an administrator offers an assistant to
+-- 0074_assistants_for_everybody.sql: an administrator offers an assistant to
 --                                    the whole organisation (#288)
 -- =============================================================================
 --   nettrades_assistant.offered   the version that everybody may use, in every
@@ -12,7 +12,7 @@
 -- In another workspace an offered assistant can be read, in that version, and
 -- nothing about it can be changed. Only one that is shared with its own
 -- workspace is offered, so that taking it back there takes it back everywhere.
--- src/core/assistants.py does the work. The index is in 0067.
+-- src/core/assistants.py does the work. The index is in 0075.
 --
 -- Expand only (ADR-041): a column that can be empty.
 -- =============================================================================

@@ -101,6 +101,7 @@ async def find(
     after: Optional[str] = None,
     workspace: Optional[str] = None,
     role_in: Optional[str] = None,
+    group: Optional[str] = None,
 ) -> list[dict]:
     """Up to limit people, by name; "" gives the first ones. Active people, or
     with closed those whose account is closed. role: only who holds it. after:
@@ -108,7 +109,8 @@ async def find(
     text fits more people than a search looks at, so a longer one is needed.
 
     workspace: only its members. "workspace_role" in a row is what the person is
-    in that workspace, or in the workspace role_in, or None."""
+    in that workspace, or in the workspace role_in, or None. group: only who is
+    in this group (groups.py)."""
     for one in (workspace, role_in):
         if one is not None:
             tenancy._check_id(one, "wsp", "workspace_id")
@@ -133,9 +135,14 @@ async def find(
         )
     if workspace is not None:
         who += (
-            " AND EXISTS (SELECT 1 FROM nettrades_workspace_membership m"
+            " AND EXISTS (SELECT 1 FROM nettrades_workspace_access m"
             " WHERE m.principal_id = p.principal_id"
             " AND m.workspace_id = %(workspace)s)"
+        )
+    if group is not None:
+        who += (
+            " AND EXISTS (SELECT 1 FROM nettrades_group_member g"
+            " WHERE g.principal_id = p.principal_id AND g.group_id = %(group)s)"
         )
     picked = (_FOUND if text else _ALL).format(who=who)
     if after is not None:
@@ -149,7 +156,7 @@ async def find(
         await cur.execute(
             f"WITH picked AS ({picked}{order} LIMIT %(limit)s)"
             f" {_PERSON}, picked.many,"
-            " (SELECT m.role FROM nettrades_workspace_membership m"
+            " (SELECT m.role FROM nettrades_workspace_access m"
             " WHERE m.principal_id = p.principal_id"
             " AND m.workspace_id = %(workspace)s) AS workspace_role"
             f" FROM picked JOIN nettrades_principal p USING (principal_id)"
@@ -162,6 +169,7 @@ async def find(
                 "after": after,
                 "many": MANY,
                 "workspace": workspace or role_in,
+                "group": group,
             },
             prepare=False,
         )

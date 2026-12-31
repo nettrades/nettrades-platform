@@ -26,6 +26,8 @@ KINDS = {
     "unreachable": 503,  # no connection, or no answer in time
     "busy": 503,  # too many requests; ask again after retry_after seconds
     "bad_answer": 502,  # it answered something that isn't an answer
+    "changed": 409,  # the record isn't any more as the person saw it
+    "unknown": 502,  # a change was sent, and nobody knows what became of it
     "unavailable": 503,  # the gateway itself can't work (no credential store)
 }
 

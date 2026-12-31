@@ -12,7 +12,10 @@
                               workspace
 
 Every member of a workspace can read its files, and nobody else: also an
-administrator of the organisation must be a member. A person with more than
+administrator of the organisation must be a member. With ?project= a file is
+stored in one of the person's projects (projects.py), or the list is that of the
+project: only its members see those, and only its managers and who uploaded one
+delete it. The addresses with an ID find both kinds. A person with more than
 one workspace names it in the header X-NETTRADES-Workspace. A service with the
 service key always names it. Application keys don't work here.
 """
@@ -28,6 +31,7 @@ from starlette.requests import ClientDisconnect
 import document_search
 import file_checks
 import files
+import projects
 import tenancy
 from identity import access as identity_access
 from routes._shared import infra_pool
@@ -37,6 +41,9 @@ _logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/files", tags=["files"])
 
 _caller = identity_access.require_principal()
+
+# The project that a person names, checked where the file is stored or read.
+in_project = Query(None, alias="project", max_length=40)
 
 # The answer to a file that is refused, by its reason.
 _STATUS = {"size": 413, "scan_size": 413, "type": 415, "empty": 422, "malware": 422}
@@ -70,6 +77,21 @@ async def workspace_of(
     )
 
 
+async def must_be_in(
+    pool, caller: identity_access.Caller, workspace_id: str, project_id: str | None
+) -> None:
+    """The caller is a person in this project, or names none. For everybody else
+    there is no such project."""
+    if project_id is None:
+        return
+    if caller.principal_id is None:
+        raise files.NotFound("no such project")
+    try:
+        await projects.must_be_in(pool, caller.principal_id, workspace_id, project_id)
+    except projects.NotFound as e:
+        raise files.NotFound(str(e)) from None
+
+
 def refusal(e: Exception) -> HTTPException:
     """The answer for what files.py raised."""
     if isinstance(e, files.Refused):
@@ -80,6 +102,8 @@ def refusal(e: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, files.NotAllowed):
         return HTTPException(status_code=403, detail=str(e))
+    if isinstance(e, files.NoRoom):
+        return HTTPException(status_code=409, detail=str(e))
     if isinstance(e, (files.Invalid, tenancy.Invalid)):
         return HTTPException(status_code=422, detail=str(e))
     if isinstance(e, files.file_store.Damaged):
@@ -115,12 +139,14 @@ async def upload_file(
     kind: str = Query(max_length=40),
     name: str = Query(max_length=1000),
     keep_days: int | None = Query(None, ge=1, le=files.MAX_KEEP_DAYS),
+    project: str | None = in_project,
     caller: identity_access.Caller = Depends(_caller),
     workspace_id: str = Depends(workspace_of),
 ):
     """Store the body as a file. Its type is found from its content."""
     declared = request.headers.get("content-length", "")
     try:
+        await must_be_in(infra_pool(request), caller, workspace_id, project)
         stored = await files.current().put(
             infra_pool(request),
             workspace_id,
@@ -130,6 +156,8 @@ async def upload_file(
             by=caller.changed_by,
             declared=int(declared) if declared.isdigit() else None,
             keep_days=keep_days,
+            person=caller.principal_id,
+            project_id=project,
         )
         if kind == "document":
             await document_search.uploaded(infra_pool(request), stored["file_id"])
@@ -146,13 +174,22 @@ async def list_files(
     kind: str | None = Query(None, max_length=40),
     limit: int = Query(50, ge=1, le=files.MAX_LIST),
     before: str | None = Query(None, max_length=40),
+    project: str | None = in_project,
+    caller: identity_access.Caller = Depends(_caller),
     workspace_id: str = Depends(workspace_of),
 ):
-    """The files of the workspace, the newest first."""
+    """The files of the workspace, or of one project, the newest first."""
     pool = infra_pool(request)
     try:
+        await must_be_in(pool, caller, workspace_id, project)
         found, following = await files.current().page(
-            pool, workspace_id, kind=kind, limit=limit, before=before
+            pool,
+            workspace_id,
+            kind=kind,
+            limit=limit,
+            before=before,
+            person=caller.principal_id,
+            project_id=project,
         )
     except Exception as e:
         raise refusal(e) from None
@@ -167,23 +204,31 @@ async def list_files(
 
 @router.get("/{file_id}")
 async def file_details(
-    file_id: str, request: Request, workspace_id: str = Depends(workspace_of)
+    file_id: str,
+    request: Request,
+    caller: identity_access.Caller = Depends(_caller),
+    workspace_id: str = Depends(workspace_of),
 ):
     """What is known about a file."""
     try:
-        return await files.current().stat(infra_pool(request), workspace_id, file_id)
+        return await files.current().stat(
+            infra_pool(request), workspace_id, file_id, person=caller.principal_id
+        )
     except Exception as e:
         raise refusal(e) from None
 
 
 @router.get("/{file_id}/content", response_class=StreamingResponse)
 async def download_file(
-    file_id: str, request: Request, workspace_id: str = Depends(workspace_of)
+    file_id: str,
+    request: Request,
+    caller: identity_access.Caller = Depends(_caller),
+    workspace_id: str = Depends(workspace_of),
 ):
     """The file, as a download: a browser never shows it as a page."""
     try:
         found, content = await files.current().get(
-            infra_pool(request), workspace_id, file_id
+            infra_pool(request), workspace_id, file_id, person=caller.principal_id
         )
     except Exception as e:
         raise refusal(e) from None

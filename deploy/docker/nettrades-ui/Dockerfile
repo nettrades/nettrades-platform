@@ -36,6 +36,7 @@ COPY launcher/first-page.js ./static/
 COPY launcher/first-page.css ./static/
 COPY launcher/people-admin.js ./static/
 COPY launcher/people-admin.css ./static/
+COPY launcher/groups-admin.js ./static/
 COPY launcher/workspaces-admin.js ./static/
 COPY launcher/workspaces-admin.css ./static/
 COPY launcher/keys-admin.js ./static/
@@ -44,7 +45,9 @@ COPY launcher/fairness-admin.js ./static/
 COPY launcher/fairness-admin.css ./static/
 COPY launcher/connections-admin.js ./static/
 COPY launcher/connections-admin.css ./static/
+COPY launcher/my-changes.js ./static/
 COPY launcher/mail-admin.js ./static/
+COPY launcher/providers-admin.js ./static/
 COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/

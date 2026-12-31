@@ -8,7 +8,7 @@ NETTRADES can answer from the documents of your workspace and shows where each s
 2. Drop files on the page, or press **Add documents**. PDF, Word, Excel, PowerPoint, OpenDocument and text files work.
 3. Wait until the list says **Ready**. Ten pages take some seconds, a thousand pages about 20 minutes.
 
-Everybody in the workspace can find what is in them, and nobody outside it. If you are in several workspaces, choose the right one at the top first.
+Everybody in the workspace can find what is in them, and nobody outside it. If you are in several workspaces, choose the right one at the top first. For documents that only a few people may see, make a [project](projects.md).
 
 If a page is a scan without text, the list says so. NETTRADES can't read pictures of text yet.
 

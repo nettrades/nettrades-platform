@@ -78,7 +78,7 @@ Module._load = (name, parent, ...rest) => {
     const file = name.startsWith('.') ? `${path.resolve(path.dirname(parent.filename), name)}.js` : name;
     return stand[file] || load(name, parent, ...rest);
 };
-require('../main/node-questions');
+const { askPerson } = require('../main/node-questions');
 require('../main/node-agent');
 Module._load = load;
 
@@ -94,6 +94,26 @@ test('the page gets the questions, and somebody who looks elsewhere a message', 
     assert.ok(!JSON.stringify(messages[0].what).includes('secret'), 'the message doesn\'t say what is in the file');
     assert.ok(messages[0].closed);
     assert.deepStrictEqual(handlers['node-questions'](), { success: true, questions: [] });
+});
+
+test('a question of the Launcher itself stands among those of the NODE, and never goes to it', async () => {
+    const [stop, soon] = [new AbortController(), (ms) => new Date(Date.now() + ms).toISOString()];
+    const of = (until, signal = stop.signal) => askPerson({ kind: 'change', until, system: 'secret-system' }, signal);
+    const waiting = () => handlers['node-questions']().questions;
+    calls.length = messages.length = 0;
+    window.focused = false;
+    const asked = [of(soon(60_000)), of(soon(60_000)), of(soon(30)), of(soon(60_000))];
+    assert.strictEqual(waiting().length, 4);
+    assert.match(messages[0].what.body, /in a system of your organisation/);
+    assert.ok(!JSON.stringify(messages[0].what).includes('secret'));
+    const [yes, no] = waiting().map((q) => q.id);
+    assert.strictEqual((await handlers['node-question-answer']({}, yes, 'yes')).success, false);
+    for (const [id, allow] of [[yes, true], [no, false]]) assert.ok((await handlers['node-question-answer']({}, id, allow)).success);
+    assert.deepStrictEqual(await Promise.all(asked.slice(0, 3)), [true, false, false], 'no answer in time is a no');
+    stop.abort();
+    assert.strictEqual(await asked[3], false);
+    assert.deepStrictEqual([waiting(), calls], [[], []]);
+    assert.strictEqual(await of(soon(60_000)), false, 'after Stop nobody is asked');
 });
 
 test('an answer goes to the NODE only when it is one', async () => {
