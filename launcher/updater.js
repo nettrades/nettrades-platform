@@ -60,6 +60,7 @@ const FIRST_CHECK_DELAY_MS = 5000;
 const NOTICE_AFTER_MS = 24 * 60 * 60 * 1000;
 const NOTICE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const IDLE_SECONDS = 15 * 60;
+const RELEASES_API = 'https://api.github.com/repos/nettrades/nettrades-platform/releases?per_page=100';
 
 /**
  * True when the "Restart to finish the update" notice should show: an
@@ -83,6 +84,46 @@ function askFirst({ current, version, approved } = {}) {
     const [now, next] = [majorOf(current), majorOf(version)];
     if (now === null || next === null) return true;
     return next > now && next !== approved;
+}
+
+function versionParts(tag) {
+    const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(String(tag || ''));
+    return match ? match.slice(1).map(Number) : null;
+}
+
+function compareVersions(left, right) {
+    for (let i = 0; i < left.length; i += 1) {
+        if (left[i] !== right[i]) return left[i] - right[i];
+    }
+    return 0;
+}
+
+/** Newest published release newer than current, on the same major version. */
+function newestOf(releases, current) {
+    const installed = versionParts(`v${current}`);
+    if (!installed || !Array.isArray(releases)) return null;
+    let newest = null;
+    for (const release of releases) {
+        if (!release || release.draft || release.prerelease) continue;
+        const parts = versionParts(release.tag_name);
+        if (!parts || parts[0] !== installed[0]) continue;
+        if (compareVersions(parts, installed) <= 0) continue;
+        if (!newest || compareVersions(parts, newest.parts) > 0) {
+            newest = { parts, version: parts.join('.') };
+        }
+    }
+    return newest ? newest.version : null;
+}
+
+async function releaseList(fetchReleases) {
+    const response = await fetchReleases(RELEASES_API, {
+        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        signal: AbortSignal.timeout(10_000),
+    });
+    if (!response || !response.ok) throw new Error(`GitHub releases returned HTTP ${response ? response.status : 'no response'}`);
+    const releases = await response.json();
+    if (!Array.isArray(releases)) throw new Error('GitHub releases returned an invalid list');
+    return releases;
 }
 
 const POLICY_FILES = {
@@ -203,6 +244,6 @@ function plainError(message) {
 
 module.exports = {
     IDLE_SECONDS,
-    askFirst, majorOf, updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
+    askFirst, majorOf, newestOf, releaseList, RELEASES_API, updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
     CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, NOTICE_AFTER_MS, NOTICE_CHECK_INTERVAL_MS,
 };

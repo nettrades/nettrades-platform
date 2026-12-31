@@ -29,7 +29,7 @@ api.installUpdateNow = () => { restarts += 1; return Promise.resolve({ success: 
 api.onUpdateStatus = () => {};
 // With NT_MAJOR: a new major version waits for the person's word instead.
 if (process.env.NT_MAJOR) {
-    let update = { success: true, current: '1.4.0', enabled: true, reason: '', status: 'waiting', version: '2.0.0', downloaded: false, notice: false, checkedAt: '2026-12-24T09:00:00Z' };
+    let update = { success: true, current: '1.4.0', enabled: true, reason: '', status: 'downloading', version: '1.5.0', next: '2.0.0', percent: 41, downloaded: false, notice: false, checkedAt: '2026-12-24T09:00:00Z' };
     const listeners = [];
     const wanted = [];
     api.getUpdateStatus = () => Promise.resolve({ downloaded: false, version: null, notice: false });
@@ -37,11 +37,11 @@ if (process.env.NT_MAJOR) {
     api.onUpdateStatus = (f) => { listeners.push(f); };
     api.updateApprove = (version) => {
         wanted.push(version);
-        update = { ...update, status: 'downloading', percent: 12 };
-        for (const f of listeners) f({ status: 'available', version });
+        update = { ...update, status: 'downloading', version, next: null, percent: 12 };
+        for (const f of listeners) f({ status: 'available', version, next: null });
         return Promise.resolve({ success: true });
     };
-    api.testTell = (tell) => { for (const f of listeners) f({ status: 'waiting', version: '2.0.0', tell }); };
+    api.testTell = (tell) => { for (const f of listeners) f({ status: 'downloading', version: '1.5.0', next: '2.0.0', tell }); };
     api.testWanted = () => [...wanted];
 }
 api.testRestarts = () => restarts;
