@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import math
 import ssl
@@ -125,6 +126,31 @@ _COLUMNS = """
        AND a.attnum > 0 AND NOT a.attisdropped
 """
 
+MAX_VIEWS = 200  # in one list to choose from
+MAX_COLUMNS = 100  # of one view
+# The views that the account can read, with what the database says about them.
+# A name with a dot in it can't be opened.
+_VIEWS = """
+    SELECT n.nspname || '.' || c.relname AS view,
+           coalesce(obj_description(c.oid, 'pg_class'), '') AS about,
+           array_agg(a.attname::text ORDER BY a.attnum) AS names,
+           array_agg(format_type(a.atttypid, NULL) ORDER BY a.attnum) AS types
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE c.relkind IN ('v', 'm') AND a.attnum > 0 AND NOT a.attisdropped
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND position('.' IN n.nspname || c.relname) = 0
+       AND (%(names)s::text[] IS NULL
+            OR n.nspname || '.' || c.relname = ANY(%(names)s::text[]))
+       AND n.nspname || '.' || c.relname ILIKE %(like)s
+       AND has_schema_privilege(n.oid, 'USAGE')
+       AND has_column_privilege(c.oid, a.attnum, 'SELECT')
+     GROUP BY c.oid, n.nspname, c.relname
+     ORDER BY n.nspname, c.relname
+     LIMIT %(most)s
+"""
+
 
 def _invalid(message: str) -> ConnectorError:
     return ConnectorError("invalid", message)
@@ -151,6 +177,13 @@ def _view_name(name: Any) -> tuple[str, str]:
     ):
         raise _invalid("view must be a schema and view name")
     return schema, view
+
+
+def _containing(text: str) -> str:
+    """The pattern for ILIKE that finds this text as it is."""
+    for special in "\\%_":
+        text = text.replace(special, "\\" + special)
+    return f"%{text}%"
 
 
 def _text(value: Any) -> str:
@@ -197,28 +230,9 @@ def _name(*parts: str) -> sql.Composable:
 class Sql:
     """PostgreSQL adapter. ``views`` maps schema-qualified views to open columns."""
 
-    def __init__(self, access: dict, views: dict, *, connect=None):
-        if not isinstance(views, dict):
-            raise _invalid("opened views must be an object")
-        if len(views) > 100:
-            raise _invalid("at most 100 views may be opened")
-        self._views: dict[str, frozenset[str]] = {}
-        for name, columns in views.items():
-            _view_name(name)
-            if (
-                not isinstance(columns, list)
-                or len(columns) > 100
-                or any(
-                    not isinstance(c, str)
-                    or not c
-                    or "\0" in c
-                    or len(c.encode("utf-8")) > 63
-                    for c in columns
-                )
-                or len(columns) != len(set(columns))
-            ):
-                raise _invalid("each opened view needs a list of distinct columns")
-            self._views[name] = frozenset(columns)
+    def __init__(self, access: dict, views=None, *, transport=None, connect=None):
+        """transport: for the systems that speak HTTP; not used here."""
+        self._open_views({} if views is None else views)
 
         if not isinstance(access, dict):
             raise _invalid("database access must be an object")
@@ -263,6 +277,39 @@ class Sql:
         self._ca = ca
         self._connect = connect or psycopg.AsyncConnection.connect
         self._turns = asyncio.Semaphore(AT_ONCE)
+        self._described: dict[str, dict] = {}
+
+    def _open_views(self, views: Any) -> None:
+        if not isinstance(views, dict):
+            raise _invalid("opened views must be an object")
+        if len(views) > 100:
+            raise _invalid("at most 100 views may be opened")
+        self._views: dict[str, frozenset[str]] = {}
+        for name, columns in views.items():
+            _view_name(name)
+            if (
+                not isinstance(columns, list)
+                or len(columns) > 100
+                or any(
+                    not isinstance(c, str)
+                    or not c
+                    or "\0" in c
+                    or len(c.encode("utf-8")) > 63
+                    for c in columns
+                )
+                or len(columns) != len(set(columns))
+            ):
+                raise _invalid("each opened view needs a list of distinct columns")
+            self._views[name] = frozenset(columns)
+
+    def under(self, rules: dict) -> "Sql":
+        """This database with the views that the rules open. A copy: a question
+        that runs keeps its own, and all share the turns."""
+        views = rules.get("views") or {}
+        found = copy.copy(self)
+        found._open_views({name: list(v["columns"]) for name, v in views.items()})
+        found._described = views
+        return found
 
     async def close(self) -> None:
         return None
@@ -388,10 +435,43 @@ class Sql:
             version = conn.info.parameter_status("server_version")
             return {
                 "version": f"PostgreSQL {version}",
-                "capabilities": {"data.views.query": ""},
+                "capabilities": {"data.views.list": "", "data.views.query": ""},
             }
 
         return await self._with_connection(check)
+
+    async def views(self, text: str = "", names: Any = None) -> dict:
+        async def look(conn):
+            cursor = await conn.execute(
+                _VIEWS,
+                {"names": names, "like": _containing(text), "most": MAX_VIEWS + 1},
+            )
+            found = await cursor.fetchall()
+            return {
+                "views": [
+                    {
+                        "view": v["view"],
+                        "about": v["about"],
+                        "columns": dict(
+                            list(zip(v["names"], v["types"]))[:MAX_COLUMNS]
+                        ),
+                    }
+                    for v in found[:MAX_VIEWS]
+                ],
+                "more": len(found) > MAX_VIEWS,
+            }
+
+        return await self._with_connection(look)
+
+    def _list(self, args: dict) -> dict:
+        """What is open. The database isn't asked for this."""
+        text, limit = args.get("text", "").lower(), args["limit"]
+        rows = [
+            {"view": name, "about": v["about"], "columns": v["columns"]}
+            for name, v in sorted(self._described.items())
+            if text in f"{name} {v['about']} {' '.join(v['columns'])}".lower()
+        ]
+        return {"rows": rows[:limit], "more": len(rows) > limit}
 
     def _question(self, args: Any) -> tuple[sql.Composed, list, int]:
         if not isinstance(args, dict):
@@ -503,12 +583,8 @@ class Sql:
                 predicates.append(sql.SQL("{} = ANY(%s)").format(identifier))
                 parameters.append(value)
             elif operator == "contains":
-                value = _text(value)
-                escaped = (
-                    value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                )
                 predicates.append(sql.SQL("{} ILIKE %s").format(identifier))
-                parameters.append(f"%{escaped}%")
+                parameters.append(_containing(_text(value)))
             else:
                 if not _scalar(value) or value is None:
                     raise _invalid("a comparison filter needs one simple value")
@@ -594,6 +670,8 @@ class Sql:
         return statement, parameters, limit
 
     async def call(self, name: str, args: dict) -> dict:
+        if name == "data.views.list":
+            return self._list(args)
         if name != "data.views.query":
             raise ConnectorError("not_there", "PostgreSQL doesn't have this question")
         statement, parameters, limit = self._question(args)

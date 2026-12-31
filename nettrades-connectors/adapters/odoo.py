@@ -23,9 +23,9 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Any, Optional
+from typing import Any
 
-from gateway.capabilities import CAPABILITIES, row
+from gateway.capabilities import row
 from gateway.errors import ConnectorError
 from gateway.web import Web
 
@@ -393,11 +393,8 @@ class Odoo:
         # A wrong key is a wrong key, whatever the apps are.
         await self._ask("res.users", "context_get", {})
         can = {}
-        for name in CAPABILITIES:
-            table: Optional[Table] = TABLES.get(name)
+        for name, table in TABLES.items():
             try:
-                if table is None:
-                    raise ConnectorError("not_there", "Odoo doesn't have this")
                 await self._rows(table, [], 1)
                 can[name] = ""
             except ConnectorError as e:

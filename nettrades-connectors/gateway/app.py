@@ -13,6 +13,8 @@
 #                                           connection that asks as each (#844)
 #     POST /v1/connections/{name}/test      the credential, the version, and what
 #                                           this system can answer
+#     POST /v1/connections/{name}/views     {"text"} or {"names"}: the views of a
+#                                           database that could be opened
 #     POST /v1/connections/{name}/send      {"mails": [{"id", "to", "subject",
 #                                           "text"}]}: only for the platform's
 #                                           mail server (adapters/smtp.py)
@@ -44,7 +46,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .access import Connections
-from .capabilities import CAPABILITIES, arguments
+from .capabilities import CAPABILITIES, MAX_LIST, MAX_TEXT, arguments
 from .errors import ConnectorError
 
 _logger = logging.getLogger("connector-gateway")
@@ -146,6 +148,7 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
                     "about": c.about,
                     "takes": {k: t.__name__ for k, t in c.takes.items()},
                     "returns": list(c.returns),
+                    "schemas": c.schemas,
                 }
                 for name, c in CAPABILITIES.items()
             },
@@ -189,6 +192,22 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
             raise ConnectorError("invalid", "only own")
         work = request.app.state.connections.test(name, _own(body))
         return await noted(name, "test", work)
+
+    @app.post("/v1/connections/{name}/views", dependencies=coordinator)
+    async def views(name: str, request: Request):
+        body = await _body(request, nothing=True)
+        text, names = body.get("text", ""), body.get("names")
+        if (
+            set(body) - {"text", "names"}
+            or not isinstance(text, str)
+            or len(text) > MAX_TEXT
+            or "\0" in text
+            or not (names is None or isinstance(names, list) and len(names) <= MAX_LIST)
+            or any(not isinstance(n, str) or "\0" in n for n in names or ())
+        ):
+            raise ConnectorError("invalid", "only text, or names")
+        work = request.app.state.connections.views(name, text, names)
+        return await noted(name, "views", work)
 
     @app.post("/v1/connections/{name}/send", dependencies=coordinator)
     async def send(name: str, request: Request):

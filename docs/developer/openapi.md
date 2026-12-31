@@ -1078,6 +1078,48 @@ Validation Error
 
 
 
+## GET /connections/{name}/views
+
+Views
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /conversation-access
 
 Every Access
@@ -10078,7 +10120,18 @@ What a set is made of. governance/fairness.py checks the rest.
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |
+| views |  |  |
 | workspaces |  |  |
+
+
+## _View
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| columns | array |  |
 
 
 ## _Wish

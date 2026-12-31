@@ -78,7 +78,11 @@ async def offered(pool, workspace_id: str) -> list[dict]:
         known = can["capabilities"].get(capability)
         if known is None:  # the gateway is of another version
             continue
-        takes = {k: {"type": _TYPES[t]} for k, t in known["takes"].items()}
+        schemas = known.get("schemas", {})
+        takes = {
+            k: schemas.get(k) or {"type": _TYPES[t]} for k, t in known["takes"].items()
+        }
+        gives = ", ".join(known["returns"]) or "the columns that you ask for"
         takes["limit"] = {"type": "integer", "minimum": 1, "maximum": 100}
         tools.append(
             {
@@ -86,7 +90,7 @@ async def offered(pool, workspace_id: str) -> list[dict]:
                 "title": known["about"],
                 "systems": titles,
                 "description": f"{known['about']}, from {', '.join(titles)}."
-                f" Gives: {', '.join(known['returns'])}. It only reads.",
+                f" Gives: {gives}. It only reads.",
                 "parameters": {
                     "type": "object",
                     "properties": takes,

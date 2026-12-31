@@ -2106,6 +2106,20 @@
             "title": "Title",
             "type": "string"
           },
+          "views": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/_View"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          },
           "workspaces": {
             "anyOf": [
               {
@@ -2129,6 +2143,31 @@
           "enabled"
         ],
         "title": "_Use",
+        "type": "object"
+      },
+      "_View": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 300,
+            "title": "About",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "title": "_View",
         "type": "object"
       },
       "_Wish": {
@@ -3839,6 +3878,58 @@
           }
         },
         "summary": "Test",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/connections/{name}/views": {
+      "get": {
+        "operationId": "views_connections__name__views_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Views",
         "tags": [
           "connections"
         ]

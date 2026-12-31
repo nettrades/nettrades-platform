@@ -420,6 +420,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("DELETE", "/connections/{name}"),
             ("PUT", "/connections/{name}/access"),
             ("POST", "/connections/{name}/test"),
+            ("GET", "/connections/{name}/views"),
             ("GET", "/review-fields"),
             ("GET", "/review-fields/overview"),
             ("POST", "/review-fields"),

@@ -61,7 +61,8 @@ def test_the_same_questions_to_each_version(version):
 
     run(main())
     asked = {name for name, _, _ in recorded["calls"]}
-    assert asked == set(CAPABILITIES) == set(TABLES)
+    assert asked == set(TABLES)
+    assert set(CAPABILITIES) - asked == {"data.views.list", "data.views.query"}
     for name, args, answer in recorded["calls"]:
         assert 1 <= len(answer["rows"]) <= args["limit"], name
         for row in answer["rows"]:
@@ -428,9 +429,9 @@ def test_vendors_are_named_in_their_adapter_only():
         assert not re.search("odoo|salesforce|sap", text), f.name
     assert {f.stem for f in (folder / "adapters").glob("*.py")} == {
         "__init__",
-        *ADAPTERS,
+        *(set(ADAPTERS) - {"postgresql"}),
         *OWN,
         "sql",
     }
-    assert "sql" not in ADAPTERS and "sql" not in OWN
+    assert ADAPTERS["postgresql"].__module__ == "adapters.sql"
     assert not set(ADAPTERS) & set(OWN)

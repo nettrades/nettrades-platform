@@ -7,7 +7,8 @@
 #     secret/nettrades-connections/<name>/access  the kind, the address, the
 #                                                 credential
 #     secret/nettrades-connections/<name>/rules   whether it is on, and what
-#                                                 may be asked
+#                                                 may be asked; of a database,
+#                                                 the views that are open
 #
 #   The Coordinator writes both and can't read them. The gateway reads them and
 #   can't write. So no service but this one ever has the credential of a
@@ -51,6 +52,10 @@ MOST = 200  # connections kept open
 
 def _no_store() -> ConnectorError:
     return ConnectorError("unavailable", "the credential store can't be reached")
+
+
+def _under(adapter, rules: dict):
+    return adapter.under(rules) if hasattr(adapter, "under") else adapter
 
 
 class Connection:
@@ -210,9 +215,11 @@ class Connections:
                     else "this connection is asked with the credential of each person"
                 ),
             )
+        rules = found.rules
         if own is not None:
             found = await self._own(found, own)
-        return await self._use(found, found.adapter.call(capability, arguments))
+        adapter = _under(found.adapter, rules)
+        return await self._use(found, adapter.call(capability, arguments))
 
     async def send(self, name: str, mails: list) -> dict:
         """Mails, through a connection that is a mail server. The sender is the
@@ -227,6 +234,20 @@ class Connections:
 
     async def test(self, name: str, own: Optional[str] = None) -> dict:
         found = await self.get(name, fresh=True)
+        adapter = _under(found.adapter, found.rules)
         if own is not None:
+            # Without the rules: a person may see less than is open for others.
             found = await self._own(found, own, fresh=True)
-        return await self._use(found, found.adapter.test())
+            adapter = found.adapter
+        return await self._use(found, adapter.test())
+
+    async def views(self, name: str, text: str, names: Optional[list[str]]) -> dict:
+        """What an administrator could open in this system."""
+        found = await self.get(name)
+        if not hasattr(found.adapter, "views"):
+            raise ConnectorError("not_there", "this kind of system has no views")
+        try:
+            return await self._use(found, found.adapter.views(text, names))
+        finally:
+            # What is chosen from this list becomes a rule at once.
+            found.read_at = float("-inf")

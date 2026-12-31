@@ -28,6 +28,10 @@
 #   nothing is asked. It never falls back to the credential of the connection,
 #   and the gateway refuses that too.
 #
+#   A DATABASE (#764) answers from the views that an administrator opened, and
+#   only from their open columns. They are part of the rules, so the gateway
+#   has them as well. The types of the columns come from the database.
+#
 #   ONLY QUESTIONS. No capability writes. That needs the policies, approvals
 #   and transactions of ADR-049 and ADR-029.
 #
@@ -76,6 +80,11 @@ PLACES = ("own", "cloud")  # the organisation's own computers, or a provider's
 # its turn, 20 for the answer); this is the end of all patience.
 TIMEOUT = httpx.Timeout(60.0, connect=3.0)
 AT_ONCE = 5  # systems asked at the same time for one question
+MAX_VIEWS = 100  # open in one database, with this many columns together:
+MAX_COLUMNS = 2_000
+_QUERY = "data.views.query"
+# The kinds of system that have no web address, with the usual port.
+_PORTS = {"postgresql": 5432}
 WARN_DAYS = (14, 3)  # before a credential ends
 MAX_CONNECTIONS = 100
 _NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -221,6 +230,9 @@ class Gateway:
         body |= {"own": own} if own else {}
         return await self._ask("POST", f"/v1/connections/{name}/call", body)
 
+    async def views(self, name: str, **which) -> dict:
+        return await self._ask("POST", f"/v1/connections/{name}/views", which)
+
     async def send(self, name: str, mails: list[dict]) -> dict:
         body = {"mails": mails}
         path = f"/v1/connections/{name}/send"
@@ -289,14 +301,38 @@ def credential(key: Any) -> str:
     return key
 
 
+def _database(endpoint: Any, scheme: str) -> str:
+    """scheme://host:port, and nothing else in it."""
+    try:
+        u = urlsplit(endpoint.strip() if isinstance(endpoint, str) else "")
+        host, port = u.hostname, u.port
+    except ValueError:
+        host = None
+    if not host or len(endpoint) > 300 or u.scheme != scheme:
+        raise Invalid(f"endpoint must be an address such as {scheme}://db.example.org")
+    if "@" in u.netloc or u.path.strip("/") or u.query or u.fragment:
+        raise Invalid(
+            "endpoint must hold only the host and the port; the database, the user"
+            " name and the password have fields of their own"
+        )
+    return f"{scheme}://{f'[{host}]' if ':' in host else host}" + (
+        f":{port}" if port else ""
+    )
+
+
 def _access(spec: dict) -> dict:
     """The address with the credential, checked."""
+    kind = _text(spec.get("kind"), "kind", 40)
     try:
-        endpoint = inference_providers.normalise_endpoint(spec.get("endpoint"))
+        endpoint = (
+            _database(spec.get("endpoint"), kind)
+            if kind in _PORTS
+            else inference_providers.normalise_endpoint(spec.get("endpoint"))
+        )
     except inference_providers.Invalid as e:
         raise Invalid(str(e)) from None
     return {
-        "kind": _text(spec.get("kind"), "kind", 40),
+        "kind": kind,
         "endpoint": endpoint,
         "database": _text(spec.get("database") or "", "database", 100, empty=True),
         "user": _text(spec.get("user") or "", "user", 200, empty=True),
@@ -312,6 +348,27 @@ def _day(value: Any) -> Optional[dt.date]:
         return dt.date.fromisoformat(value)
     except (TypeError, ValueError):
         raise Invalid("key_ends_on must be a date, such as 2027-03-31") from None
+
+
+def _views(value: Any) -> dict[str, dict]:
+    """What an administrator wants to open: {view: {"about", "columns"}}."""
+    if not isinstance(value, dict) or len(value) > MAX_VIEWS:
+        raise Invalid(f"views must be an object with up to {MAX_VIEWS} views")
+    wanted = {}
+    for name, v in value.items():
+        columns = v.get("columns") if isinstance(v, dict) else None
+        if (
+            not isinstance(columns, list)
+            or not 1 <= len(columns) <= 100
+            or not all(isinstance(c, str) for c in columns)
+            or len(set(columns)) < len(columns)
+        ):
+            raise Invalid(f"{str(name)[:130]}: open 1 to 100 distinct columns")
+        about = _text(v.get("about") or "", "about", 300, empty=True)
+        wanted[name] = {"about": about, "columns": columns}
+    if sum(len(v["columns"]) for v in wanted.values()) > MAX_COLUMNS:
+        raise Invalid(f"open up to {MAX_COLUMNS} columns in all views together")
+    return wanted
 
 
 async def _use_of(cur, spec: dict) -> dict:
@@ -350,6 +407,7 @@ async def _use_of(cur, spec: dict) -> dict:
         "workspaces": workspaces,
         "enabled": spec["enabled"],
         "asks_as": spec.get("asks_as"),
+        "views": None if spec.get("views") is None else _views(spec["views"]),
     }
 
 
@@ -358,7 +416,7 @@ async def _use_of(cur, spec: dict) -> dict:
 # -----------------------------------------------------------------------------
 _COLUMNS = (
     "name, title, kind, endpoint, place, capabilities, workspaces, enabled, asks_as,"
-    " available,"
+    " views, available,"
     " version, status, last_test_at, last_test_error, key_ends_on, created_by,"
     " created_at, changed_by, changed_at"
 )
@@ -393,7 +451,7 @@ async def _get(cur, name: str) -> dict:
 
 
 async def _put_rules(store: Store, name: str, row: dict) -> None:
-    rules = {k: row[k] for k in ("enabled", "capabilities")}
+    rules = {k: row[k] for k in ("enabled", "capabilities", "views")}
     rules["each"] = row["asks_as"] == "each"
     await store.put(name, "rules", rules)
 
@@ -427,7 +485,7 @@ def to_system(
     return egress.leaving(
         pool,
         u.hostname or "",
-        u.port or 443,
+        u.port or _PORTS.get(u.scheme, 443),
         u.scheme,
         why,
         connection=there["name"],
@@ -435,14 +493,23 @@ def to_system(
 
 
 async def _tried(
-    pool, store: Store, gateway: Gateway, access: dict, place: str, by: str
+    pool,
+    store: Store,
+    gateway: Gateway,
+    access: dict,
+    place: str,
+    by: str,
+    views: Optional[dict] = None,
 ) -> dict:
     """What the system answers with this credential, before anything that is in
-    use changes. Raises Refused with the reason."""
+    use changes. views: what is open, which it has to be able to read. Raises
+    Refused with the reason."""
     name = _CHECK + secrets.token_hex(12)
     there = {"name": "", "endpoint": access["endpoint"], "place": place}
-    await store.put(name, "access", access)
     try:
+        await store.put(name, "access", access)
+        if views:
+            await store.put(name, "rules", {"enabled": False, "views": views})
         async with to_system(pool, there, "connection.test", by):
             return await gateway.test(name)
     except _Failed as e:
@@ -510,9 +577,47 @@ async def add(pool, spec: Any, *, changed_by: str) -> dict:
     return row
 
 
+async def views(pool, name: str, text: Any, *, by: str) -> dict:
+    """The views of a database that an administrator could open: {"views":
+    [{"view", "about", "columns": {name: type}}], "more"}."""
+    _, gateway = _ready()
+    text = _text(text, "q", 100, empty=True)
+    async with pool.connection() as conn:
+        there = await _get(conn.cursor(row_factory=dict_row), name)
+    return await _look(pool, gateway, there, by, text=text)
+
+
+async def _look(pool, gateway: Gateway, there: dict, by: str, **which) -> dict:
+    await _allowed_place(pool, there["place"])
+    try:
+        async with to_system(pool, there, "connection.views", by):
+            return await gateway.views(there["name"], **which)
+    except _Failed as e:
+        raise Refused(str(e)) from None
+
+
+async def _opened(pool, gateway: Gateway, there: dict, wanted: dict, by: str) -> dict:
+    """The views that are open from now on, with the types of their columns. The
+    database is asked only for what wasn't open before, so that a view can be
+    closed while it is away."""
+    types = {name: v["columns"] for name, v in there["views"].items()}
+    new = [n for n, v in wanted.items() if set(v["columns"]) - set(types.get(n, ()))]
+    if new:
+        found = await _look(pool, gateway, there, by, names=new)
+        types |= {v["view"]: v["columns"] for v in found["views"]}
+    for name, v in wanted.items():
+        for column in v["columns"]:
+            if column not in types.get(name, ()):
+                raise Refused(f"the account can't read {column} of {name}")
+    return {
+        name: v | {"columns": {c: types[name][c] for c in v["columns"]}}
+        for name, v in wanted.items()
+    }
+
+
 async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
     """What may be asked, by which workspaces, and whether it is on."""
-    store, _ = _ready()
+    store, gateway = _ready()
     if not isinstance(spec, dict):
         raise Invalid("the change must be an object")
     async with pool.connection() as conn:
@@ -525,17 +630,25 @@ async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
     if cannot:
         reason = old["available"].get(cannot[0]) or "this system doesn't have it"
         raise Refused(f"{cannot[0]}: {reason}")
+    if new["views"] is None:
+        new["views"] = old["views"]
+    elif new["views"]:
+        if _QUERY not in old["available"]:
+            raise Refused("this kind of system has no views")
+        new["views"] = await _opened(pool, gateway, old, new["views"], changed_by)
+    if _QUERY in new["capabilities"] and not new["views"]:
+        raise Invalid("open at least one view")
     await _put_rules(store, name, new)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         old = await _get(cur, name)
         await cur.execute(
             "UPDATE nettrades_connection SET title = %s, capabilities = %s,"
-            " workspaces = %s, enabled = %s, asks_as = %s, changed_by = %s,"
+            " workspaces = %s, enabled = %s, asks_as = %s, views = %s, changed_by = %s,"
             " changed_at = now()"
             f" WHERE name = %s RETURNING {_COLUMNS}",
             (new["title"], new["capabilities"], new["workspaces"], new["enabled"])
-            + (new["asks_as"], changed_by, name),
+            + (new["asks_as"], Jsonb(new["views"]), changed_by, name),
         )
         row = await cur.fetchone()
         differs = {k: v for k, v in new.items() if old[k] != v}
@@ -557,7 +670,9 @@ async def renew(pool, name: str, spec: Any, *, changed_by: str) -> dict:
     if access["kind"] != old["kind"]:
         raise Invalid("a connection keeps its kind; add another one instead")
     await _allowed_place(pool, old["place"])
-    found = await _tried(pool, store, gateway, access, old["place"], changed_by)
+    found = await _tried(
+        pool, store, gateway, access, old["place"], changed_by, old["views"]
+    )
     await store.put(name, "access", access)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -636,18 +751,19 @@ async def test(pool, name: str) -> dict:
 # Asking
 # -----------------------------------------------------------------------------
 async def _fitting(
-    pool, capability: Optional[str], workspace_id: Optional[str]
+    pool, capability: Optional[str], workspace_id: Optional[str], view: str = ""
 ) -> tuple[list[dict], bool]:
     """The connections that may be asked for this capability (None: for any),
-    and whether the mode excludes others."""
+    and whether the mode excludes others. has_view: this view is open there."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "SELECT name, title, endpoint, place, capabilities, asks_as"
+            "SELECT name, title, endpoint, place, capabilities, asks_as,"
+            " views ? %s AS has_view"
             " FROM nettrades_connection"
             " WHERE enabled AND (%s::text IS NULL OR %s = ANY(capabilities))"
             " AND (workspaces IS NULL OR %s = ANY(workspaces)) ORDER BY name",
-            (capability, capability, workspace_id or ""),
+            (view, capability, capability, workspace_id or ""),
         )
         found = await cur.fetchall()
     if any(c["place"] != "own" for c in found):
@@ -719,7 +835,12 @@ async def ask(
     agents."""
     if await agent_stop.in_force(pool):
         raise agent_stop.Stopped()
-    fitting, others = await _fitting(pool, capability, workspace_id)
+    view = arguments.get("view") if isinstance(arguments, dict) else None
+    view = view if isinstance(view, str) and "\0" not in view else ""
+    fitting, others = await _fitting(pool, capability, workspace_id, view)
+    # A question about a view is for the databases that have it. When none has,
+    # they all refuse it, and the record says so.
+    fitting = [c for c in fitting if c["has_view"]] or fitting
     if connection is not None:
         fitting = [c for c in fitting if c["name"] == connection]
     if not fitting:
