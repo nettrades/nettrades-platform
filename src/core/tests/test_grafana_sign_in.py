@@ -246,7 +246,7 @@ def _enters(here, kc, who):
 
 @docker_required
 def test_each_role_gets_what_the_table_says(grafana):
-    here, name, kc = grafana
+    here, _, kc = grafana
     for who, role in PEOPLE.items():
         b = _enters(here, kc, who)
         me = b.get("/api/user").json()
@@ -260,6 +260,10 @@ def test_each_role_gets_what_the_table_says(grafana):
     b = _enters(here, kc, "mia")
     assert b.get("/api/user").status_code == 401
 
+
+@docker_required
+def test_a_closed_account_loses_its_session(grafana):
+    here, name, kc = grafana
     # A closed account loses its session at the next renewal: within five
     # minutes, and here within seconds. (Grafana renews ten seconds before the
     # end, so shorter tokens than this would be renewed while signing in.)
