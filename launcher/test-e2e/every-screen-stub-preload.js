@@ -129,6 +129,7 @@ if (WORLD !== 'down') {
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/backups')) return { ok: true, status: 200, data: backupsStandIn().answer(method, body && JSON.stringify(body))[0] };
+        if (address === '/recovery-kit') return { ok: true, status: 200, data: backupsStandIn().kit() };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/egress')) return { ok: true, status: 200, data: egressStandIn() };
