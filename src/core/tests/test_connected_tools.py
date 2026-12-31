@@ -15,6 +15,7 @@ import json
 
 import pytest
 
+import agent_stop
 import connected_tools
 import tenancy
 from test_application_keys import SERVICE, bearer, infra, new_key, rows, run, sign_in
@@ -88,6 +89,18 @@ def test_only_while_an_administrator_allows_it(coordinator):
             assert r.status_code == (200 if allowed else 403)
             assert allowed or "your administrator" in r.json()["detail"]
     assert client.put(SWITCH, headers=me, json={"value": 1}).status_code == 403
+
+
+def test_the_stop_for_all_agents_counts_here_too(mia):
+    client, _, ada, world, me, _ = mia
+    for stopped in (1, 0):
+        r = client.put(
+            f"/settings/{agent_stop.SETTING}", headers=ada, json={"value": stopped}
+        )
+        assert r.status_code == 200
+        for r in (ask(client, me), client.get("/connected-tools", headers=me)):
+            assert r.status_code == (503 if stopped else 200)
+            assert not stopped or r.json()["detail"] == agent_stop.SAID
 
 
 def test_only_for_somebody_who_is_signed_in(mia):

@@ -10,12 +10,14 @@ connected_tools.py does the work.
 
 For somebody who is signed in, in one of their workspaces: the one in the
 header X-NETTRADES-Workspace, else the same one as for the chat. 403 until an
-administrator allows it for people's computers.
+administrator allows it for people's computers, and 503 while an administrator
+has stopped all agents.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+import agent_stop
 import connected_tools
 import connections
 from identity import access as identity_access
@@ -45,7 +47,7 @@ async def _done(work):
         raise HTTPException(
             status_code=404, detail="no connected system answers this for you"
         ) from None
-    except connections.ConnectionProblem as e:
+    except (connections.ConnectionProblem, agent_stop.Stopped) as e:
         raise HTTPException(status_code=503, detail=str(e)) from None
 
 

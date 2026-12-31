@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 
+import agent_stop
 import connections
 import settings
 from agents.common import as_data
@@ -60,9 +61,12 @@ async def allowed(pool) -> bool:
 
 async def offered(pool, workspace_id: str) -> list[dict]:
     """The tools of a person, with what a model needs to know to use them.
-    Raises NotAllowed, and connections.Unavailable when the gateway is away."""
+    Raises NotAllowed, connections.Unavailable when the gateway is away, and
+    agent_stop.Stopped while an administrator has stopped the agents."""
     if not await allowed(pool):
         raise NotAllowed
+    if await agent_stop.in_force(pool):
+        raise agent_stop.Stopped
     mine = await _by_name(pool, workspace_id)
     if not mine:
         return []
@@ -118,7 +122,7 @@ async def use(
 ) -> dict:
     """What the systems answer: {text, systems, records}. text is for the model:
     it says what is missing, and that the rest is information. Raises
-    NotAllowed, NoSuchTool, and connections.Unavailable."""
+    NotAllowed, NoSuchTool, connections.Unavailable, and agent_stop.Stopped."""
     if not await allowed(pool):
         raise NotAllowed
     capability, _ = (await _by_name(pool, workspace_id)).get(tool, (None, None))
