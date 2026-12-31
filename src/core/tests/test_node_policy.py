@@ -64,8 +64,8 @@ FREE_CHATS = {
 }
 KEPT_CHATS = FREE_CHATS | {"people_delete": "list", "hold": True}
 # What the settings for updates say at first, and while nobody can read them.
-UPDATES = {"by_themselves": True, "wait_days": 0}
-NO_UPDATES = {"by_themselves": False, "wait_days": 0}
+UPDATES = {"by_themselves": True, "wait_days": 0, "major": 0}
+NO_UPDATES = {"by_themselves": False, "wait_days": 0, "major": 0}
 
 
 @pytest.fixture

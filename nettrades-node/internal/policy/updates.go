@@ -15,6 +15,10 @@ type UpdateRule struct {
 	ByThemselves bool `json:"by_themselves"`
 	// WaitDays is how long a version is out before it is taken.
 	WaitDays int `json:"wait_days"`
+	// Major is the major version of the Coordinator: its computers follow it
+	// to a new one, so nobody approves twice. 0 is not known; the person is
+	// asked then, as on a computer on its own.
+	Major int `json:"major"`
 }
 
 // MostWaitDays is the longest that a version can wait (settings.py).
@@ -25,5 +29,5 @@ func KnownUpdates(r *UpdateRule) *UpdateRule {
 	if r == nil {
 		return nil
 	}
-	return &UpdateRule{ByThemselves: r.ByThemselves, WaitDays: min(max(r.WaitDays, 0), MostWaitDays)}
+	return &UpdateRule{ByThemselves: r.ByThemselves, WaitDays: min(max(r.WaitDays, 0), MostWaitDays), Major: max(r.Major, 0)}
 }

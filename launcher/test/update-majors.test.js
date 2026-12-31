@@ -168,3 +168,28 @@ test('while the NODE doesn\'t answer, the last rule counts; after leaving, none'
     await it.look();
     assert.deepStrictEqual([it.downloads, it.config.organisationUpdates], [['1.5.0'], null]);
 });
+
+test('a new major version comes when the organisation\'s Coordinator has it, and nobody here is asked', async () => {
+    const it = launcher({ policy: ruled({ by_themselves: true, wait_days: 0, major: 1 }) });
+    await it.look();
+    assert.deepStrictEqual([it.downloads, (await it.state()).next], [['1.10.0'], '2.0.0']);
+    assert.ok(!it.sent.some((x) => x.tell), 'no message: there is nothing to decide');
+    assert.match((await it.approve('2.0.0')).error, /after its Coordinator has it/);
+    await it.arrives();
+    it.policy = ruled({ by_themselves: true, wait_days: 0, major: 2 });
+    await it.look();
+    assert.deepStrictEqual([it.downloads, (await it.state()).next], [['1.10.0', '2.0.0'], null]);
+});
+
+test('who said yes before they joined waits for the Coordinator too, and still gets the patches', async () => {
+    const it = launcher({ policy: ruled({ by_themselves: true, wait_days: 0, major: 1 }), config: { approvedMajor: 2 } });
+    await it.look();
+    assert.deepStrictEqual(it.downloads, ['1.10.0']);
+});
+
+test('while the Coordinator\'s version isn\'t known the person is asked, as on their own computer', async () => {
+    const it = launcher({ policy: ruled({ by_themselves: true, wait_days: 0, major: 0 }) });
+    await it.look();
+    assert.strictEqual(it.sent.filter((x) => x.tell).length, 1);
+    assert.strictEqual((await it.approve('2.0.0')).success, true);
+});

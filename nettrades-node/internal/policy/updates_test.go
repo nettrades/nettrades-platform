@@ -19,8 +19,8 @@ func TestTheRuleForUpdatesIsTheOrganisations(t *testing.T) {
 		t.Fatalf("an older Coordinator: %+v", u)
 	}
 	// It goes on counting when the Coordinator has been away for long.
-	org := &Org{Mode: ModeCloud, Updates: &UpdateRule{ByThemselves: true, WaitDays: 7}, ReceivedAt: now.Add(-90 * 24 * time.Hour)}
-	if u := Combine(Settings{}, true, org, now).Organisation.Updates; *u != (UpdateRule{true, 7}) {
+	org := &Org{Mode: ModeCloud, Updates: &UpdateRule{ByThemselves: true, WaitDays: 7, Major: 2}, ReceivedAt: now.Add(-90 * 24 * time.Hour)}
+	if u := Combine(Settings{}, true, org, now).Organisation.Updates; *u != (UpdateRule{true, 7, 2}) {
 		t.Fatalf("without a connection: %+v", u)
 	}
 }
@@ -30,6 +30,9 @@ func TestAWaitThatCannotBeIsTheNearestOne(t *testing.T) {
 		if got := KnownUpdates(&UpdateRule{ByThemselves: true, WaitDays: days}); got.WaitDays != want || !got.ByThemselves {
 			t.Errorf("%d days: %+v", days, got)
 		}
+	}
+	if got := KnownUpdates(&UpdateRule{Major: -1}); got.Major != 0 {
+		t.Errorf("a major version that can't be: %+v", got)
 	}
 	if KnownUpdates(nil) != nil {
 		t.Error("no rule became one")
@@ -49,7 +52,7 @@ func TestTheRuleForUpdatesIsThereAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u := again.Effective(time.Now()).Organisation.Updates; u == nil || *u != (UpdateRule{false, 3}) {
+	if u := again.Effective(time.Now()).Organisation.Updates; u == nil || *u != (UpdateRule{false, 3, 0}) {
 		t.Fatalf("after a restart: %+v", u)
 	}
 }

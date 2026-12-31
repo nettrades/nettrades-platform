@@ -245,8 +245,8 @@ test('the rule of an organisation is read strictly, and an older Coordinator has
     const { organisationRule, heldUntil } = require('../updater');
     const of = (updates) => organisationRule({ success: true, data: { enrolled: true, organisation: { updates } } });
     assert.equal(of(undefined), null);
-    assert.deepEqual(of({ by_themselves: 'yes', wait_days: '7' }), { by_themselves: false, wait_days: 0 });
-    assert.deepEqual(of({ by_themselves: true, wait_days: 400 }), { by_themselves: true, wait_days: 30 });
+    assert.deepEqual(of({ by_themselves: 'yes', wait_days: '7' }), { by_themselves: false, wait_days: 0, major: 0 });
+    assert.deepEqual(of({ by_themselves: true, wait_days: 400, major: 2 }), { by_themselves: true, wait_days: 30, major: 2 });
     const last = { by_themselves: true, wait_days: 3 };
     for (const none of [null, {}, { success: false }]) assert.equal(organisationRule(none, last), last);
     assert.equal(heldUntil({ rule: last, releaseDate: undefined, now: 0 }), null);

@@ -20,7 +20,7 @@ func TestTheRuleForUpdatesComesWithTheHeartbeat(t *testing.T) {
 			_, _ = io.WriteString(w, `{"node_key":"nd-00000000000000aa","endpoint":"127.0.0.1","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"catalogue","updates":{"by_themselves":true,"wait_days":99}}}`)
+		_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"catalogue","updates":{"by_themselves":true,"wait_days":99,"major":2}}}`)
 	}))
 	defer coordinator.Close()
 
@@ -36,7 +36,7 @@ func TestTheRuleForUpdatesComesWithTheHeartbeat(t *testing.T) {
 	}
 	ask, stop = runningDaemon(t, dir, &lateLog{})
 	defer stop()
-	want := `"updates":{"by_themselves":true,"wait_days":30}`
+	want := `"updates":{"by_themselves":true,"wait_days":30,"major":2}`
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		_, out := ask("GET", "/v1/policy", "")
 		if strings.Contains(out, want) {

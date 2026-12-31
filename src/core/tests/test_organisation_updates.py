@@ -7,9 +7,12 @@ NODE in nettrades-node/internal/policy/updates_test.go.
 
 from __future__ import annotations
 
+import json
+
 import node_policy
 import settings
 import test_node_policy as base
+import updates
 from test_node_policy import run
 
 infra = base.infra
@@ -36,8 +39,29 @@ def _told(infra, **chosen) -> list[dict]:
 
 def test_updates_come_by_themselves_until_an_administrator_decides(infra):
     first, then = _told(infra, update_by_themselves=0, update_wait_days=7)
-    assert first == {"by_themselves": True, "wait_days": 0}
-    assert then == {"by_themselves": False, "wait_days": 7}
+    assert first == {"by_themselves": True, "wait_days": 0, "major": 0}
+    assert then == {"by_themselves": False, "wait_days": 7, "major": 0}
+
+
+def test_the_computers_hear_which_major_version_this_coordinator_has(infra):
+    # Its updater says which version is installed, also when a newer one waits.
+    report = {
+        "installed": "2.4.1",
+        "next": {"version": "3.0.0"},
+        "fixed": [],
+        "policy": {},
+        "history": [],
+    }
+
+    async def go(pool):
+        await updates.exchange(pool, updates.read_report(json.dumps(report).encode()))
+        node_policy.configure(pool)
+        try:
+            return (await node_policy.for_nodes())["updates"]
+        finally:
+            node_policy.configure(None)
+
+    assert run(infra, go) == {"by_themselves": True, "wait_days": 0, "major": 2}
 
 
 def test_while_the_choice_can_not_be_read_none_is_looked_for(infra, monkeypatch):

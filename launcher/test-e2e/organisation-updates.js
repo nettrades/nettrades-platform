@@ -24,13 +24,16 @@ app.whenReady().then(async () => {
     const day = await js("new Date('2027-01-08T10:00:00Z').toLocaleDateString([], { dateStyle: 'medium' })");
     const later = await shows({ status: 'later', version: '1.5.0', until: Date.parse('2027-01-08T10:00:00Z'), organisation: { by_themselves: true, wait_days: 7 } }, 'Version 1.5.0 is out.');
     const stopped = await shows({ status: 'stopped', organisation: { by_themselves: false, wait_days: 0 } }, 'no updates for now');
+    const major = await shows({ status: 'waiting', version: '2.0.0', next: '2.0.0', organisation: { by_themselves: true, wait_days: 0, major: 1 } }, 'Version 2.0.0 is there.');
+    const asks = await js(`[...${screen}.querySelectorAll('button')].some((b) => b.textContent.startsWith('Get version'))`);
     const alone = await shows({ status: 'uptodate', organisation: null }, 'Only an administrator can turn them off.');
 
     finish({
         saysWhoDecidedAndHowLong: later.includes('Set by your organisation: they come by themselves, 7 days after a version is out.'),
         saysTheDay: later.includes(`It comes on ${day}.`),
         saysThatNoneCome: stopped.includes('Set by your organisation: no updates for now.') && !stopped.includes('It comes on'),
+        aMajorVersionFollowsTheCoordinator: major.includes("It comes after your organisation's Coordinator has it.") && !asks,
         nothingOfAnOrganisationOnItsOwn: !alone.includes('Set by your organisation'),
         noCspViolation: violations.length === 0,
-    }, { later, stopped, alone });
+    }, { later, stopped, major, alone });
 });

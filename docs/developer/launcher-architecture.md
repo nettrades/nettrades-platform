@@ -88,6 +88,8 @@ The NODE gets the rule with each heartbeat and keeps it, so it also holds withou
 | Don't update | Looks for nothing, and says that the organisation decides |
 | Joined, but the rule didn't come yet or can't be read | Looks for nothing until it does |
 
+A new major version comes to these computers after their Coordinator has it, so an administrator approves it once, on the Coordinator, and nobody approves twice (ADR-041, decision 6). Until then the patches of the installed version go on. The Launcher shows the new version without a button. While the Coordinator's version isn't known, because no updater runs beside it, the person is asked as on a computer of their own.
+
 An update that was already downloaded when the rule came still installs when NETTRADES closes. The rule can only hold back an update. It can't turn on updates that this computer's own managed policy turned off. The file itself still comes from GitHub, with the same checks of its signature.
 
 ### Signing a Linux release (maintainer)

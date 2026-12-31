@@ -85,18 +85,22 @@ const majorOf = (version) => { const m = /^v?(\d+)\./.exec(String(version)); ret
  * and minor versions come by themselves; a new major version may change how
  * something works. approved is the major version that they agreed to.
  */
-function askFirst({ current, version, approved } = {}) {
+function askFirst({ current, version, approved, rule = null } = {}) {
     const [now, next] = [majorOf(current), majorOf(version)];
     if (now === null || next === null) return true;
+    // In an organisation the computers follow their Coordinator (ADR-041), so
+    // an administrator approves it there, and nobody here is asked.
+    if (rule && rule.major) return next > now && next > rule.major;
     return next > now && next !== approved;
 }
 
 const MOST_WAIT_DAYS = 30; // settings.py on the Coordinator
 
 /**
- * The organisation's rule for updates: { by_themselves, wait_days }, or null
- * when there is none. answer is what the NODE says about its policy, last the
- * rule that it gave before.
+ * The organisation's rule for updates: { by_themselves, wait_days, major }, or
+ * null when there is none. answer is what the NODE says about its policy, last
+ * the rule that it gave before. major is the Coordinator's major version, 0 when
+ * it isn't known.
  */
 function organisationRule(answer, last = null) {
     if (!answer || answer.success !== true || !answer.data) return last;
@@ -104,7 +108,7 @@ function organisationRule(answer, last = null) {
     const rule = enrolled === true && organisation ? organisation.updates : null;
     if (!rule) return null;
     const days = Number.isInteger(rule.wait_days) ? Math.min(Math.max(rule.wait_days, 0), MOST_WAIT_DAYS) : 0;
-    return { by_themselves: rule.by_themselves === true, wait_days: days };
+    return { by_themselves: rule.by_themselves === true, wait_days: days, major: Number.isInteger(rule.major) && rule.major > 0 ? rule.major : 0 };
 }
 
 /**

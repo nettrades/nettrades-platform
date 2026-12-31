@@ -64,6 +64,7 @@ from psycopg.rows import dict_row
 import agent_stop
 import conversation_rules
 import settings
+import updates
 
 _logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ CHATS_UNREADABLE = {
 CHATS_FOR_SECONDS = 5.0
 # While the settings for updates can't be read none is looked for: what the
 # administrator chose isn't known. The next heartbeat asks again.
-UPDATES_UNREADABLE = {"by_themselves": False, "wait_days": 0}
+UPDATES_UNREADABLE = {"by_themselves": False, "wait_days": 0, "major": 0}
 
 _pool: Optional[Any] = None
 _chats: Optional[tuple[float, dict]] = None  # until when it is used, the rule
@@ -307,6 +308,8 @@ async def _rule_for_updates() -> dict:
             return UPDATES_UNREADABLE
         try:
             rule = {
+                # They follow this Coordinator to a new major version (ADR-041).
+                "major": await updates.installed_major(_pool),
                 "by_themselves": bool(
                     await settings.value(_pool, "computers.update_by_themselves")
                 ),
