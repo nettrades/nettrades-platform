@@ -68,9 +68,7 @@ async def offered(
     caller: identity_access.Caller = Depends(_caller),
 ):
     workspace_id = await _workspace(request, caller)
-    work = connected_tools.offered(
-        infra_pool(request), workspace_id, to_change=changes
-    )
+    work = connected_tools.offered(infra_pool(request), workspace_id, to_change=changes)
     return {"tools": await _done(work)}
 
 
