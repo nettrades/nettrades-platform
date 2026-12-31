@@ -105,9 +105,9 @@ views.home = function () {
         const leads = mode && mode.scope === 'organisation';
         const updateWords = updateText(update);
         const updateActions = [];
-        if (update && update.next) updateActions.push(action('Look at it', () => switchTab('updates'), 'btn-primary'));
+        if (update && update.next && !followsCoordinator(update)) updateActions.push(action('Look at it', () => switchTab('updates'), 'btn-primary'));
         if (update && update.downloaded) updateActions.push(action('Restart now', restartForUpdate, 'btn-primary'));
-        else if (!update || !update.next) updateActions.push(action('Update settings', () => switchTab('updates')));
+        else if (!update || !update.next || followsCoordinator(update)) updateActions.push(action('Update settings', () => switchTab('updates')));
         fill(tiles,
             tile('chip', 'This computer', computer ? [
                 computer.gpus.map((g) => h('div', { class: 'gpu' }, h('span', {}, g.model), h('span', { class: 'muted' }, `${gigabytes(g.memory_mb - g.free_mb)} of ${gigabytes(g.memory_mb)} used`),

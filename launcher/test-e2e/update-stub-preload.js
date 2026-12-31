@@ -44,5 +44,12 @@ if (process.env.NT_MAJOR) {
     api.testTell = (tell) => { for (const f of listeners) f({ status: 'downloading', version: '1.5.0', next: '2.0.0', tell }); };
     api.testWanted = () => [...wanted];
 }
+// With NT_ORGANISATION: an organisation decides (#321). testRule changes its rule.
+if (process.env.NT_ORGANISATION) {
+    let rule = {};
+    api.getUpdateStatus = () => Promise.resolve({ downloaded: false, version: null, notice: false });
+    api.updateStateGet = () => Promise.resolve({ success: true, current: '1.4.0', enabled: true, reason: '', version: null, next: null, percent: null, downloaded: false, notice: false, checkedAt: '2026-12-24T09:00:00Z', ...rule });
+    api.testRule = (next) => { rule = next; };
+}
 api.testRestarts = () => restarts;
 contextBridge.exposeInMainWorld('api', api);

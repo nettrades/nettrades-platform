@@ -55,6 +55,7 @@
     "test:documents": "electron test-e2e/documents.js",
     "test:my-keys": "electron test-e2e/my-keys.js",
     "test:major-version": "electron test-e2e/major-version.js",
+    "test:organisation-updates": "electron test-e2e/organisation-updates.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",
     "test:web-chat": "electron test-e2e/web-chat.js",

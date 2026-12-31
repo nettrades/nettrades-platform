@@ -34,6 +34,11 @@
 //   A new major version (#602) isn't even downloaded until the person says so,
 //   once (askFirst). Everything else comes without a question.
 //
+//   A computer that belongs to an organisation follows its rule (#321):
+//   whether updates come by themselves, and how many days a version is out
+//   before it is taken. The NODE has it from the Coordinator. While the NODE
+//   doesn't answer, the rule it gave last counts (organisationRule, held).
+//
 //   Turning automatic updates off is for administrators only (ADR-041):
 //   NETTRADES_DISABLE_AUTO_UPDATE=1, or a managed policy the person can't
 //   change (managedPolicy): on Linux /etc/nettrades/launcher-policy.json,
@@ -80,10 +85,41 @@ const majorOf = (version) => { const m = /^v?(\d+)\./.exec(String(version)); ret
  * and minor versions come by themselves; a new major version may change how
  * something works. approved is the major version that they agreed to.
  */
-function askFirst({ current, version, approved } = {}) {
+function askFirst({ current, version, approved, rule = null } = {}) {
     const [now, next] = [majorOf(current), majorOf(version)];
     if (now === null || next === null) return true;
+    // In an organisation the computers follow their Coordinator (ADR-041), so
+    // an administrator approves it there, and nobody here is asked.
+    if (rule && rule.major) return next > now && next > rule.major;
     return next > now && next !== approved;
+}
+
+const MOST_WAIT_DAYS = 30; // settings.py on the Coordinator
+
+/**
+ * The organisation's rule for updates: { by_themselves, wait_days, major }, or
+ * null when there is none. answer is what the NODE says about its policy, last
+ * the rule that it gave before. major is the Coordinator's major version, 0 when
+ * it isn't known.
+ */
+function organisationRule(answer, last = null) {
+    if (!answer || answer.success !== true || !answer.data) return last;
+    const { enrolled, organisation } = answer.data;
+    const rule = enrolled === true && organisation ? organisation.updates : null;
+    if (!rule) return null;
+    const days = Number.isInteger(rule.wait_days) ? Math.min(Math.max(rule.wait_days, 0), MOST_WAIT_DAYS) : 0;
+    return { by_themselves: rule.by_themselves === true, wait_days: days, major: Number.isInteger(rule.major) && rule.major > 0 ? rule.major : 0 };
+}
+
+/**
+ * Until when a version waits under this rule, as a time in ms; null when it
+ * may come now. A release without a date doesn't wait: electron-builder gives
+ * every one a date, and never updating would be worse.
+ */
+function heldUntil({ rule, releaseDate, now }) {
+    if (!rule || !rule.wait_days) return null;
+    const until = Date.parse(releaseDate) + rule.wait_days * 24 * 60 * 60 * 1000;
+    return until > now ? until : null;
 }
 
 function versionParts(tag) {
@@ -244,6 +280,6 @@ function plainError(message) {
 
 module.exports = {
     IDLE_SECONDS,
-    askFirst, majorOf, newestOf, releaseList, RELEASES_API, updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
+    askFirst, organisationRule, heldUntil, majorOf, newestOf, releaseList, RELEASES_API, updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
     CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, NOTICE_AFTER_MS, NOTICE_CHECK_INTERVAL_MS,
 };
