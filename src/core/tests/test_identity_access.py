@@ -323,6 +323,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/identity/people/{principal_id}/roles"),
             ("GET", "/working-hours"),
             ("PUT", "/working-hours"),
+            ("GET", "/working-hours/holidays"),
+            ("GET", "/working-hours/holidays/{country}"),
             ("GET", "/workspaces"),
             ("POST", "/workspaces"),
             ("PUT", "/workspaces/{workspace_id}"),

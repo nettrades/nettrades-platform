@@ -9,13 +9,18 @@
 #       {"time_zone": "Europe/London",
 #        "week": {"mon": [["08:00", "18:00"]], "fri": [["22:00", "06:00"]]},
 #        "closed": [{"first": "2026-12-24", "last": "2027-01-02",
-#                    "name": "Winter break"}]}
+#                    "name": "Winter break"}],
+#        "holidays": {"country": "GB", "part": "ENG"}}
 #
 #   - A day that isn't in "week" is free. Several times a day are possible. One
 #     that ends before it begins goes on into the next day, and "24:00" is the
 #     end of a day.
 #   - A closure is whole days, the first and the last one included. It counts
 #     by the date of the moment, so a night shift ends at midnight before it.
+#   - "holidays" may be left out. With it, the public holidays of a country, or
+#     of a part of it, are closures too: those of every year, so that nobody
+#     has to add them again. They come from the package "holidays", which is
+#     part of the program and asks nothing on the internet.
 #   - Everything is the local time of the time zone. The clocks going forward
 #     and back is the time-zone database's work: 08:00 stays 08:00.
 #
@@ -36,6 +41,7 @@ import time
 import zoneinfo
 from typing import Any, Optional
 
+import holidays as public_holidays
 from psycopg.rows import dict_row
 
 import settings
@@ -101,8 +107,9 @@ def _spans(week: dict) -> list[tuple[int, int]]:
 
 def validate(hours: Any) -> dict:
     """The hours, checked and in order. Raises Invalid."""
-    if not isinstance(hours, dict) or set(hours) != {"time_zone", "week", "closed"}:
-        raise Invalid("exactly time_zone, week and closed are needed")
+    needed = {"time_zone", "week", "closed"}
+    if not isinstance(hours, dict) or set(hours) - {"holidays"} != needed:
+        raise Invalid("exactly time_zone, week and closed are needed, and holidays")
     zone, week, closed = hours["time_zone"], hours["week"], hours["closed"]
     if not isinstance(zone, str) or zone not in time_zones():
         raise Invalid("time_zone is a name such as Europe/London")
@@ -128,7 +135,22 @@ def validate(hours: Any) -> dict:
             raise Invalid("two times overlap")
     if not isinstance(closed, list) or len(closed) > CLOSED_MAX:
         raise Invalid(f"at most {CLOSED_MAX} closures")
-    return {"time_zone": zone, "week": clean, "closed": _closures(closed)}
+    out = {"time_zone": zone, "week": clean, "closed": _closures(closed)}
+    if hours.get("holidays") is not None:
+        out["holidays"] = _place(hours["holidays"])
+    return out
+
+
+def _place(place: Any) -> dict:
+    """The country, and the part of it, whose public holidays count."""
+    if not isinstance(place, dict) or set(place) != {"country", "part"}:
+        raise Invalid("holidays needs exactly country and part")
+    country, part = place["country"], place["part"]
+    if not isinstance(country, str) or country not in countries():
+        raise Invalid("country is a code of two letters, such as GB")
+    if part is not None and part not in [p["code"] for p in countries()[country]]:
+        raise Invalid(f"this part of {country} isn't known")
+    return {"country": country, "part": part}
 
 
 def _closures(closed: list) -> list[dict]:
@@ -148,6 +170,45 @@ def _closures(closed: list) -> list[dict]:
 
 
 # -----------------------------------------------------------------------------
+# Public holidays
+# -----------------------------------------------------------------------------
+@functools.cache
+def countries() -> dict[str, list[dict]]:
+    """Every country whose holidays are known, by its code of two letters
+    (ISO 3166-1), with the parts that have holidays of their own."""
+    out = {}
+    for code, parts in public_holidays.list_supported_countries(
+        include_aliases=False
+    ).items():
+        names = public_holidays.country_holidays(code).get_subdivision_aliases()
+        found = [{"code": p, "name": (names.get(p) or [p])[0]} for p in parts]
+        out[code] = sorted(found, key=lambda p: p["name"])
+    return out
+
+
+# Asked with every look at the working hours, for this year and the next.
+@functools.lru_cache(maxsize=256)
+def holidays_of(country: str, part: Optional[str], year: int) -> dict[str, str]:
+    """{"2027-01-01": "New Year's Day"}: the public holidays of a year."""
+    found = public_holidays.country_holidays(
+        country, subdiv=part, years=year, language="en_US"
+    )
+    return {day.isoformat(): name for day, name in sorted(found.items())}
+
+
+def next_holidays(country: str, part: Optional[str], today: dt.date) -> list[dict]:
+    """The public holidays of the twelve months from today, in order."""
+    place = _place({"country": country, "part": part})
+    end = (today + dt.timedelta(days=365)).isoformat()
+    return [
+        {"day": day, "name": name}
+        for year in (today.year, today.year + 1)
+        for day, name in holidays_of(place["country"], place["part"], year).items()
+        if today.isoformat() <= day < end
+    ]
+
+
+# -----------------------------------------------------------------------------
 # What a moment is
 # -----------------------------------------------------------------------------
 def working(hours: dict, at: dt.datetime) -> bool:
@@ -155,6 +216,9 @@ def working(hours: dict, at: dt.datetime) -> bool:
     local = at.astimezone(zoneinfo.ZoneInfo(hours["time_zone"]))
     today = local.date().isoformat()
     if any(c["first"] <= today <= c["last"] for c in hours["closed"]):
+        return False
+    place = hours.get("holidays")
+    if place and today in holidays_of(place["country"], place["part"], local.year):
         return False
     minute = local.weekday() * _DAY_MINUTES + local.hour * 60 + local.minute
     whole = len(DAYS) * _DAY_MINUTES
@@ -169,7 +233,7 @@ def next_change(hours: dict, at: dt.datetime) -> Optional[dt.datetime]:
     something else. None when it is further away than anybody plans."""
     zone = zoneinfo.ZoneInfo(hours["time_zone"])
     now, first = working(hours, at), at.astimezone(zone).date()
-    minutes = {0}  # closures begin and end at midnight
+    minutes = {0}  # closures and holidays begin and end at midnight
     for a, b in _spans(hours["week"]):
         minutes |= {a % _DAY_MINUTES, b % _DAY_MINUTES}
     for n in range(LOOK_DAYS):

@@ -232,6 +232,8 @@ PASSED_ON = [
     ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
     ("GET", r"working-hours"),
     ("PUT", r"working-hours"),
+    ("GET", r"working-hours/holidays"),
+    ("GET", r"working-hours/holidays/[A-Z]{2}"),
     ("GET", r"identity/people"),
     ("GET", rf"identity/people/{_PERSON}/erasure"),
     ("PUT", rf"identity/people/{_PERSON}/roles"),
