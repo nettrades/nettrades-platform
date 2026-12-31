@@ -13,6 +13,11 @@
 #   The rights are those of the user whose key it is, so that should be a user
 #   of its own that may read what agents need and nothing else.
 #
+#   WHAT IS CHANGED (#293). Only what WRITES names, one record at a time: create,
+#   or write. Odoo makes each of these requests completely or not at all. It
+#   has no way to recognise a request that comes twice, so none is ever sent
+#   again, and when its answer gets lost the error is "unknown".
+#
 #   Fields come and go between versions and with the apps that are installed.
 #   So the adapter asks Odoo which ones it has, and leaves out the others.
 #
@@ -20,14 +25,15 @@
 # =============================================================================
 from __future__ import annotations
 
+import html
 import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any, Optional
 
-from gateway.capabilities import CAPABILITIES, row
+from gateway.capabilities import CAPABILITIES, CHANGES, row
 from gateway.errors import ConnectorError
-from gateway.web import Web
+from gateway.web import Web, unknown
 
 FIRST_JSON2 = 19
 REMEMBER = 600.0  # the version and the fields, in seconds
@@ -117,6 +123,47 @@ TABLES = {
         when={"id": lambda n: [["id", "=", n]]},
     ),
 }
+
+
+@dataclass(frozen=True)
+class Write:
+    model: str
+    app: str
+    fields: dict[str, str]  # an argument: the field of Odoo that it goes into
+    # The record that a new one belongs to: the argument with its ID, the field,
+    # and its model. The person sees its name.
+    into: Optional[tuple[str, str, str]] = None
+
+
+WRITES = {
+    "crm.leads.create": Write(
+        "crm.lead",
+        "CRM",
+        {
+            "name": "name",
+            "company": "partner_name",
+            "contact": "contact_name",
+            "email": "email_from",
+            "phone": "phone",
+            "description": "description",
+        },
+    ),
+    "crm.leads.update": Write(
+        "crm.lead",
+        "CRM",
+        {
+            "name": "name",
+            "expected_revenue": "expected_revenue",
+            "deadline": "date_deadline",
+        },
+    ),
+    "projects.tasks.create": Write(
+        "project.task",
+        "Project",
+        {"name": "name", "description": "description", "deadline": "date_deadline"},
+        into=("project_id", "project_id", "project.project"),
+    ),
+}
 # Lists of other records: whose names say what they are
 LISTS = {"skill_ids": "hr.skill"}
 
@@ -156,8 +203,18 @@ def _no_right(app: str) -> ConnectorError:
     return ConnectorError("refused", f"the Odoo user may not read {app}")
 
 
+def _may_not_change(app: str) -> ConnectorError:
+    return ConnectorError("refused", f"the Odoo user may not change {app}")
+
+
 def _wrong_key() -> ConnectorError:
     return ConnectorError("refused", "Odoo refuses the API key; it may have ended")
+
+
+def _not_accepted() -> ConnectorError:
+    return ConnectorError(
+        "refused", "Odoo doesn't accept these values, so nothing was changed"
+    )
 
 
 def _no_database() -> ConnectorError:
@@ -204,15 +261,19 @@ class Odoo:
 
         return await self._remembered("version", ask)
 
-    async def _json2(self, model: str, method: str, arguments: dict) -> Any:
+    async def _json2(
+        self, model: str, method: str, arguments: dict, *, once: bool = False
+    ) -> Any:
         headers = {"Authorization": f"bearer {self._key}"}
         if self._database:
             headers["X-Odoo-Database"] = self._database
         status, answer = await self._web.post(
-            f"/json/2/{model}/{method}", arguments, headers
+            f"/json/2/{model}/{method}", arguments, headers, once=once
         )
         if status == 200:
             return answer
+        if once and not isinstance(answer, dict):
+            raise unknown()  # not a word of Odoo's own
         if status == 401:
             raise _wrong_key()
         if status == 403:
@@ -224,9 +285,11 @@ class Odoo:
             raise _no_database()
         if status in (502, 503, 504):
             raise ConnectorError("unreachable", "Odoo isn't ready")
+        if status == 422 and once:
+            raise _not_accepted()
         raise ConnectorError("bad_answer", f"Odoo reports an error (HTTP {status})")
 
-    async def _rpc(self, service: str, method: str, *args) -> Any:
+    async def _rpc(self, service: str, method: str, *args, once: bool = False) -> Any:
         status, answer = await self._web.post(
             "/jsonrpc",
             {
@@ -236,7 +299,10 @@ class Odoo:
                 "id": 1,
             },
             {},
+            once=once,
         )
+        if once and (status != 200 or not isinstance(answer, dict)):
+            raise unknown()
         if status in (502, 503, 504):
             raise ConnectorError("unreachable", "Odoo isn't ready")
         if status != 200 or not isinstance(answer, dict):
@@ -253,14 +319,19 @@ class Odoo:
             raise ConnectorError("refused", "")
         if service == "common" and name.endswith("OperationalError"):
             raise _no_database()
+        if once and name.endswith(("UserError", "ValidationError")):
+            raise _not_accepted()
         if "doesn't exist" in str(data.get("message", "")):
             raise ConnectorError("not_there", "")
         raise ConnectorError("bad_answer", "Odoo reports an error")
 
-    async def _ask(self, model: str, method: str, arguments: dict) -> Any:
+    async def _ask(
+        self, model: str, method: str, arguments: dict, *, once: bool = False
+    ) -> Any:
+        """once: it changes something, so its answer matters (web.py)."""
         number, _ = await self._version()
         if number >= FIRST_JSON2:
-            return await self._json2(model, method, arguments)
+            return await self._json2(model, method, arguments, once=once)
         if not self._user or not self._database:
             raise ConnectorError(
                 "refused",
@@ -276,14 +347,16 @@ class Odoo:
             return uid
 
         uid = await self._remembered("uid", sign_in)
-        ids = [arguments.pop("ids")] if "ids" in arguments else []
+        arguments = dict(arguments)
+        # These two are given by their place, and the others by name.
+        first = [arguments.pop(k) for k in ("ids", "vals_list") if k in arguments]
         who = (self._database, uid, self._key)
         return await self._rpc(
-            "object", "execute_kw", *who, model, method, ids, arguments
+            "object", "execute_kw", *who, model, method, first, arguments, once=once
         )
 
     # -- what the gateway asks -----------------------------------------------
-    async def _fields(self, table: Table) -> dict:
+    async def _fields(self, table: Table | Write) -> dict:
         async def ask():
             try:
                 return await self._ask(
@@ -298,7 +371,7 @@ class Odoo:
         return known
 
     @staticmethod
-    def _about(e: ConnectorError, table: Table) -> ConnectorError:
+    def _about(e: ConnectorError, table: Table | Write) -> ConnectorError:
         if str(e):
             return e
         if e.kind == "not_there":
@@ -386,6 +459,121 @@ class Odoo:
             ],
             "more": more,
         }
+
+    # -- changes -------------------------------------------------------------
+    async def _one(self, model: str, record: int, fields: list[str], app: str) -> dict:
+        try:
+            rows = await self._ask(
+                model,
+                "search_read",
+                {"domain": [["id", "=", record]], "fields": fields, "limit": 1},
+            )
+        except ConnectorError as e:
+            raise self._about(e, WRITES[app]) from None
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ConnectorError("bad_answer", "Odoo sent no list of records")
+        if not rows:
+            raise ConnectorError("invalid", f"there is no record {record} to use")
+        return rows[0]
+
+    async def look(self, name: str, args: dict) -> dict:
+        """What the change would do: {"record": {"id", "name"} or None for a new
+        one, "fields": [{"name", "old", "new"}]}."""
+        write = WRITES.get(name)
+        if write is None:
+            raise ConnectorError("not_there", "Odoo doesn't have this")
+        known = await self._fields(write)
+        for key in args:
+            if key in write.fields and write.fields[key] not in known:
+                raise ConnectorError("not_there", f"this Odoo has no field for {key}")
+        if not await self._may(name):
+            raise _may_not_change(write.app)
+        record, old, fields = None, {}, []
+        if "id" in args:
+            names = [write.fields[k] for k in args if k in write.fields]
+            wanted = ["display_name", *names]
+            old = await self._one(write.model, args["id"], wanted, name)
+            record = {"id": args["id"], "name": str(old.get("display_name"))[:300]}
+        if write.into is not None:
+            key, _, model = write.into
+            found = await self._one(model, args[key], ["display_name"], name)
+            to = f"{found['display_name']} ({args[key]})"
+            fields.append({"name": key.removesuffix("_id"), "old": None, "new": to})
+        for key, to in write.fields.items():
+            if key not in args:
+                continue
+            was = self._value(old, (to,))
+            if known[to]["type"] == "datetime" and isinstance(was, str):
+                was = was[:10]
+            if was != args[key]:
+                fields.append({"name": key, "old": was, "new": args[key]})
+        if not fields:
+            raise ConnectorError("invalid", "it is like that already")
+        return {"record": record, "fields": fields}
+
+    def _sent(self, value: Any, kind: str) -> Any:
+        """A value as a field of this type takes it."""
+        if kind == "html":
+            lines = html.escape(value, quote=False).splitlines()
+            return f"<p>{'<br/>'.join(lines)}</p>"
+        # Odoo keeps UTC. Noon is the same day nearly everywhere.
+        return f"{value} 12:00:00" if kind == "datetime" else value
+
+    async def change(self, name: str, args: dict) -> dict:
+        """Do it: {"id", "name"} of the record. Only after look()."""
+        write = WRITES[name]
+        known = await self._fields(write)
+        vals = {
+            to: self._sent(args[key], known[to]["type"])
+            for key, to in write.fields.items()
+            if key in args
+        }
+        if write.into is not None:
+            vals[write.into[1]] = args[write.into[0]]
+        try:
+            if "id" in args:
+                made = {"ids": [args["id"]], "vals": vals}
+                if await self._ask(write.model, "write", made, once=True) is not True:
+                    raise unknown()
+                record = args["id"]
+            else:
+                made = {"vals_list": [vals]}
+                answer = await self._ask(write.model, "create", made, once=True)
+                if not isinstance(answer, list) or type(answer[0]) is not int:
+                    raise unknown()
+                record = answer[0]
+        except ConnectorError as e:
+            if e.kind == "not_there" and not str(e):
+                raise ConnectorError(
+                    "changed", "the record isn't there any more, so nothing was done"
+                ) from None
+            if str(e) or e.kind != "refused":
+                raise self._about(e, write) from None
+            raise _may_not_change(write.app) from None
+        return {"id": record, "name": args.get("name")}
+
+    async def _may(self, name: str) -> bool:
+        """Whether this user may make such a change at all. Odoo's rules for
+        single records count as well, when it is made."""
+        method = "write" if name.endswith(".update") else "create"
+        asked = {"ids": [], "operation": method}
+        return await self._ask(WRITES[name].model, "has_access", asked) is True
+
+    async def can_change(self) -> dict[str, str]:
+        """Each change: "" when this user may make it, or why not."""
+        can = {}
+        for name in CHANGES:
+            write = WRITES[name]
+            try:
+                await self._fields(write)
+                may = await self._may(name)
+                can[name] = "" if may else str(_may_not_change(write.app))
+            except ConnectorError as e:
+                e = self._about(e, write)
+                if e.kind not in ("not_there", "refused"):
+                    raise
+                can[name] = str(e)
+        return can
 
     async def test(self) -> dict:
         self._known.clear()  # an app may have been installed since

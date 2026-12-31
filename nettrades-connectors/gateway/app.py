@@ -11,6 +11,10 @@
 #     POST /v1/connections/{name}/call      {"capability", "arguments"};
 #                                           "own": the access of a person, for a
 #                                           connection that asks as each (#844)
+#     POST /v1/connections/{name}/change    {"capability", "arguments", "own"}:
+#                                           what a change would do, field by
+#                                           field. With "seen", that answer
+#                                           again, it is made (#293)
 #     POST /v1/connections/{name}/test      the credential, the version, and what
 #                                           this system can answer
 #     POST /v1/connections/{name}/send      {"mails": [{"id", "to", "subject",
@@ -44,7 +48,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .access import Connections
-from .capabilities import CAPABILITIES, arguments
+from .capabilities import CAPABILITIES, CHANGES, arguments, wanted
 from .errors import ConnectorError
 
 _logger = logging.getLogger("connector-gateway")
@@ -148,6 +152,15 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
                     "returns": list(c.returns),
                 }
                 for name, c in CAPABILITIES.items()
+            }
+            | {
+                name: {
+                    "about": c.about,
+                    "takes": {k: t.__name__ for k, t in c.takes.items()},
+                    "needs": list(c.needs),
+                    "changes": True,
+                }
+                for name, c in CHANGES.items()
             },
         }
 
@@ -181,6 +194,20 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
             capability,
             request.app.state.connections.call(name, capability, checked, _own(body)),
         )
+
+    @app.post("/v1/connections/{name}/change", dependencies=coordinator)
+    async def change(name: str, request: Request):
+        body = await _body(request)
+        if set(body) - {"capability", "arguments", "own", "seen"}:
+            raise ConnectorError("invalid", "only capability, arguments, own and seen")
+        capability, seen = body.get("capability"), body.get("seen")
+        if seen is not None and not isinstance(seen, dict):
+            raise ConnectorError("invalid", "seen must be an object")
+        checked = wanted(capability, body.get("arguments") or {})
+        work = request.app.state.connections.change(
+            name, capability, checked, _own(body), seen
+        )
+        return await noted(name, f"{capability}{' look' * (seen is None)}", work)
 
     @app.post("/v1/connections/{name}/test", dependencies=coordinator)
     async def test(name: str, request: Request):

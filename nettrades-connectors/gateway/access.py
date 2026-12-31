@@ -191,10 +191,12 @@ class Connections:
             raise ConnectorError("invalid", "this isn't the access of a person")
         return await self.get(own, fresh=fresh, of=found)
 
-    async def call(
-        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
-    ) -> dict:
-        found = await self.get(name)
+    async def _allowed(
+        self, name: str, capability: str, own: Optional[str], *, fresh: bool = False
+    ) -> Connection:
+        """The connection, or this person's access to it, when the rules let it
+        be asked for this."""
+        found = await self.get(name, fresh=fresh)
         if found.rules.get("enabled") is not True:
             raise ConnectorError("not_allowed", "this connection is switched off")
         if capability not in (found.rules.get("capabilities") or []):
@@ -210,9 +212,44 @@ class Connections:
                     else "this connection is asked with the credential of each person"
                 ),
             )
-        if own is not None:
-            found = await self._own(found, own)
+        return found if own is None else await self._own(found, own)
+
+    async def call(
+        self, name: str, capability: str, arguments: dict, own: Optional[str] = None
+    ) -> dict:
+        found = await self._allowed(name, capability, own)
         return await self._use(found, found.adapter.call(capability, arguments))
+
+    async def change(
+        self,
+        name: str,
+        capability: str,
+        arguments: dict,
+        own: Optional[str] = None,
+        seen: Optional[dict] = None,
+    ) -> dict:
+        """What a change would do, for a person to see: the record and each
+        field, before and after. With what they have seen, it is made; when it
+        would do something else by now, it isn't. The rules are read again for
+        it, so what was switched off is off at once."""
+        found = await self._allowed(name, capability, own, fresh=True)
+        look = getattr(found.adapter, "look", None)
+        if look is None:
+            raise ConnectorError("not_there", "this system can only be read")
+
+        async def work():
+            now = await look(capability, arguments)
+            if seen is None:
+                return now
+            if now != seen:
+                raise ConnectorError(
+                    "changed",
+                    "somebody has changed it in the system meanwhile, so nothing was"
+                    " done",
+                )
+            return await found.adapter.change(capability, arguments)
+
+        return await self._use(found, work())
 
     async def send(self, name: str, mails: list) -> dict:
         """Mails, through a connection that is a mail server. The sender is the
@@ -229,4 +266,12 @@ class Connections:
         found = await self.get(name, fresh=True)
         if own is not None:
             found = await self._own(found, own, fresh=True)
-        return await self._use(found, found.adapter.test())
+
+        async def work():
+            said = await found.adapter.test()
+            can_change = getattr(found.adapter, "can_change", None)
+            if can_change is not None:
+                said["capabilities"] |= await can_change()
+            return said
+
+        return await self._use(found, work())

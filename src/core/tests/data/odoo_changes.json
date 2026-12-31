@@ -1,0 +1,2796 @@
+{
+ "18": {
+  "WRITER": {
+   "http": [
+    {
+     "path": "/web/webclient/version_info",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {},
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "server_version": "18.0-20261215",
+       "server_version_info": [
+        18,
+        0,
+        0,
+        "final",
+        0,
+        ""
+       ],
+       "server_serie": "18.0",
+       "protocol_version": 1
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "common",
+       "method": "authenticate",
+       "args": [
+        "nt18",
+        "nt-writer",
+        "WRITER",
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": 6
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "fields_get",
+        [],
+        {
+         "attributes": [
+          "type"
+         ]
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "name": {
+        "type": "char"
+       },
+       "description": {
+        "type": "html"
+       },
+       "expected_revenue": {
+        "type": "monetary"
+       },
+       "date_deadline": {
+        "type": "date"
+       },
+       "contact_name": {
+        "type": "char"
+       },
+       "partner_name": {
+        "type": "char"
+       },
+       "email_from": {
+        "type": "char"
+       },
+       "phone": {
+        "type": "char"
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.task",
+        "fields_get",
+        [],
+        {
+         "attributes": [
+          "type"
+         ]
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "name": {
+        "type": "char"
+       },
+       "description": {
+        "type": "html"
+       },
+       "date_deadline": {
+        "type": "datetime"
+       },
+       "project_id": {
+        "type": "many2one"
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "create",
+        [
+         [
+          {
+           "name": "Zürich <b>office</b>",
+           "partner_name": "Öl & Co",
+           "email_from": "a@example.org",
+           "description": "<p>one &lt;i&gt;<br/>two &amp; three</p>"
+          }
+         ]
+        ],
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       3
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           3
+          ]
+         ],
+         "fields": [
+          "display_name",
+          "name",
+          "expected_revenue",
+          "date_deadline"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       {
+        "id": 3,
+        "display_name": "Zürich <b>office</b>",
+        "name": "Zürich <b>office</b>",
+        "expected_revenue": 0.0,
+        "date_deadline": false
+       }
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "write",
+        [
+         [
+          3
+         ]
+        ],
+        {
+         "vals": {
+          "name": "New name",
+          "expected_revenue": 5000,
+          "date_deadline": "2027-02-28"
+         }
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           3
+          ]
+         ],
+         "fields": [
+          "display_name",
+          "name",
+          "expected_revenue",
+          "date_deadline"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       {
+        "id": 3,
+        "display_name": "New name",
+        "name": "New name",
+        "expected_revenue": 5000.0,
+        "date_deadline": "2027-02-28"
+       }
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "crm.lead",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           999
+          ]
+         ],
+         "fields": [
+          "display_name",
+          "name"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": []
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.project",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           1
+          ]
+         ],
+         "fields": [
+          "display_name"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       {
+        "id": 1,
+        "display_name": "Office Design"
+       }
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.task",
+        "create",
+        [
+         [
+          {
+           "name": "Order chairs",
+           "date_deadline": "2027-03-01 12:00:00",
+           "project_id": 1
+          }
+         ]
+        ],
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       5
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        6,
+        "WRITER",
+        "project.project",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           999
+          ]
+         ],
+         "fields": [
+          "display_name"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": []
+     }
+    }
+   ],
+   "calls": [
+    [
+     "can_change",
+     {
+      "crm.leads.create": "",
+      "crm.leads.update": "",
+      "projects.tasks.create": ""
+     }
+    ],
+    [
+     "look",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "name",
+        "old": null,
+        "new": "Zürich <b>office</b>"
+       },
+       {
+        "name": "company",
+        "old": null,
+        "new": "Öl & Co"
+       },
+       {
+        "name": "email",
+        "old": null,
+        "new": "a@example.org"
+       },
+       {
+        "name": "description",
+        "old": null,
+        "new": "one <i>\ntwo & three"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "id": 3,
+      "name": "Zürich <b>office</b>"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 3,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "record": {
+       "id": 3,
+       "name": "Zürich <b>office</b>"
+      },
+      "fields": [
+       {
+        "name": "name",
+        "old": "Zürich <b>office</b>",
+        "new": "New name"
+       },
+       {
+        "name": "expected_revenue",
+        "old": 0.0,
+        "new": 5000
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-02-28"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "crm.leads.update",
+     {
+      "id": 3,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "id": 3,
+      "name": "New name"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 3,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "invalid",
+      "message": "it is like that already"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 999,
+      "name": "x"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "project",
+        "old": null,
+        "new": "Office Design (1)"
+       },
+       {
+        "name": "name",
+        "old": null,
+        "new": "Order chairs"
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-03-01"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "id": 5,
+      "name": "Order chairs"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 999,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ]
+   ]
+  },
+  "READER": {
+   "http": [
+    {
+     "path": "/web/webclient/version_info",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {},
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "server_version": "18.0-20261215",
+       "server_version_info": [
+        18,
+        0,
+        0,
+        "final",
+        0,
+        ""
+       ],
+       "server_serie": "18.0",
+       "protocol_version": 1
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "common",
+       "method": "authenticate",
+       "args": [
+        "nt18",
+        "nt-reader",
+        "READER",
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": 7
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "fields_get",
+        [],
+        {
+         "attributes": [
+          "type"
+         ]
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "name": {
+        "type": "char"
+       },
+       "description": {
+        "type": "html"
+       },
+       "expected_revenue": {
+        "type": "monetary"
+       },
+       "date_deadline": {
+        "type": "date"
+       },
+       "contact_name": {
+        "type": "char"
+       },
+       "partner_name": {
+        "type": "char"
+       },
+       "email_from": {
+        "type": "char"
+       },
+       "phone": {
+        "type": "char"
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.task",
+        "fields_get",
+        [],
+        {
+         "attributes": [
+          "type"
+         ]
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "name": {
+        "type": "char"
+       },
+       "description": {
+        "type": "html"
+       },
+       "date_deadline": {
+        "type": "datetime"
+       },
+       "project_id": {
+        "type": "many2one"
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "create",
+        [
+         [
+          {
+           "name": "Zürich <b>office</b>",
+           "partner_name": "Öl & Co",
+           "email_from": "a@example.org",
+           "description": "<p>one &lt;i&gt;<br/>two &amp; three</p>"
+          }
+         ]
+        ],
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 200,
+       "message": "Odoo Server Error",
+       "data": {
+        "name": "odoo.exceptions.AccessError",
+        "message": "You are not allowed to create 'Lead/Opportunity' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales/Administrator\n\t- Sales/User: Own Documents Only\n\nContact your administrator to request access if necessary.",
+        "arguments": [
+         "You are not allowed to create 'Lead/Opportunity' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales/Administrator\n\t- Sales/User: Own Documents Only\n\nContact your administrator to request access if necessary."
+        ],
+        "context": {}
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "write",
+        [
+         [
+          1
+         ]
+        ],
+        {
+         "vals": {
+          "name": "New name",
+          "expected_revenue": 5000,
+          "date_deadline": "2027-02-28"
+         }
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 200,
+       "message": "Odoo Server Error",
+       "data": {
+        "name": "odoo.exceptions.AccessError",
+        "message": "You are not allowed to access 'Lead/Opportunity' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales/Administrator\n\t- Sales/User: Own Documents Only\n\nContact your administrator to request access if necessary.",
+        "arguments": [
+         "You are not allowed to access 'Lead/Opportunity' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales/Administrator\n\t- Sales/User: Own Documents Only\n\nContact your administrator to request access if necessary."
+        ],
+        "context": {}
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "crm.lead",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "write"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": false
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.project",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           1
+          ]
+         ],
+         "fields": [
+          "display_name"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": [
+       {
+        "id": 1,
+        "display_name": "Office Design"
+       }
+      ]
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.task",
+        "create",
+        [
+         [
+          {
+           "name": "Order chairs",
+           "date_deadline": "2027-03-01 12:00:00",
+           "project_id": 1
+          }
+         ]
+        ],
+        {}
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 200,
+       "message": "Odoo Server Error",
+       "data": {
+        "name": "odoo.exceptions.AccessError",
+        "message": "Uh-oh! Looks like you have stumbled upon some top-secret records.\n\nSorry, nt-reader (id=7) doesn't have 'create' access to:\n- Task (project.task)\n\nIf you really, really need access, perhaps you can win over your friendly administrator with a batch of freshly baked cookies.",
+        "arguments": [
+         "Uh-oh! Looks like you have stumbled upon some top-secret records.\n\nSorry, nt-reader (id=7) doesn't have 'create' access to:\n- Task (project.task)\n\nIf you really, really need access, perhaps you can win over your friendly administrator with a batch of freshly baked cookies."
+        ],
+        "context": {}
+       }
+      }
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.task",
+        "has_access",
+        [
+         []
+        ],
+        {
+         "operation": "create"
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": true
+     }
+    },
+    {
+     "path": "/jsonrpc",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {
+       "service": "object",
+       "method": "execute_kw",
+       "args": [
+        "nt18",
+        7,
+        "READER",
+        "project.project",
+        "search_read",
+        [],
+        {
+         "domain": [
+          [
+           "id",
+           "=",
+           999
+          ]
+         ],
+         "fields": [
+          "display_name"
+         ],
+         "limit": 1
+        }
+       ]
+      },
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": []
+     }
+    }
+   ],
+   "calls": [
+    [
+     "can_change",
+     {
+      "crm.leads.create": "the Odoo user may not change CRM",
+      "crm.leads.update": "the Odoo user may not change CRM",
+      "projects.tasks.create": ""
+     }
+    ],
+    [
+     "look",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "change",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "change",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 999,
+      "name": "x"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "project",
+        "old": null,
+        "new": "Office Design (1)"
+       },
+       {
+        "name": "name",
+        "old": null,
+        "new": "Order chairs"
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-03-01"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change Project"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 999,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ]
+   ]
+  }
+ },
+ "20": {
+  "WRITER": {
+   "http": [
+    {
+     "path": "/web/webclient/version_info",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {},
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "server_version": "20.0-20261215",
+       "server_version_info": [
+        20,
+        0,
+        0,
+        "final",
+        0,
+        ""
+       ],
+       "server_serie": "20.0"
+      }
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/fields_get",
+     "body": {
+      "attributes": [
+       "type"
+      ]
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": {
+      "name": {
+       "type": "char"
+      },
+      "description": {
+       "type": "html"
+      },
+      "expected_revenue": {
+       "type": "monetary"
+      },
+      "date_deadline": {
+       "type": "date"
+      },
+      "contact_name": {
+       "type": "char"
+      },
+      "partner_name": {
+       "type": "char"
+      },
+      "email_from": {
+       "type": "char"
+      },
+      "phone": {
+       "type": "char"
+      }
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/project.task/fields_get",
+     "body": {
+      "attributes": [
+       "type"
+      ]
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": {
+      "name": {
+       "type": "char"
+      },
+      "description": {
+       "type": "html"
+      },
+      "date_deadline": {
+       "type": "datetime"
+      },
+      "project_id": {
+       "type": "many2one"
+      },
+      "email_from": {
+       "type": "char"
+      }
+     }
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/create",
+     "body": {
+      "vals_list": [
+       {
+        "name": "Zürich <b>office</b>",
+        "partner_name": "Öl & Co",
+        "email_from": "a@example.org",
+        "description": "<p>one &lt;i&gt;<br/>two &amp; three</p>"
+       }
+      ]
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": [
+      2
+     ]
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        2
+       ]
+      ],
+      "fields": [
+       "display_name",
+       "name",
+       "expected_revenue",
+       "date_deadline"
+      ],
+      "limit": 1
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": [
+      {
+       "id": 2,
+       "display_name": "Zürich <b>office</b>",
+       "name": "Zürich <b>office</b>",
+       "expected_revenue": 0.0,
+       "date_deadline": false
+      }
+     ]
+    },
+    {
+     "path": "/json/2/crm.lead/write",
+     "body": {
+      "ids": [
+       2
+      ],
+      "vals": {
+       "name": "New name",
+       "expected_revenue": 5000,
+       "date_deadline": "2027-02-28"
+      }
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        2
+       ]
+      ],
+      "fields": [
+       "display_name",
+       "name",
+       "expected_revenue",
+       "date_deadline"
+      ],
+      "limit": 1
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": [
+      {
+       "id": 2,
+       "display_name": "New name",
+       "name": "New name",
+       "expected_revenue": 5000.0,
+       "date_deadline": "2027-02-28"
+      }
+     ]
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        999
+       ]
+      ],
+      "fields": [
+       "display_name",
+       "name"
+      ],
+      "limit": 1
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": []
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/project.project/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        1
+       ]
+      ],
+      "fields": [
+       "display_name"
+      ],
+      "limit": 1
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": [
+      {
+       "id": 1,
+       "display_name": "Office Design"
+      }
+     ]
+    },
+    {
+     "path": "/json/2/project.task/create",
+     "body": {
+      "vals_list": [
+       {
+        "name": "Order chairs",
+        "date_deadline": "2027-03-01 12:00:00",
+        "project_id": 1
+       }
+      ]
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": [
+      8
+     ]
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/project.project/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        999
+       ]
+      ],
+      "fields": [
+       "display_name"
+      ],
+      "limit": 1
+     },
+     "key": "WRITER",
+     "status": 200,
+     "answer": []
+    }
+   ],
+   "calls": [
+    [
+     "can_change",
+     {
+      "crm.leads.create": "",
+      "crm.leads.update": "",
+      "projects.tasks.create": ""
+     }
+    ],
+    [
+     "look",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "name",
+        "old": null,
+        "new": "Zürich <b>office</b>"
+       },
+       {
+        "name": "company",
+        "old": null,
+        "new": "Öl & Co"
+       },
+       {
+        "name": "email",
+        "old": null,
+        "new": "a@example.org"
+       },
+       {
+        "name": "description",
+        "old": null,
+        "new": "one <i>\ntwo & three"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "id": 2,
+      "name": "Zürich <b>office</b>"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 2,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "record": {
+       "id": 2,
+       "name": "Zürich <b>office</b>"
+      },
+      "fields": [
+       {
+        "name": "name",
+        "old": "Zürich <b>office</b>",
+        "new": "New name"
+       },
+       {
+        "name": "expected_revenue",
+        "old": 0.0,
+        "new": 5000
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-02-28"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "crm.leads.update",
+     {
+      "id": 2,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "id": 2,
+      "name": "New name"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 2,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "invalid",
+      "message": "it is like that already"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 999,
+      "name": "x"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "project",
+        "old": null,
+        "new": "Office Design (1)"
+       },
+       {
+        "name": "name",
+        "old": null,
+        "new": "Order chairs"
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-03-01"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "id": 8,
+      "name": "Order chairs"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 999,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ]
+   ]
+  },
+  "READER": {
+   "http": [
+    {
+     "path": "/web/webclient/version_info",
+     "body": {
+      "jsonrpc": "2.0",
+      "method": "call",
+      "params": {},
+      "id": 1
+     },
+     "key": "",
+     "status": 200,
+     "answer": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+       "server_version": "20.0-20261215",
+       "server_version_info": [
+        20,
+        0,
+        0,
+        "final",
+        0,
+        ""
+       ],
+       "server_serie": "20.0"
+      }
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/fields_get",
+     "body": {
+      "attributes": [
+       "type"
+      ]
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": {
+      "name": {
+       "type": "char"
+      },
+      "description": {
+       "type": "html"
+      },
+      "expected_revenue": {
+       "type": "monetary"
+      },
+      "date_deadline": {
+       "type": "date"
+      },
+      "contact_name": {
+       "type": "char"
+      },
+      "partner_name": {
+       "type": "char"
+      },
+      "email_from": {
+       "type": "char"
+      },
+      "phone": {
+       "type": "char"
+      }
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/project.task/fields_get",
+     "body": {
+      "attributes": [
+       "type"
+      ]
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": {
+      "name": {
+       "type": "char"
+      },
+      "description": {
+       "type": "html"
+      },
+      "date_deadline": {
+       "type": "datetime"
+      },
+      "project_id": {
+       "type": "many2one"
+      },
+      "email_from": {
+       "type": "char"
+      }
+     }
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/crm.lead/create",
+     "body": {
+      "vals_list": [
+       {
+        "name": "Zürich <b>office</b>",
+        "partner_name": "Öl & Co",
+        "email_from": "a@example.org",
+        "description": "<p>one &lt;i&gt;<br/>two &amp; three</p>"
+       }
+      ]
+     },
+     "key": "READER",
+     "status": 403,
+     "answer": {
+      "name": "odoo.exceptions.AccessError",
+      "message": "You are not allowed to create 'Lead' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales / User: Own Documents Only\n\t- Sales / User: All Documents\n\t- Sales / Administrator\n\nContact your administrator to request access if necessary.",
+      "arguments": [
+       "You are not allowed to create 'Lead' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales / User: Own Documents Only\n\t- Sales / User: All Documents\n\t- Sales / Administrator\n\nContact your administrator to request access if necessary."
+      ],
+      "timestamp": 1798726510,
+      "context": {}
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/crm.lead/write",
+     "body": {
+      "ids": [
+       1
+      ],
+      "vals": {
+       "name": "New name",
+       "expected_revenue": 5000,
+       "date_deadline": "2027-02-28"
+      }
+     },
+     "key": "READER",
+     "status": 403,
+     "answer": {
+      "name": "odoo.exceptions.AccessError",
+      "message": "You are not allowed to modify 'Lead' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales / User: Own Documents Only\n\t- Sales / User: All Documents\n\t- Sales / Administrator\n\nContact your administrator to request access if necessary.",
+      "arguments": [
+       "You are not allowed to modify 'Lead' (crm.lead) records.\n\nThis operation is allowed for the following groups:\n\t- Sales / User: Own Documents Only\n\t- Sales / User: All Documents\n\t- Sales / Administrator\n\nContact your administrator to request access if necessary."
+      ],
+      "timestamp": 1798726510,
+      "context": {}
+     }
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/crm.lead/has_access",
+     "body": {
+      "ids": [],
+      "operation": "write"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": false
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/project.project/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        1
+       ]
+      ],
+      "fields": [
+       "display_name"
+      ],
+      "limit": 1
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": [
+      {
+       "id": 1,
+       "display_name": "Office Design"
+      }
+     ]
+    },
+    {
+     "path": "/json/2/project.task/create",
+     "body": {
+      "vals_list": [
+       {
+        "name": "Order chairs",
+        "date_deadline": "2027-03-01 12:00:00",
+        "project_id": 1
+       }
+      ]
+     },
+     "key": "READER",
+     "status": 403,
+     "answer": {
+      "name": "odoo.exceptions.AccessError",
+      "message": "Uh-oh! Looks like you have stumbled upon some top-secret records.\n\nSorry, nt-reader (id=8) doesn't have 'create' access to:\n- Task (project.task)\n\nIf you really, really need access, perhaps you can win over your friendly administrator with a batch of freshly baked cookies.",
+      "arguments": [
+       "Uh-oh! Looks like you have stumbled upon some top-secret records.\n\nSorry, nt-reader (id=8) doesn't have 'create' access to:\n- Task (project.task)\n\nIf you really, really need access, perhaps you can win over your friendly administrator with a batch of freshly baked cookies."
+      ],
+      "timestamp": 1798726510,
+      "context": {}
+     }
+    },
+    {
+     "path": "/json/2/project.task/has_access",
+     "body": {
+      "ids": [],
+      "operation": "create"
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": true
+    },
+    {
+     "path": "/json/2/project.project/search_read",
+     "body": {
+      "domain": [
+       [
+        "id",
+        "=",
+        999
+       ]
+      ],
+      "fields": [
+       "display_name"
+      ],
+      "limit": 1
+     },
+     "key": "READER",
+     "status": 200,
+     "answer": []
+    }
+   ],
+   "calls": [
+    [
+     "can_change",
+     {
+      "crm.leads.create": "the Odoo user may not change CRM",
+      "crm.leads.update": "the Odoo user may not change CRM",
+      "projects.tasks.create": ""
+     }
+    ],
+    [
+     "look",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "change",
+     "crm.leads.create",
+     {
+      "name": "Zürich <b>office</b>",
+      "company": "Öl & Co",
+      "email": "a@example.org",
+      "description": "one <i>\ntwo & three"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "change",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 1,
+      "name": "New name",
+      "expected_revenue": 5000,
+      "deadline": "2027-02-28"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "crm.leads.update",
+     {
+      "id": 999,
+      "name": "x"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change CRM"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "record": null,
+      "fields": [
+       {
+        "name": "project",
+        "old": null,
+        "new": "Office Design (1)"
+       },
+       {
+        "name": "name",
+        "old": null,
+        "new": "Order chairs"
+       },
+       {
+        "name": "deadline",
+        "old": null,
+        "new": "2027-03-01"
+       }
+      ]
+     }
+    ],
+    [
+     "change",
+     "projects.tasks.create",
+     {
+      "project_id": 1,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "refused",
+      "message": "the Odoo user may not change Project"
+     }
+    ],
+    [
+     "look",
+     "projects.tasks.create",
+     {
+      "project_id": 999,
+      "name": "Order chairs",
+      "deadline": "2027-03-01"
+     },
+     {
+      "error": "invalid",
+      "message": "there is no record 999 to use"
+     }
+    ]
+   ]
+  }
+ }
+}

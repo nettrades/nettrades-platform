@@ -84,6 +84,8 @@ _DELETE = {
     "connections": (
         "UPDATE nettrades_connection_access SET principal_id = NULL"
         " WHERE principal_id = %(who)s",
+        # Their values; who approved which change stays in the record.
+        "DELETE FROM nettrades_connected_change WHERE principal_id = %(who)s",
     ),
     "roles": (
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",

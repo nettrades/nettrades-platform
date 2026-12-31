@@ -9,8 +9,11 @@
 #   returns. An adapter returns these fields and no others, so a caller sees
 #   the same with every system, and nothing that wasn't meant to leave it.
 #
-#   ALL OF THEM READ. Writing to a business system needs a policy, an approval
-#   and the transaction control of ADR-029 first (ADR-049).
+#   TWO KINDS. What is in CAPABILITIES only reads. What is in CHANGES makes one
+#   record or changes one (#293). It goes another way (look, then change in
+#   access.py), and the Coordinator asks a person before each. Both are ticked
+#   one by one for a connection. The last word of a name says which kind it is:
+#   search reads, create and update change; the Coordinator goes by that word.
 #
 #   Applicants come without name, address or photo: who chooses a person for
 #   the next step must not be led by those, and a model even less.
@@ -19,6 +22,7 @@
 # =============================================================================
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,6 +69,83 @@ CAPABILITIES: dict[str, Capability] = {
         ("id", "name", "customer", "description", "start", "end"),
     ),
 }
+
+
+@dataclass(frozen=True)
+class Change:
+    about: str
+    takes: dict[str, type]
+    needs: tuple[str, ...]
+    long: tuple[str, ...] = ()  # texts of up to MAX_FIELD characters
+
+
+CHANGES: dict[str, Change] = {
+    "crm.leads.create": Change(
+        "Add a lead",
+        {"name": str, "company": str, "contact": str, "email": str, "phone": str}
+        | {"description": str},
+        needs=("name",),
+        long=("description",),
+    ),
+    "crm.leads.update": Change(
+        "Change a lead",
+        {"id": int, "name": str, "expected_revenue": float, "deadline": dt.date},
+        needs=("id",),
+    ),
+    "projects.tasks.create": Change(
+        "Add a task to a project",
+        {"project_id": int, "name": str, "description": str, "deadline": dt.date},
+        needs=("project_id", "name"),
+        long=("description",),
+    ),
+}
+MOST_MONEY = 10**12
+
+
+def wanted(name: Any, args: Any) -> dict:
+    """The arguments of a change, checked. Nothing is cut or left out: a person
+    approves exactly what is sent."""
+    known = CHANGES.get(name) if isinstance(name, str) else None
+    if known is None:
+        raise ConnectorError("invalid", "there is no such change")
+    if not isinstance(args, dict):
+        raise ConnectorError("invalid", "the arguments must be an object")
+    unknown = set(args) - set(known.takes)
+    if unknown:
+        raise ConnectorError("invalid", f"{name} doesn't take {sorted(unknown)[0]!r}")
+    checked = {}
+    for key, kind in known.takes.items():
+        value = args.get(key)
+        if isinstance(value, str) and kind in (str, dt.date):
+            value = value.strip() or None
+        if value is None:
+            if key in known.needs:
+                raise ConnectorError("invalid", f"{key} is missing")
+            continue
+        if kind is dt.date:
+            try:
+                value = dt.date.fromisoformat(value).isoformat()
+            except (TypeError, ValueError):
+                raise ConnectorError(
+                    "invalid", f"{key} must be a day such as 2027-01-31"
+                ) from None
+        elif kind is float:
+            if type(value) not in (int, float) or not 0 <= value < MOST_MONEY:
+                raise ConnectorError("invalid", f"{key} must be a number from 0")
+        elif type(value) is not kind:
+            raise ConnectorError("invalid", f"{key} must be {kind.__name__}")
+        elif kind is str:
+            most = MAX_FIELD if key in known.long else MAX_TEXT
+            if len(value) > most or "\0" in value:
+                raise ConnectorError("invalid", f"{key}: up to {most} characters")
+            if "\n" in value and key not in known.long:
+                raise ConnectorError("invalid", f"{key} must be one line")
+        elif not 0 < value < 2**53:
+            raise ConnectorError("invalid", f"{key} must be a positive number")
+        checked[key] = value
+    if set(checked) <= {"id"}:
+        raise ConnectorError("invalid", "it names nothing to change")
+    return checked
 
 
 def arguments(name: Any, args: Any) -> dict:
