@@ -320,6 +320,8 @@ def test_the_image_shares_files_with_the_launcher():
         "workspaces-admin.css",
         "keys-admin.js",
         "keys-admin.css",
+        "hours-admin.js",
+        "hours-admin.css",
         "fairness-admin.js",
         "fairness-admin.css",
         "connections-admin.js",

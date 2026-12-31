@@ -87,5 +87,9 @@ tenacity>=9.2.1
 # -----------------------------------------------------------------------------
 hvac>=2.4.0,<3.0
 
+# The public holidays of every country, for the organisation's working hours
+# (working_hours.py). Offline: they are part of the package.
+holidays>=0.111,<1.0
+
 # The sessions of the web interface (deploy/docker/nettrades-ui/app/sessions.py)
 valkey>=6.2.0,<7.0
