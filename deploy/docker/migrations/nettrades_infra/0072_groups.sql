@@ -95,5 +95,6 @@ ALTER TABLE nettrades_tenancy_change
                       'create_invitation', 'revoke_invitation', 'accept_invitation',
                       'invitation_link', 'erase_person', 'person_erased',
                       'create_group', 'rename_group', 'delete_group',
-                      'join_group', 'leave_group', 'group_opens', 'group_closes'))
+                      'join_group', 'leave_group', 'group_opens', 'group_closes',
+                      'refuse_join'))
     NOT VALID; -- the rows that are there kept the shorter list
