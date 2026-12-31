@@ -83,6 +83,7 @@ SECONDS = {
     "test_connections.py": 20,
     "test_people.py": 20,
     "test_rpc_scheduler.py": 20,
+    "test_projects.py": 30,
     "test_memories.py": 19,
     "test_model_store.py": 18,
     "test_wireguard_console.py": 18,

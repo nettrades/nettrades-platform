@@ -58,7 +58,7 @@ curl -X POST "$COORDINATOR/api/documents/search" -H "Authorization: Bearer $TOKE
 
 **Two ways at once.** *By words* finds names, numbers and codes, and other forms of a word: "tenants" finds "tenant". *By meaning* finds "How do I get out of the contract?", and an English text for a German question. The two lists are put together by their ranks (reciprocal rank fusion).
 
-**Who finds what.** The members of the workspace, and services with the service key that name it. Nobody finds a document of another workspace, not even an administrator of the organisation. A deleted document isn't found from that moment on, and one whose time has ended isn't either.
+**Who finds what.** The documents of a [project](projects.md) are found by its members only, when they search in the project. The others are found by the members of the workspace, and services with the service key that name it. Nobody finds a document of another workspace, not even an administrator of the organisation. A deleted document isn't found from that moment on, and one whose time has ended isn't either.
 
 **The list of a workspace:** `GET /documents` gives its documents, the newest first, each with its name, size, who added it and how far it is. `limit` is up to 200; `next` is the value of `before` for the next page.
 

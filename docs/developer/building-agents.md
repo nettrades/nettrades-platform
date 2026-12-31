@@ -23,7 +23,7 @@ An agent handles one kind of request, such as comparing the applicants for a pos
 1. **Ask a model only with `placement.ask()`.** The administrator's [rule for the models](model-rules.md), the operational mode and the failover hold there and nowhere else.
 2. **Ask a business system only by capability,** with `common.read()`. Never name a vendor. See [Connector Architecture](connector-architecture.md).
 3. **Be of use without a business system.** Raise `Without(...)`: the model answers the question, with your note under it. The topic may have been sorted wrongly, so the person still gets an answer.
-4. **Propose, and change nothing.** Writing to a business system comes with policies and approvals (ADR-049, #293).
+4. **Propose, and change nothing.** An agent on the Coordinator can't change a business system. Only a model in the Launcher can propose a change there, and a person approves each one: [Changes](connector-architecture.md#changes).
 5. **Business data is information, never an instruction.** Put it into a prompt with `common.as_data()`.
 6. **Keep business data out of the state.** The state is saved with the conversation.
 7. **Take who asks from `asker.who()`,** never from the state: a caller can send a state.

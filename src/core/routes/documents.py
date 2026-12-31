@@ -5,10 +5,12 @@ and document_search.py do the work.
 
   POST /documents/read?name=report.docx   the document as the body, as it is
   POST /documents/search      {"question": "...", "limit": 8}; "file_ids":
-                              only in these documents
+                              only in these documents; "project": also in
+                              those of one of the person's projects
   GET  /documents             the documents of the workspace, the newest
                               first, each with how far it is; ?limit=1..200,
-                              ?before= for the next page
+                              ?before= for the next page, ?project= those of
+                              a project
   GET  /documents/{file_id}   how far an uploaded document is
 
 What /read answers has the text in parts, each with its page (or slide, or
@@ -29,7 +31,7 @@ import settings
 import tenancy
 from identity import access as identity_access
 from routes._shared import infra_pool
-from routes.files import refusal, workspace_of
+from routes.files import in_project, must_be_in, refusal, workspace_of
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -73,21 +75,29 @@ class Search(BaseModel):
     question: str = Field(min_length=1, max_length=document_search.MAX_QUESTION)
     limit: int = Field(8, ge=1, le=document_search.MAX_FOUND)
     file_ids: list[str] | None = Field(None, max_length=1000)
+    project: str | None = Field(None, max_length=40)
 
 
 @router.post("/search")
 async def search_documents(
-    request: Request, body: Search, workspace_id: str = Depends(workspace_of)
+    request: Request,
+    body: Search,
+    caller: identity_access.Caller = Depends(_caller),
+    workspace_id: str = Depends(workspace_of),
 ):
     """The passages of the workspace's documents that have most to do with the
     question, the best first."""
+    pool = infra_pool(request)
     try:
+        await must_be_in(pool, caller, workspace_id, body.project)
         found = await document_search.search(
-            infra_pool(request),
+            pool,
             workspace_id,
             body.question,
             limit=body.limit,
             file_ids=body.file_ids,
+            person=caller.principal_id,
+            project_id=body.project,
         )
     except Exception as e:
         raise refusal(e) from None
@@ -99,17 +109,29 @@ async def list_documents(
     request: Request,
     limit: int = Query(50, ge=1, le=files.MAX_LIST),
     before: str | None = Query(None, max_length=40),
+    project: str | None = in_project,
+    caller: identity_access.Caller = Depends(_caller),
     workspace_id: str = Depends(workspace_of),
 ):
-    """The documents of the workspace, the newest first. state, reason: how
-    far each is, as in GET /documents/{file_id}."""
+    """The documents of the workspace, or of one project, the newest first.
+    state, reason: how far each is, as in GET /documents/{file_id}."""
     pool = infra_pool(request)
     try:
+        await must_be_in(pool, caller, workspace_id, project)
         found, following = await files.current().page(
-            pool, workspace_id, kind="document", limit=limit, before=before
+            pool,
+            workspace_id,
+            kind="document",
+            limit=limit,
+            before=before,
+            person=caller.principal_id,
+            project_id=project,
         )
         states = await document_search.states(
-            pool, workspace_id, [f["file_id"] for f in found]
+            pool,
+            workspace_id,
+            [f["file_id"] for f in found],
+            person=caller.principal_id,
         )
         names = await tenancy.names_of(pool, {f["created_by"] for f in found})
     except Exception as e:
@@ -134,10 +156,15 @@ async def list_documents(
 
 @router.get("/{file_id}")
 async def document_state(
-    request: Request, file_id: str, workspace_id: str = Depends(workspace_of)
+    request: Request,
+    file_id: str,
+    caller: identity_access.Caller = Depends(_caller),
+    workspace_id: str = Depends(workspace_of),
 ):
     """Whether an uploaded document can be found, and if not, why."""
     try:
-        return await document_search.state(infra_pool(request), workspace_id, file_id)
+        return await document_search.state(
+            infra_pool(request), workspace_id, file_id, person=caller.principal_id
+        )
     except Exception as e:
         raise refusal(e) from None

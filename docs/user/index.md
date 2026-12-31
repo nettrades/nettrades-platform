@@ -38,7 +38,7 @@ Each AI model on your organisation's computers is asked the same made-up questio
 
 The AI can look things up in the business system that your organisation already has.
 
-[Connect your ERP or CRM →](business-systems.md)
+[Connect your ERP, your CRM or a database →](business-systems.md)
 
 [Notifications by e-mail →](notifications-by-email.md)
 

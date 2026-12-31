@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -117,7 +117,8 @@ byId('tab-settings').append(firstPagePanel, settingsPanel);
 const peoplePanel = PeopleAdmin.panel({ call: askCoordinator });
 const workspacesPanel = WorkspacesAdmin.panel({ call: askCoordinator });
 const groupsPanel = GroupsAdmin.panel({ call: askCoordinator });
-byId('tab-people').append(peoplePanel, groupsPanel, workspacesPanel);
+const providersPanel = ProvidersAdmin.panel({ call: askCoordinator });
+byId('tab-people').append(peoplePanel, groupsPanel, providersPanel, workspacesPanel);
 const keysPanel = KeysAdmin.panel({ call: askCoordinator });
 byId('tab-keys').append(keysPanel);
 const fairnessPanel = FairnessAdmin.panel({ call: askCoordinator });
@@ -342,7 +343,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', assistant: 'Assistants', audit: 'The record itself', backup: 'Backups', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    application_key: 'API keys', assistant: 'Assistants', audit: 'The record itself', backup: 'Backups', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', project: 'Projects', review: 'Questions to experts', setting: 'Settings',
     model: 'Models on the server', model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', update: 'Updates', wireguard: 'WireGuard',
 };
@@ -418,7 +419,7 @@ const LISTS = {
     store: storePanel.refresh,
     voice: () => speechPanel && speechPanel.refresh(),
     network: networkPanel.refresh,
-    people: () => { groupsPanel.refresh(); workspacesPanel.refresh(); return peoplePanel.refresh(); },
+    people: () => { workspacesPanel.refresh(); groupsPanel.refresh(); providersPanel.refresh(); return peoplePanel.refresh(); },
     keys: keysPanel.refresh,
     fairness: fairnessPanel.refresh,
     connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); },

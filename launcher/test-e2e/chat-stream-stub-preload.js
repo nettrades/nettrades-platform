@@ -14,7 +14,11 @@
 //       chat says what the organisation allows, as the NODE does (#644);
 //       __chatPolicy changes the policy, __chatLost removes a chat;
 //     - coordinatorModels gives the models of NT_TEST_ORGANISATION, the
-//       first as the default; without it, there is no Coordinator;
+//       first as the default; without it, there is no Coordinator. With
+//       NT_TEST_KEPT, chats as the Coordinator gives them with their
+//       messages, somebody is signed in, with two workspaces, and
+//       organisationChat… read and delete these. organisationFileText reads
+//       every document but one whose name begins with "bad";
 //     - chatInvoke answers for the Coordinator's agents;
 //     - nodeChatStream and coordinatorChatStream send 'chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
@@ -123,7 +127,23 @@ for (const name of ['nodeChatStream', 'coordinatorChatStream']) {
     };
 }
 const organisation = JSON.parse(process.env.NT_TEST_ORGANISATION || '[]');
-api.coordinatorModels = () => Promise.resolve(organisation.length ? { success: true, models: [...organisation], standard: organisation[0] } : { success: false, error: 'no Coordinator' });
+const kept = process.env.NT_TEST_KEPT ? JSON.parse(process.env.NT_TEST_KEPT) : null;
+const WORKSPACES = [{ id: 'wsp_home', name: 'Home' }, { id: 'wsp_lab', name: 'Lab <b>1</b>' }];
+api.organisationFileText = (name, bytes) => { record('organisationFileText', [name, bytes.byteLength]); return Promise.resolve(name.startsWith('bad') ? { success: false, error: 'there is no text in it. Is it a scan?' } : { success: true, text: `[Page 1]\n${name}`, note: 'no text on page 2' }); };
+api.coordinatorModels = (workspace) => {
+    record('coordinatorModels', [workspace]);
+    if (!organisation.length) return Promise.resolve({ success: false, error: 'no Coordinator' });
+    return Promise.resolve({ success: true, models: [...organisation], standard: organisation[0], signedIn: !!kept, workspaces: kept ? WORKSPACES : [], workspace: kept ? workspace || 'wsp_home' : '' });
+};
+if (kept) {
+    const listed = ({ messages, ...c }) => c;
+    const rule = (people_delete) => ({ people_delete, keep_days: 0, delete_days: 90 });
+    api.organisationChats = (before) => { record('organisationChats', [before]); return Promise.resolve({ success: true, chats: before ? [] : kept.map(listed), next: '', rules: [{ workspace_id: 'wsp_home', models: rule('list'), agents: rule('no') }] }); };
+    api.organisationChatsSearch = (text) => { record('organisationChatsSearch', [text]); return Promise.resolve({ success: true, chats: kept.filter((c) => JSON.stringify(c.messages).includes(text)).map((c) => ({ ...listed(c), excerpt: `… ${text} …` })) }); };
+    api.organisationChat = (id) => { const c = kept.find((x) => x.id === id); return Promise.resolve(c ? { success: true, chat: listed(c), messages: c.messages, earlier: false } : { success: false, status: 404, error: 'no such conversation' }); };
+    api.organisationChatFiles = (id, number) => { record('organisationChatFiles', [id, number]); const m = (kept.find((x) => x.id === id) || { messages: [] }).messages.find((x) => x.number === number); return Promise.resolve(m ? { success: true, files: m.inFiles } : { success: false, error: 'no such message' }); };
+    api.organisationChatDelete = (id) => { record('organisationChatDelete', [id]); kept.splice(kept.findIndex((x) => x.id === id), 1); return Promise.resolve({ success: true }); };
+}
 function end(result) {
     const a = open;
     open = null;

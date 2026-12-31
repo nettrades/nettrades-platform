@@ -122,6 +122,57 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
+## The organisation's own sign-in
+
+An administrator connects Microsoft Entra ID, Google Workspace or another provider with OpenID Connect under **People** (`src/core/identity/providers.py`, `src/core/routes/providers.py`, panel `launcher/providers-admin.js`; for people: [Your organisation's own sign-in](../user/own-sign-in.md)). Keycloak keeps the configuration and asks the provider; the Coordinator has no copy of it.
+
+- **One of each kind,** with a fixed name in Keycloak (`own-entra`, `own-google`, `own-oidc`). So the redirect URI, `<issuer>/broker/<name>/endpoint`, is known before anything is entered.
+- **Three states.** `off`: nobody can sign in with it. `test`: only with `/auth/login?with=<kind>`, which passes `kc_idp_hint` on. `on`: it is on the sign-in page. A new one begins in `test`.
+- **On needs two things** (409 otherwise): somebody has signed in with it, and an owner can sign in with a password that they have here (ADR-034 f).
+- **Fixed to one organisation:** the tenant's own issuer for Entra, the domain (`hd`) for Google, the exact issuer for another one. Keycloak reads the provider's description, and the issuer in it has to be the one entered. Only https addresses with a full name are taken.
+- **People are known by the provider's permanent ID.** `trustEmail` is off, so an address from a provider opens no invitation and no existing account. Somebody new comes in with the [personal link](#people-invitations-and-roles) of an invitation. Somebody with an account here joins the two at their first sign-in through the provider, with the password that they have here (Keycloak's own first broker login), and stays the same principal.
+- **At Microsoft the permanent ID is the object ID** (`oid`). Its `sub` is [another one for each application](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference), so registering the application anew would make everybody somebody else, and it isn't the ID that synchronisation knows. A mapper in Keycloak takes `oid` as the ID of the link. A sign-in that sends none can't be turned on.
+- **The organisation stays** once somebody has signed in, because the same ID could be another person elsewhere. For another provider with OpenID Connect the client ID stays too; at Microsoft and Google the application can be registered anew. Removing a provider also removes who was who there; `POST /identity/people/{id}/password` then gives a person a password.
+- **The client's secret** goes to Keycloak and is in no answer. A change without it keeps the one that is there.
+- **The record of changes** has every change as the setting `sign_in.<kind>`. It is written before Keycloak is asked. When Keycloak doesn't confirm, a second entry says `not_confirmed`, and the answer is 503.
+
+The Coordinator does this as a second client, `nettrades-providers`, whose one right is `manage-identity-providers`. It can't read people, clients or the realm's settings.
+
+The requests to the provider come from Keycloak and from people's browsers, in every operational mode: they hold who signs in, and nothing of what is done here.
+
+Not there yet: SAML, more than one provider of a kind, groups of the provider, and access that ends the moment the provider says so (SCIM) (ADR-034 e, g).
+
+### Joining without an invitation
+
+An administrator can let people join whom one provider lets in (`src/core/identity/joining.py`, ADR-034 d). For each provider they choose with `PUT /identity/providers/{kind}/joining`:
+
+| `who` | Somebody without an invitation who comes through it |
+|---|---|
+| `nobody` (at first) | Is refused: `not invited` |
+| `approved` | Asks to join. The page says that the request waits, and the administrators get one notification (`join_asked`) when the first request arrives, not one for each person |
+| `everyone` | Has joined |
+
+- **It counts only while the provider is on,** and only for a sign-in through it: the access token names the provider.
+- **Whoever joins is a member** in the default workspace, and nothing more. An administrator gives other roles afterwards.
+- **People are known by the permanent ID.** The name and the address from the provider are shown to the administrator, and open nothing.
+- **Not where anybody can have an account:** personal Microsoft accounts and well-known public services are refused. Another provider's issuer is the administrator's own word, so the page asks again before `everyone`.
+- `GET /identity/join-requests` lists who waits, the longest first. `POST /identity/join-requests/decide` takes up to 100 at once, all or none. `create_principal` and `refuse_join` in the change record say who decided.
+- **Requests go after 30 days,** decided or not. Whoever was refused can ask again then. Removing the provider, or connecting another organisation, forgets the requests and the choice.
+- A closed account stays closed: it doesn't join again. Somebody whose data were deleted is new, so close their account at the organisation too.
+
+A request of somebody who is known costs nothing more. For somebody unknown it is one short query, and one row for each person however often they come.
+
+### People who leave
+
+When somebody leaves, their employer closes the account at the organisation's own sign-in. Here nothing has to be done (`src/core/identity/leavers.py`), because people who came in through a provider have to pass it again:
+
+- **After `signin.provider_hours`** (24) the Coordinator answers their requests with the 401 of RFC 9470, as for [steps that need a recent sign-in](#steps-that-need-a-recent-sign-in). In the browser a session of Keycloak ends after 10 hours anyway. The Launcher signs the person out and says why.
+- **After `keys.pause_days`** (7) without a sign-in, their own API keys pause: 403 with the reason. They work again after the next sign-in. Service accounts are not affected.
+- **A password here is no way around it.** As long as the provider is on, somebody who has come in through it is refused with a password of this Coordinator (403). An owner isn't, as the way back in when the provider is away. So an owner who leaves has to be closed here by hand.
+- **Quicker by hand:** *People, Close account* counts for the next request.
+
+Keycloak puts the provider into the access token (`identity_provider`, from the note of the session) beside `auth_time`. The Coordinator keeps both with the person's identity and writes them once per sign-in. The rule costs a request of a person about 1.2 ms and one with an API key about 0.9 ms, measured with a million people.
+
 ## Roles on the administration routes
 
 | Route | Service key | Signed in: role needed |
@@ -134,6 +185,9 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
 | `GET /identity/people`, `GET /identity/invitations` | yes | admin or auditor |
+| `GET /identity/providers` | yes | admin or auditor |
+| `PUT`/`DELETE /identity/providers/{kind}`, `PUT /identity/providers/{kind}/state`, `PUT /identity/providers/{kind}/joining`, `POST /identity/join-requests/decide` | yes | admin |
+| `GET /identity/join-requests` | yes | admin or auditor |
 | `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
 | `POST /identity/invitations/accept` | no (401) | nobody needs a role: a valid sign-in and the link |
 | `/review-fields` | yes | any for the list; admin for the rest |
@@ -163,7 +217,7 @@ A session lasts for hours, and a computer can be left alone. So the most sensiti
 
 - every change of accounts, roles, passwords, invitations and service accounts
 - making and stopping application keys
-- connections to business systems, the mail server and its sender, adding or removing an inference provider
+- connections to business systems, somebody's own access to one, the mail server and its sender, adding or removing an inference provider
 - enrolment tokens for NODEs, removing a NODE, letting a WireGuard device in or out
 - letting somebody read other people's conversations
 
@@ -224,11 +278,11 @@ Run it after `init-openbao.sh`. It is idempotent; a second run reports `no chang
 1. It creates a temporary bootstrap administrator and stores it in OpenBao, so a run that stops half-way can resume. The administrator is made with Keycloak's own `bootstrap-admin` command; Keycloak stops for a few seconds meanwhile.
 2. It configures Keycloak through `identity/keycloak_admin.py`, the only code that calls Keycloak's Admin API:
    - realm `nettrades`: no self-registration, brute-force protection, a password policy, TOTP available, access tokens of 5 minutes, refresh tokens that rotate;
-   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE), `nettrades-launcher` (public, PKCE, loopback redirects), `nettrades-grafana` (public, PKCE; its tokens open one route only and carry no name or address) and `nettrades-people` ([the accounts of people](#people-invitations-and-roles));
+   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE), `nettrades-launcher` (public, PKCE, loopback redirects), `nettrades-grafana` (public, PKCE; its tokens open one route only and carry no name or address), `nettrades-people` ([the accounts of people](#people-invitations-and-roles)) and `nettrades-providers` ([the organisation's own sign-in](#the-organisations-own-sign-in));
    - anonymous client registration refused.
 3. It creates the **break-glass administrator** `nettrades-break-glass`. Its password is stored in OpenBao *before* the account exists, so it can't be lost.
 4. It deletes the temporary administrator.
-5. It stores two client secrets in OpenBao, and each in a file (0600) that only the service using it mounts: `nettrades-ui` in `deploy/docker/secrets/ui/` for the web interface, and `nettrades-people` in `deploy/docker/secrets/people/` for the Coordinator.
+5. It stores three client secrets in OpenBao, and each in a file (0600) that only the service using it mounts: `nettrades-ui` in `deploy/docker/secrets/ui/` for the web interface, and `nettrades-people` and `nettrades-providers` in `deploy/docker/secrets/people/` for the Coordinator.
 6. While the platform has no owner, it makes the [first administrator](#the-first-administrator) (`identity/first_administrator.py`).
 
 Administrator secrets are under `secret/nettrades-admin/keycloak`, which no service token can read:
@@ -276,6 +330,7 @@ If Keycloak itself is unavailable, the service key still administers the Coordin
 | `NETTRADES_OIDC_AUDIENCE` | The audience accepted: `nettrades-api` |
 | `NETTRADES_OIDC_JWKS_URL` | Where to fetch the keys if not the issuer's public URL (compose: `http://keycloak:8080/...`) |
 | `NETTRADES_KEYCLOAK_URL`, `NETTRADES_PEOPLE_SECRET_FILE` | Keycloak on the internal network, and the file with the secret of `nettrades-people`. Without them no accounts are made for invited people |
+| `NETTRADES_PROVIDERS_SECRET_FILE` | The file with the secret of `nettrades-providers`. Without it no own sign-in can be connected |
 | `NETTRADES_ID_HOST` | The host of the sign-in pages (see above) |
 | `NETTRADES_WEB_URL` | The web interface's own address, `https://<domain>`. Another address leads there to sign in, and an invited person is told it |
 | `NETTRADES_OIDC_INTERNAL_URL` | Web interface: the realm on the internal network |

@@ -34,7 +34,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Assistants, Conversations, Experts, Markdown, Memory, SessionRating, Sources */
+/* global h, Assistants, Conversations, Experts, Markdown, Memory, Projects, SessionRating, Sources */
 'use strict';
 
 const state = {
@@ -157,6 +157,7 @@ function renderMessages() {
         leave() { currentOne().assistant = null; saveConversations(); renderMessages(); el.messageInput.focus(); },
         ask: usePrompt,
     });
+    Projects.show(currentOne(), { agents: el.modelSelect.value === 'agents', leave: () => putIntoProject(currentOne(), null) });
     const busy = writing.has(state.currentId);
     el.sendBtn.classList.toggle('stop', busy);
     el.sendBtn.textContent = busy ? '■' : '➤';
@@ -477,7 +478,7 @@ async function loadWorkspaces() {
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);
-    const load = (id) => Promise.all([Memory.load(id), Assistants.load(id)]);
+    const load = (id) => Promise.all([Memory.load(id), Assistants.load(id), Projects.load(id, me.principal_id)]);
     if (all.length < 2) { await load(all[0]?.[0]); return; }
     el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
     el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
@@ -491,8 +492,9 @@ el.workspaceSelect.addEventListener('change', () => {
     loadModels();
     Memory.load(el.workspaceSelect.value);
     Assistants.load(el.workspaceSelect.value);
-    // An assistant is there in its own workspace only.
-    if (!state.messages.length && currentOne()?.assistant) { currentOne().assistant = null; renderMessages(); }
+    Projects.load(el.workspaceSelect.value);
+    // An assistant and a project are there in their own workspace only.
+    if (!state.messages.length && (currentOne()?.assistant || currentOne()?.project)) { Object.assign(currentOne(), { assistant: null, project: null }); renderMessages(); }
     // A conversation stays in the workspace it was begun in.
     if (state.onCoordinator && currentOne()?.workspace) newChat();
     else showKept();
@@ -543,7 +545,9 @@ el.modelSelect.addEventListener('change', () => {
     showDocumentsButton();
     // The agents answer by themselves, without an assistant.
     const conv = currentOne();
-    if (el.modelSelect.value === 'agents' && assistantOf(conv)) { conv.assistant = null; renderMessages(); }
+    const assistantWas = assistantOf(conv);
+    if (el.modelSelect.value === 'agents' && assistantOf(conv)) conv.assistant = null;
+    if (assistantWas || conv?.project) renderMessages();
 });
 
 /** What the menu says, as part of a question. */
@@ -563,6 +567,22 @@ document.getElementById('assistants-open').addEventListener('click', () => Assis
     renderMessages();
     closeSidebar();
 } }));
+
+document.getElementById('projects-open').addEventListener('click', () => Projects.open({
+    use(project) {
+        // Only the Coordinator gives an answer what the project has.
+        if (!state.onCoordinator) { say("The Coordinator can't keep conversations now, and a chat in a project needs that. Try again later."); return; }
+        newChat();
+        currentOne().project = project;
+        renderMessages();
+        closeSidebar();
+    },
+    read(c) {
+        if (!state.conversations.some((k) => k.id === c.conversation_id)) state.conversations.push(fromList(c));
+        switchChat(c.conversation_id);
+        closeSidebar();
+    },
+}));
 
 /** The chat is only for people who are signed in, and nobody is. */
 function askToLogIn() {
@@ -701,7 +721,7 @@ async function answer() {
 
 /** Makes the conversation on the Coordinator, when its first question is asked. */
 async function keepOnCoordinator(conv, stop) {
-    const made = await Conversations.call('POST', '', {}, el.workspaceSelect.value);
+    const made = await Conversations.call('POST', '', conv.project ? { project: conv.project } : {}, el.workspaceSelect.value);
     const isShown = state.currentId === conv.id;
     writing.delete(conv.id);
     conv.id = made.conversation_id;
@@ -724,6 +744,7 @@ async function whyNot(r, m) {
         return "this model isn't offered any more. The menu at the top has the ones you can choose from";
     }
     if (error?.code === 'assistant_not_found') return 'this assistant was deleted, or isn\'t shared with you any more. Press ✕ beside its name to go on without it';
+    if (error?.code === 'project_not_found') return 'you aren\'t in this project any more, or it was deleted. Press ✕ beside its name to go on without it';
     // An RPC cluster that is away for a moment says itself why, and when to ask again.
     if (error?.type === 'no_placement' && error.code !== 'cluster_recovering') return `nothing can answer right now (${error.message}). If it stays like this, your administrator can help`;
     return error?.message || (typeof detail === 'string' && detail) || `HTTP ${r.status}`;

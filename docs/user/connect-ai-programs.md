@@ -1,12 +1,13 @@
 # Connect your AI programs (MCP)
 
-An AI program on your computer, such as a code editor with an assistant or an automation tool, can use the AI of your organisation through the Model Context Protocol (MCP). It then has three tools:
+An AI program on your computer, such as a code editor with an assistant or an automation tool, can use the AI of your organisation through the Model Context Protocol (MCP). It then has these tools:
 
 | Tool | What it does |
 |---|---|
 | Ask a model | Asks one of your organisation's own models a question |
 | List the models | Says which models there are |
 | Search the documents | Finds passages in the documents of your workspace, with the name and the page |
+| Ask your business systems | One tool for each kind of question, such as customers or orders. Only when you sign in, and when your administrator allows it |
 
 The tools only read. A program can't change or delete anything, and it finds only what you can find.
 
@@ -14,7 +15,7 @@ The tools only read. A program can't change or delete anything, and it finds onl
 
 ## Before you start
 
-An administrator turns this on in the admin console under **Settings**, **Other AI programs (MCP)**. Until then, programs get the answer that there is nothing here.
+An administrator turns this on in the admin console under **Settings**, **Other AI programs (MCP)**. Until then, programs get the answer that there is nothing here. Whether these programs may also ask the connected business systems is a setting of its own, below it.
 
 ## Connect a program
 
@@ -62,4 +63,6 @@ Revoke the key, or remove the connection in the program. An administrator can tu
 | Not signed in (401) | Sign in again, or check that the key hasn't ended |
 | Forbidden (403) | The key was made without **Connect an AI program (MCP)**. Make a new one |
 | The program can't register itself | Enter the client ID `nettrades-mcp` in the program's settings |
+| The tools for the business systems are missing | Your administrator hasn't allowed them, none is connected for your workspace, or the program uses a key instead of your sign-in |
+| "You haven't connected your own access" | That system answers each person with their own rights. Enter your access on the page with your API keys |
 | The search finds nothing | It searches the documents of one workspace: yours, or the one of the key |

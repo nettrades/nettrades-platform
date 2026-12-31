@@ -210,11 +210,11 @@
     /**
      * list: the element for the conversations; search: the field above it.
      * conversations() gives those that were read, current() the ID of the one
-     * on the screen. open(id, title), rename(c), remove(c), download(c) and
-     * more() do what they say; more is null when there are no others; found(text)
+     * on the screen. open(id, title), rename(c), remove(c), download(c),
+     * move(c) (into a project) and more() do what they say; more is null when there are no others; found(text)
      * looks for some.
      */
-    function sidebar({ list, search, conversations, current, open, rename, remove, download, more, found, mayDelete = () => true }) {
+    function sidebar({ list, search, conversations, current, open, rename, remove, download, move: moveIt, more, found, mayDelete = () => true, mayMove = () => false }) {
         let menuOf = null; // the ID of the conversation whose menu is open
         let results = null; // what was found, while something is looked for
         let asked = 0;
@@ -225,10 +225,10 @@
                 h('span', {}, `${c.unrecorded ? '🕶 ' : ''}${c.title || 'New chat'}`),
                 c.excerpt && h('small', {}, c.excerpt)),
             !c.excerpt && h('button', {
-                type: 'button', class: 'conv-more', title: 'Rename, download or delete', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },
+                type: 'button', class: 'conv-more', title: 'Rename, download, delete and more', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },
             }, '⋯'),
             menuOf === c.id && !c.excerpt && h('div', { class: 'conv-menu' },
-                ...[['Rename', rename], ['Download', download], mayDelete(c) && ['Delete', remove]].filter(Boolean).map(([label, act]) => h('button', { type: 'button', click: (e) => { e.stopPropagation(); menuOf = null; show(); act(c); } }, label))));
+                ...[['Rename', rename], ['Download', download], mayMove(c) && ['Project…', moveIt], mayDelete(c) && ['Delete', remove]].filter(Boolean).map(([label, act]) => h('button', { type: 'button', click: (e) => { e.stopPropagation(); menuOf = null; show(); act(c); } }, label))));
 
         function show() {
             if (results) {

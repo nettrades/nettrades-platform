@@ -4,7 +4,9 @@
 connected_tools.py does the work.
 
   GET  /connected-tools   {tools}: what the person may ask in their workspace,
-                          each with the parameters that it takes
+                          each with the parameters that it takes. With
+                          ?changes=true also the tools that propose a change:
+                          those go to /connected-changes
   POST /connected-tools   ask: {tool, arguments} -> {text, systems, failed,
                           records}
 
@@ -47,6 +49,8 @@ async def _done(work):
         raise HTTPException(
             status_code=404, detail="no connected system answers this for you"
         ) from None
+    except (connections.Invalid, connections.Refused) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
     except (connections.ConnectionProblem, agent_stop.Stopped) as e:
         raise HTTPException(status_code=503, detail=str(e)) from None
 
@@ -58,11 +62,14 @@ async def _workspace(request: Request, caller: identity_access.Caller) -> str:
 
 
 @router.get("")
-async def offered(request: Request, caller: identity_access.Caller = Depends(_caller)):
+async def offered(
+    request: Request,
+    changes: bool = False,
+    caller: identity_access.Caller = Depends(_caller),
+):
     workspace_id = await _workspace(request, caller)
-    return {
-        "tools": await _done(connected_tools.offered(infra_pool(request), workspace_id))
-    }
+    work = connected_tools.offered(infra_pool(request), workspace_id, to_change=changes)
+    return {"tools": await _done(work)}
 
 
 @router.post("")
@@ -78,6 +85,6 @@ async def ask(
             body.tool,
             body.arguments,
             workspace_id=workspace_id,
-            asked_by=caller.principal_id,
+            person=caller.principal_id,
         )
     )

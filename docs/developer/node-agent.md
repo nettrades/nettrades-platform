@@ -193,7 +193,8 @@ A model can also ask the business systems that are connected on the Coordinator 
 - **Without a signed-in person there are none of these tools**, also with the Coordinator's own key.
 - **When the Coordinator can't be reached,** the page and the model are told, and the tools of the computer go on working.
 - One question can make 25 of these calls and take 10 minutes, as a run can.
-- They only read. A program that asks the NODE directly doesn't have them.
+- **A change needs the person's yes.** For a tool that changes something, the Launcher shows the record and each field before and after, among the questions of the NODE ([Changes](connector-architecture.md#changes)). The time while the person reads doesn't count.
+- A program that asks the NODE directly doesn't have them.
 
 ## What they can reach
 

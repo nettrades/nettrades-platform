@@ -66,7 +66,7 @@ test('the Launcher asks for the model, and the answer goes on with what it got',
     assert.deepStrictEqual(first.tools, [{ type: 'mcp', server_label: 'nettrades' }, { type: 'function', name: LEADS.name, description: LEADS.description, parameters: LEADS.parameters }]);
     assert.deepStrictEqual(second.input.map((i) => i.type || i.role), ['user', 'message', 'function_call', 'function_call_output']);
     assert.deepStrictEqual(second.input.at(-1), { type: 'function_call_output', call_id: 'c1', output: 'data: Azure Interior' });
-    assert.deepStrictEqual(x.there.map((r) => [r.method, r.url, r.who]), [['GET', '/connected-tools', `Bearer ${PERSON}`], ['POST', '/connected-tools', `Bearer ${PERSON}`]]);
+    assert.deepStrictEqual(x.there.map((r) => [r.method, r.url, r.who]), [['GET', '/connected-tools?changes=true', `Bearer ${PERSON}`], ['POST', '/connected-tools', `Bearer ${PERSON}`]]);
     assert.deepStrictEqual(x.there[1].body, { tool: LEADS.name, arguments: { text: 'interior' } });
     assert.ok(!JSON.stringify([x.node, x.r, x.steps]).includes(PERSON), 'the sign-in stays in the Launcher');
     assert.deepStrictEqual(x.steps.map(stepText), ['🏢 Asked Our ERP: Leads']);
