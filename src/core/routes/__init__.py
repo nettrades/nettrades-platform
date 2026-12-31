@@ -44,6 +44,7 @@ from .threads import runs_router
 from .updates import router as updates_router
 from .usage import router as usage_router
 from .wireguard import router as wireguard_router
+from .working_hours import router as working_hours_router
 from .workspaces import router as workspaces_router
 
 __all__ = [
@@ -87,5 +88,6 @@ __all__ = [
     "service_accounts_router",
     "updates_router",
     "usage_router",
+    "working_hours_router",
     "workspaces_router",
 ]

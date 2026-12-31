@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -447,6 +447,18 @@ async def change(pool, key: str, new: Any, *, changed_by: str) -> None:
     setting = _known(key)
     if new is not None:
         setting.check(new)
+    before, after = await store(
+        pool, key, new, changed_by=changed_by, shown=lambda v: _in_force(setting, v)
+    )
+    _logger.warning("setting %s: %s -> %s by %s", key, before, after, changed_by)
+
+
+async def store(
+    pool, key: str, new: Any, *, changed_by: str, shown: Callable = lambda v: v
+) -> tuple[Any, Any]:
+    """Write a value that was checked, with its record; None removes it.
+    shown: what the record says for what is stored (None: nothing is). Returns
+    that for before and after."""
     async with pool.connection() as conn:
         async with conn.transaction():
             # Changes of one setting one after the other, so that each record
@@ -458,7 +470,7 @@ async def change(pool, key: str, new: Any, *, changed_by: str) -> None:
                 "SELECT value FROM nettrades_setting WHERE key = %s", (key,)
             )
             row = await cur.fetchone()
-            before = _in_force(setting, row[0] if row else None)
+            before, after = shown(row[0] if row else None), shown(new)
             if new is None:
                 await conn.execute(
                     "DELETE FROM nettrades_setting WHERE key = %s", (key,)
@@ -471,11 +483,10 @@ async def change(pool, key: str, new: Any, *, changed_by: str) -> None:
                     " changed_at = now()",
                     (key, Jsonb(new), changed_by),
                 )
-            after = setting.default if new is None else new
             if after != before:
                 await conn.execute(
                     "INSERT INTO nettrades_setting_change (key, previous, value,"
                     " changed_by) VALUES (%s, %s, %s, %s)",
                     (key, Jsonb(before), Jsonb(after), changed_by),
                 )
-    _logger.warning("setting %s: %s -> %s by %s", key, before, after, changed_by)
+    return before, after

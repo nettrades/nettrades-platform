@@ -182,6 +182,7 @@ from routes import (
     updates_router,
     usage_router,
     wireguard_router,
+    working_hours_router,
     workspaces_router,
 )
 from routes.inference import finish_cleanups, messages_router
@@ -745,6 +746,7 @@ app.include_router(application_keys_router)
 app.include_router(people_router)
 app.include_router(applications_router)
 app.include_router(workspaces_router)
+app.include_router(working_hours_router)
 # Whether models treat people alike (#276): each route declares
 # require_principal.
 app.include_router(fairness_router)

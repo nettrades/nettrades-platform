@@ -1146,19 +1146,6 @@
         "title": "_Case",
         "type": "object"
       },
-      "_Change": {
-        "additionalProperties": false,
-        "properties": {
-          "value": {
-            "title": "Value"
-          }
-        },
-        "required": [
-          "value"
-        ],
-        "title": "_Change",
-        "type": "object"
-      },
       "_Close": {
         "additionalProperties": false,
         "properties": {
@@ -2350,6 +2337,19 @@
         "title": "_Create",
         "type": "object"
       },
+      "routes__settings___Change": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "_Change",
+        "type": "object"
+      },
       "routes__studio__New": {
         "additionalProperties": false,
         "properties": {
@@ -2488,6 +2488,19 @@
           }
         },
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__working_hours___Change": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "title": "Hours"
+          }
+        },
+        "required": [
+          "hours"
+        ],
+        "title": "_Change",
         "type": "object"
       }
     }
@@ -10161,7 +10174,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Change"
+                "$ref": "#/components/schemas/routes__settings___Change"
               }
             }
           },
@@ -11052,6 +11065,64 @@
         "summary": "Responses",
         "tags": [
           "inference"
+        ]
+      }
+    },
+    "/working-hours": {
+      "get": {
+        "description": "The organisation's working hours, and what is now.",
+        "operationId": "read_working_hours_working_hours_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Working Hours",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Set the working hours; null takes them away. Big background jobs wait\nuntil they are over.",
+        "operationId": "change_working_hours_working_hours_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__working_hours___Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Working Hours",
+        "tags": [
+          "settings"
         ]
       }
     },
