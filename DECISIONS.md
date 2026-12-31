@@ -1601,6 +1601,13 @@ The parity checklist in the roadmap is fully ticked.
 > **The rule in one line:** Keycloak on the Coordinator, with the customer's identity provider brokered behind it; SCIM, roles and OAuth; NODEs enrol and sign their requests.
 >
 > **Change accepted (2026-12-18):** (a) Offline: with a brokered provider, new sign-ins need the provider to be reachable; running work and existing sessions continue until their refresh tokens expire. Organisations that must sign in offline use LDAP federation or local accounts. (b) SAML brokering comes with the first identity release, not later. (c) Workspace roles are added by ADR-044; enrolment at scale by ADR-048.
+>
+> **Change accepted (2026-12-30), about joining and departments:**
+> - **(d) Joining by the organisation's own sign-in.** An administrator can let everybody join whom one connected identity provider lets in, or only one of its groups. This is off at first, and only possible with a provider fixed to one organisation (decision 2). An administrator approves each new person, unless they turn that off. Whoever joins this way is a member, and recognised by the provider's permanent ID, never by the e-mail address. This adds to "only invited or synchronised users" in decision 2.
+> - **(e) Leavers.** With synchronisation, access ends as soon as the provider says so. Without it, everybody who signed in through a provider has to pass its sign-in again after 24 hours at most, in the browser and in the Launcher. Their own API keys pause when that was more than 7 days ago, and work again after the next sign-in; a program that has to run without a person uses a service account. An administrator can choose other times.
+> - **(f) A way back in.** A provider can be turned on only after a local owner has signed in without it, and no setting of a provider can remove the last one.
+> - **(g) Groups for departments.** A group opens workspaces, assistants and applications to its people. It adds to what they may use, and never gives one of the fixed roles of decision 7. A group of the provider can fill a group here by a rule that an administrator sets; the rule and the rights stay in NETTRADES' own tables.
+> - **(h) Customers of a public website** (ADR-053) have a Keycloak of their own with its own issuer. No service of the organisation accepts a token of that issuer.
 
 ### Context
 
