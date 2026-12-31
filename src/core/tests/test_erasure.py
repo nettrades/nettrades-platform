@@ -334,7 +334,10 @@ def test_the_day_of_the_request(setup, boss, mia, days):
     start(setup, boss, mia[1], 422, because="x")
 
 
-def test_the_record_names_who_was_invited_as_long_as_that_is_known(setup, boss):
+def test_the_record_names_who_was_invited_as_long_as_that_is_known(
+    setup, boss, monkeypatch
+):
+    monkeypatch.setenv("NETTRADES_WEB_URL", "https://ai.example.org")
     body = {"email": "new@example.org", "role": "member", "account": False}
     r = setup.client.post("/identity/invitations", headers=boss, json=body)
     assert r.status_code == 201, r.text

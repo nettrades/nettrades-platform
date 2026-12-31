@@ -165,10 +165,12 @@ def test_without_an_account_the_invitation_counts_too(org, monkeypatch):
     # The organisation's own provider, chosen by the administrator or found.
     r = invite(org, ada, "ben@example.org", account=False).json()
     assert (r["account"], r["first_password"]) == ("elsewhere", None)
+    assert r["invitation_link"].startswith(LINK_PAGE)
     assert "ben" not in org.keycloak.users
     org.keycloak.add("cleo", provider="entra")
     r = invite(org, ada, "cleo@example.org").json()
     assert (r["account"], r["first_password"]) == ("elsewhere", None)
+    assert r["invitation_link"].startswith(LINK_PAGE)
     # Keycloak is away: the password can be made later.
     org.keycloak.away = True
     r = invite(org, ada, "dan@example.org")
@@ -178,6 +180,103 @@ def test_without_an_account_the_invitation_counts_too(org, monkeypatch):
     assert org.post(again, headers=ada).json()["account"] == "ready"
     monkeypatch.setattr(accounts, "_keycloak", lambda: None)
     assert invite(org, ada, "eve@example.org").json()["account"] == "not_set_up"
+
+
+LINK_PAGE = "https://ai.example.org/auth/invited#nti_"
+
+
+def accept(org, who, link):
+    """who signs in with the organisation's own accounts, and has the link."""
+    return org.post(
+        "/identity/invitations/accept",
+        headers=bearer(who) if who else {},
+        json={"link": link.partition("#")[2]},
+    )
+
+
+def test_a_link_works_once_whatever_the_address_of_the_sign_in(org, caplog):
+    ada, _ = person(org, "ada", "admin")
+    r = invite(org, ada, "ben@example.org", "operator", account=False)
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    made, link = r.json(), r.json()["invitation_link"]
+    assert made["by_link"] is True
+
+    # Shown once: not in the list, the records, the table or the log.
+    (listed,) = org.get("/identity/invitations", headers=ada).json()["invitations"]
+    assert listed["by_link"] is True and "link_hash" not in listed
+    kept = json.dumps(listed) + caplog.text
+    kept += str(rows(org.dsn, "SELECT detail FROM nettrades_tenancy_change"))
+    kept += str(rows(org.dsn, "SELECT * FROM nettrades_invitation"))
+    assert link.partition("#")[2] not in kept
+
+    # Somebody with the invited address, and without the link, has no access.
+    me = "/identity/me"
+    assert org.get(me, headers=bearer(token("ben"))).status_code == 403
+    # Nobody signed in, the service key and a link that never was: nothing.
+    assert accept(org, None, link).status_code == 401
+    secret = {"link": link.partition("#")[2]}
+    r = org.post("/identity/invitations/accept", headers=SERVICE, json=secret)
+    assert r.status_code == 401
+    r = accept(org, token("b.jones"), "#nti_" + "x" * 43)
+    assert (r.status_code, r.json()["detail"]) == (
+        403,
+        "this link does not work any more",
+    )
+
+    # The person's own account has another address.
+    who = token("b.jones")
+    r = accept(org, who, link)
+    assert (r.status_code, r.json()) == (200, {"joined": True})
+    r = org.get(me, headers=bearer(who))
+    assert r.status_code == 200 and r.json()["roles"] == ["operator"]
+    # Pressed twice by them: nothing happens. By somebody else: refused.
+    assert accept(org, who, link).json() == {"joined": False}
+    assert accept(org, token("thief"), link).status_code == 403
+    assert org.get(me, headers=bearer(token("thief"))).status_code == 403
+
+
+def test_a_new_link_ends_the_one_before(org):
+    ada, _ = person(org, "ada", "admin")
+    made = invite(org, ada, "ben@example.org", account=False).json()
+    path = f"/identity/invitations/{made['invitation_id']}"
+    # It has no password, and an invitation with a password has no link.
+    r = org.post(f"{path}/password", headers=ada)
+    assert r.status_code == 409 and "used with a link" in r.json()["detail"]
+    other = invite(org, ada, "mia@example.org").json()
+    assert other["invitation_link"] is None and other["by_link"] is False
+    r = org.post(f"/identity/invitations/{other['invitation_id']}/link", headers=ada)
+    assert r.status_code == 404
+
+    r = org.post(f"{path}/link", headers=ada)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    new = r.json()["invitation_link"]
+    assert new.startswith(LINK_PAGE) and new != made["invitation_link"]
+    assert recorded(org, made["invitation_id"]) == [
+        "create_invitation",
+        "invitation_link",
+    ]
+    assert accept(org, token("ben"), made["invitation_link"]).status_code == 403
+    assert accept(org, token("ben"), new).json() == {"joined": True}
+    assert org.post(f"{path}/link", headers=ada).status_code == 404
+
+    # Withdrawn: the link of that invitation ends too.
+    last = invite(org, ada, "dan@example.org", account=False).json()
+    org.delete(f"/identity/invitations/{last['invitation_id']}", headers=ada)
+    assert accept(org, token("dan"), last["invitation_link"]).status_code == 403
+
+
+def test_no_link_is_made_without_an_address_for_it(org, monkeypatch):
+    ada, _ = person(org, "ada", "admin")
+    made = invite(org, ada, "ben@example.org", account=False).json()
+    monkeypatch.setenv("NETTRADES_WEB_URL", "")
+    r = invite(org, ada, "dan@example.org", account=False)
+    assert r.status_code == 409 and "address" in r.json()["detail"]
+    path = f"/identity/invitations/{made['invitation_id']}/link"
+    assert org.post(path, headers=ada).status_code == 409
+    # Nothing has changed: one invitation, and its link still works.
+    (one,) = org.get("/identity/invitations", headers=ada).json()["invitations"]
+    assert one["invitation_id"] == made["invitation_id"]
+    assert accept(org, token("ben"), made["invitation_link"]).json()["joined"]
 
 
 def test_a_bad_address_makes_no_account(org):
@@ -241,6 +340,7 @@ def test_only_an_owner_touches_an_owner(org):
     for method, path, body in (
         ("POST", "/identity/invitations", {"email": "x@example.org", "role": "owner"}),
         ("POST", f"/identity/invitations/{invited}/password", None),
+        ("POST", f"/identity/invitations/{invited}/link", None),
         ("PUT", f"/identity/people/{ada_id}/roles", {"roles": ["owner"]}),
         ("PUT", f"/identity/people/{olga_id}/roles", {"roles": ["member"]}),
         ("POST", f"/identity/people/{olga_id}/disable", None),
@@ -438,6 +538,7 @@ def test_an_auditor_reads_and_changes_nothing(org):
         for method, path, body in (
             ("POST", "/invitations", {"email": "x@example.org", "role": "member"}),
             ("POST", f"/invitations/{inv}/password", None),
+            ("POST", f"/invitations/{inv}/link", None),
             ("DELETE", f"/invitations/{inv}", None),
             ("PUT", f"/people/{mia_id}/roles", {"roles": ["admin"]}),
             ("POST", f"/people/{mia_id}/disable", None),

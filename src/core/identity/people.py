@@ -40,11 +40,11 @@ END_SIGNIN = "identity.end_signin"  # the job (accounts.py)
 _WORD = re.compile(r"[^\W_]+")
 
 # The names and the addresses are searched apart, so that each uses its index.
-# A search takes at most MANY of each: a letter that half of the people share
+# A search takes at most MANY: a letter that half of the people share
 # would otherwise mean sorting them all. {who} is further conditions on p.
 MANY = 2000
 _FOUND = (
-    "WITH found AS ("
+    "WITH found AS (SELECT principal_id FROM ("
     "(SELECT principal_id FROM nettrades_principal p WHERE kind = 'user'"
     " AND %(words)s <> ''"
     " AND to_tsvector('simple', display_name) @@ to_tsquery('simple', %(words)s)"
@@ -52,7 +52,7 @@ _FOUND = (
     " UNION (SELECT p.principal_id FROM nettrades_invitation i"
     " JOIN nettrades_principal p ON p.principal_id = i.accepted_by"
     " WHERE i.accepted_by IS NOT NULL AND i.email LIKE %(address)s"
-    " {who} LIMIT %(many)s))"
+    " {who} LIMIT %(many)s)) AS each_way LIMIT %(many)s)"
     " SELECT principal_id, (SELECT count(*) >= %(many)s FROM found) AS many"
     " FROM found JOIN nettrades_principal p USING (principal_id) WHERE true"
 )

@@ -94,6 +94,7 @@ const PEOPLE = '/admin/api/coordinator/identity';
 const [ADA, MIA, OLGA] = ['1', '2', '3'].map((n) => `prn_${n.repeat(26)}`);
 const NEW = `inv_${'4'.repeat(26)}`;
 const PASSWORD = 'k7mfp-2wxyz-abcde-fghjk';
+const LINK = `nti_${'k'.repeat(43)}`;
 const somebody = (id, name, roles) => ({ principal_id: id, name, email: `${name.split(' ')[0].toLowerCase()}@example.org`, roles, created_at: '2026-12-20T10:00:00Z', last_signin_at: '2026-12-24T10:00:00Z', disabled_at: null, disabled_by: null, disabled_by_name: '', disabled_reason: null });
 const everybody = [somebody(ADA, 'Ada', ['admin']), somebody(MIA, `Mia ${EVIL}`, ['member']), somebody(OLGA, 'Olga', ['owner'])];
 let invitations = [];
@@ -107,9 +108,11 @@ function people(method, url, body) {
     if (what === 'invitations') {
         if (method === 'GET') return [{ invitations, next: null }];
         if (method === 'DELETE') { invitations = []; return [{}]; }
+        if (action === 'link') return [{ account: 'elsewhere', first_password: null, invitation_link: `https://ai.example.org/auth/invited#${LINK.toUpperCase()}` }];
         if (action) return [{ account: 'ready', first_password: PASSWORD.toUpperCase(), sign_in_at: '' }];
         if (sent.email === 'mia@example.org') return [{ detail: `already here ${EVIL}` }, 409];
-        invitations = [{ invitation_id: NEW, email: sent.email, role: sent.role, expires_at: '2027-01-02T10:00:00Z', invited_by_name: EVIL }];
+        invitations = [{ invitation_id: NEW, email: sent.email, role: sent.role, expires_at: '2027-01-02T10:00:00Z', invited_by_name: EVIL, by_link: !sent.account }];
+        if (!sent.account) return [{ ...invitations[0], account: 'elsewhere', first_password: null, invitation_link: `https://ai.example.org/auth/invited#${LINK}` }, 201];
         return [{ ...invitations[0], account: 'ready', first_password: PASSWORD, sign_in_at: 'https://ai.example.org/chat' }, 201];
     }
     const who = everybody.find((p) => p.principal_id === id);
@@ -282,11 +285,16 @@ const PAGES = {
     '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', sees_people: 'yes', asr_service_url: 'http://asr:9000' }],
     '/auth/callback': ['signin.html', { title: 'You are signed in', text: EVIL, action: '/chat', label: 'Continue', go_on: 'yes' }],
     '/auth/signed-out': ['signin.html', { title: 'You are signed out', text: EVIL, action: '/auth/login', label: 'Sign in again' }],
+    '/auth/invited': ['signin.html', { title: 'You are invited', text: EVIL, invited: 'yes' }],
     '/chat': ['index.html', {}],
 };
 
 function answer({ method, url, pathname, body, json, stream }) {
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
+    if (method === 'POST' && pathname === '/auth/invited') {
+        bodies[pathname] = body;
+        return json({ address: '/auth/signed-out' });
+    }
     if (pathname.startsWith('/ui/keys/')) return json(...apiKeys(method, url.slice('/ui/keys'.length), body));
     if (pathname === '/admin/api/audit/export') return exportFails ? json({ detail: 'OpenBao is away' }, 503) : json({ end: {}, signature: 'x' });
     const passedOn = '/admin/api/coordinator';
@@ -580,6 +588,18 @@ app.whenReady().then(async () => {
     checks.nothingOfItIsLeftOnThePage = await p.js(`!document.documentElement.outerHTML.includes('${PASSWORD}')`);
     await press(`[...${panel}.querySelectorAll('button')].find((b) => b.textContent === 'Withdraw')`);
     await p.until('that it is withdrawn', `${peopleSay} === 'The invitation of new@example.org is withdrawn.' && !${panel}.textContent.includes('not signed in yet')`);
+
+    // With the organisation's own accounts: a link instead of a password.
+    await press(inPeople('.people-invite [type=checkbox]'));
+    await inviteThem('own@example.org');
+    await p.until('the link', `${inPeople('.people-secret')}.textContent.includes('/auth/invited#${LINK}')`);
+    const button = (text) => `[...${panel}.querySelectorAll('button')].find((b) => b.textContent === '${text}')`;
+    checks.invitesWithALink = lastChange().includes('"account":false') && await p.js(`!${inPeople('.people-secret')}.textContent.includes('password') && !!${button('New link')}`);
+    await press(button('New link'));
+    await p.until('the new link', `${inPeople('.people-secret')}.textContent.includes('${LINK.toUpperCase()}')`);
+    await press(button('Hide'));
+    await press(button('Withdraw'));
+    await p.until('that it is withdrawn too', `${peopleSay} === 'The invitation of own@example.org is withdrawn.'`);
 
     await press(inRowOf('Mia', 'Roles'));
     await press(`${rowOf('Mia')}.querySelector('[value=auditor]')`);
@@ -1023,6 +1043,17 @@ app.whenReady().then(async () => {
     checks.signIn = await p.js(`${harmless} && document.querySelector('.btn-login').getAttribute('href') === '/auth/login' && document.querySelector('.login-container p').textContent.includes('<img')`);
     checks.signInHasItsStyle = await p.js("getComputedStyle(document.body).backgroundColor === 'rgb(13, 17, 23)'");
     violations.push(...p.violations);
+    const invited = await visit(`${base}/auth/invited#${LINK}`);
+    // The secret is off the address, and nothing is used before the press.
+    checks.aLinkWaitsForThePerson = await invited.js("!location.href.includes('nti_') && !document.getElementById('invited-go').hidden") && !('/auth/invited' in bodies);
+    await invited.js("document.getElementById('invited-go').click()");
+    await invited.until('the sign-in', "location.pathname === '/auth/signed-out'");
+    checks.aLinkIsUsed = bodies['/auth/invited'] === JSON.stringify({ link: LINK });
+    violations.push(...invited.violations);
+    invited.win.destroy();
+    const half = await visit(`${base}/auth/invited#nti_half`);
+    checks.halfALinkIsSaidSo = await half.js("document.getElementById('invited-go').hidden && document.getElementById('invited-status').textContent.includes('not complete')");
+    half.win.destroy();
     const back = await visit(`${base}/auth/callback`);
     await back.until('that it goes on by itself', "location.pathname === '/chat'");
     violations.push(...back.violations);
