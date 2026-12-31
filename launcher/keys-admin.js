@@ -63,12 +63,14 @@
             : left === null ? 'no end' : left <= 0 ? `ended on ${day(key.expires_at)}`
                 : left <= SOON ? `ends in ${left === 1 ? '1 day' : `${left} days`}` : `until ${day(key.expires_at)}`;
         const limits = [key.quota_per_minute && `${key.quota_per_minute.toLocaleString()} a minute`, key.quota_per_day && `${key.quota_per_day.toLocaleString()} a day`].filter(Boolean);
+        const each = [key.visitor_per_minute && `${key.visitor_per_minute.toLocaleString()} a minute`, key.visitor_per_day && `${key.visitor_per_day.toLocaleString()} a day`].filter(Boolean);
         return {
             soon: !key.revoked && left !== null && left > 0 && left <= SOON,
             text: [
                 uses(key.scopes), key.workspace_name, end,
                 key.last_used_at ? `last used on ${day(key.last_used_at)}, ${key.total_requests.toLocaleString()} ${key.total_requests === 1 ? 'request' : 'requests'}` : 'never used',
                 limits.length && `at most ${limits.join(' and ')}`,
+                each.length && `for each visitor at most ${each.join(' and ')}`,
                 !key.revoked && key.workspace_archived && 'stopped while the workspace is archived',
             ].filter(Boolean).join(' · '),
         };
@@ -119,6 +121,8 @@
         const limit = (text, high) => h('input', { type: 'number', min: 1, max: high, placeholder: 'No limit', 'aria-label': text });
         const minute = limit('Requests a minute at most', 1000000);
         const daily = limit('Requests a day at most', 100000000);
+        const eachMinute = limit('Requests a minute at most for each visitor', 1000000);
+        const eachDay = limit('Requests a day at most for each visitor', 100000000);
         const said = teller();
         const submit = async (e) => {
             e.preventDefault();
@@ -128,6 +132,8 @@
             if (Number(long.value)) body.expires_in_days = Number(long.value);
             if (minute.value) body.quota_per_minute = Number(minute.value);
             if (daily.value) body.quota_per_day = Number(daily.value);
+            if (eachMinute.value) body.visitor_per_minute = Number(eachMinute.value);
+            if (eachDay.value) body.visitor_per_day = Number(eachDay.value);
             const wrong = await send(body);
             if (wrong) said.say(`Not made: ${wrong}`, true);
             return undefined;
@@ -137,7 +143,9 @@
             ticks.map(([tick, use]) => h('label', {}, tick, h('span', {}, use.name, h('small', {}, use.about)))),
             h('div', { class: 'keys-buttons' }, where.length > 1 && h('label', {}, 'Workspace ', place), h('label', {}, 'How long ', long)),
             h('details', {}, h('summary', {}, 'Limits'),
-                h('div', { class: 'keys-buttons' }, h('label', {}, 'Requests a minute ', minute), h('label', {}, 'Requests a day ', daily))),
+                h('div', { class: 'keys-buttons' }, h('label', {}, 'Requests a minute ', minute), h('label', {}, 'Requests a day ', daily)),
+                h('p', {}, 'For a website that has visitors of its own: how much one of them may ask. The website then has to say with each request who it is for, with an ID of its own.'),
+                h('div', { class: 'keys-buttons' }, h('label', {}, 'A minute for each visitor ', eachMinute), h('label', {}, 'A day for each visitor ', eachDay))),
             h('div', { class: 'keys-buttons' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Make the key'), button('Cancel', cancel)),
             said.el);
     }

@@ -10,6 +10,8 @@
 #     -------------------------------------  ------------  -----------------
 #     it can't be reached, or breaks the     yes           yes, as a whole
 #     connection
+#     one of the organisation's computers    yes           no: the others are
+#     goes while it answers (node_work.py)                 still there
 #     it does not answer in time             yes           this model
 #     5xx, 408, 429                          yes           this model, as long
 #                                                          as its Retry-After
@@ -49,6 +51,11 @@ def error_body(message: str, kind: str, code: Optional[str] = None) -> dict:
 def error_event(error: dict) -> bytes:
     """An error once a stream has begun; OpenAI clients raise it."""
     return b"data: " + json.dumps(error).encode() + b"\n\n"
+
+
+class ComputerGone(httpx.ReadError):
+    """The computer that was answering has gone (node_work.py). The others
+    are still there."""
 
 
 class EngineFailure(Exception):
@@ -174,6 +181,10 @@ def broken(e: Exception) -> EngineFailure:
     if slow:
         return EngineFailure(
             504, error_body("the engine did not answer in time", "engine_error"), "slow"
+        )
+    if isinstance(e, ComputerGone):
+        return EngineFailure(
+            502, error_body(str(e), "engine_error"), "unreachable", rests=False
         )
     return EngineFailure(
         502,

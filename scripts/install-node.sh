@@ -120,6 +120,10 @@
 #                              computer (see above).
 #   --skip-build               Reuse an rpc-server that --build made here from
 #                              the pinned release.
+#   --dedicated                Nobody sits at this computer: it starts without
+#                              its desktop from the next restart on, so that
+#                              the worker has the memory the desktop took.
+#                              Nothing is removed; --uninstall brings it back.
 #   --uninstall                Remove the NODE of the person who runs it, or
 #                              with sudo the GPU worker. Models, settings and
 #                              the enrolment stay; it says where.
@@ -168,6 +172,7 @@ RPC_ALLOW=""
 WG_CONFIG_FILE=""
 BUILD=false
 SKIP_BUILD=false
+DEDICATED=false
 UNINSTALL=false
 OPTIONS_GIVEN=("$@")
 # The NODE daemon and its data. The data folder holds the enrolment
@@ -292,6 +297,7 @@ while [[ $# -gt 0 ]]; do
             die "--max-workers is not supported: the daemon runs one rpc-server per GPU. To use fewer GPUs, hide the others with CUDA_VISIBLE_DEVICES or HIP_VISIBLE_DEVICES in the service." ;;
         --model-path|--model-path=*|--config-file|--config-file=*|--interactive)
             die "${1%%=*} is not used any more: the GPU worker gets its layers from the Coordinator." ;;
+        --dedicated)                  DEDICATED=true ;;
         --uninstall)                  UNINSTALL=true ;;
         -h|--help)
             # The header comment, from PURPOSE to the end of SUPPORTED OS.
@@ -323,6 +329,8 @@ if [[ "$UNINSTALL" == "true" || ${#OPTIONS_GIVEN[@]} -eq 0 ]]; then
     exit 0
 fi
 
+# shellcheck source=scripts/lib/dedicated.sh
+source "$SCRIPT_DIR/lib/dedicated.sh"
 # shellcheck source=scripts/lib/node-daemon.sh
 source "$SCRIPT_DIR/lib/node-daemon.sh"
 if [[ "$WG_KEY" == "true" ]]; then
@@ -424,6 +432,9 @@ log_info "First rpc-server port: $RPC_PORT"
 
 IS_WSL=false
 grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=true
+if [[ "$DEDICATED" == "true" && "$IS_WSL" == "true" ]]; then
+    die "--dedicated is for a computer that runs Linux itself. In WSL the desktop is that of Windows."
+fi
 if [[ "$BUILD" == "false" ]]; then
     if [[ "$(uname -m)" != "x86_64" ]]; then
         BUILD=true
@@ -877,6 +888,12 @@ echo "  NVIDIA:  ${HAS_NVIDIA}"
 echo "  AMD:     ${HAS_AMD}    gfx targets: ${AMD_GFX_TARGETS:-none}"
 echo "  Intel:   ${HAS_INTEL}"
 echo "  rpc-server: ${RPC_SERVER} ${CMAKE_BACKEND_FLAGS}"
+echo ""
+if [[ "$DEDICATED" == "true" ]]; then
+    dedicated_on "$DATA_DIR"
+elif [[ "$IS_WSL" != "true" ]]; then
+    dedicated_offer
+fi
 echo ""
 echo "Useful commands:"
 echo "  systemctl status nettrades-node"

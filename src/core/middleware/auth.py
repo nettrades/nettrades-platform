@@ -54,7 +54,14 @@ logger = logging.getLogger(__name__)
 #                     a NODE's signed token
 #   /nodes/enrol      a single-use enrolment token (issue #162)
 SELF_AUTHENTICATED_PATHS = frozenset(
-    {"/nodes/heartbeat", "/nodes/enrol", "/nodes/models", "/nodes/models/file"}
+    {
+        "/nodes/heartbeat",
+        "/nodes/enrol",
+        "/nodes/models",
+        "/nodes/models/file",
+        "/nodes/work",
+        "/nodes/work/answer",
+    }
 )
 
 

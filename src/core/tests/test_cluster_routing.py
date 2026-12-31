@@ -234,7 +234,8 @@ def test_auto_knows_what_the_running_cluster_can_take():
 
 def test_every_kind_of_engine_is_explained():
     """The screens say what each technology can do (engine_kinds.py)."""
-    assert set(engine_kinds.KINDS) == {"local", "cluster", *inference_providers.KINDS}
+    ours = {"local", "cluster", "computers"}
+    assert set(engine_kinds.KINDS) == ours | set(inference_providers.KINDS)
     for kind in engine_kinds.public().values():
         assert set(kind) == {"name", "models", "change", "limits"}
         assert kind["models"] in ("one", "several")

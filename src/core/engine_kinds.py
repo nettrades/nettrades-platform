@@ -16,7 +16,7 @@
 #       chooses another one for a single request or a single computer.
 #
 #   Which engine is of which kind: inference_providers.KINDS for the
-#   registered ones, and here also the two that belong to the Coordinator.
+#   registered ones, and here also the three that belong to the Coordinator.
 #   The sources are in docs/developer/model-rules.md.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -61,6 +61,20 @@ KINDS: dict[str, Kind] = {
             "When one of its computers leaves, the answers that are being written"
             " are lost, and the model is loaded again.",
             "Its computers have little or no memory left for models of their own.",
+        ),
+    ),
+    "computers": Kind(
+        name="the organisation's computers, each with a whole model of its own",
+        models=SEVERAL,
+        change="Whoever uses a computer loads another model there. Nobody else"
+        " is asked to wait for that.",
+        limits=(
+            "A computer answers one question of other people at a time, and none"
+            " while its own person uses the model or has paused it.",
+            "The model has to be one of the Coordinator's, and to fit into the"
+            " memory of one computer.",
+            "Whoever manages a computer could read what it answers, so an"
+            " administrator allows it for each one.",
         ),
     ),
     "vllm": Kind(

@@ -47,7 +47,7 @@ const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
     models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf' })) });
 api.isPlatformSetup = () => Promise.resolve(false);
-const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, answer_others: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 // The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
 const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
 const agent = { available: true, why: '', changes: { available: true, why: '' }, code: { available: true, why: '' }, folders: [] };
@@ -107,6 +107,8 @@ api.onNodeQuestions = (f) => { askThem = f; return () => {}; };
 api.nodeQuestions = () => Promise.resolve({ success: true, questions: [] });
 api.nodeQuestionAnswer = (id, allow) => { record('nodeQuestionAnswer', [id, allow]); return Promise.resolve(id.startsWith('f') ? { success: false, status: 404 } : { success: true }); };
 api.nodeAgentCalls = () => Promise.resolve({ success: true, data: { calls: [{ at: '2026-12-30T10:00:00Z', caller: 'launcher', tool: 'read_file', decision: 'allowed' }, { at: '2026-12-30T09:00:00Z', caller: '0123456789abcdef', tool: 'search_files', decision: 'refused: x' }] } });
+// What /health of the NODE says; only a computer that belongs to an organisation has answers_others (#611).
+api.nodeStatus = () => Promise.resolve({ success: true, data: policy.enrolled ? { coordinator: { answers: true }, answers_others: { state: 'waiting', answered: 12 } } : {} });
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); if ('chat_delete_days' in body) policy.chats.delete_days = body.chat_delete_days; else Object.assign(policy, body); return Promise.resolve({ success: true, data: policy }); };
 // Which languages are checked, and a word that the person added (#411).
