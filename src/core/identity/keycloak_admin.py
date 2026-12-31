@@ -28,7 +28,8 @@ What it sets up:
     organisation's own sign-in (identity/providers.py). Its one right is
     `manage-identity-providers`;
   - an audience mapper on the sign-in clients: access tokens of the web
-    interface and the Launcher carry aud=nettrades-api;
+    interface and the Launcher carry aud=nettrades-api, and say through which
+    provider of the organisation the person came in (identity/leavers.py);
   - anonymous Dynamic Client Registration refused (no trusted hosts).
 No SPIs, custom providers or Keycloak authorisation services.
 
@@ -236,6 +237,23 @@ AUDIENCE_MAPPER_SPEC = {
 }
 
 
+# Through which provider somebody signed in, for identity/leavers.py. Keycloak
+# notes it with the session; the token has nothing when it was none.
+PROVIDER_MAPPER_SPEC = {
+    "name": "nettrades-identity-provider",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-usersessionmodel-note-mapper",
+    "config": {
+        "user.session.note": "identity_provider",
+        "claim.name": "identity_provider",
+        "jsonType.label": "String",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true",
+    },
+}
+
+
 MCP_AUDIENCE_SPEC = {
     "name": "nettrades-mcp-audience",
     "protocol": "openid-connect",
@@ -422,18 +440,16 @@ class KeycloakAdmin:
             self._changed(f"client {cid}: updated")
         return have
 
-    def ensure_audience_mapper(
-        self, client: dict, want: dict = AUDIENCE_MAPPER_SPEC
-    ) -> None:
+    def ensure_mapper(self, client: dict, want: dict) -> None:
         path = f"/realms/{REALM}/clients/{client['id']}/protocol-mappers/models"
         mappers = self._call("GET", path).json()
         have = next((m for m in mappers if m.get("name") == want["name"]), None)
         if have is None:
             self._call("POST", path, json=want)
-            self._changed(f"client {client['clientId']}: added its audience")
+            self._changed(f"client {client['clientId']}: added {want['name']}")
         elif _differs(want, have):
             self._call("PUT", f"{path}/{have['id']}", json={**have, **want})
-            self._changed(f"client {client['clientId']}: audience mapper updated")
+            self._changed(f"client {client['clientId']}: updated {want['name']}")
 
     def client_secret(self, client_id: str) -> str:
         c = self._client(client_id)
@@ -522,9 +538,12 @@ class KeycloakAdmin:
         self.ensure_realm()
         clients = desired_clients(ui_redirects, web_origins)
         made = {cid: self.ensure_client(spec) for cid, spec in clients.items()}
-        self.ensure_audience_mapper(made[UI_CLIENT])
-        self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
-        self.ensure_audience_mapper(made[MCP_CLIENT], MCP_AUDIENCE_SPEC)
+        for cid in (UI_CLIENT, LAUNCHER_CLIENT, MCP_CLIENT):
+            mcp = cid == MCP_CLIENT
+            self.ensure_mapper(
+                made[cid], MCP_AUDIENCE_SPEC if mcp else AUDIENCE_MAPPER_SPEC
+            )
+            self.ensure_mapper(made[cid], PROVIDER_MAPPER_SPEC)
         self.ensure_right(made[PEOPLE_CLIENT], PEOPLE_RIGHT)
         self.ensure_right(made[PROVIDERS_CLIENT], PROVIDERS_RIGHT)
         self.refuse_anonymous_registration()

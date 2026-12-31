@@ -42,7 +42,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
 | `nettrades_workspace` | Workspaces inside the tenant, one default (ADR-044) | Shipped (0007) |
 | `nettrades_principal` | Users and service accounts, keyed by NETTRADES' own ID | Shipped (0007) |
-| `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034) | Shipped (0007) |
+| `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034). For who comes in through the organisation's own sign-in: through which provider, and when last (#638) | Shipped (0007, 0063) |
 | `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
 | `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |

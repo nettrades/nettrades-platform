@@ -1244,6 +1244,7 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     assert signed_in, page
     claims = _claims(signed_in["access_token"])
     assert claims["email"] == "paula@example.org"
+    assert claims["identity_provider"] == "own-oidc" and claims["auth_time"]
     # Whatever the provider says about the address, it opens nothing here.
     assert claims["email_verified"] is False
     r = coordinator.post(
@@ -1302,6 +1303,13 @@ def test_people_sign_in_with_the_account_they_have_at_work(
     assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
     signed_in, page = _with_the_work_account(configured, noah)
     assert signed_in and me(signed_in).json()["principal_id"] == noah_is, page
+    # So the password that he has here is no way around the organisation's
+    # sign-in, except for an owner (identity/leavers.py).
+    t = _session(configured, "noah@example.org", his)[0]
+    assert "identity_provider" not in _claims(t["access_token"])
+    assert me(t).status_code == 403
+    olga = _session(configured, "olga@example.org", own)[0]
+    assert me(olga).status_code == 200
 
     # Off: nobody comes in with it, and Olga does.
     put(f"{path}/state", {"state": "off"})

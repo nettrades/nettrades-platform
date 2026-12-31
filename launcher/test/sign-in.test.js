@@ -50,7 +50,7 @@ async function world(fn, change = {}) {
         '/realms/nettrades/revoke': (form) => { w.revoked.push(form.get('token')); w.refresh.delete(form.get('token')); return {}; },
         '/api/identity/me': (_form, req) => {
             if (req.headers.authorization !== `Bearer ${w.access}`) return [401, {}];
-            return w.known ? { principal_id: 'prn_1', display_name: 'Ada', email: 'ada@example.org', roles: w.roles, ...w.who } : [403, {}];
+            return w.known ? { principal_id: 'prn_1', display_name: 'Ada', email: 'ada@example.org', roles: w.roles, ...w.who } : [403, w.why ? { detail: w.why } : {}];
         },
         '/api/keys': (form) => (w.recent ? JSON.parse([...form.keys()][0]) : [401, { detail: "Confirm that it's you" }, { 'WWW-Authenticate': 'Bearer error="insufficient_user_authentication", max_age="900"' }]),
         '/api/nodes': (_form, req) => (req.headers.authorization === `Bearer ${w.access}` ? { nodes: [] } : [401, {}]),
@@ -135,6 +135,17 @@ test('it ends when the person cancels, there or here, or does nothing', async ()
         const ac = new AbortController();
         await assert.rejects(enter(w, () => ac.abort(), { signal: ac.signal }), /cancelled/);
         assert.ok(!w.asked.some((p) => p.endsWith('/token')) && !w.kept.length);
+    });
+});
+
+test('it says so when the person has to pass the sign-in of their organisation', async () => {
+    await world(async (w) => {
+        w.known = false;
+        for (const why of ['Use the sign-in of your organisation', 'Sign in again: your organisation asks for it every 24 hours']) {
+            w.why = why;
+            await assert.rejects(enter(w), (e) => e.message === why[0].toLowerCase() + why.slice(1));
+        }
+        assert.deepStrictEqual(w.kept, []);
     });
 });
 

@@ -67,6 +67,7 @@ import jobs
 import notifications
 import settings
 import tenancy
+from identity import leavers
 
 _logger = logging.getLogger(__name__)
 
@@ -619,6 +620,13 @@ async def authenticate(pool, presented: Any, scope: str) -> KeyCaller:
                     if row is not None:
                         _logger.info("application key %s refused", row["key_id"])
                     raise Refused(401, "Unauthorized")
+                days = await leavers.keys_paused(conn, row["principal_id"])
+                if days:
+                    raise Refused(
+                        403,
+                        "this key is paused: its owner has not signed in for more"
+                        f" than {days} days. It works again after they do",
+                    )
                 if scope not in row["scopes"]:
                     raise Refused(403, f"this key does not have the {scope} scope")
                 await cur.execute(_COUNT, (row["key_id"],))

@@ -60,7 +60,9 @@ Invite them under **People**, and tick **They use my organisation's own sign-in*
 
 - **A client secret at Microsoft ends after two years at most.** From that day on nobody can sign in with it. Make a new one in time, press **Change**, and enter it. Nothing else changes.
 - **When your provider is away,** nobody can sign in newly. Who is signed in goes on working. The owner with a password gets in.
-- **When somebody leaves,** close their account here too, under **People**.
+- **When somebody leaves** and their account at work is closed, they lose their access here within a day, and their own API keys pause after 7 days. An administrator can choose other times under **Settings**. To end it at once, close their account under **People**. For an owner who leaves, always do that.
+- **The Launcher asks once a day** to sign in again. Usually that is one press, because the browser knows you.
+- **Programs that run by themselves** should use the key of a service account, not of a person. See [API keys](api-keys.md).
 - **To pause it,** press **Turn it off**.
 - **Remove** also forgets who is who at your provider. People then need a password here: press **New password** next to them under **People**. When you connect a sign-in again, they join it as above.
 - Your provider learns who signs in and when, and nothing of what they do in NETTRADES.

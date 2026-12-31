@@ -76,6 +76,15 @@ def safe_next(value: Optional[str], other: str = "/chat") -> str:
     return other if parts.scheme or parts.netloc else value
 
 
+# How the Coordinator begins its answer then (src/core/identity/access.py).
+OWN_SIGN_IN = "Use the sign-in of your organisation"
+
+
+class OtherWay(Exception):
+    """This person signs in with the organisation's own sign-in, not with a
+    password here."""
+
+
 class LinkGone(Exception):
     """An invitation link that was used, withdrawn or replaced, or has ended."""
 
@@ -133,6 +142,8 @@ class SignIn:
                     f"{self.coordinator}/identity/me",
                     headers={"Authorization": f"Bearer {token}"},
                 )
+            if r.status_code == 403 and OWN_SIGN_IN in r.text:
+                raise OtherWay
             if r.status_code in (401, 403):
                 raise Ended
             r.raise_for_status()
@@ -429,6 +440,15 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             "It works once and for a few days, and a newer one replaces it. Ask the"
             " administrator who invited you for a new one.",
             action="/auth/logout", label="Use another account",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
+    except OtherWay:
+        page = _page(
+            request, 403, "Use the sign-in of your organisation",
+            "Your account is joined with the one that you have at work. Choose the"
+            " button of your organisation on the sign-in page.",
+            action="/auth/logout", label="Go back",
         )  # fmt: skip
         page.delete_cookie(FLOW_COOKIE, path="/auth")
         return page

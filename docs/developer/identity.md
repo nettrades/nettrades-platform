@@ -137,7 +137,18 @@ The Coordinator does this as a second client, `nettrades-providers`, whose one r
 
 The requests to the provider come from Keycloak and from people's browsers, in every operational mode: they hold who signs in, and nothing of what is done here.
 
-Not there yet: SAML, more than one provider of a kind, joining without an invitation, groups of the provider, and asking again after a time (ADR-034 d, e, g).
+Not there yet: SAML, more than one provider of a kind, joining without an invitation, groups of the provider, and access that ends the moment the provider says so (SCIM) (ADR-034 d, e, g).
+
+### People who leave
+
+When somebody leaves, their employer closes the account at the organisation's own sign-in. Here nothing has to be done (`src/core/identity/leavers.py`), because people who came in through a provider have to pass it again:
+
+- **After `signin.provider_hours`** (24) the Coordinator answers their requests with the 401 of RFC 9470, as for [steps that need a recent sign-in](#steps-that-need-a-recent-sign-in). In the browser a session of Keycloak ends after 10 hours anyway. The Launcher signs the person out and says why.
+- **After `keys.pause_days`** (7) without a sign-in, their own API keys pause: 403 with the reason. They work again after the next sign-in. Service accounts are not affected.
+- **A password here is no way around it.** As long as the provider is on, somebody who has come in through it is refused with a password of this Coordinator (403). An owner isn't, as the way back in when the provider is away. So an owner who leaves has to be closed here by hand.
+- **Quicker by hand:** *People, Close account* counts for the next request.
+
+Keycloak puts the provider into the access token (`identity_provider`, from the note of the session) beside `auth_time`. The Coordinator keeps both with the person's identity and writes them once per sign-in. The rule costs a request of a person about 1.2 ms and one with an API key about 0.9 ms, measured with a million people.
 
 ## Roles on the administration routes
 

@@ -299,13 +299,28 @@ async def owner_with_a_password(pool, issuer: str) -> bool:
 # -----------------------------------------------------------------------------
 # Changing it
 # -----------------------------------------------------------------------------
-async def _record(pool, kind: str, before: Any, after: Any, by: str) -> None:
-    async with pool.connection() as conn:
+async def _record(
+    pool, kind: str, before: Any, after: Any, by: str, state: Optional[str] = None
+) -> None:
+    """state: when it isn't in after."""
+    async with pool.connection() as conn, conn.transaction():
         await conn.execute(
             "INSERT INTO nettrades_setting_change (key, previous, value, changed_by)"
             " VALUES (%s, %s, %s, %s)",
             (f"sign_in.{kind}", Jsonb(before), Jsonb(after), by),
         )
+        await _keep_state(conn, kind, state or (after or {}).get("state", OFF), by)
+
+
+async def _keep_state(conn, kind: str, state: str, by: str) -> None:
+    """What identity/leavers.py goes by: whether people have to come in through
+    it."""
+    await conn.execute(
+        "INSERT INTO nettrades_setting (key, value, changed_by) VALUES (%s, %s, %s)"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value,"
+        " changed_by = EXCLUDED.changed_by, changed_at = now()",
+        (f"sign_in.{kind}", Jsonb({"state": state}), by),
+    )
 
 
 async def _recorded(pool, kind: str, before: Any, after: Any, by: str, work) -> None:
@@ -315,7 +330,8 @@ async def _recorded(pool, kind: str, before: Any, after: Any, by: str, work) -> 
     try:
         await _ask(work)
     except Unavailable:
-        await _record(pool, kind, after, {"not_confirmed": True}, by)
+        was = (before or {}).get("state")
+        await _record(pool, kind, after, {"not_confirmed": True}, by, was)
         raise Unavailable(
             "the sign-in service did not confirm the change: look here again whether"
             " it was made"
