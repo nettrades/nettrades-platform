@@ -274,10 +274,14 @@ def test_opendocument_sheets_and_slides():
     frame = "<draw:frame presentation:class='{}'><draw:text-box><text:p>{}</text:p></draw:text-box></draw:frame>".format
     body = (
         f"<draw:page draw:style-name='h'>{frame('title', 'Old')}</draw:page>"
-        f"<draw:page>{frame('title', 'New')}{frame('outline', 'Text')}</draw:page>"
+        f"<draw:page>{frame('title', 'New')}{frame('outline', 'Text')}"
+        "<presentation:notes><text:p>Say hello.</text:p><text:p><text:page-number>"
+        "&lt;number&gt;</text:page-number></text:p></presentation:notes></draw:page>"
     )
     data = odf("presentation", body, hidden.format('presentation:visibility="hidden"'))
-    assert parts(data, formats._ODF + "presentation") == [(2, "New", "Text")]
+    assert parts(data, formats._ODF + "presentation") == [
+        (2, "New", "Text\nSay hello.")
+    ]
 
 
 # ---- text and PDF ------------------------------------------------------------

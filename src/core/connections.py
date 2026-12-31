@@ -613,16 +613,18 @@ async def test(pool, name: str) -> dict:
 # Asking
 # -----------------------------------------------------------------------------
 async def _fitting(
-    pool, capability: str, workspace_id: Optional[str]
+    pool, capability: Optional[str], workspace_id: Optional[str]
 ) -> tuple[list[dict], bool]:
-    """The connections that may be asked, and whether the mode excludes others."""
+    """The connections that may be asked for this capability (None: for any),
+    and whether the mode excludes others."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "SELECT name, title, endpoint, place FROM nettrades_connection"
-            " WHERE enabled AND %s = ANY(capabilities)"
+            "SELECT name, title, endpoint, place, capabilities"
+            " FROM nettrades_connection"
+            " WHERE enabled AND (%s::text IS NULL OR %s = ANY(capabilities))"
             " AND (workspaces IS NULL OR %s = ANY(workspaces)) ORDER BY name",
-            (capability, workspace_id or ""),
+            (capability, capability, workspace_id or ""),
         )
         found = await cur.fetchall()
     if any(c["place"] != "own" for c in found):
@@ -648,6 +650,16 @@ async def connected(pool, capability: str, *, workspace_id: Optional[str]) -> bo
     return _gateway is not None and bool(
         (await _fitting(pool, capability, workspace_id))[0]
     )
+
+
+async def offered(pool, *, workspace_id: Optional[str]) -> dict[str, list[str]]:
+    """What may be asked in this workspace now: each capability with the titles
+    of the systems that answer it."""
+    found: dict[str, list[str]] = {}
+    for c in (await _fitting(pool, None, workspace_id))[0]:
+        for capability in c["capabilities"]:
+            found.setdefault(capability, []).append(c["title"])
+    return found
 
 
 async def ask(
