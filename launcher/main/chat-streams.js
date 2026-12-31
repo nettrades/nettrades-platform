@@ -26,9 +26,8 @@ const TEXT_BATCH_MS = 40;
 const streams = new Map(); // `${webContents id}:${stream id}` -> AbortController
 
 /**
- * Writes one answer to the page. ask({ signal, onText, onReasoning, onStep, began })
- * gives the answer, as chat-stream.js does; began() says whether the page has
- * some of it already.
+ * Writes one answer to the page. ask({ signal, onText, onReasoning, onStep })
+ * gives the answer, as chat-stream.js does.
  */
 async function streamTo(sender, id, ask) {
     if (typeof id !== 'string' || !STREAM_ID_RE.test(id)) return { success: false, error: 'invalid stream id' };
@@ -49,12 +48,10 @@ async function streamTo(sender, id, ask) {
     let text = '';
     let reasoning = '';
     let batch = null;
-    let sent = false;
     const flush = () => {
         batch = null;
         if ((text || reasoning) && !sender.isDestroyed()) {
             sender.send('chat-text', { id, text, reasoning });
-            sent = true;
         }
         text = '';
         reasoning = '';
@@ -64,10 +61,10 @@ async function streamTo(sender, id, ask) {
         let r;
         try {
             r = await ask({
-                signal: ac.signal, began: () => sent,
+                signal: ac.signal,
                 onText: (t) => { text += t; later(); },
                 onReasoning: (t) => { reasoning += t; later(); },
-                onStep: (step) => { clearTimeout(batch); flush(); if (!sender.isDestroyed()) sender.send('chat-text', { id, step }); sent = true; },
+                onStep: (step) => { clearTimeout(batch); flush(); if (!sender.isDestroyed()) sender.send('chat-text', { id, step }); },
             });
         } catch (e) {
             r = { success: false, error: e.message, content: '' };

@@ -77,7 +77,7 @@ git ls-files -m -o --exclude-standard | python3 scripts/agent-framework/compute_
 
 | To | Do this |
 |---|---|
-| Change a table | Add the next numbered file in `deploy/docker/migrations/nettrades_infra/`; never edit one that is on `main`. Rules: its [README](deploy/docker/migrations/README.md) |
+| Change a table | Add the next numbered file in `deploy/docker/migrations/nettrades_infra/`; never edit one that is on `main`. People may be using the table: rules and examples in its [README](deploy/docker/migrations/README.md) |
 | Add or change a route | Give it a sign-in dependency, then run `scripts/docs/regenerate-api.sh` |
 | Add a setting | `src/core/settings.py`; then it is in the API and on both screens |
 | Add a job | `src/core/jobs.py`; never a cron entry |
@@ -95,7 +95,7 @@ git ls-files -m -o --exclude-standard | python3 scripts/agent-framework/compute_
 - **No container gets the Docker socket,** except Traefik, read-only.
 - **Go for the NODE and the updater, Python for the Coordinator** (ADR-030). LangGraph is the only thing that runs agents.
 - **Fail loudly.** Never answer with another model than the one asked for without saying so.
-- **Every file starts with its path, its purpose and the licence line.** Keep comments that are still true.
+- **Every file starts with its path, its purpose and the licence line.** Say above a function what it is for when its name doesn't, and why, where a reader would ask. Keep comments that are still true.
 
 ## Report
 

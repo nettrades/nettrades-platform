@@ -796,6 +796,74 @@ Validation Error
 
 
 
+## GET /connected-tools
+
+Offered
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /connected-tools
+
+Ask
+
+
+
+
+
+### Request Body
+
+[_Question](#_question)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /connections
 
 Read All
@@ -9909,6 +9977,16 @@ null: as a wider rule says.
 |-------|------|-------------|
 | choice | string |  |
 | models | array |  |
+
+
+## _Question
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| arguments | object |  |
+| tool | string |  |
 
 
 ## _Reason

@@ -13,6 +13,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -354,3 +355,251 @@ def test_failure_output_never_contains_the_password(
     out = capsys.readouterr()
     assert rc == 1
     assert secret not in out.out + out.err
+
+
+# --- while people work -------------------------------------------------------
+
+
+def quiet(*_):
+    pass
+
+
+@pytest.fixture
+def busy(dsn, tmp_path):
+    """A database with one table that is in use, and its folder of migrations."""
+    d = write(
+        tmp_path,
+        {
+            "0001_t.sql": "CREATE TABLE t (id int, kind text);"
+            "INSERT INTO t SELECT g, 'a' FROM generate_series(1, 1000) g;"
+        },
+    )
+    sm.migrate(dsn, d, log=quiet)
+    return dsn, d
+
+
+def test_statements_ignores_semicolons_that_end_nothing():
+    sql = """-- first; a comment
+    CREATE TABLE a (b text DEFAULT 'x;  y'); /* and;
+    another */ CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $body$ SELECT 1; $body$;
+    DO $$ BEGIN PERFORM 1; END $$;
+    SELECT "odd;name"
+    """
+    assert sm.statements(sql) == [
+        "CREATE TABLE a (b text DEFAULT 'x;  y')",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $body$ SELECT 1; $body$",
+        "DO $$ BEGIN PERFORM 1; END $$",
+        'SELECT "odd;name"',
+    ]
+
+
+def test_a_comment_about_concurrently_makes_no_online_file(tmp_path):
+    d = write(
+        tmp_path,
+        {
+            "0001_t.sql": "-- CREATE INDEX CONCURRENTLY comes later\nCREATE TABLE t (id int);"
+        },
+    )
+    assert sm.online_steps(sm.load_migrations(d)[0]) is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "CREATE TABLE u (id int);",
+        "UPDATE t SET kind = 'b';",
+        "CREATE INDEX CONCURRENTLY t_kind ON t (kind);",
+        "DROP INDEX CONCURRENTLY t_kind;",
+        "REINDEX TABLE CONCURRENTLY t;",
+    ],
+)
+def test_an_online_file_holds_only_steps_that_can_be_repeated(busy, extra):
+    dsn, d = busy
+    good = "CREATE INDEX CONCURRENTLY IF NOT EXISTS t_id ON t (id);"
+    write(d, {"0002_i.sql": good + extra})
+    with pytest.raises(MigrationError, match="can't be in a file with CONCURRENTLY"):
+        sm.migrate(dsn, d, log=quiet)
+    # Refused before anything was done.
+    assert q(dsn, "SELECT to_regclass('t_id')") == [(None,)]
+
+
+def test_a_table_in_use_is_tried_again_and_others_get_through(busy, monkeypatch):
+    import psycopg
+
+    dsn, d = busy
+    monkeypatch.setattr(sm, "BRIEF_MS", 300)
+    write(d, {"0002_c.sql": "ALTER TABLE t ADD COLUMN note text;"})
+    lines, errors, waited = [], [], []
+
+    def run():
+        try:
+            sm.migrate(dsn, d, log=lines.append)
+        except Exception as e:  # pragma: no cover - reported below
+            errors.append(e)
+
+    with psycopg.connect(dsn) as holder, psycopg.connect(dsn, autocommit=True) as other:
+        # A long report: it reads the table and stays open.
+        holder.execute("SELECT count(*) FROM t")
+        runner = threading.Thread(target=run)
+        runner.start()
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            begun = time.monotonic()
+            other.execute("INSERT INTO t VALUES (0, 'b')")
+            waited.append(time.monotonic() - begun)
+            time.sleep(0.01)
+        assert runner.is_alive() and q(dsn, f"SELECT max(version) FROM {sm.TABLE}") == [
+            (1,)
+        ]
+        holder.rollback()
+        runner.join(30)
+    assert errors == [] and not runner.is_alive()
+    # Some had to wait for one try, and nobody for longer than that.
+    assert 0.2 < max(waited) < 1.5
+    assert any("trying again" in line for line in lines)
+    assert q(dsn, f"SELECT max(version) FROM {sm.TABLE}") == [(2,)]
+
+
+def test_it_gives_up_with_what_to_do_and_changes_nothing(busy, monkeypatch):
+    import psycopg
+
+    dsn, d = busy
+    monkeypatch.setattr(sm, "BRIEF_MS", 100)
+    monkeypatch.setattr(sm, "KEEP_TRYING", 2)
+    write(d, {"0002_c.sql": "CREATE TABLE u (id int); ALTER TABLE t ADD COLUMN n int;"})
+    with psycopg.connect(dsn) as holder:
+        holder.execute("SELECT count(*) FROM t")
+        with pytest.raises(MigrationError, match="pg_stat_activity"):
+            sm.migrate(dsn, d, log=quiet)
+        holder.rollback()
+    assert "u" not in tables(dsn)
+    assert sm.migrate(dsn, d, log=quiet) == 1
+
+
+def test_an_index_is_built_while_others_write(busy):
+    import psycopg
+
+    dsn, d = busy
+    write(
+        d, {"0002_i.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS t_id ON t (id);\n"}
+    )
+    done = []
+    with psycopg.connect(dsn) as writer, psycopg.connect(dsn, autocommit=True) as other:
+        # This transaction has written and is still open. An ordinary CREATE
+        # INDEX would wait for it, and `other` would wait behind that.
+        writer.execute("INSERT INTO t VALUES (5000, 'w')")
+        runner = threading.Thread(
+            target=lambda: done.append(sm.migrate(dsn, d, log=quiet))
+        )
+        runner.start()
+        time.sleep(1)
+        assert runner.is_alive()
+        other.execute("SET lock_timeout = '200ms'")
+        other.execute("INSERT INTO t VALUES (5001, 'o')")
+        writer.commit()
+        runner.join(30)
+    assert done == [1]
+    assert q(
+        dsn, "SELECT indisvalid FROM pg_index WHERE indexrelid='t_id'::regclass"
+    ) == [(True,)]
+
+
+def test_an_interrupted_index_is_built_again(busy, monkeypatch):
+    import psycopg
+
+    dsn, d = busy
+    monkeypatch.setattr(sm, "BUILD_WAIT_MS", 300)
+    write(d, {"0002_i.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS t_id ON t (id);"})
+    valid = "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('t_id')"
+    with psycopg.connect(dsn) as writer:
+        writer.execute("INSERT INTO t VALUES (5000, 'w')")
+        with pytest.raises(MigrationError, match="goes on from here"):
+            sm.migrate(dsn, d, log=quiet)
+        writer.rollback()
+    assert q(dsn, valid) == [(False,)]
+    assert sm.migrate(dsn, d, log=quiet) == 1
+    assert q(dsn, valid) == [(True,)]
+
+
+def test_a_table_in_parts_gets_its_index_part_by_part(dsn, tmp_path):
+    parts = "".join(
+        f"CREATE TABLE p_{i} PARTITION OF p FOR VALUES WITH (MODULUS 3, REMAINDER {i});"
+        for i in range(3)
+    )
+    d = write(
+        tmp_path,
+        {
+            "0001_p.sql": "CREATE TABLE p (id int, kind text) PARTITION BY HASH (id);"
+            + parts
+            + "INSERT INTO p SELECT g, 'a' FROM generate_series(1, 300) g;"
+        },
+    )
+    sm.migrate(dsn, d, log=quiet)
+    write(
+        d,
+        {
+            "0002_i.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS p_kind"
+            " ON p (kind, id) WHERE kind <> 'x';"
+        },
+    )
+    build, calls = sm._build, []
+
+    def stops_at_the_third(*args):
+        calls.append(args)
+        if len(calls) == 3:
+            raise RuntimeError("the power went")
+        return build(*args)
+
+    sm._build = stops_at_the_third
+    try:
+        with pytest.raises(RuntimeError):
+            sm.migrate(dsn, d, log=quiet)
+    finally:
+        sm._build = build
+    whole = "SELECT indisvalid FROM pg_index WHERE indexrelid = 'p_kind'::regclass"
+    assert q(dsn, whole) == [(False,)]
+    # The next start goes on, and the parts belong to the table's index.
+    assert sm.migrate(dsn, d, log=quiet) == 1
+    assert q(dsn, whole) == [(True,)]
+    assert q(
+        dsn, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'p_kind'::regclass"
+    ) == [(3,)]
+    # Applied as an earlier interrupted start left it: everything is there.
+    q(dsn, f"DELETE FROM {sm.TABLE} WHERE version = 2 RETURNING 1")
+    assert sm.migrate(dsn, d, log=quiet) == 1
+    assert q(dsn, "SELECT count(*) FROM pg_indexes WHERE tablename LIKE 'p\\_%'") == [
+        (3,)
+    ]
+
+
+def test_a_rule_is_checked_and_an_index_removed_while_others_write(busy):
+    dsn, d = busy
+    write(
+        d,
+        {
+            "0002_r.sql": "CREATE INDEX t_id ON t (id);"
+            "ALTER TABLE t ADD CONSTRAINT t_kind CHECK (kind <> '') NOT VALID;",
+            "0003_v.sql": "DROP INDEX CONCURRENTLY IF EXISTS t_id;\n"
+            "ALTER TABLE t VALIDATE CONSTRAINT t_kind;",
+        },
+    )
+    assert sm.migrate(dsn, d, log=quiet) == 2
+    assert q(dsn, "SELECT to_regclass('t_id')") == [(None,)]
+    assert q(dsn, "SELECT convalidated FROM pg_constraint WHERE conname='t_kind'") == [
+        (True,)
+    ]
+
+
+def test_several_containers_build_an_index_once(busy):
+    dsn, d = busy
+    write(d, {"0002_i.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS t_id ON t (id);"})
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(sm.migrate(dsn, d, log=quiet)))
+        for _ in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert sorted(results) == [0, 0, 0, 1]
