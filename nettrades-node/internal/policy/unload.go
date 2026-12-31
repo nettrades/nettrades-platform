@@ -5,7 +5,8 @@
 //	How long a model stays loaded without a request (#173,
 //	docs/developer/node-host-safety.md section 10). The person at the computer
 //	chooses it. internal/giveback acts on it. And whether the computer stays
-//	awake while the NODE works (section 8), which internal/awake acts on.
+//	awake while the NODE works (section 8), which internal/awake acts on, and
+//	whether it answers for other people (#611), which internal/answering does.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -30,6 +31,8 @@ func unloadAfter(local Settings) int {
 }
 
 func stayAwake(local Settings) bool { return local.StayAwake == nil || *local.StayAwake }
+
+func answerOthers(local Settings) bool { return local.AnswerOthers == nil || *local.AnswerOthers }
 
 func checkUnload(minutes *int) error {
 	if minutes == nil || *minutes == 0 || (*minutes >= MinUnloadMinutes && *minutes <= MaxUnloadMinutes) {

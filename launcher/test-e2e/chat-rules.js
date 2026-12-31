@@ -132,6 +132,13 @@ app.whenReady().then(async () => {
     await js("document.getElementById('stay-awake').click(); 0;");
     await until('that this is sent too', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 4");
     checks.savedMaySleep = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"stay_awake":false}';
+    // Whether it answers other people of the organisation (#611): their choice, and what it does now.
+    checks.answersOthers = await js("document.getElementById('answer-others').checked && /ready for a question\\. Answered since the NODE started: 12\\./.test(document.getElementById('answer-others').closest('.row').textContent)");
+    await js("document.getElementById('answer-others').scrollIntoView(); 0;");
+    await picture('answers-others');
+    await js("document.getElementById('answer-others').click(); 0;");
+    await until('that this is sent as well', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 5");
+    checks.savedAnswersNobody = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"answer_others":false}';
 
     // Nothing is offered while the NODE doesn't say what is allowed.
     await js('window.__chatPolicy({ chats: undefined }); 0;');

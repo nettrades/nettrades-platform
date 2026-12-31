@@ -83,6 +83,7 @@ from tenacity import (
 # Platform modules (RPC clusters, operational mode, placement), the sub-agent
 # creators and the node health monitor (src/core/node_health.py)
 # -----------------------------------------------------------------------------
+import agent_stop
 import cluster_engine
 import cluster_store
 import model_rules
@@ -872,6 +873,30 @@ async def bridge_route(state: dict) -> dict:
 # =============================================================================
 # NODE 4: ROUTE (Dispatch to Sub-Agent)
 # =============================================================================
+def _agent_for(intent: str):
+    """The sub-agent of an intent; None: a question for a model."""
+    # The gpu_marketplace check MUST come before the gpu_management check.
+    if "marketplace" in intent or ("gpu" in intent and "book" in intent):
+        return gpu_marketplace_agent
+    if "recruit" in intent:
+        return recruitment_agent
+    if "freelance" in intent or "project" in intent:
+        return freelance_agent
+    if "lead" in intent:
+        return lead_gen_agent
+    if "gpu" in intent or "cluster" in intent:
+        return gpu_management_agent
+    if "vision" in intent:
+        return vision_agent
+    if "action" in intent:
+        return action_agent
+    if "ask" in intent and ("someone" in intent or "expert" in intent):
+        return ask_someone_agent
+    if "good" in intent and "answer" in intent:
+        return good_answer_agent
+    return None
+
+
 async def route(state: dict) -> dict:
     """
     Route the request to the appropriate sub-agent based on intent.
@@ -900,26 +925,11 @@ async def route(state: dict) -> dict:
     _logger.info(f"Routing intent: {intent} on track: {track}")
 
     try:
-        # Dispatch to the appropriate sub-agent based on intent
-        # The gpu_marketplace check MUST come before the gpu_management check.
-        if "marketplace" in intent or ("gpu" in intent and "book" in intent):
-            result = await gpu_marketplace_agent.ainvoke(state)
-        elif "recruit" in intent:
-            result = await recruitment_agent.ainvoke(state)
-        elif "freelance" in intent or "project" in intent:
-            result = await freelance_agent.ainvoke(state)
-        elif "lead" in intent:
-            result = await lead_gen_agent.ainvoke(state)
-        elif "gpu" in intent or "cluster" in intent:
-            result = await gpu_management_agent.ainvoke(state)
-        elif "vision" in intent:
-            result = await vision_agent.ainvoke(state)
-        elif "action" in intent:
-            result = await action_agent.ainvoke(state)
-        elif "ask" in intent and ("someone" in intent or "expert" in intent):
-            result = await ask_someone_agent.ainvoke(state)
-        elif "good" in intent and "answer" in intent:
-            result = await good_answer_agent.ainvoke(state)
+        agent = _agent_for(intent)
+        if agent is not None:
+            if await agent_stop.in_force():
+                raise agent_stop.Stopped()
+            result = await agent.ainvoke(state)
         else:
             # General requests are placed by placement.answer() (#250): on a
             # NODE, on the RPC cluster or on a registered data-centre engine,
@@ -957,6 +967,12 @@ async def route(state: dict) -> dict:
 
     except ClusterRecovering:
         raise  # the routes answer it with 503 and the time to try again
+    except agent_stop.Stopped as e:
+        _logger.info(f"Not started, the agents are stopped: {intent}")
+        state["analysis"] = str(e)
+        state.setdefault("messages", []).append(
+            {"role": "assistant", "content": str(e)}
+        )
     except Exception as e:
         _logger.error(f"Routing failed: {e}")
         state["error"] = str(e)

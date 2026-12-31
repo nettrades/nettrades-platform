@@ -118,6 +118,14 @@ Your next question starts the model again, which can take up to a minute.
 
 **While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
 
+## Answer for your organisation
+
+A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never loads another model for that.
+
+To refuse, turn off **Settings, Models, Answer questions of my organisation**. The same line says what the computer does now and how many questions it answered. You don't see the questions.
+
+**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. For a computer that should always answer, choose *Never* under *Stop a model that nobody uses*.
+
 ## Spelling
 
 Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.

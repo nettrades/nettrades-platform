@@ -1441,6 +1441,20 @@
         "title": "_Name",
         "type": "object"
       },
+      "_NodeAnswers": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "_NodeAnswers",
+        "type": "object"
+      },
       "_NodeModelFileRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1543,6 +1557,21 @@
           "model_source"
         ],
         "title": "_NodePolicyRequest",
+        "type": "object"
+      },
+      "_NodeWorkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "title": "_NodeWorkRequest",
         "type": "object"
       },
       "_OperationalModeRequest": {
@@ -2179,6 +2208,32 @@
             "minItems": 1,
             "title": "Scopes",
             "type": "array"
+          },
+          "visitor_per_day": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visitor Per Day"
+          },
+          "visitor_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visitor Per Minute"
           },
           "workspace_id": {
             "anyOf": [
@@ -8048,7 +8103,7 @@
     },
     "/nodes": {
       "get": {
-        "description": "List every node registered with the health monitor, with its current\nhealth state and metrics.",
+        "description": "List every node registered with the health monitor, with its current\nhealth state and metrics, and whether it answers for other people (#611).",
         "operationId": "list_nodes_nodes_get",
         "responses": {
           "200": {
@@ -8372,6 +8427,98 @@
         "summary": "Node Model File"
       }
     },
+    "/nodes/work": {
+      "post": {
+        "description": "The next question for this NODE, which has loaded the model.",
+        "operationId": "node_work_offer_nodes_work_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_NodeWorkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "no question came in time"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Work Offer"
+      }
+    },
+    "/nodes/work/answer": {
+      "post": {
+        "description": "What the NODE answers, while it is written. The job's ID, which only this\nNODE got, says which question it is for.",
+        "operationId": "node_work_answer_nodes_work_answer_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-nettrades-job",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "X-Nettrades-Job",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Work Answer"
+      }
+    },
     "/nodes/{node_id}/health": {
       "get": {
         "description": "Get the health status of a single node by its node_id.",
@@ -8408,6 +8555,54 @@
           }
         },
         "summary": "Get Node Health"
+      }
+    },
+    "/nodes/{node_key}/answers": {
+      "put": {
+        "description": "Whether this computer answers questions of other people in the\norganisation (node_work.py). Whoever manages it could read them.",
+        "operationId": "set_node_answers_nodes__node_key__answers_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_key",
+            "required": true,
+            "schema": {
+              "title": "Node Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_NodeAnswers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Answers"
       }
     },
     "/nodes/{node_key}/revoke": {

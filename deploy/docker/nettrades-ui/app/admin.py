@@ -284,6 +284,7 @@ PASSED_ON = [
     ("POST", r"conversation-rules/holds"),
     ("POST", r"conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)"),
     ("GET", r"nodes"),
+    ("PUT", r"nodes/nd-[0-9a-f]{16}/answers"),
     ("GET", r"rpc-models"),
     ("GET", r"rpc-clusters"),
     ("POST", r"rpc-clusters"),

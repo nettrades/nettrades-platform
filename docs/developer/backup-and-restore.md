@@ -149,6 +149,13 @@ files, if any, are kept as `deploy/docker/secrets.pre-kit-<time>`. With
 With `--from-remote` on a new computer, run `recovery-kit.sh open KIT` first:
 the kit's `.env` holds the backup repository's settings.
 
+**The restored one is in force.** With a recovery kit, the restore also gives
+this installation a new number, which its NODE authority signs. A NODE that has
+worked with it refuses the installation before it, also when somebody starts
+that one again (#669). People and applications don't notice such a number, so
+keep the old Coordinator stopped. A trial on another computer changes nothing
+for your NODEs, as long as they can't reach it at your Coordinator's address.
+
 `--from-remote` takes the newest backup from `BACKUP_REPOSITORY`, and `--snapshot=ID` an older one.
 
 Then check it:

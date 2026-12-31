@@ -6,8 +6,10 @@
 //   where the computers get models, whether a model may look into people's
 //   folders (#645), which programs with tools they may add (#646), which
 //   formats they answer in, and what happens to one that can't reach the
-//   Coordinator. In the Launcher under Organisation and in the Coordinator's admin console; the image of the web
-//   pages holds a copy of this file, nodes-admin.css and dom.js.
+//   Coordinator. And which of the computers answer questions of other people
+//   (#611, src/core/node_work.py). In the Launcher under Organisation and in the
+//   Coordinator's admin console; the image of the web pages holds a copy of this
+//   file, nodes-admin.css and dom.js.
 //
 //   It asks the Coordinator through call(method, path, body), as
 //   settings-list.js does. known() gives our catalogue, to choose models from:
@@ -84,7 +86,65 @@
 
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
 
+    /** What the computers that answer have now, from GET /inference/engines. */
+    function readyNow(engines) {
+        const c = (engines || []).find((e) => e.kind === 'computers');
+        if (!c || !c.places) return 'None is ready now. A computer is ready when its person has a model of this Coordinator loaded and doesn\'t use it.';
+        return `${c.places === 1 ? 'One is' : `${c.places} are`} ready or answering now, with ${c.models.join(', ')}.`;
+    }
+
+    /** The computers, each with a switch: whether it answers for other people. */
+    function answering(call) {
+        const list = h('ul', { class: 'nodes-models' });
+        const ready = h('p', { class: 'nodes-hint' });
+        const asking = h('div', {});
+        const status = h('p', { class: 'nodes-status', role: 'status' });
+        const say = (text, bad = false) => { status.className = `nodes-status${bad ? ' failed' : ''}`; status.textContent = text; };
+
+        async function set(node, on, box) {
+            asking.replaceChildren();
+            box.disabled = true;
+            const r = await call('PUT', `/nodes/${node.node_id}/answers`, { on });
+            box.disabled = false;
+            box.checked = r.ok ? on : !on;
+            if (!r.ok) return say(`Not changed: ${failure(r)}`, true);
+            return say(on ? `${node.hostname || node.node_id} answers for other people, when nobody uses its model.` : `${node.hostname || node.node_id} doesn't answer for other people any more. An answer that it was writing has ended.`);
+        }
+        /** Turning it on is asked first: it says who could read the questions. */
+        function wanted(node, box) {
+            say('');
+            if (!box.checked) return set(node, false, box);
+            box.checked = false;
+            const no = button('Cancel', () => { asking.replaceChildren(); box.focus(); });
+            asking.replaceChildren(h('div', { class: 'nodes-question', role: 'group', 'aria-label': 'Before it is turned on' },
+                h('p', {}, `${node.hostname || node.node_id} will get questions of other people in your organisation, with the text and pictures in them. Whoever manages that computer could read them.`),
+                h('div', { class: 'nodes-buttons' }, button('Turn it on', () => set(node, true, box), 'primary'), no)));
+            return no.focus();
+        }
+        function draw(nodes) {
+            const own = nodes.filter((n) => typeof n.answers === 'boolean' && /^nd-[0-9a-f]{16}$/.test(n.node_id));
+            list.replaceChildren(...(own.length ? own.map((n) => {
+                const box = h('input', { type: 'checkbox', name: 'answers', value: n.node_id, checked: n.answers, change: () => wanted(n, box) });
+                return h('li', {}, h('label', { class: 'nodes-tick' }, box, h('span', {}, n.hostname || n.node_id, h('small', {}, n.is_healthy ? 'Online' : 'Offline'))));
+            }) : [h('li', { class: 'nodes-hint' }, 'No computer has joined yet.')]));
+        }
+        async function refresh() {
+            say(''); asking.replaceChildren();
+            const [r, e] = await Promise.all([call('GET', '/nodes'), call('GET', '/inference/engines')]);
+            if (!r.ok) { list.replaceChildren(); ready.textContent = ''; return say(failure(r), true); }
+            ready.textContent = e.ok ? readyNow(e.data.engines) : '';
+            return draw(r.data.nodes);
+        }
+        const box = h('section', { class: 'nodes-answering' },
+            h('h4', {}, 'Computers that answer for other people'),
+            h('p', { class: 'nodes-hint' }, 'A computer whose model is loaded can answer questions of your whole organisation, one at a time. Its own person comes first, and can refuse. People choose the model by its name, as every other one.'),
+            ready, list, asking, status);
+        box.refresh = refresh;
+        return box;
+    }
+
     function panel({ call, known = async () => [] }) {
+        const others = answering(call);
         const status = h('p', { class: 'nodes-status', role: 'status' });
         const say = (text, bad = false) => {
             status.className = `nodes-status${bad ? ' failed' : ''}`;
@@ -235,18 +295,18 @@
         const box = h('section', { class: 'nodes-admin card' },
             h('h3', {}, 'Rules for the computers'),
             h('p', { class: 'nodes-hint' }, 'They count for every computer that joined this Coordinator. People can be stricter on their own computer, not looser.'),
-            inside, status);
+            inside, status, others);
         box.refresh = () => {
             say('');
             // The form from before isn't left there: what somebody typed into it
             // would be gone when the answer comes.
             inside.replaceChildren(h('p', { class: 'nodes-hint' }, 'Looking…'));
-            return refresh();
+            return Promise.all([refresh(), others.refresh()]);
         };
         return box;
     }
 
-    const api = { consequences, offered, panel, wrongWith };
+    const api = { consequences, offered, panel, readyNow, wrongWith };
     root.NodesAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

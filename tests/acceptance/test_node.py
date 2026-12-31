@@ -96,6 +96,18 @@ def test_a_node_joins_reports_and_is_removed(target, program, tmp_path):
         for other in ({"Origin": "https://example.org"}, {"Host": "example.org"}):
             assert ask("GET", models, headers={**mine, **other}).status == 403
 
+        # Whether it answers for other people is the administrator's choice (#611).
+        def answers_others():
+            return ask("GET", f"{api}/health").json()["answers_others"]["state"]
+
+        assert answers_others() == "off"
+        for on, state in ((True, "no_model"), (False, "off")):
+            said = target.service_api("PUT", f"/nodes/{key}/answers", {"on": on})
+            assert said.status == 200, said.status
+            _within(
+                60, f"the NODE knows it: {state}", lambda s=state: answers_others() == s
+            )
+
         gone = target.service_api("POST", f"/nodes/{key}/revoke")
         assert gone.status == 200
         _within(90, "the removed NODE is told", told)

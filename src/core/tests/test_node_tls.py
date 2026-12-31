@@ -10,8 +10,10 @@ first connection (the same model as kubeadm's --discovery-token-ca-cert-hash).
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import hashlib
 import os
+import shutil
 import socket
 import ssl
 import stat
@@ -74,6 +76,48 @@ def test_renewing_keeps_the_authority_and_the_pin(tmp_path):
     assert node_tls.init(tmp_path, ["10.8.0.1", "10.8.0.2"]) == pin
     second = _load(tmp_path / node_tls.SERVER_CERT)[0]
     assert first.serial_number != second.serial_number
+
+
+def test_only_taking_over_raises_the_number_of_the_installation(tmp_path, monkeypatch):
+    """#669: two computers can have the authority, and one is in force."""
+
+    def at(second):
+        when = dt.datetime.fromtimestamp(second, dt.timezone.utc)
+        monkeypatch.setattr(node_tls, "_now", lambda: when)
+
+    first, second = tmp_path / "first" / "tls", tmp_path / "second" / "tls"
+    assert node_tls.in_force(first) == 0
+    at(1_800_000_000)
+    node_tls.init(first, ["10.8.0.1"])
+    assert node_tls.in_force(first) == 1_800_000_000
+    shutil.copytree(tmp_path / "first", tmp_path / "second")  # the recovery kit
+
+    # Renewed later, the first one is still the one from then.
+    at(1_800_900_000)
+    node_tls.init(first, ["10.8.0.1", "ai.example.org"])
+    assert node_tls.in_force(first) == 1_800_000_000
+
+    at(1_800_500_000)
+    args = ["init", "--dir", str(second), "--name", "10.8.0.2", "--take-over"]
+    assert node_tls.main(args) == 0
+    assert node_tls.in_force(second) == 1_800_500_000
+    # Also with a clock that is behind.
+    at(1_700_000_000)
+    assert node_tls.main(args) == 0
+    assert node_tls.in_force(second) == 1_800_500_001
+    # The authority signed the number, and the certificate is still one.
+    leaf, ca = _load(second / node_tls.SERVER_CERT)
+    leaf.verify_directly_issued_by(ca)
+
+
+def test_a_certificate_from_before_the_numbers_has_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(node_tls, "in_force", lambda _: 0)
+    node_tls.init(tmp_path, ["10.8.0.1"])
+    node_tls.init(tmp_path, ["10.8.0.1"])  # renewed: no number, as before
+    monkeypatch.undo()
+    assert node_tls.in_force(tmp_path) == 0
+    node_tls.init(tmp_path, ["10.8.0.1"], take_over=True)
+    assert node_tls.in_force(tmp_path) > 1_700_000_000
 
 
 def test_names_must_be_addresses_or_host_names(tmp_path):

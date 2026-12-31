@@ -32,6 +32,7 @@ from typing import Awaitable, Callable, Optional
 
 from langgraph.graph import END, START, StateGraph
 
+import agent_stop
 import connections
 import placement
 from agents import asker
@@ -112,6 +113,8 @@ async def read(
             asked_by=who.name,
             connection=connection,
         )
+    except agent_stop.Stopped as e:
+        raise Say(str(e)) from None
     except connections.NotConnected:
         raise Without(NOT_CONNECTED) from None
     except (connections.Unavailable, cluster_store.Unavailable):

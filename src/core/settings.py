@@ -75,6 +75,7 @@ _KEYS = "API keys"
 _BACKUPS = "Backups"
 _SIGNING_IN = "Signing in"
 _API = "The description of the API"
+_AGENTS = "Agents"
 _MCP = "Other AI programs (MCP)"
 _TELLING = "Notifications"
 _FAIRNESS = "Whether models treat people alike"
@@ -85,6 +86,19 @@ _BY_MONTH = "Deleted by whole months, so up to a month later."
 SETTINGS = {
     s.key: s
     for s in (
+        Setting(
+            "agents.stopped",
+            _AGENTS,
+            "Stop all agents now: none starts, and none asks a business system or"
+            " uses files and programs on a NODE",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="It counts at once here and within 10 seconds on the NODEs. Models"
+            " go on answering questions. The agents work again when you set it back"
+            " to No.",
+        ),
         Setting(
             "retention.requests_days",
             _KEEPING,
