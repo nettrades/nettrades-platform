@@ -290,7 +290,11 @@ class NodeClient {
     // of programs with tools (#646). Between two steps the model reads what was
     // found, without a word, so a silence may last as long as the first one.
     agentStream(body, use, opts = {}) {
-        return this.chatStream(requestOf(body, use), { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
+        return this.agentRequest(requestOf(body, use), opts);
+    }
+    // The same with a request that is ready (connected-tools.js).
+    agentRequest(request, opts = {}) {
+        return this.chatStream(request, { path: '/v1/responses', idleMs: this.chatTimeoutMs, needsEnd: true, ...opts });
     }
     agentState() { return this._r('GET', '/v1/agent'); }
     // changes: in which of them files may be changed, after asking; left out, that stays as it is.

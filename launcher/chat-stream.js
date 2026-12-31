@@ -44,6 +44,8 @@ function reasonOf(text, status) {
  *   onReasoning(piece)  called for each piece of a reasoning model's
  *                  thinking, which comes apart from the answer
  *   onStep(step)   called for each thing that the assistant looked at
+ *   onItem(item)   called for each finished item of a run with tools, as the
+ *                  Responses API has it (connected-tools.js)
  *   signal         an AbortSignal: aborting ends the request (Stop), so the
  *                  model stops writing
  *   firstMs        the wait for the beginning; allows for a model that has to
@@ -60,7 +62,7 @@ function reasonOf(text, status) {
  * { model, where }. Lines that are not `data:` (comments, other events) and
  * data that is not JSON are skipped.
  */
-function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReasoning = () => {}, onStep = () => {}, signal, firstMs, idleMs = STREAM_IDLE_MS, maxBytes = STREAM_MAX_BYTES, needsEnd = false }) {
+function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReasoning = () => {}, onStep = () => {}, onItem = () => {}, signal, firstMs, idleMs = STREAM_IDLE_MS, maxBytes = STREAM_MAX_BYTES, needsEnd = false }) {
     return new Promise((resolve) => {
         const payload = JSON.stringify({ ...body, stream: true });
         let content = '';
@@ -97,6 +99,7 @@ function readChat({ to, impl, headers = {}, body, who, onText = () => {}, onReas
             let j;
             try { j = JSON.parse(data); } catch (_) { return true; }
             if (j && typeof j.type === 'string' && j.type.startsWith('response.')) {
+                if (j.type === 'response.output_item.done' && j.item && typeof j.item === 'object') onItem(j.item);
                 j = chunkOf(j) || {};
                 if (j.end) { finish({ success: true, finishReason: j.end, speed }); return false; }
                 if (j.step) { try { onStep(j.step); } catch (_) { /* ignore */ } return true; }

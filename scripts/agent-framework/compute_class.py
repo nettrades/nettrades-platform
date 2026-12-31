@@ -86,7 +86,6 @@ CLASS3 = [
     # here changes what every later PR is allowed to do.
     re.compile(r"^scripts/agent-framework/"),
     re.compile(r"^\.github/AGENT-[A-Z-]+\.md$"),
-    re.compile(r"^\.github/change-risk-map\.yml$"),
 ]
 
 DOC_PREFIXES = ("docs/", "README")

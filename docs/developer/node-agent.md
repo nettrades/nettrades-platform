@@ -103,7 +103,8 @@ The model gets one tool, `search_documents`, and is told to write the number of 
 
 `GET /v1/documents/{document}/passages/{passage}` gives the text behind a source. A passage keeps its number in a conversation, as long as the next request brings the earlier `output` along.
 
-- **What can be added:** PDF, Word (`.docx`), Markdown, text, CSV, JSON and logs, up to 50 MB and the text of 2,000 pages each. Hidden text and deleted text in Word files aren't read, because the person couldn't check an answer that comes from there. A document with nothing to read is refused, with the reason.
+- **What can be added:** PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`), Markdown, text, CSV, JSON and logs, up to 50 MB and the text of 2,000 pages each. What the person doesn't see in an office file isn't read, because they couldn't check an answer that comes from there: hidden text, sheets, rows and slides, and what was deleted with changes tracked. A document with nothing to read is refused, with the reason.
+- **Office files** are read by the NODE's own code (`internal/documents/read.go` and `office.go`), by the [rules of the Coordinator](documents.md). A source has the number of the sheet or slide, and its name or title. No formula is computed and no address in a file is opened. A spreadsheet is read row by row, up to 2 million cells and 500 columns; one with 150,000 cells takes about a second.
 - **PDF files** are read by PDFium, as on the Coordinator (`internal/pdf`). It is compiled to WebAssembly and part of the NODE program, so there is nothing to install on any system. It gets no file, no network and at most 1 GB of memory, and runs in a process of its own that ends after each file or after five minutes. A source has the page. The words that text recognition added to a scan are read; a scan without them is refused, and the answer says why. One of 814 pages takes 8 seconds.
 - **What is kept:** the text in passages of up to 1,200 characters, and not the file. Names and passages are encrypted with the [data key of the computer](node-architecture.md#what-the-node-saves-9).
 - **Removing is for good.** A passage is read from the database at the moment that it is found, so one that was removed is never found again.
@@ -179,6 +180,20 @@ A model that calculates in its head is often wrong. With `{"type": "mcp", "serve
 The answer says which limit ended a run. When a program fails, the model gets the error and the line, and can try again.
 
 `GET /v1/agent` has `"code": {"available", "why"}`. Code follows the [rules for files](#what-they-can-reach), also in an organisation, except that no folder has to be chosen.
+
+## Systems of the organisation
+
+A model can also ask the business systems that are connected on the Coordinator (#829). The NODE has no part in this: they are tools of the caller, as [above](#a-question-with-tools), and the caller is the Launcher (`launcher/connected-tools.js`).
+
+1. The Launcher asks the Coordinator which tools the person who is signed in may use, and offers them to the model as `function` tools.
+2. When the model wants one, the run ends. The Launcher asks the Coordinator, with the person's sign-in, and goes on with the answer in the next request.
+3. The [Coordinator has the rules](connector-architecture.md#from-a-persons-computer) and looks at them each time.
+
+- **The sign-in stays in the Launcher.** The NODE, the model and the page don't get it.
+- **Without a signed-in person there are none of these tools**, also with the Coordinator's own key.
+- **When the Coordinator can't be reached,** the page and the model are told, and the tools of the computer go on working.
+- One question can make 25 of these calls and take 10 minutes, as a run can.
+- They only read. A program that asks the NODE directly doesn't have them.
 
 ## What they can reach
 
@@ -258,6 +273,7 @@ The model has to be made for tools; `tool_calling` in `GET /v1/models` says so. 
 - "Use my documents" above the chat (`page/documents.js`) sends `documents: true`. Files come from the operating system's own window (`main/node-documents.js`). The page gets the sources of an answer; the text of a passage only when the person opens it. When the answer has none of the numbers, all passages that the model got are listed, and it says so.
 - Settings, Documents has "Find by meaning too": it gets the model from the site that the person chose in Settings, Models, and follows the download.
 - "Calculate with code" above the chat (`page/chat-code.js`) sends `code: true`. The page gets the code, and shows it as text under "Show the code". It doesn't get what the code printed.
+- "Ask my organisation's systems" above the chat (`page/chat-organisation.js`) sends `organisation: true`. It is there when something is connected for the person. The page gets which system was asked, and not what it answered.
 - What was looked at isn't saved with the chat; the answer and its sources are.
 
 ## Still to come

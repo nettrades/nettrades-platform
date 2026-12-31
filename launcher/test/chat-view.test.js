@@ -63,6 +63,7 @@ test('the chat says where the words go', () => {
     assert.match(whereText('node:a.gguf'), /on this computer. What you write stays here/);
     for (const there of ['coordinator', 'org:', 'org:big']) assert.match(whereText(there), /organisation's Coordinator. What you write goes there/);
     assert.strictEqual(whereText(''), '');
+    assert.match(whereText('node:a.gguf', true), /on this computer. What the model looks up goes to your organisation's Coordinator/);
 });
 
 test('an answer says which model wrote it, and where (#620)', () => {

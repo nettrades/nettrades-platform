@@ -387,6 +387,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             # Assistants that people build (#288).
             ("GET", "/studio/assistants"),
             ("POST", "/studio/assistants"),
+            ("POST", "/studio/assistants/from-file"),
+            ("POST", "/studio/assistants/from-file/look"),
+            ("GET", "/studio/assistants/{assistant_id}/file"),
             ("GET", "/studio/assistants/{assistant_id}"),
             ("PUT", "/studio/assistants/{assistant_id}"),
             ("DELETE", "/studio/assistants/{assistant_id}"),
@@ -418,6 +421,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/mail/test"),
             ("GET", "/notifications/mail"),
             ("PUT", "/notifications/mail"),
+            ("GET", "/connected-tools"),
+            ("POST", "/connected-tools"),
             ("GET", "/connections"),
             ("POST", "/connections"),
             ("PUT", "/connections/{name}"),

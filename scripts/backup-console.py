@@ -128,6 +128,29 @@ def write_env(changes):
     os.replace(new, ENV_FILE)
 
 
+def tell_of_change():
+    """The recovery kit holds .env, so it is out of date now, and the page says
+    so. When it can't be recorded, the next backup does it (key-files.sh)."""
+    library = ROOT / "scripts" / "lib" / "key-files.sh"
+    does = 'source "$1" && nettrades_record_key_files "$2"'
+    try:
+        done = subprocess.run(
+            ["bash", "-c", does, "_", str(library), str(ENV_FILE.parent)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=ASK_SECONDS,
+        )
+        recorded = done.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        recorded = False
+    if not recorded:
+        print(
+            "That the recovery kit is out of date couldn't be recorded now. The"
+            " next backup does it.",
+            file=sys.stderr,
+        )
+
+
 # -----------------------------------------------------------------------------
 # The keys for what an administrator enters
 # -----------------------------------------------------------------------------
@@ -332,8 +355,10 @@ def do(order):
             values = try_place(place, opened(order["sealed"], place))
             if what == "use":
                 write_env(values | {"BACKUP_ENCRYPT": "true", "BACKUP_UPLOAD": "true"})
+                tell_of_change()
         elif what == "forget":
             write_env({"BACKUP_REPOSITORY": ""})
+            tell_of_change()
         elif what == "run":
             make_backup()
         else:

@@ -14,6 +14,9 @@ assistants.py does the work.
   PUT    /studio/assistants/{id}/sharing    {"shared": "workspace"} or "private"
   GET    /studio/assistants/{id}/versions
   POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}
+  GET    /studio/assistants/{id}/file       as a signed file; ?version=3
+  POST   /studio/assistants/from-file/look  what is in such a file: the body
+  POST   /studio/assistants/from-file       add it; ?keep_model=false
 
 Only for people who are signed in, in one of their workspaces: the one that
 X-NETTRADES-Workspace names. A question is put to an assistant with
@@ -24,10 +27,14 @@ import logging
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.requests import ClientDisconnect
 
+import agent_packages
 import assistants
 import files
+import settings
 from identity import access as identity_access
 from routes._shared import infra_pool
 from routes.files import workspace_of
@@ -55,6 +62,8 @@ _REFUSALS = {
     assistants.NotYours: 403,
     assistants.Conflict: 409,
     assistants.Invalid: 422,
+    agent_packages.Invalid: 422,
+    agent_packages.NoKey: 503,
 }
 
 
@@ -62,6 +71,8 @@ async def _done(work):
     """What the work gives, or the answer for what it raised."""
     try:
         return await work
+    except HTTPException:
+        raise
     except tuple(_REFUSALS) as e:
         raise HTTPException(status_code=_REFUSALS[type(e)], detail=str(e)) from None
     except files.file_store.Damaged as e:
@@ -147,6 +158,132 @@ async def build_an_assistant(
         )
     )
     return {"assistant_id": made, "version": 1}
+
+
+# -----------------------------------------------------------------------------
+# As a file (agent_packages.py)
+# -----------------------------------------------------------------------------
+_A_FILE = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/zip": {"schema": {"type": "string", "format": "binary"}}
+        },
+    }
+}
+
+
+async def _files_are_allowed(pool) -> None:
+    if not await settings.value(pool, "assistants.files"):
+        raise HTTPException(
+            status_code=403, detail="your administrator has turned these files off"
+        )
+
+
+async def _opened(request: Request) -> agent_packages.Opened:
+    """The file in the body, checked."""
+    await _files_are_allowed(infra_pool(request))
+    read = bytearray()
+    try:
+        async for piece in request.stream():
+            read += piece
+            if len(read) > agent_packages.MAX_BYTES:
+                raise HTTPException(status_code=413, detail="the file is too large")
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="the upload was cut off") from None
+    opened = agent_packages.open_(bytes(read))
+    assistants.checked(opened.definition)
+    return opened
+
+
+@router.post("/from-file/look", openapi_extra=_A_FILE)
+async def look_into_a_file(
+    request: Request, caller: identity_access.Caller = Depends(person)
+):
+    """What is in a file, before it is added. Nothing is kept. documents: which
+    ones it answered from where it was made (none, all, chosen); they are not in
+    the file. from_here: whether this Coordinator signed it, null when that can't
+    be said now."""
+
+    async def look():
+        opened = await _opened(request)
+        return {
+            "assistant": opened.definition,
+            "documents": opened.documents,
+            "key": opened.key,
+            "from_here": await agent_packages.is_from_here(opened),
+        }
+
+    return await _done(look())
+
+
+@router.post("/from-file", status_code=201, openapi_extra=_A_FILE)
+async def add_from_a_file(
+    request: Request,
+    keep_model: bool = Query(True),
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Add the assistant in a file, as a private one of this person. It answers
+    from no documents until the person chooses some. keep_model=false: without
+    the model that the file names."""
+
+    async def add():
+        opened = await _opened(request)
+        definition = dict(opened.definition)
+        if not keep_model:
+            definition["model"] = None
+        return await assistants.create(
+            infra_pool(request),
+            caller.principal_id,
+            workspace_id,
+            definition,
+            "private",
+            by=caller.changed_by,
+            from_file={"sha256": opened.sha256, "key": opened.key},
+        )
+
+    return {"assistant_id": await _done(add()), "version": 1}
+
+
+@router.get(
+    "/{assistant_id}/file",
+    response_class=Response,
+    responses={200: {"content": {"application/zip": {}}}},
+)
+async def assistant_as_a_file(
+    assistant_id: str,
+    request: Request,
+    version: Optional[int] = Query(None, ge=1),
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """One version as a signed file, for another Coordinator. It holds the
+    instructions, and neither documents nor who built it. The header
+    X-NETTRADES-Key has the short form of the key that signed it."""
+    pool = infra_pool(request)
+
+    async def save():
+        await _files_are_allowed(pool)
+        one = await assistants.get(
+            pool, caller.principal_id, workspace_id, assistant_id, version
+        )
+        saved = await agent_packages.save(one)
+        await assistants.saved_as_file(
+            pool, caller.principal_id, workspace_id, one, by=caller.changed_by
+        )
+        return saved
+
+    saved = await _done(save())
+    return Response(
+        saved.data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{saved.name}"',
+            "Cache-Control": "private, no-store",
+            "X-NETTRADES-Key": saved.key,
+        },
+    )
 
 
 @router.get("/{assistant_id}")
