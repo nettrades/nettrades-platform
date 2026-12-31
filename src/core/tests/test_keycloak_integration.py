@@ -1079,7 +1079,8 @@ def test_the_people_client_may_do_nothing_else(configured, people_client):
 @pytest.fixture
 def work(configured):
     """The organisation's own provider: another realm of the same Keycloak,
-    which reaches itself at INSIDE."""
+    which reaches itself at INSIDE. An account that came with it stays in the
+    Keycloak that the tests share, so each test needs names of its own."""
     a = _admin(configured, *configured["glass"])
     a._call("POST", "/realms", json={"realm": "work", "enabled": True})
     back = f"{configured['base']}/realms/nettrades/broker/own-oidc/endpoint"
@@ -1113,6 +1114,9 @@ def work(configured):
 
     person.keycloak = a
     yield person
+    # Also after a test that failed, so that the next one begins without any.
+    for provider in a.providers():
+        a.remove_provider(provider["alias"])
     a._call("DELETE", "/realms/work")
     a.close()
 
@@ -1418,16 +1422,16 @@ def test_at_microsoft_people_are_known_by_their_object_id(
     program("first", oid)
     program("second", oid)
     program("silent", None)
-    paula = work("paula")
+    petra = work("petra")
     connect("first")
-    who = signs_in(paula)
+    who = signs_in(petra)
     connect("second")
-    assert signs_in(paula) == who
+    assert signs_in(petra) == who
     assert a.ids_at_provider("own-entra") == [oid]
     # Without the object ID everybody would be the same person, so it can't be
     # turned on. (The owner's password, which is asked for after it, isn't.)
     connect("silent")
-    signs_in(work("max"))
+    signs_in(work("mona"))
     assert sorted(a.ids_at_provider("own-entra")) == ["", oid]
     r = coordinator.put(f"{path}/state", headers=service, json={"state": "on"})
     assert r.status_code == 409 and "object ID" in r.json()["detail"], r.text
