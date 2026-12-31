@@ -47,6 +47,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
 | `wireguard.computers` | Whether NODEs and GPU workers have [a private network of their own](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers) | 0 (no) | 0–1 |
+| `agents.stopped` | [All agents are stopped](building-agents.md#stopping-all-agents) | 0 (no) | 0–1 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
 
