@@ -6,7 +6,7 @@ assistants.py does the work.
   GET    /studio/assistants                 the person's own and the shared ones
   POST   /studio/assistants                 {"name", "about", "instructions",
                                             "starters", "model", "documents",
-                                            "shared"}
+                                            "checks", "shared"}
   GET    /studio/assistants/{id}            everything in it; ?version=3
   PUT    /studio/assistants/{id}            a new version. "version" is the one
                                             that the change was made from
@@ -14,6 +14,8 @@ assistants.py does the work.
   PUT    /studio/assistants/{id}/sharing    {"shared": "workspace"} or "private"
   GET    /studio/assistants/{id}/versions
   POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}
+  POST   /studio/assistants/{id}/versions/{n}/checks/{i}   asks this version its
+                                            question i, and says how it went
   GET    /studio/assistants/{id}/file       as a signed file; ?version=3
   POST   /studio/assistants/from-file/look  what is in such a file: the body
   POST   /studio/assistants/from-file       add it; ?keep_model=false
@@ -23,8 +25,10 @@ X-NETTRADES-Workspace names. A question is put to an assistant with
 POST /v1/chat/completions.
 """
 
+import dataclasses
+import json
 import logging
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -32,10 +36,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import ClientDisconnect
 
 import agent_packages
+import assistant_checks
 import assistants
+import conversations
 import files
+import grounding
 import settings
 from identity import access as identity_access
+from routes import inference
 from routes._shared import infra_pool
 from routes.files import workspace_of
 
@@ -348,7 +356,7 @@ async def change_an_assistant(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new["version"], **new}
+    return {"assistant_id": assistant_id, **new}
 
 
 @router.delete("/{assistant_id}", status_code=204)
@@ -428,7 +436,7 @@ async def go_back_to_a_version(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new["version"], **new}
+    return {"assistant_id": assistant_id, **new}
 
 
 # -----------------------------------------------------------------------------

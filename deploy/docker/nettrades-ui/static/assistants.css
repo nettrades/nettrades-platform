@@ -34,3 +34,9 @@
 .assistant-asked span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-asked button { padding: 2px 8px; font: inherit; color: var(--text-muted); background: none; border: 0; cursor: pointer; }
 .assistant-asked[hidden], .assistants-dialog [hidden] { display: none; }
+.assistants-checks { margin: 4px 0 14px; }
+.assistants-check { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.assistants-dialog form .assistants-tick { flex-direction: row; align-items: center; gap: 8px; }
+.assistants-dialog .assistants-tick input { width: auto; margin: 0; }
+.assistants-dialog .assistants-list .failed { color: var(--danger); }
+.assistants-dialog .assistants-answer { max-height: 220px; margin-top: 6px; overflow-y: auto; white-space: pre-wrap; color: var(--text); }

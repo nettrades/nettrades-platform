@@ -27,6 +27,7 @@ ask for an answer from the documents of its workspace
 import asyncio
 import logging
 import time
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse

@@ -387,6 +387,10 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/studio/assistants/{assistant_id}/sharing"),
             ("GET", "/studio/assistants/{assistant_id}/versions"),
             ("POST", "/studio/assistants/{assistant_id}/versions/{number}/restore"),
+            (
+                "POST",
+                "/studio/assistants/{assistant_id}/versions/{number}/checks/{check}",
+            ),
             # How long conversations are kept, and holds (#622).
             ("GET", "/conversation-rules"),
             ("PUT", "/conversation-rules"),

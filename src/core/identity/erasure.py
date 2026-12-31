@@ -77,6 +77,9 @@ _DELETE = {
         "DELETE FROM nettrades_memory_choice WHERE principal_id = %(who)s",
     ),
     "assistants": (
+        # The answers to their checks came from what this person may read.
+        "DELETE FROM nettrades_assistant_check WHERE assistant_id IN (SELECT"
+        " assistant_id FROM nettrades_assistant WHERE owner = %(who)s)",
         "DELETE FROM nettrades_assistant WHERE owner = %(who)s"
         " AND shared = 'private'",
     ),

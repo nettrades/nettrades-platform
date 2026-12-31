@@ -435,15 +435,15 @@ async def change(
     by: str,
     back_to: Optional[int] = None,
     was_in_use: bool = False,
-) -> int:
+) -> dict:
     """A new version. version: the last one, which the person had before them.
-    Returns the new number. With checks it waits for them, except when the
-    person goes back to a version that has been in use."""
+    With checks it waits for them, except when the person goes back to a version
+    that has been in use. Returns its number, and which one is in use."""
     definition = checked(asked)
     key_id, key = await files.current().key_in_use(pool)
     counts = was_in_use or not definition["checks"]
     async with _here(pool, principal_id, workspace_id) as cur:
-        await _own(cur, assistant_id, principal_id)
+        row = await _own(cur, assistant_id, principal_id)
         if await _newest(cur, assistant_id) != version:
             raise Conflict("somebody changed this assistant in the meantime")
         if version >= MAX_VERSIONS:
@@ -472,7 +472,7 @@ async def change(
             detail["back_to"] = back_to
         action = "change" if back_to is None else "go_back"
         await _record(cur, action, assistant_id, detail, by)
-    return new
+    return {"version": new, "in_use": new if counts else row["version"]}
 
 
 async def _use(cur, assistant_id: str, version: int) -> None:
@@ -575,7 +575,7 @@ async def go_back(
     version: int,
     *,
     by: str,
-) -> int:
+) -> dict:
     """What it was in an earlier version, as a new one."""
     old = await get(pool, principal_id, workspace_id, assistant_id, to)
     return await change(

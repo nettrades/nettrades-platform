@@ -8113,8 +8113,9 @@ Validation Error
 
 One Assistant
 
-Everything in it, as it is now or was in a version. latest is the version
-of now.
+Everything in it, as it is now or in a version. in_use is the version that
+answers, and latest the last one: it is newer while it waits for its checks.
+outcomes, for the owner only: how the last run of each check went.
 
 
 ### Parameters
@@ -8157,7 +8158,8 @@ Validation Error
 
 Change An Assistant
 
-All of it, as a new version. 409 when version isn't the latest one.
+All of it, as a new version. 409 when version isn't the latest one. A
+version with checks waits for them: in_use says so.
 
 
 ### Parameters
@@ -8308,6 +8310,52 @@ Versions Of An Assistant
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | assistant_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/assistants/{assistant_id}/versions/{number}/checks/{check}
+
+Run A Check
+
+Asks this version one of its questions, and keeps how it went. One request
+for each check, so nothing is lost when one of them breaks off, and the
+person sees how far it is. When the last one passes, the version is used.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| number | integer | True |  |
+| check | integer | True |  |
 
 
 ### Responses
@@ -9462,12 +9510,25 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | about | string |  |
+| checks | array |  |
 | documents |  |  |
 | instructions | string |  |
 | model |  |  |
 | name | string |  |
 | starters | array |  |
 | version | integer |  |
+
+
+## Check
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| names_passage | boolean |  |
+| never | array |  |
+| question | string |  |
+| says | array |  |
 
 
 ## Choice
@@ -10220,6 +10281,7 @@ What a set is made of. governance/fairness.py checks the rest.
 | Field | Type | Description |
 |-------|------|-------------|
 | about | string |  |
+| checks | array |  |
 | documents |  |  |
 | instructions | string |  |
 | model |  |  |

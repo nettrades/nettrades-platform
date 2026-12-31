@@ -253,6 +253,15 @@
             "title": "About",
             "type": "string"
           },
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "maxItems": 20,
+            "title": "Checks",
+            "type": "array"
+          },
           "documents": {
             "anyOf": [
               {
@@ -308,6 +317,46 @@
           "version"
         ],
         "title": "Changed",
+        "type": "object"
+      },
+      "Check": {
+        "additionalProperties": false,
+        "properties": {
+          "names_passage": {
+            "default": false,
+            "title": "Names Passage",
+            "type": "boolean"
+          },
+          "never": {
+            "default": [],
+            "items": {
+              "maxLength": 300,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Never",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 4000,
+            "title": "Question",
+            "type": "string"
+          },
+          "says": {
+            "default": [],
+            "items": {
+              "maxLength": 300,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Says",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Check",
         "type": "object"
       },
       "Choice": {
@@ -2433,6 +2482,15 @@
             "maxLength": 1200,
             "title": "About",
             "type": "string"
+          },
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "maxItems": 20,
+            "title": "Checks",
+            "type": "array"
           },
           "documents": {
             "anyOf": [
@@ -10695,7 +10753,7 @@
         ]
       },
       "get": {
-        "description": "Everything in it, as it is now or was in a version. latest is the version\nof now.",
+        "description": "Everything in it, as it is now or in a version. in_use is the version that\nanswers, and latest the last one: it is newer while it waits for its checks.\noutcomes, for the owner only: how the last run of each check went.",
         "operationId": "one_assistant_studio_assistants__assistant_id__get",
         "parameters": [
           {
@@ -10751,7 +10809,7 @@
         ]
       },
       "put": {
-        "description": "All of it, as a new version. 409 when version isn't the latest one.",
+        "description": "All of it, as a new version. 409 when version isn't the latest one. A\nversion with checks waits for them: in_use says so.",
         "operationId": "change_an_assistant_studio_assistants__assistant_id__put",
         "parameters": [
           {
@@ -10936,6 +10994,65 @@
           }
         },
         "summary": "Versions Of An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/versions/{number}/checks/{check}": {
+      "post": {
+        "description": "Asks this version one of its questions, and keeps how it went. One request\nfor each check, so nothing is lost when one of them breaks off, and the\nperson sees how far it is. When the last one passes, the version is used.",
+        "operationId": "run_a_check_studio_assistants__assistant_id__versions__number__checks__check__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check",
+            "required": true,
+            "schema": {
+              "title": "Check",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run A Check",
         "tags": [
           "studio"
         ]

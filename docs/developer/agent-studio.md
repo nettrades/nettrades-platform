@@ -11,6 +11,7 @@ An assistant has:
 | `starters` | Up to 6 questions that the chat can offer to begin with |
 | `model` | A name from `GET /v1/models`. Without one, the person or the [rules](model-rules.md) choose |
 | `documents` | `{}` for all documents of the workspace, `{"file_ids": [...], "limit": 6}` for up to 100 chosen ones, or nothing |
+| `checks` | Up to 20 questions with what a good answer says: [below](#checks-before-a-new-version-is-used) |
 
 ## The API
 
@@ -23,6 +24,7 @@ DELETE /studio/assistants/{id}
 PUT    /studio/assistants/{id}/sharing          {"shared": "workspace"}
 GET    /studio/assistants/{id}/versions         who made which version, and when
 POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}: the latest one
+POST   /studio/assistants/{id}/versions/{n}/checks/{i}    asks version n its question i
 GET    /studio/assistants/{id}/file             as a signed file; ?version=3
 POST   /studio/assistants/from-file/look        the file: what is in it, before it is added
 POST   /studio/assistants/from-file             the file: add it; ?keep_model=false leaves its model out
@@ -41,6 +43,24 @@ The header `X-NETTRADES-Workspace` names the workspace; whoever is in only one c
 ## Versions
 
 Every change makes a new version, and none is ever changed afterwards. Going back makes a new version with the content of the old one. If somebody else has changed the assistant in the meantime, the answer is 409 and nothing is lost.
+
+`latest` is the last version and `in_use` the one that answers. They differ only while a version waits for its checks. A change names the latest one.
+
+## Checks before a new version is used
+
+```json
+{"question": "How long is the notice period?",
+ "says": ["three months | 3 months"],
+ "never": ["legal advice"],
+ "names_passage": true}
+```
+
+- **`says`:** each line must be in the answer. `|` stands between several ways to say it; one of them is enough. **`never`:** none of them is in it. **`names_passage`:** the answer names a passage that it was given, such as `[1]`. Large and small letters, spaces and the kind of quotation marks make no difference. A word is also found inside a longer one.
+- **A new version with checks waits.** The one before it goes on answering until every check has passed. Then the new one is used, by itself. Without checks a version is used at once.
+- **Two exceptions:** the first version replaces nothing, so it is used at once. Going back to a version that has been in use stays one action.
+- **Each request asks one question**, so a browser shows how far it is, and what has been answered stays when something breaks off. It is an ordinary question: with the rights of the owner, the organisation's rules for models, and a place in the queue. Its temperature is 0. When no model answers, nothing is stored, because that says nothing about the assistant.
+- **Only the owner** runs them and sees the answers, which can come from documents that others may not read. The answers are encrypted like the versions.
+- **Why words, and not a model that judges:** the same answer always gets the same result, everybody sees why it failed, and it costs nothing. What a check can't say this way, a person reads: the answer is shown.
 
 ## Asking one
 
@@ -75,7 +95,7 @@ letters.nettrades.zip
 ```
 
 - **The name `ai.nettrades`** is a name and no address: nothing is asked there. The [standard](https://agent-plugins.org/specification) wants a domain name of the maker, written backwards, so that two makers never use the same folder.
-- **Never in it:** documents, chats, the ID or name of a person, workspace or Coordinator. The file only says that the assistant answered from documents.
+- **Never in it:** documents, checks, chats, the ID or name of a person, workspace or Coordinator. The file only says that the assistant answered from documents.
 - **The signature** is made with the key `nettrades-packages`, which never leaves OpenBao. Checking it needs no connection. It says that nothing was changed since then, not whose key it is: both sides see the short form of the key and can compare it.
 - **A file is refused** when it holds any other file, when it asks for more than assistants can do here, or when it differs in one byte from what NETTRADES writes for the same content. It is read in memory and never unpacked to a disk.
 - **Added** is always a new, private assistant of the person, without documents. The record of changes says who saved or added one, with the checksum of the file and the key.
@@ -99,4 +119,4 @@ Up to 200 of a person's own in one workspace, and any number of shared ones. Mea
 
 ## Not built yet
 
-Tools and skills, tests before a new version counts, sharing with the whole organisation, and adding a saved assistant on a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
+Tools and skills, checks in the saved file, sharing with the whole organisation, and adding a saved assistant on a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).

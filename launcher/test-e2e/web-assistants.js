@@ -6,8 +6,8 @@
 //   back to an earlier version, shares and deletes it after being asked; that a
 //   question names it until the person goes on without it; that a colleague's one
 //   can only be used, or saved as a file; that a file is added only after the
-//   person has seen what is in it; and that a conversation goes on with the one it
-//   was with.
+//   person has seen what is in it; that a conversation goes on with the one it was
+//   with; and that a new version with checks is used only after they have passed.
 //
 //   Run: npm run test:web-assistants   (needs a display).
 //   test/screens.test.js runs it with the others.
@@ -31,6 +31,7 @@ const sent = []; // [method, path, body] about the assistants
 const questions = [];
 const conversations = [];
 let number = 0;
+let answers = []; // what the next checks are answered with: { passed, wrong, answer }
 let failing = null; // what the next question is answered with
 
 const KEY = 'AB12-CD34';
@@ -39,12 +40,27 @@ const files = []; // [path, body] of what was sent as a file
 
 function studio(method, where, body) {
     if (method !== 'GET') sent.push([method, where, body]);
+    const run = /^\/(ast_\w+)\/versions\/(\d+)\/checks\/(\d+)$/.exec(where);
+    if (run) {
+        const a = all.find((x) => x.assistant_id === run[1]);
+        const said = answers.shift();
+        if (!said) return [{ error: { message: 'busy' }, detail: 'no computer is free' }, 503];
+        const [version, checkNumber] = [Number(run[2]), Number(run[3])];
+        a.outcomes = [...(a.outcomes || []).filter((o) => o.number !== checkNumber), { number: checkNumber, ...said }];
+        if (a.outcomes.length === a.checks.length && a.outcomes.every((o) => o.passed)) a.version = version;
+        return [{ number: checkNumber, in_use: a.version, ...said }];
+    }
     const [, one, more = '', version] = /^(?:\/(ast_\w+))?(?:\/(versions|sharing)(?:\/(\d+)\/restore)?)?/.exec(where.split('?')[0]);
     const a = all.find((x) => x.assistant_id === one);
     const versions = kept.get(one);
-    const put = (definition) => { versions.push(definition); Object.assign(a, definition); return [{ assistant_id: one, version: versions.length }]; };
+    const put = (definition) => {
+        versions.push(definition);
+        Object.assign(a, definition, { latest: versions.length, outcomes: [] });
+        if (!definition.checks.length) a.version = versions.length;
+        return [{ assistant_id: one, version: versions.length, in_use: a.version }];
+    };
     if (!one && method === 'POST') {
-        const made = { ...body, assistant_id: id(all.length), shared: 'private', mine: true, owner_name: 'Mia' };
+        const made = { ...body, assistant_id: id(all.length), shared: 'private', mine: true, owner_name: 'Mia', version: 1, latest: 1 };
         all.unshift(made);
         kept.set(made.assistant_id, [body]);
         return [{ assistant_id: made.assistant_id, version: 1 }, 201];
@@ -55,7 +71,7 @@ function studio(method, where, body) {
     if (version) return put(versions[version - 1]);
     if (more) return [{ versions: versions.map((_, n) => ({ version: n + 1, made_at: '2026-12-30T10:00:00Z' })).reverse() }];
     if (method === 'PUT') return put(body);
-    return [{ ...a, ...versions.at(-1), version: versions.length, latest: versions.length }];
+    return [{ ...a, ...versions.at(-1), version: versions.length, latest: versions.length, in_use: a.version }];
 }
 
 function answer({ method, url, pathname, body, json, stream, res }) {
@@ -157,7 +173,7 @@ app.whenReady().then(async () => {
     // Building one.
     await press('Build an assistant');
     await p.until('the form', `!!${dialog}.querySelector('form')`);
-    const definition = { name: 'Letters', about: 'Writes letters', instructions: 'Be friendly.\nBe brief.', starters: ['Write a reminder', 'Write an offer'], model: 'small', documents: { file_ids: [file(2)] } };
+    const definition = { name: 'Letters', about: 'Writes letters', instructions: 'Be friendly.\nBe brief.', starters: ['Write a reminder', 'Write an offer'], model: 'small', documents: { file_ids: [file(2)] }, checks: [] };
     await type('Name', definition.name);
     await type('What it is for', definition.about);
     await type('Instructions', definition.instructions);
@@ -205,9 +221,9 @@ app.whenReady().then(async () => {
     await p.until('that it is saved', `${says} === 'Saved as version 2.'`);
     checks.changes = last() === JSON.stringify(['PUT', `/${id(1)}`, { ...definition, instructions: 'Be formal.', version: 1 }]);
     await press('Change Letters');
-    await p.until('the form', `${dialog}.querySelector('details') && ${field('Instructions')}.value === 'Be formal.'`);
-    await p.js(`${dialog}.querySelector('details').open = true; 0;`);
-    await p.until('the versions', `${dialog}.querySelectorAll('details li').length === 2`);
+    await p.until('the form', `${dialog}.querySelector('details:not(.assistants-checks)') && ${field('Instructions')}.value === 'Be formal.'`);
+    await p.js(`${dialog}.querySelector('details:not(.assistants-checks)').open = true; 0;`);
+    await p.until('the versions', `${dialog}.querySelectorAll('details:not(.assistants-checks) li').length === 2`);
     await press('Go back to version 1');
     await p.until('that it is as before', `${says}.startsWith('It is as it was in version 1 again')`);
     checks.goesBack = last() === JSON.stringify(['POST', `/${id(1)}/versions/1/restore`, { version: 2 }]) && await p.js(`${field('Instructions')}.value.startsWith('Be friendly')`);
@@ -223,6 +239,48 @@ app.whenReady().then(async () => {
     await p.until('the list', `${dialog}.querySelectorAll('.assistants-list li').length === 2`);
     await press('Delete Letters');
     checks.asksBeforeDeleting = (await sure('Delete')).includes("can't be brought back");
+    await p.until('that it is deleted', `${says} === 'Deleted.' && ${dialog}.querySelectorAll('.assistants-list li').length === 1`);
+
+    // With checks, a new version is used only after they have passed.
+    await press('Build an assistant');
+    await p.until('the form', `!!${dialog}.querySelector('form')`);
+    await type('Name', 'Terms');
+    await type('Instructions', 'Answer about our terms.');
+    await press('Save');
+    await p.until('that it is built', `${says}.startsWith('It is built')`);
+    await press('Change Terms');
+    await p.until('the form', `${dialog}.querySelector('form') && ${field('Name')}.value === 'Terms'`);
+    await p.js(`${dialog}.querySelector('.assistants-checks').open = true; 0;`);
+    await press('Add a check');
+    // “Questions to begin with” is another field.
+    await p.js(`${dialog}.querySelector('.assistants-check textarea').value = ${JSON.stringify(`How long? ${EVIL}`)}; 0;`);
+    await type('The answer says', 'three months | 3 months\n\nnotice\n');
+    await press('Add a check');
+    const second = `${dialog}.querySelectorAll('.assistants-check')[1]`;
+    await p.js(`${second}.querySelectorAll('textarea')[0].value = 'And then?'; ${second}.querySelectorAll('textarea')[2].value = 'maybe'; 0;`);
+    await picture('assistant-checks-form.png');
+    answers = [{ passed: true, wrong: [], answer: 'Three months notice.' }, { passed: false, wrong: ['It says: maybe'], answer: `Maybe ${EVIL}` }];
+    await press('Save');
+    await p.until('what did not pass', `${says}.startsWith("1 of 2 didn't pass. Version 1 goes on answering.")`);
+    checks.sendsTheChecks = JSON.stringify(sent.findLast(([method]) => method === 'PUT')[2].checks) === JSON.stringify([{ question: `How long? ${EVIL}`, says: ['three months | 3 months', 'notice'], never: [], names_passage: false }, { question: 'And then?', says: [], never: ['maybe'], names_passage: false }]);
+    checks.saysWhyItFailed = await p.js(`${dialog}.textContent.includes('It says: maybe') && ${dialog}.textContent.includes('✓ Passed') && !${dialog}.querySelector('img')`);
+    await picture('assistant-checks.png');
+    await press('Back');
+    await p.until('that it waits', `${dialog}.textContent.includes('version 2 waits for its checks')`);
+    await press('Checks of Terms');
+    await p.until('the checks again', `${dialog}.querySelectorAll('.assistants-list li').length === 2 && ${dialog}.textContent.includes('✗ Not passed')`);
+    await press('Ask them now');
+    await p.until('that no model is free', `${says} === 'Question 1 was not answered: no computer is free. Try again.'`);
+    answers = [1, 2].map(() => ({ passed: true, wrong: [], answer: 'Yes.' }));
+    await press('Ask them now');
+    await p.until('that it is used', `${says} === 'All passed. Version 2 is in use.'`);
+    checks.usedWhenAllPassed = answers.length === 0;
+    await press('Change');
+    await p.until('the form with its checks', `${dialog}.querySelectorAll('.assistants-check').length === 2 && ${dialog}.querySelector('.assistants-checks').open`);
+    await press('Back');
+    await p.until('the list', `${dialog}.querySelectorAll('.assistants-list li').length === 2 && !${dialog}.textContent.includes('waits for')`);
+    await press('Delete Terms');
+    await sure('Delete');
     await p.until('that it is deleted', `${says} === 'Deleted.' && ${dialog}.querySelectorAll('.assistants-list li').length === 1`);
 
     // As a file, and from one.

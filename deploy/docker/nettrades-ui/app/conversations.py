@@ -40,7 +40,7 @@ PASSED_ON = [
     ("GET", rf"{_ASSISTANT}(/versions|/file)?"),
     ("PUT", rf"{_ASSISTANT}(/sharing)?"),
     ("DELETE", _ASSISTANT),
-    ("POST", rf"{_ASSISTANT}/versions/\d{{1,9}}/restore"),
+    ("POST", rf"{_ASSISTANT}/versions/\d{{1,9}}/(restore|checks/\d{{1,2}})"),
 ]
 # One conversation that a browser kept; the Coordinator has the same limit.
 MAX_BODY = 16 << 20

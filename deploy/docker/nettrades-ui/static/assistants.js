@@ -21,7 +21,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations */
+/* global h, Conversations, AssistantChecks */
 
 (function (root) {
     'use strict';
@@ -93,9 +93,10 @@
             const shared = a.shared === 'workspace';
             const who = a.mine ? (shared ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${a.owner_name || 'somebody who left'}`;
             return h('li', {},
-                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [who, a.model && `answers with ${a.model}`].filter(Boolean).join(' · '))),
+                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [who, a.model && `answers with ${a.model}`, a.mine && a.latest > a.version && `version ${a.latest} waits for its checks`].filter(Boolean).join(' · '))),
                 h('div', { class: 'assistants-do' },
                     button('Use', () => { dialog.close(); use({ id: a.assistant_id, name: a.name, about: a.about, starters: a.starters }); }, 'main', { 'aria-label': `Use ${a.name}` }),
+                    a.mine && a.latest > a.version && button('Checks', () => showChecks(a.assistant_id, a.latest), '', { 'aria-label': `Checks of ${a.name}` }),
                     a.mine && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
                     a.mine && button(shared ? 'Stop sharing' : 'Share', async () => {
                         if (!shared && !await Conversations.sure(`Share “${a.name}”? Everybody in this workspace can then use it and read its instructions.`, 'Share')) return;
@@ -237,16 +238,32 @@
                 if (!found) return;
                 rows.replaceChildren(...found.versions.map((v) => h('li', {},
                     h('span', {}, `Version ${v.version}, ${day(v.made_at)}`),
-                    v.version === a.latest ? h('small', {}, 'in use') : button('Go back to this', async () => {
+                    v.version === a.in_use ? h('small', {}, 'in use') : button('Go back to this', async () => {
                         const done = await act(() => call('POST', `/${a.assistant_id}/versions/${v.version}/restore`, { version: a.latest }));
-                        if (done) edit(a.assistant_id, `It is as it was in version ${v.version} again. That is version ${done.version}.`);
+                        if (done && done.in_use !== done.version) showChecks(a.assistant_id, done.version, true);
+                        else if (done) edit(a.assistant_id, `It is as it was in version ${v.version} again. That is version ${done.version}.`);
                     }, '', { 'aria-label': `Go back to version ${v.version}` }))));
             } }, h('summary', {}, 'Earlier versions'), rows);
             return part;
         }
 
+        /** How the checks of a version went. now: asks them at once. */
+        async function showChecks(id, version, now = false) {
+            const one = await act(() => call('GET', `/${id}?version=${version}`));
+            if (!one) return;
+            const found = AssistantChecks.results(one, { call, say, goOn: () => dialog.isConnected && body.contains(found.element) });
+            const go = button('Ask them now', async () => { go.disabled = true; await found.run(); go.disabled = false; }, 'main');
+            title.textContent = `Checks of “${one.name}”, version ${version}`;
+            body.replaceChildren(found.element);
+            buttons.replaceChildren(button('Back', () => list()), button('Change', () => edit(id)), go);
+            say(one.in_use === version ? '' : `Version ${one.in_use} goes on answering until all have passed.`);
+            if (now) go.click();
+        }
+
         async function edit(id, done = '') {
-            const a = id ? await act(() => call('GET', `/${id}`)) : {};
+            let a = id ? await act(() => call('GET', `/${id}`)) : {};
+            // What waits for its checks is what the person changed last.
+            if (a && a.latest > a.in_use) a = await act(() => call('GET', `/${id}?version=${a.latest}`));
             if (!a) return;
             title.textContent = id ? `Change “${a.name}”` : 'Build an assistant';
             const name = h('input', { type: 'text', maxlength: 80, required: true, value: a.name || '', placeholder: 'For example: Letter writer' });
@@ -257,6 +274,7 @@
             starters.value = (a.starters || []).join('\n');
             const model = modelField(a.model);
             const documents = documentsField(a.documents);
+            const checks = AssistantChecks.field(a.checks || []);
             const save = h('button', { type: 'submit', class: 'main', form: 'assistants-form' }, 'Save');
             const form = h('form', { id: 'assistants-form', submit: async (e) => {
                 e.preventDefault();
@@ -267,18 +285,21 @@
                 const definition = {
                     name: name.value, about: line.value, instructions: instructions.value, starters: questions, model: model.value || null,
                     documents: wanted && { ...wanted, ...(documents.limit && { limit: documents.limit }) },
+                    checks: checks.value(),
                 };
                 save.disabled = true;
                 const saved = await act(() => (id ? call('PUT', `/${id}`, { ...definition, version: a.latest }) : call('POST', '', definition)));
                 save.disabled = false;
-                if (saved) list(id ? `Saved as version ${saved.version}.` : 'It is built. Only you see it until you share it.');
+                if (saved && definition.checks.length) showChecks(id || saved.assistant_id, saved.version, true);
+                else if (saved) list(id ? `Saved as version ${saved.version}.` : 'It is built. Only you see it until you share it.');
             } },
             field('Name', name),
             field('What it is for', line, 'One sentence, for whoever sees it in the list.'),
             field('Instructions', instructions, 'What it should do, how it should answer, and what it must not do. Write it as you would to a new colleague. No passwords: whoever can use it can read this.'),
             field('Questions to begin with', starters, `Up to ${MOST_STARTERS}, one on each line.`),
             field('Model', model),
-            documents.element);
+            documents.element,
+            checks.element);
             body.replaceChildren(form, id ? versionsOf(a) : '');
             buttons.replaceChildren(button('Back', () => list()), save);
             say(done);
