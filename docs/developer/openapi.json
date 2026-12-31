@@ -1159,30 +1159,6 @@
         "title": "_Close",
         "type": "object"
       },
-      "_Decision": {
-        "additionalProperties": false,
-        "properties": {
-          "decision": {
-            "enum": [
-              "confirmed",
-              "dismissed"
-            ],
-            "title": "Decision",
-            "type": "string"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Note",
-            "type": "string"
-          }
-        },
-        "required": [
-          "decision"
-        ],
-        "title": "_Decision",
-        "type": "object"
-      },
       "_Disable": {
         "additionalProperties": false,
         "properties": {
@@ -2071,6 +2047,25 @@
         "title": "_Start",
         "type": "object"
       },
+      "_State": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "off",
+              "test",
+              "on"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "_State",
+        "type": "object"
+      },
       "_Use": {
         "additionalProperties": false,
         "properties": {
@@ -2129,6 +2124,25 @@
           "enabled"
         ],
         "title": "_Use",
+        "type": "object"
+      },
+      "_Who": {
+        "additionalProperties": false,
+        "properties": {
+          "who": {
+            "enum": [
+              "nobody",
+              "approved",
+              "everyone"
+            ],
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who"
+        ],
+        "title": "_Who",
         "type": "object"
       },
       "_Wish": {
@@ -2340,6 +2354,30 @@
         "title": "New",
         "type": "object"
       },
+      "routes__fairness___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirmed",
+              "dismissed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "_Decision",
+        "type": "object"
+      },
       "routes__jobs___Settings": {
         "additionalProperties": false,
         "properties": {
@@ -2366,6 +2404,30 @@
           "every_seconds"
         ],
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__joining___Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Request Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_ids",
+          "approve"
+        ],
+        "title": "_Decision",
         "type": "object"
       },
       "routes__memories__New": {
@@ -5725,7 +5787,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Decision"
+                "$ref": "#/components/schemas/routes__fairness___Decision"
               }
             }
           },
@@ -6191,6 +6253,104 @@
         ]
       }
     },
+    "/identity/join-requests": {
+      "get": {
+        "operationId": "read_join_requests_identity_join_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Join Requests",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/join-requests/decide": {
+      "post": {
+        "operationId": "decide_join_requests_identity_join_requests_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__joining___Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Join Requests",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/me": {
       "get": {
         "operationId": "identity_me_identity_me_get",
@@ -6596,6 +6756,198 @@
           }
         },
         "summary": "Set Roles",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers": {
+      "get": {
+        "operationId": "read_providers_identity_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Providers",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}": {
+      "delete": {
+        "operationId": "remove_provider_identity_providers__kind__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Provider",
+        "tags": [
+          "identity"
+        ]
+      },
+      "put": {
+        "operationId": "save_provider_identity_providers__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Provider",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}/joining": {
+      "put": {
+        "operationId": "choose_who_joins_identity_providers__kind__joining_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Who"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Who Joins",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/providers/{kind}/state": {
+      "put": {
+        "operationId": "change_state_identity_providers__kind__state_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_State"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change State",
         "tags": [
           "identity"
         ]
@@ -7018,7 +7370,7 @@
     },
     "/invoke": {
       "post": {
-        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: only the RPC cluster has the model of this request, and it is\n       away for a moment. The Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
+        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 404: the model that the request names isn't here\n- 422: missing required field\n- 500: the agents could not finish it; the log says why\n- 503: nothing may answer now, with the reason; or only the RPC cluster\n       has the model of this request, and it is away for a moment. The\n       Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
         "operationId": "invoke_invoke_post",
         "parameters": [
           {

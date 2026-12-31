@@ -45,6 +45,7 @@ COPY launcher/fairness-admin.css ./static/
 COPY launcher/connections-admin.js ./static/
 COPY launcher/connections-admin.css ./static/
 COPY launcher/mail-admin.js ./static/
+COPY launcher/providers-admin.js ./static/
 COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/

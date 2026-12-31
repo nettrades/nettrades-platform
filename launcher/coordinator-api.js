@@ -44,22 +44,29 @@ function whoAsks({ apiKey, person }) {
     return { 'X-API-Key': apiKey, ...(person && { 'X-NETTRADES-On-Behalf-Of': encodeURIComponent(person) }) };
 }
 
+/** The same for whoever asks, also somebody who is signed in. again: with a new token, because the last one was refused. */
+const whoHeaders = async (deps, again = false) => (deps.session ? { Authorization: `Bearer ${await deps.session.token(again)}` } : whoAsks(deps));
+
 /**
  * deps: { fetch, baseUrl, waitMs }, and who asks: { session }, somebody who
  * is signed in (sign-in.js), with { confirm }, which asks them to sign in
  * again: a promise of whether they did; or { apiKey, person }. waitMs is for a request
- * that takes longer than others. A promise of { ok: true, status, data }, or
+ * that takes longer than others, headers goes with it, and signal, an
+ * AbortSignal, ends it early. body is sent as JSON, a Uint8Array as it is.
+ * A promise of { ok: true, status, data }, or
  * { ok: false, error, status, data } where status and data are missing when
  * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.session && !deps.apiKey) return { ok: false, error: 'You are not signed in to your organisation. Settings, General has the button.' };
+    const asItIs = body instanceof Uint8Array; // what is in a file
     const send = async (again) => {
-        const who = deps.session ? { Authorization: `Bearer ${await deps.session.token(again)}` } : whoAsks(deps);
+        const who = await whoHeaders(deps, again);
+        const tooLate = AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS);
         return deps.fetch(`${deps.baseUrl}${path}`, {
-            method, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS),
-            headers: { ...who, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-            ...(body !== undefined && { body: JSON.stringify(body) }),
+            method, signal: deps.signal ? AbortSignal.any([deps.signal, tooLate]) : tooLate,
+            headers: { ...who, ...deps.headers, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': asItIs ? 'application/octet-stream' : 'application/json' }) },
+            ...(body !== undefined && { body: asItIs ? body : JSON.stringify(body) }),
         });
     };
     let resp;
@@ -138,6 +145,11 @@ const PASSED_ON = Object.freeze([
     ['PUT', 'mail/(server|sender)'],
     ['DELETE', 'mail/server'],
     ['POST', 'mail/test'],
+    ['GET', 'identity/providers'],
+    ['PUT', 'identity/providers/(entra|google|oidc)(/state|/joining)?'],
+    ['GET', 'identity/join-requests'],
+    ['POST', 'identity/join-requests/decide'],
+    ['DELETE', 'identity/providers/(entra|google|oidc)'],
     ['GET', 'connections'],
     ['POST', 'connections'],
     ['PUT', 'connections/[a-z0-9][a-z0-9-]{0,62}'],
@@ -226,4 +238,4 @@ async function passOn(deps, { method, path, body } = {}) {
     return call({ ...deps, waitMs }, method, url.pathname + url.search, body);
 }
 
-module.exports = { call, passOn, whoAsks, leads };
+module.exports = { call, passOn, whoAsks, whoHeaders, leads };
