@@ -1,12 +1,12 @@
 """Changes through the Connector Gateway (#293): nettrades-connectors/.
 
-  - what real Odoos 18 and 20 answered (data/odoo_changes.json) gives the same
-    with each: what a change would do, the change, and why one isn't possible;
-  - nothing is made without what the person has seen, and nothing when the
-    record is another by then;
-  - a request that changes something is sent once, and when its answer gets lost
-    nobody says that it was made, or that it wasn't;
-  - values are never cut or left out: what doesn't fit is refused."""
+- what real Odoos 18 and 20 answered (data/odoo_changes.json) gives the same
+  with each: what a change would do, the change, and why one isn't possible;
+- nothing is made without what the person has seen, and nothing when the
+  record is another by then;
+- a request that changes something is sent once, and when its answer gets lost
+  nobody says that it was made, or that it wasn't;
+- values are never cut or left out: what doesn't fit is refused."""
 
 from __future__ import annotations
 

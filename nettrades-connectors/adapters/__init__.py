@@ -8,6 +8,16 @@ An adapter has:
     await adapter.call(name, args)    the rows, as gateway/capabilities.py says
     await adapter.close()
 
+One that can also change something has these three as well (#293):
+
+    await adapter.can_change()        {"crm.leads.create": ""}: as in test()
+    await adapter.look(name, args)    {"record": {...} or None, "fields": [{"name",
+                                      "before", "after"}]}: what the change would
+                                      do. It changes nothing
+    await adapter.change(name, args)  {"id": ...} once the system itself has said
+                                      that it is done. It is sent once: when no
+                                      answer comes, the error is "unknown"
+
 It raises gateway.errors.ConnectorError and nothing else that a caller should
 understand.
 """

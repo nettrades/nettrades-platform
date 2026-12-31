@@ -256,7 +256,7 @@
 
         const box = h('section', { class: 'connections-admin card' },
             h('h3', {}, 'Business systems'),
-            h('p', { class: 'connections-hint' }, 'Connect your ERP or CRM, and the AI can look things up there. It only reads. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
+            h('p', { class: 'connections-hint' }, 'Connect your ERP or CRM, and the AI can look things up there. It changes something only where you allow that, and only when a person says yes to it. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
             making, status, list);
         box.refresh = async () => {
             say('');
@@ -333,7 +333,7 @@
 
         const box = h('section', { class: 'connections-admin card', hidden: true },
             h('h3', {}, 'My business systems'),
-            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It only reads. Your key goes into the vault, and nobody can read it again.'),
+            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It changes nothing without your yes. Your key goes into the vault, and nobody can read it again.'),
             status, list);
         box.refresh = async () => {
             const r = await call('GET', '/my-connections');

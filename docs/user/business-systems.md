@@ -4,13 +4,13 @@ The AI can look things up in the business system that your organisation already 
 
 You don't need one. Everything else in NETTRADES works without it.
 
-**It only reads.** The AI changes nothing in your system.
+**At first it only reads.** You can also let it propose changes, such as a new lead. Then a person sees each change and says yes or no before anything happens.
 
 ## Before you start
 
 In Odoo, make a user only for the AI:
 
-1. Add a user, for example "NETTRADES". Give it the right to **read** only what the AI should see. What this user can't see, the AI can't see.
+1. Add a user, for example "NETTRADES". Give it the right to **read** only what the AI should see. What this user can't see, the AI can't see. If the AI should also propose [changes](#let-the-ai-propose-changes), give it the right to write there, and nowhere else.
 2. Sign in to Odoo as that user. Open **My Profile**, **Account Security**, and make an **API key**. Odoo lets a key last three months at most, so note the day it ends.
 
 ## Connect it
@@ -35,6 +35,27 @@ At first, everybody in the chosen workspaces gets the same: what the user of you
 2. Tell people to connect themselves. They open **🔑 My API keys**, or **Connect apps** in the Launcher, press **Connect** beside the system and paste an API key of their own. In Odoo it's under **My Profile**, **Account Security**.
 
 Until they have done that, the AI finds nothing for them there, and says so. An API key of NETTRADES that a program uses can't ask such a system.
+
+## Let the AI propose changes
+
+A model in the Launcher can propose to add a lead, change a lead, or add a task to a project. It can't delete anything.
+
+**For the administrator:**
+
+1. Press **Change** on the connection. Under **What the AI may change**, tick what is allowed, and press **Save**.
+2. Choose **With whose rights: Those of each person**, as above. With one key for everybody, people could change through the AI what they may not change in Odoo.
+3. In the Launcher or the admin console, open **Settings** and turn on **Connected systems** for people's computers.
+
+**For everybody:**
+
+1. Ask in the Launcher, for example "Set the deadline of the lead Office Design to 31 March."
+2. A question opens. It shows the system, the record, and each field before and after. Read it.
+3. Press **Allow this change** or **Don't allow**. After 15 minutes without an answer, nothing happens.
+
+| You are told | What to do |
+|---|---|
+| Somebody has changed it meanwhile | Nothing was done. Ask again |
+| No answer came back | It may have been made or not. Look in Odoo before you try again |
 
 ## Ask
 
@@ -79,6 +100,7 @@ If something can't be ticked, the reason is under it. Usually the app isn't inst
 - In the mode **100% Sovereign AI**, only systems on your own computers are asked.
 - Applicants come without their names, so that the AI can't be led by them.
 - NETTRADES records who asked which system and when, but not what was asked or answered.
+- For a change, it also records which record and which fields, and who said yes. Only that person can see the values, for a year unless your administrator chose another time.
 
 ## Remove it
 

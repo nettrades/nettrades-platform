@@ -25,7 +25,12 @@ from gateway_world import OpenBao
 from adapters import ADAPTERS, OWN  # isort: skip
 from adapters.odoo import TABLES, Odoo, text_of  # isort: skip
 from gateway.app import create_app  # isort: skip
-from gateway.capabilities import CAPABILITIES, CHANGES, MAX_ROWS, arguments  # isort: skip
+from gateway.capabilities import (
+    CAPABILITIES,
+    CHANGES,
+    MAX_ROWS,
+    arguments,
+)  # isort: skip
 from gateway.errors import KINDS, ConnectorError  # isort: skip
 
 VERSIONS = sorted(RECORDED)
