@@ -10,7 +10,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { KINDS, WHY, kindOf, said, state } = require('../backups-admin');
+const { KINDS, WHY, kindOf, kit, said, state } = require('../backups-admin');
 
 const NOW = Date.parse('2026-12-27T10:00:00Z');
 const report = { backups: [{ name: 'a', bytes: 2e9, at: '2026-12-27T02:00:00Z' }], next_at: '2026-12-28T02:00:00Z', running: null };
@@ -43,4 +43,18 @@ test('the last order says what it did, or why not', () => {
     }
     assert.deepEqual(said({ ok: false, code: 'full', place: '/mnt/x', detail: '' }), [`/mnt/x: ${WHY.full}`, true]);
     assert.deepEqual(said({ ok: false, code: 'something new', place: '', detail: 'E42' }), ['It didn\'t work. (E42)', true]);
+});
+
+test('the recovery kit stands out while there is none, or one that is out of date', () => {
+    const made = '2026-12-20T10:00:00Z';
+    for (const [found, text, look] of [
+        [{ state: 'none', last_kit_at: null, keys_changed_at: null }, /can't be opened without one/, true],
+        [{ state: 'outdated', last_kit_at: made, keys_changed_at: '2026-12-24T10:00:00Z' }, /20.*24.*out of date/, true],
+        [{ state: 'current', last_kit_at: made, keys_changed_at: null }, /holds the key files as they are/, false],
+    ]) {
+        const [says, stands] = kit(found);
+        assert.match(says, text);
+        assert.equal(stands, look);
+        assert.ok(!says.includes('undefined') && !says.includes('null'));
+    }
 });

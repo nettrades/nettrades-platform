@@ -67,6 +67,7 @@ const REQUESTS = {
     downloadSitesGet: 'download-sites-get',
     downloadSitesSet: 'download-sites-set',
     nodeChatStream: 'node-chat-stream',
+    connectedTools: 'connected-tools',
     chatStop: 'chat-stop',
     nodeConversations: 'node-conversations',
     nodeConversation: 'node-conversation',
