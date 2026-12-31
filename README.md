@@ -693,6 +693,7 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 | `--upgrade` | Bring the services to the code that is here now: makes a backup, then repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
 | `--no-backup` | With `--upgrade`: no backup first |
 | `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
+| `--another-coordinator=REASON` | Install a Coordinator although this computer or your network knows [one already](docs/developer/ROLES.md#is-there-a-coordinator-already). `REASON`: `public-website`, `another-site`, `separate-security`, `move`, `test` or `not-ours` |
 | `--auto` | Ask nothing and take the defaults, for scripts and CI |
 | `--interactive` | Ask what to install, as without a profile |
 | `--production` | Production mode, recorded at the first installation |

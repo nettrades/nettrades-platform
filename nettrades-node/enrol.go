@@ -168,7 +168,8 @@ func readEnrolToken(file string, stdin io.Reader) (string, error) {
 // that had to be replaced, is an error: the NODE then runs on its own, and
 // the log says to enrol again.
 func coordinatorLink(dataDir string, gpus func(context.Context) gpu.Result, logf func(string, ...any)) (*coordlink.Heartbeater, error) {
-	e, err := coordlink.LoadEnrolment(filepath.Join(dataDir, enrolmentFile))
+	path := filepath.Join(dataDir, enrolmentFile)
+	e, err := coordlink.LoadEnrolment(path)
 	if errors.Is(err, coordlink.ErrNotEnrolled) {
 		return nil, nil
 	}
@@ -182,6 +183,7 @@ func coordinatorLink(dataDir string, gpus func(context.Context) gpu.Result, logf
 	if id.Created {
 		return nil, errors.New("the NODE's key was missing or corrupt and has been replaced; enrol again with `nettrades-node enrol --force`")
 	}
+	e = e.RememberIn(path)
 	client, err := coordlink.ClientFor(e, 15*time.Second)
 	if err != nil {
 		return nil, err

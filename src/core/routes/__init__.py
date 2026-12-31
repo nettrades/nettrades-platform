@@ -4,6 +4,7 @@
 
 from .api_description import router as api_description_router
 from .application_keys import router as application_keys_router
+from .applications import router as applications_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .backups import router as backups_router
@@ -43,11 +44,13 @@ from .threads import runs_router
 from .updates import router as updates_router
 from .usage import router as usage_router
 from .wireguard import router as wireguard_router
+from .working_hours import router as working_hours_router
 from .workspaces import router as workspaces_router
 
 __all__ = [
     "api_description_router",
     "application_keys_router",
+    "applications_router",
     "first_page_router",
     "health_router",
     "metrics_router",
@@ -85,5 +88,6 @@ __all__ = [
     "service_accounts_router",
     "updates_router",
     "usage_router",
+    "working_hours_router",
     "workspaces_router",
 ]

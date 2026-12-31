@@ -4,6 +4,7 @@ The AI Router decides, for every request, which engine answers it. An **engine**
 
 - this Coordinator's NODEs;
 - the [RPC cluster](rpc-clusters.md) that the administrator has started: one model, split across several computers;
+- the organisation's [computers that answer for others](node-architecture.md#computers-that-answer-for-the-organisation-611): each has a whole model loaded, and all of them together are one engine, "Computers";
 - a [registered data-centre engine](inference-providers.md) (NVIDIA Dynamo, vLLM, SGLang or any OpenAI-compatible server).
 
 The router picks by measured speed and load, asks the next engine when one fails, and can choose the model itself. [Who chooses the model](model-rules.md#who-chooses-the-model) explains what the administrator decides, and what each kind of engine can do.
@@ -26,8 +27,8 @@ The Coordinator asks the NODEs' engine every five seconds which models it has. I
 |---|---|---|
 | 1 | The one that answered the previous turn | It still holds the conversation's cache. It keeps its place while it is expected to begin within the wait target, and has at most twice as many requests in flight as another engine (fewer than four never count) |
 | 2 | The NODEs, when free and quick enough | They are the organisation's own computers and cost nothing extra. *Free*: fewer than `NETTRADES_LOCAL_QUEUE_TARGET` requests in flight. *Quick enough*: expected to begin within the wait target |
-| 3 | The registered engines and the RPC cluster, and NODEs that are free but slower than the target | The shortest expected time first |
-| 4 | The NODEs and the RPC cluster when busy | The request waits there. The cluster is busy when all its places are taken (4 by default) |
+| 3 | The registered engines, the RPC cluster and the computers that answer for others, and NODEs that are free but slower than the target | The shortest expected time first |
+| 4 | The NODEs, the RPC cluster and the computers when busy | The request waits there. The cluster is busy when all its places are taken (4 by default), the computers when none that has the model is free |
 | 5 | Engines that have just failed | The one whose rest ends soonest first. They are tried when nothing else is left |
 
 If nothing may serve the request, the answer is 503 and says why.
@@ -205,6 +206,7 @@ Prometheus reads them from `/metrics` inside the stack; the gateway doesn't pass
 | `model_rules.py` | Which model may answer ([rules](model-rules.md), migration 0019) |
 | `router_metrics.py` | The metrics |
 | `rpc_scheduler.py` | Whether the RPC cluster can answer now (`running()`) |
+| `node_work.py` | The computers that answer for others: who waits, and passing questions and answers on |
 | `engine_kinds.py` | What each kind of engine can do with models |
 | `inference_api.py`, `routes/inference.py` | Sending a request and passing the answer on |
 | `routes/routing.py` | The administrator's routes |

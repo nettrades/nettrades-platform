@@ -39,6 +39,7 @@ const CLI = './scripts/nettrades';
 const MOST_LINES = 5000;
 const LOOK_MS = 60_000;
 const STOP_MS = 15_000;
+const AGAIN_MS = 5_000;
 const INSIDE_MS = 15 * 60_000;
 const CTRL_C = '\u0003';
 
@@ -435,7 +436,11 @@ function createDeploy(deps) {
         run.cancelled = true;
         const { child } = run;
         child.stdin.write(CTRL_C);
-        setTimeout(() => { if (child.exitCode === null) child.kill(); }, STOP_MS).unref();
+        // bash goes on when the program that it waited for ended normally in
+        // spite of the Ctrl+C. So, like a person, press it again.
+        const again = setInterval(() => child.stdin.write(CTRL_C), AGAIN_MS);
+        const force = setTimeout(() => child.kill(), STOP_MS);
+        child.once('exit', () => { clearInterval(again); clearTimeout(force); });
         return true;
     }
 

@@ -106,6 +106,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import key_files
 import mail
 import model_rules
 import node_enrolment
@@ -113,6 +114,7 @@ import node_models
 import node_policy
 import node_store
 import node_tls
+import node_work
 import notifications
 import operational_mode
 import placement
@@ -143,6 +145,7 @@ from node_health import get_health_monitor
 from routes import (
     api_description_router,
     application_keys_router,
+    applications_router,
     assistants_router,
     audit_router,
     backups_router,
@@ -182,6 +185,7 @@ from routes import (
     updates_router,
     usage_router,
     wireguard_router,
+    working_hours_router,
     workspaces_router,
 )
 from routes.inference import finish_cleanups, messages_router
@@ -194,9 +198,19 @@ from supervisor import build_supervisor
 from tools.llm_factory import LLMFactory
 
 _logger = logging.getLogger(__name__)
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.requests import ClientDisconnect
 
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
     WHERE_TO_SIGN_IN,
@@ -348,6 +362,7 @@ JOB_MODULES = (
     document_search,
     conversations,
     agent_memory,
+    key_files,
 )
 
 
@@ -467,6 +482,10 @@ async def lifespan(app: FastAPI):
     app.state.mcp_token_verifier = identity_tokens.TokenVerifier.from_env(
         audience=keycloak_admin.MCP_AUDIENCE
     )
+    # And those that Grafana gets (routes/applications.py).
+    app.state.grafana_token_verifier = identity_tokens.TokenVerifier.from_env(
+        audience=keycloak_admin.GRAFANA_AUDIENCE
+    )
     if app.state.token_verifier is None:
         logger.info(
             "sign-in not configured (NETTRADES_OIDC_ISSUER unset): service key only"
@@ -519,6 +538,7 @@ async def lifespan(app: FastAPI):
         # NODE traffic over TLS with the pinned NODE certificate (#192,
         # node_tls.py). Only when NODE_TLS_DIR holds a server certificate;
         # without it NODEs can enrol from this computer only.
+        node_work.computers.open()
         tls_dir = node_tls.configured_dir()
         if tls_dir is not None:
             port = int(os.getenv("NODE_TLS_PORT", str(node_tls.DEFAULT_PORT)))
@@ -551,7 +571,9 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Error stopping health monitor: {e}")
 
-        # Stop the NODE TLS listener before the pools it uses are closed.
+        # Stop the NODE TLS listener before the pools it uses are closed. The
+        # NODEs that wait for a question are sent away first.
+        node_work.computers.close()
         listener = getattr(app.state, "node_listener", None)
         if listener is not None:
             try:
@@ -741,7 +763,9 @@ app.include_router(application_keys_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
+app.include_router(applications_router)
 app.include_router(workspaces_router)
+app.include_router(working_hours_router)
 # Whether models treat people alike (#276): each route declares
 # require_principal.
 app.include_router(fairness_router)
@@ -765,9 +789,16 @@ app.include_router(mail_router)
 async def list_nodes():
     """
     List every node registered with the health monitor, with its current
-    health state and metrics.
+    health state and metrics, and whether it answers for other people (#611).
     """
     monitor = get_health_monitor()
+    answering = None  # not known: the list itself needs no database
+    pool = _infra_pool()
+    if pool is not None:
+        try:
+            answering = await node_enrolment.answering(pool)
+        except Exception as e:
+            logger.error("Could not read which computers answer: %s", e)
     return {
         "nodes": [
             {
@@ -790,6 +821,7 @@ async def list_nodes():
                 "gpu_count": n.gpu_count,
                 "model_cached": n.model_cached,
                 "rpc_backends": n.rpc_backends,
+                "answers": (None if answering is None else str(n.node_id) in answering),
             }
             for n in monitor._nodes.values()
         ]
@@ -877,12 +909,17 @@ async def _apply_changes(announced: Optional[set[str]]) -> None:
     (changes.Listener). None: anything may have changed."""
     if announced is None:
         _forget_credential(None)
+        node_work.computers.forget(None)
     else:
         for change in announced:
             kind, _, node_key = change.partition(":")
             if kind == "node":
                 _forget_credential(node_key)
+                node_work.computers.forget(node_key)
                 get_health_monitor().unregister_node(node_key)
+            elif kind == "node_answers":
+                _forget_credential(node_key)
+                node_work.computers.forget(node_key)
     pool = _infra_pool()
     if pool is not None:
         await placement.read_settings(pool, announced)
@@ -994,6 +1031,8 @@ async def node_heartbeat(
         "policy": {
             "operational_mode": await operational_mode.refresh(),
             **(await node_policy.for_nodes()),
+            # Whether this computer answers for other people (#611).
+            "answers": cred["answers"],
         },
     }
 
@@ -1113,7 +1152,8 @@ async def node_model_list(
     """The models that this NODE can get from the Coordinator."""
     await _signed_node(request, authorization)
     offered = await node_models.shelf.offered(_require_infra_pool())
-    return {"models": [{k: v for k, v in m.items() if k != "file"} for m in offered]}
+    ours = ("file", "asked_as")
+    return {"models": [{k: v for k, v in m.items() if k not in ours} for m in offered]}
 
 
 @app.post("/nodes/models/file", response_class=StreamingResponse)
@@ -1144,6 +1184,72 @@ async def node_model_file(
             detail="many computers are getting models now: come back in a moment",
             headers={"Retry-After": str(node_models.COME_BACK_SECONDS)},
         ) from None
+
+
+# =============================================================================
+# COMPUTERS THAT ANSWER FOR THE ORGANISATION (#611, ADR-024)
+# =============================================================================
+# The whole protocol is at the top of node_work.py. A NODE that an
+# administrator lets answer (PUT /nodes/{node_key}/answers) waits for questions
+# here, on the NODE listener.
+# =============================================================================
+class _NodeWorkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+async def _has_gone(request: Request) -> None:
+    """Returns when the caller of this request has closed it."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+@app.post("/nodes/work", responses={204: {"description": "no question came in time"}})
+async def node_work_offer(
+    req: _NodeWorkRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    """The next question for this NODE, which has loaded the model."""
+    node_key, _ = await _signed_node(request, authorization)
+    pool = _require_infra_pool()
+    model = await node_models.shelf.asked_as(pool, req.sha256)
+    # Read last: from here on, a change reaches the NODE that waits.
+    cred = await _node_credential(pool, node_key)
+    if cred is None or not cred["answers"]:
+        raise HTTPException(
+            status_code=403,
+            detail="this computer isn't one of those that answer for other people",
+        )
+    if model is None:
+        raise HTTPException(
+            status_code=409, detail="the Coordinator has no such model for this NODE"
+        )
+    job = await node_work.computers.offer(node_key, model, lambda: _has_gone(request))
+    if job is None:
+        return Response(status_code=204)
+    return {"job": job.id, "request": job.request}
+
+
+@app.post("/nodes/work/answer", status_code=204)
+async def node_work_answer(
+    request: Request, x_nettrades_job: str = Header(max_length=100)
+):
+    """What the NODE answers, while it is written. The job's ID, which only this
+    NODE got, says which question it is for."""
+    _require_node_transport(request)
+    try:
+        await node_work.computers.take(x_nettrades_job, request.stream())
+    except node_work.NobodyWaits:
+        raise HTTPException(
+            status_code=410, detail="nobody waits for this answer"
+        ) from None
+    except node_work.BadFrames as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    except ClientDisconnect:  # node_work has told who waits
+        pass
+    return Response(status_code=204)
 
 
 # =============================================================================
@@ -1723,6 +1829,33 @@ async def remove_inference_provider(
         raise _provider_error(e) from None
 
 
+class _NodeAnswers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on: bool
+
+
+@app.put("/nodes/{node_key}/answers")
+async def set_node_answers(
+    node_key: str,
+    body: _NodeAnswers,
+    caller: identity_access.Caller = Depends(_admin_confirmed),
+):
+    """Whether this computer answers questions of other people in the
+    organisation (node_work.py). Whoever manages it could read them."""
+    pool = _require_infra_pool()
+    if not await node_enrolment.set_answers(
+        pool, node_key, body.on, changed_by=caller.changed_by
+    ):
+        raise HTTPException(
+            status_code=404, detail="No active credential for this node"
+        )
+    _forget_credential(node_key)
+    if not body.on:
+        node_work.computers.forget(node_key)
+    return {"node_key": node_key, "on": body.on}
+
+
 @app.post("/nodes/{node_key}/revoke")
 async def revoke_node(
     node_key: str, caller: identity_access.Caller = Depends(_operator_confirmed)
@@ -1732,6 +1865,7 @@ async def revoke_node(
     revoked = await node_enrolment.revoke(pool, node_key, revoked_by=caller.changed_by)
     # Forget it here at once, and stop routing work to it.
     _forget_credential(node_key)
+    node_work.computers.forget(node_key)
     if not revoked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

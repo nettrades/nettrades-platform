@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+import key_files
+import settings
 import test_application_keys as keys
 from conftest import REPO
 from test_application_keys import SERVICE, bearer, new_key, rows, sign_in
@@ -198,3 +200,90 @@ def test_the_scripts_that_change_key_files_record_it(script):
     call = text.index("nettrades_record_key_files ")
     assert call > len(text) * 0.6
     assert "||" in text[call - 40 : call + 160]
+
+
+# -----------------------------------------------------------------------------
+# The reminder (#670)
+# -----------------------------------------------------------------------------
+@pytest.fixture
+def remind(pg_database):
+    """Runs the job once in a database of its own; returns what it told."""
+    dsn = pg_database()
+    keys.sm.migrate(dsn, keys.INFRA, log=lambda *_: None)
+
+    def once():
+        return keys.run(dsn, key_files.remind)
+
+    once.dsn = dsn
+    return once
+
+
+def _event(dsn, event, ago="0 days"):
+    keys.execute(
+        dsn,
+        "INSERT INTO nettrades_key_file_event (event, kit_sha256, happened_at,"
+        " recorded_at) SELECT %s, %s, now() - i, now() - i"
+        " FROM (SELECT %s::interval AS i) x",
+        event,
+        "a" * 64 if event == "kit_created" else None,
+        ago,
+    )
+
+
+def _days_pass(dsn, days):
+    for table, times in {
+        "nettrades_notification": ["created_at"],
+        "nettrades_key_file_event": ["happened_at", "recorded_at"],
+    }.items():
+        moved = ", ".join(f"{t} = {t} - make_interval(days => {days})" for t in times)
+        keys.execute(dsn, f"UPDATE {table} SET {moved}")
+
+
+def test_without_a_kit_the_administrators_are_told_until_there_is_one(remind):
+    assert remind() == "none"
+    told = "SELECT kind, severity, roles, title, body, link FROM nettrades_notification"
+    ((kind, severity, roles, title, body, link),) = rows(remind.dsn, told)
+    assert (kind, severity, roles) == ("security", "warning", ["admin"])
+    assert title == "There is no recovery kit yet" and link == "/admin?tab=backup"
+    assert "./scripts/recovery-kit.sh create" in body
+    assert remind() is None  # once, not every day
+    _days_pass(remind.dsn, 6)
+    assert remind() is None
+    _days_pass(remind.dsn, 1)
+    assert remind() == "none"
+    _event(remind.dsn, "kit_created")
+    _days_pass(remind.dsn, 30)
+    assert remind() is None
+    assert len(rows(remind.dsn, told)) == 2
+
+
+def test_a_kit_that_is_out_of_date_is_told_of_again_with_each_change(remind):
+    _event(remind.dsn, "kit_created", "2 days")
+    assert remind() is None
+    _event(remind.dsn, "keys_changed", "1 day")
+    assert remind() == "outdated"
+    assert remind() is None
+    _event(remind.dsn, "keys_changed")
+    assert remind() == "outdated"
+    _event(remind.dsn, "kit_created")
+    assert remind() is None
+
+
+def test_the_administrator_says_how_often(remind):
+    keys.run(
+        remind.dsn,
+        lambda pool: settings.change(
+            pool, "backup.kit_reminder_days", 2, changed_by="ada"
+        ),
+    )
+    assert remind() == "none"
+    _days_pass(remind.dsn, 2)
+    assert remind() == "none"
+    with pytest.raises(settings.Invalid):  # it can't be switched off
+        settings.SETTINGS["backup.kit_reminder_days"].check(0)
+
+
+def test_the_coordinator_does_this_job(coordinator):
+    client, _ = coordinator
+    names = {j["name"] for j in client.get("/jobs", headers=SERVICE).json()}
+    assert "backup.kit" in names

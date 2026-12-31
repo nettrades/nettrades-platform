@@ -124,10 +124,10 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 | Route | Service key | Signed in: role needed |
 |---|---|---|
-| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /model-rules`, `GET /model-rules/changes`, `GET /recovery-kit`, `GET /jobs`, `GET /jobs/{name}/runs`, `GET /settings`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
+| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /model-rules`, `GET /model-rules/changes`, `GET /recovery-kit`, `GET /jobs`, `GET /jobs/{name}/runs`, `GET /settings`, `GET /working-hours`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
 | `GET /audit` | yes | admin or auditor |
 | `/files` | yes, with the header `X-NETTRADES-Workspace` | any, as a member of the workspace; no role opens another workspace's files |
-| `PUT /operational-mode`, `PUT /settings/{key}`, `PUT /jobs/{name}`, `PUT /node-policy`, `PUT /router-policy`, `PUT`/`DELETE /model-rules/{scope}`, provider register/enable/disable/delete | yes | admin |
+| `PUT /operational-mode`, `PUT /settings/{key}`, `PUT /working-hours`, `PUT /jobs/{name}`, `PUT /node-policy`, `PUT /router-policy`, `PUT`/`DELETE /model-rules/{scope}`, provider register/enable/disable/delete | yes | admin |
 | `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke`, `POST /jobs/{name}/run` | yes | admin or operator |
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
@@ -142,6 +142,7 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET /identity/service-accounts` | yes | admin or auditor |
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
+| `GET /identity/applications/grafana`, with a token for Grafana only | no (403) | admin, operator or auditor: [what they are in Grafana](monitoring.md#who-may-do-what-there) |
 | `POST /mcp`, with a token for the [MCP server](mcp-server.md) only | yes, and application keys | any, in a workspace they are a member of |
 | `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages`, `POST /v1/messages/count_tokens`, `POST /runs` | yes, and application keys | any, in a workspace they are a member of |
 | `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key. With `keys.people_may_make` off, only an admin makes keys |
@@ -219,7 +220,7 @@ Run it after `init-openbao.sh`. It is idempotent; a second run reports `no chang
 1. It creates a temporary bootstrap administrator and stores it in OpenBao, so a run that stops half-way can resume. The administrator is made with Keycloak's own `bootstrap-admin` command; Keycloak stops for a few seconds meanwhile.
 2. It configures Keycloak through `identity/keycloak_admin.py`, the only code that calls Keycloak's Admin API:
    - realm `nettrades`: no self-registration, brute-force protection, a password policy, TOTP available, access tokens of 5 minutes, refresh tokens that rotate;
-   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE), `nettrades-launcher` (public, PKCE, loopback redirects) and `nettrades-people` ([the accounts of people](#people-invitations-and-roles));
+   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE), `nettrades-launcher` (public, PKCE, loopback redirects), `nettrades-grafana` (public, PKCE; its tokens open one route only and carry no name or address) and `nettrades-people` ([the accounts of people](#people-invitations-and-roles));
    - anonymous client registration refused.
 3. It creates the **break-glass administrator** `nettrades-break-glass`. Its password is stored in OpenBao *before* the account exists, so it can't be lost.
 4. It deletes the temporary administrator.

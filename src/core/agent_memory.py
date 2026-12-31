@@ -69,6 +69,7 @@ def first_id(at: dt.datetime) -> str:
     " allow",
     every=24 * 3600,
     timeout=6 * 3600,
+    quiet=True,
 )
 async def _forget(work: jobs.Work) -> None:
     await forget(work.pool)

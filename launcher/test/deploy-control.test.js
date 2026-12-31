@@ -208,6 +208,19 @@ test('cancelling reaches what the installer started, and it can be started again
     assert.strictEqual((await deploy.go({ action: 'install', setup: 'box' })).code, 0);
 });
 
+test('cancelling asks again when what was running took the first Ctrl+C for itself', { skip }, async (t) => {
+    const { deploy } = platform(t, "trap 'trap - INT' INT; echo started; sleep 60; echo on; sleep 60; echo late");
+    await deploy.look();
+    const going = deploy.go({ action: 'install', setup: 'box' });
+    while (!(deploy.status()?.lines || []).includes('started')) await new Promise((r) => setTimeout(r, 20));
+    const from = Date.now();
+    assert.strictEqual(deploy.cancel(), true);
+    const r = await going;
+    assert.ok(r.cancelled && r.code !== 0, JSON.stringify(r));
+    assert.ok(Date.now() - from < 14_000, 'it ended by itself, before it would be stopped by force');
+    assert.ok(deploy.status().lines.some((l) => l.endsWith('on')) && !deploy.status().lines.includes('late'));
+});
+
 test('a request that is refused gets an answer, and the next one runs', { skip }, async (t) => {
     const { deploy, home } = platform(t, 'touch ~/ran');
     for (const request of [{}, { action: 'x' }, { action: 'install' }, { action: 'install', setup: 'box', address: 'a b' }, { action: 'install', setup: 'worker', coordinator: 'h', token: 'x' }]) {

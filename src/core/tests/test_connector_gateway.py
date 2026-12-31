@@ -430,5 +430,7 @@ def test_vendors_are_named_in_their_adapter_only():
         "__init__",
         *ADAPTERS,
         *OWN,
+        "sql",
     }
+    assert "sql" not in ADAPTERS and "sql" not in OWN
     assert not set(ADAPTERS) & set(OWN)

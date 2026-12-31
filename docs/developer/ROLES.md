@@ -17,6 +17,21 @@ Which computer does what, and how it is installed. The names are ADR-031's.
 - **An organisation:** one Coordinator for each network, and a NODE on each computer that people work at. Add GPU workers when a model is too big for one computer, and data-centre engines when you have them.
 - **One computer with two roles:** a Coordinator with a graphics card of its own also answers requests, with its own llama.cpp engine. A GPU worker on the same computer isn't needed for that.
 
+## Is there a Coordinator already?
+
+For its own people an organisation needs one Coordinator. A second one that nobody planned splits people, documents, rules, API keys and computers. So before the first installation of a Coordinator, `nettrades-setup.sh` looks for one that is there:
+
+1. **On this computer:** does a NODE here belong to a Coordinator? That is certain.
+2. **In your DNS:** does it name one? This is what your DNS server says, so the installer shows the address and sends nothing there.
+
+When it finds one, it asks: use the one that is there, or install another one, and why. Good reasons are a public website, another site or legal entity, data that have to be kept apart, a move to this computer, a test, or that the one it found isn't yours. With `--auto` it stops before anything is changed, unless `--another-coordinator=REASON` is there.
+
+**To name your Coordinator in your DNS,** add this record for your internal domain. It helps everybody who installs something later:
+
+```text
+_nettrades._tcp.example.org.  3600  IN  SRV  0 0 443 ai.example.org.
+```
+
 ## Old names
 
 Some files and options still have the names from before ADR-031:

@@ -564,6 +564,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "agent_changes": False,
             "agent_servers": [],
             "chats": chats,
+            "answers": False,
         }
 
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
@@ -591,6 +592,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "operational_mode": "cloud",
             **new,
             "chats": chats,
+            "answers": False,
         }
 
 

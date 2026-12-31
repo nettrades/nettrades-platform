@@ -59,8 +59,9 @@ class BadStart(Exception):
         self.size = size
 
 
-def _join(report: Optional[dict], runs: set[str]) -> list[dict]:
-    """The models of the server's report that a NODE can get and run."""
+def _join(report: Optional[dict], runs: dict[str, str]) -> list[dict]:
+    """The models of the server's report that a NODE can get and run. ``runs``
+    has their files, each with the name that people ask for it by."""
     names = {m["sha256"]: m for m in (report or {}).get("catalogue", [])}
     found = {}
     for model in (report or {}).get("models", []):
@@ -73,6 +74,7 @@ def _join(report: Optional[dict], runs: set[str]) -> list[dict]:
             {
                 "sha256": digest,
                 "file": file,
+                "asked_as": runs[file],
                 "filename": PurePosixPath(file).name,
                 "name": known.get("name") or PurePosixPath(file).stem,
                 "quant": known.get("quant") or "",
@@ -96,7 +98,7 @@ class Shelf:
             if time.monotonic() - self._seen[0] > KEEP_SECONDS:
                 report = await model_store.report(pool)
                 there, _ = await asyncio.to_thread(cluster_models.files)
-                models = _join(report, {m.file for m in there})
+                models = _join(report, {m.file: m.name for m in there})
                 self._seen = (time.monotonic(), models)
             return self._seen[1]
 
@@ -107,6 +109,14 @@ class Shelf:
             return models
         allowed = {m["sha256"] for m in rule["models"]}
         return [m for m in models if m["sha256"] in allowed]
+
+    async def asked_as(self, pool, sha256: str) -> Optional[str]:
+        """The name that people ask for this model by, or None when no NODE may
+        answer with it."""
+        for m in await self.offered(pool):
+            if m["sha256"] == sha256:
+                return m["asked_as"]
+        return None
 
     async def send(self, pool, node_key: str, sha256: str, start: int):
         """The answer with the file from this byte on. Raises Unknown,

@@ -107,6 +107,11 @@ enrol again.
   two times and the SHA-256 of the kit in the Coordinator's database, never
   the passphrase, a key or where the kit is. If the database was away, the
   next backup makes up for it.
+- **While there is no kit, or only one that is out of date, administrators are
+  reminded**: a day after the installation, then every
+  [`backup.kit_reminder_days`](settings-and-retention.md) (7), and the day
+  after a key file changed. The reminder is a notification, and an e-mail to
+  whoever gets those about security. A new kit ends it.
 - Keep the kit apart from the backups (offline, for example), and the
   passphrase apart from both. The passphrase is stored nowhere: without it
   the kit can't be opened.
@@ -143,6 +148,13 @@ files, if any, are kept as `deploy/docker/secrets.pre-kit-<time>`. With
 `--auto`, give the passphrase in a file: `NETTRADES_RECOVERY_PASSPHRASE_FILE`.
 With `--from-remote` on a new computer, run `recovery-kit.sh open KIT` first:
 the kit's `.env` holds the backup repository's settings.
+
+**The restored one is in force.** With a recovery kit, the restore also gives
+this installation a new number, which its NODE authority signs. A NODE that has
+worked with it refuses the installation before it, also when somebody starts
+that one again (#669). People and applications don't notice such a number, so
+keep the old Coordinator stopped. A trial on another computer changes nothing
+for your NODEs, as long as they can't reach it at your Coordinator's address.
 
 `--from-remote` takes the newest backup from `BACKUP_REPOSITORY`, and `--snapshot=ID` an older one.
 
