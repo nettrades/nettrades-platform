@@ -796,12 +796,18 @@ Validation Error
 
 
 
-## GET /connected-tools
+## GET /connected-changes
 
-Offered
+Read
 
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
 
 
 ### Responses
@@ -811,6 +817,189 @@ Offered
 
 Successful Response
 
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes
+
+Propose
+
+
+
+
+
+### Request Body
+
+[_Proposal](#_proposal)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/approve
+
+Approve
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connected-changes/{change_id}/refuse
+
+Refuse
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| change_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connected-tools
+
+Offered
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| changes | boolean | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -1048,6 +1237,48 @@ Test
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /connections/{name}/views
+
+Views
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| q | string | False |  |
 
 
 ### Responses
@@ -10357,6 +10588,16 @@ null: as a wider rule says.
 | models | array |  |
 
 
+## _Proposal
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| arguments | object |  |
+| tool | string |  |
+
+
 ## _Question
 
 
@@ -10504,7 +10745,18 @@ What a set is made of. governance/fairness.py checks the rest.
 | capabilities | array |  |
 | enabled | boolean |  |
 | title | string |  |
+| views |  |  |
 | workspaces |  |  |
+
+
+## _View
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| columns | array |  |
 
 
 ## _Who

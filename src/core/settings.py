@@ -466,8 +466,21 @@ SETTINGS = {
             low=0,
             high=1,
             hint="For people who are signed in to the Launcher, with their own"
-            " rights. It only reads, and every question is recorded. The answers"
-            " are then on that computer, and in the chats that are kept there.",
+            " rights. Every question is recorded. It changes something only when"
+            " you allow that for a system, and the person says yes to each change."
+            " The answers are then on that computer, and in the chats that are kept"
+            " there.",
+        ),
+        Setting(
+            "connections.keep_changes_days",
+            _CONNECTIONS,
+            "Changes that people approved, with the values before and after",
+            "days",
+            default=365,
+            low=1,
+            high=3650,
+            hint="Only the person who approved a change sees its values. Who approved"
+            " which change stays in the record of changes.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

@@ -37,6 +37,13 @@
             key: 'In Odoo, add a user for the AI that may only read what the AI should see. Sign in as that user and make an API key under My Profile, Account Security. Odoo lets a key last three months at most.',
             mine: 'In Odoo, open My Profile, Account Security, and make an API key. It lasts three months at most.',
         },
+        // secret: what the key is called there. needs: it doesn't work without the database and the user name.
+        postgresql: {
+            name: 'PostgreSQL database',
+            key: 'Give the AI an account of its own that can only read, and only the views that it may see. One that could change anything is refused.',
+            mine: 'The password of your own account in this database. The account may only be able to read.',
+            address: 'postgresql://', secret: 'Password', needs: true,
+        },
     };
     const PLACES = [['own', 'On our own computers'], ['cloud', 'At a provider, over the internet']];
     const RIGHTS = [['one', 'Those of the key that is connected here, for everybody'], ['each', 'Those of each person']];
@@ -68,9 +75,68 @@
         return c.enabled ? ['On', false] : ['Switched off', false];
     }
 
+    const secretName = (kind) => (KINDS[kind] && KINDS[kind].secret) || 'API key';
     const kindName = (kind) => (KINDS[kind] ? KINDS[kind].name : kind);
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
     const field = (label, input, hint) => h('label', { class: 'connections-field' }, h('span', {}, label), input, hint && h('small', {}, hint));
+
+    // ─── The views of a database ───
+    // The open ones first, then what the search finds. A view that is ticked has
+    // no column yet: each is chosen, or all of them with one press.
+    // Gives { el, chosen() }: what is open, or a text with what is missing.
+    function viewsForm(c, call) {
+        const open = new Map(Object.entries(c.views || {}).map(([view, v]) => [view, { about: v.about, all: v.columns, ticked: new Set(Object.keys(v.columns)) }]));
+        const list = h('div', { class: 'connections-views' });
+        const said = h('small', { role: 'status' });
+        const search = h('input', { type: 'search', maxlength: 100, placeholder: 'Find a view', 'aria-label': 'Find a view' });
+
+        function entry(view, v) {
+            const inside = h('div', { class: 'connections-view' });
+            const show = () => {
+                const now = open.get(view);
+                if (!now) { inside.replaceChildren(); return; }
+                const ticks = Object.entries(now.all).map(([column, type]) => h('label', {}, h('input', {
+                    type: 'checkbox', checked: now.ticked.has(column), change: (e) => { if (e.target.checked) now.ticked.add(column); else now.ticked.delete(column); },
+                }), h('span', {}, ` ${column} `, h('small', { class: 'connections-type' }, type))));
+                inside.replaceChildren(
+                    field('What it holds', h('input', { type: 'text', maxlength: 300, value: now.about, input: (e) => { now.about = e.target.value; } }), 'The AI reads this to choose the right view.'),
+                    h('div', { class: 'connections-ticks', role: 'group', 'aria-label': `Columns of ${view}` }, ticks),
+                    h('div', { class: 'connections-buttons' }, button('All columns', () => { for (const column of Object.keys(now.all)) now.ticked.add(column); show(); })));
+            };
+            show();
+            return h('div', { 'data-view': view }, h('label', {}, h('input', {
+                type: 'checkbox', checked: open.has(view),
+                change: (e) => {
+                    if (e.target.checked) open.set(view, { about: v.about.split('\n')[0].slice(0, 300), all: v.columns, ticked: new Set() }); else open.delete(view);
+                    show();
+                },
+            }), h('span', {}, ` ${view}`, v.about && h('small', {}, v.about))), inside);
+        }
+
+        let looked = 0;
+        async function look() {
+            const mine = ++looked;
+            said.textContent = 'Looking…';
+            const r = await call('GET', `/connections/${c.name}/views?q=${encodeURIComponent(search.value.trim())}`);
+            if (mine !== looked) return; // something else was typed meanwhile
+            const found = r.ok ? r.data.views : [];
+            // A column that isn't open is known only from the database.
+            for (const v of found) if (open.has(v.view)) open.get(v.view).all = { ...open.get(v.view).all, ...v.columns };
+            list.replaceChildren(...[...open].map(([view, v]) => entry(view, v)), ...found.filter((v) => !open.has(v.view)).map((v) => entry(v.view, v)));
+            said.textContent = !r.ok ? `The other views can't be shown: ${failure(r)}` : r.data.more ? 'There are more. Type a part of the name.' : found.length || open.size ? '' : 'The account can read no view with this name.';
+        }
+        let typing;
+        search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(look, 250); });
+        look();
+        return {
+            el: h('fieldset', {}, h('legend', {}, 'The views that the AI may ask'), search, list, said),
+            chosen() {
+                const none = [...open].find(([, v]) => !v.ticked.size);
+                if (none) return `Choose at least one column of ${none[0]}.`;
+                return Object.fromEntries([...open].map(([view, v]) => [view, { about: v.about.trim(), columns: Object.keys(v.all).filter((column) => v.ticked.has(column)) }]));
+            },
+        };
+    }
 
     function panel({ call }) {
         let has = { connections: [], kinds: [], capabilities: {}, workspace_names: {}, may_change: false };
@@ -81,6 +147,7 @@
             status.className = `connections-status${bad ? ' failed' : ''}`;
             status.textContent = text;
         };
+        const changes = (capability) => Boolean(has.capabilities[capability] && has.capabilities[capability].changes);
         const about = (capability) => (has.capabilities[capability] ? has.capabilities[capability].about : capability);
 
         // ─── The address with the key ───
@@ -97,7 +164,20 @@
             const ca = h('textarea', { rows: 3, maxlength: 20000, spellcheck: false, placeholder: '-----BEGIN CERTIFICATE-----' });
             const place = h('select', {}, PLACES.map(([value, name]) => h('option', { value }, name)));
             const help = h('small', {});
-            const explain = () => { const k = KINDS[of ? of.kind : kind.value]; help.textContent = k ? k.key : ''; };
+            const secret = h('span', {});
+            const account = [field('Database', database), field('User name', user)];
+            const needed = h('div', { class: 'connections-needed' });
+            const others = h('div', { class: 'connections-needed' });
+            const explain = () => {
+                const k = KINDS[of ? of.kind : kind.value] || {};
+                help.textContent = k.key || '';
+                secret.textContent = secretName(of ? of.kind : kind.value);
+                endpoint.placeholder = k.address || 'https://';
+                database.required = user.required = Boolean(k.needs);
+                database.placeholder = k.needs ? '' : 'When the address has several';
+                user.placeholder = k.needs ? '' : 'For Odoo 18 and older: the user whose key it is';
+                (k.needs ? needed : others).append(...account);
+            };
             kind.addEventListener('change', explain);
             explain();
             const go = h('button', { type: 'submit', class: 'btn btn-primary' }, of ? 'Use this key' : 'Connect');
@@ -121,11 +201,11 @@
                 !of && has.kinds.length > 1 && field('What it is', kind),
                 field('Address', endpoint),
                 !of && field('Where it runs', place, 'In the mode 100% Sovereign AI only systems on your own computers are asked.'),
-                h('label', { class: 'connections-field' }, h('span', {}, 'API key'), key, help),
+                needed,
+                h('label', { class: 'connections-field' }, secret, key, help),
                 field('The key ends on (optional)', ends, 'Administrators are told 14 days and 3 days before.'),
                 h('details', {}, h('summary', {}, 'More, when the system needs it'),
-                    field('Database', database, 'When the address has several.'),
-                    field('User name', user, 'For Odoo 18 and older: the user whose key it is.'),
+                    others,
                     field('Certificate', ca, 'When its certificate comes from your organisation, the certificate of that authority (PEM).')),
                 h('div', { class: 'connections-buttons' }, go, button('Cancel', cancel)), said);
         }
@@ -135,6 +215,13 @@
             const title = h('input', { type: 'text', required: true, maxlength: 100, value: c.title });
             const ticks = Object.entries(c.available).map(([capability, why]) => [capability, why,
                 h('input', { type: 'checkbox', disabled: why !== '', checked: why === '' && c.capabilities.includes(capability) })]);
+            const part = (legend, which, hint) => {
+                const mine = ticks.filter(([capability]) => which(capability));
+                return mine.length > 0 && h('fieldset', {}, h('legend', {}, legend), hint && h('small', {}, hint),
+                    mine.map(([capability, why, tick]) => h('label', {}, tick, h('span', {}, ` ${about(capability)}`, why && h('small', {}, `Not possible: ${why}`)))));
+            };
+            // A database is asked through its open views, and has nothing else to tick.
+            const views = 'data.views.query' in c.available ? viewsForm(c, call) : null;
             const chosen = new Map((c.workspaces || []).map((id) => [id, has.workspace_names[id] || id]));
             const some = h('select', {}, h('option', { value: '' }, 'Every workspace'), h('option', { value: 'some', selected: c.workspaces !== null }, 'Only these workspaces'));
             const rights = h('select', {}, RIGHTS.map(([value, name]) => h('option', { value, selected: c.asks_as === value }, name)));
@@ -166,9 +253,12 @@
                 e.preventDefault();
                 const workspaces = some.value ? [...chosen.keys()] : null;
                 if (workspaces && !workspaces.length) { said.textContent = 'Choose at least one workspace.'; return; }
+                const opened = views && views.chosen();
+                if (typeof opened === 'string') { said.textContent = opened; return; }
                 const r = await call('PUT', `/connections/${c.name}`, {
+                    ...(views ? { views: opened } : {}),
                     title: title.value.trim(), workspaces, enabled: on.checked, asks_as: rights.value,
-                    capabilities: ticks.filter(([, , tick]) => tick.checked).map(([capability]) => capability),
+                    capabilities: ticks.filter(([, why, tick]) => (views ? why === '' && Object.keys(opened).length : tick.checked)).map(([capability]) => capability),
                 });
                 if (!r.ok) { said.textContent = `Not saved: ${failure(r)}`; return; }
                 await box.refresh();
@@ -176,8 +266,8 @@
             };
             return h('form', { class: 'connections-form', submit },
                 field('Name', title),
-                h('fieldset', {}, h('legend', {}, 'What the AI may ask'),
-                    ticks.map(([capability, why, tick]) => h('label', {}, tick, h('span', {}, ` ${about(capability)}`, why && h('small', {}, `Not possible: ${why}`))))),
+                views ? views.el : part('What the AI may ask', (capability) => !changes(capability)),
+                part('What the AI may change', changes, 'Only for a person in the Launcher, who sees each change and has to allow it. With one key for everybody, people can change here what they may not change in the system itself; with the rights of each person they can\'t.'),
                 field('For whom', some), where,
                 field('With whose rights', rights, 'With those of each person: everybody gives a key of their own once, on the page with their API keys, and gets only what they may see in that system. The key here is then only for testing.'),
                 h('label', {}, on, ' Switched on'),
@@ -191,7 +281,7 @@
             const show = (form) => el.replaceChildren(h('div', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, c.title), ' ', h('span', { class: look ? 'connections-look' : '' }, text),
                     h('small', {}, `${kindName(c.kind)} ${c.version} · ${c.endpoint}${c.place === 'own' ? '' : ' · at a provider'}`),
-                    c.capabilities.length > 0 && h('small', {}, `May be asked for: ${c.capabilities.map(about).join(', ')} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}${c.asks_as === 'each' ? ' · with the rights of each person' : ''}`),
+                    c.capabilities.length > 0 && h('small', {}, `${c.views && Object.keys(c.views).length ? `Open views: ${Object.keys(c.views).join(', ')}` : [['May be asked for: ', (n) => !changes(n)], ['May be changed, when a person allows it: ', changes]].map(([says, which]) => [says, c.capabilities.filter(which).map(about).join(', ')]).filter(([, names]) => names).map((all) => all.join('')).join(' · ')} · ${c.workspaces ? c.workspaces.map((id) => has.workspace_names[id] || id).join(', ') : 'every workspace'}${c.asks_as === 'each' ? ' · with the rights of each person' : ''}`),
                     c.last_test_at && h('small', {}, `Tested on ${new Date(c.last_test_at).toLocaleString()}`)),
                 h('span', { class: 'connections-buttons' },
                     has.may_test && button('Test', test),
@@ -250,7 +340,7 @@
 
         const box = h('section', { class: 'connections-admin card' },
             h('h3', {}, 'Business systems'),
-            h('p', { class: 'connections-hint' }, 'Connect your ERP or CRM, and the AI can look things up there. It only reads. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
+            h('p', { class: 'connections-hint' }, 'Connect your ERP, your CRM or a database with your figures, and the AI can look things up there. It changes something only where you allow that, and only when a person says yes to it. You choose what it may ask, and for which workspaces. Everything here also works without one.'),
             making, status, list);
         box.refresh = async () => {
             say('');
@@ -291,7 +381,8 @@
             const back = () => { show(); el.querySelector('button').focus(); };
             function open() {
                 const key = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8, maxlength: 4096 });
-                const user = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, maxlength: 200 });
+                const needs = Boolean(KINDS[c.kind] && KINDS[c.kind].needs);
+                const user = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, maxlength: 200, required: needs });
                 const ends = h('input', { type: 'date' });
                 const said = h('p', { class: 'connections-status failed', role: 'status' });
                 const go = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Connect');
@@ -310,9 +401,10 @@
                     say(`The AI can look things up in ${c.title} for you now.`);
                 };
                 show(h('form', { class: 'connections-form', submit },
-                    h('label', { class: 'connections-field' }, h('span', {}, 'Your API key'), key, KINDS[c.kind] && h('small', {}, KINDS[c.kind].mine)),
+                    needs && field('User name', user),
+                    h('label', { class: 'connections-field' }, h('span', {}, needs ? 'Your password' : 'Your API key'), key, KINDS[c.kind] && h('small', {}, KINDS[c.kind].mine)),
                     field('The key ends on (optional)', ends, 'You are told 14 days and 3 days before.'),
-                    h('details', {}, h('summary', {}, 'More, when the system needs it'), field('User name', user, 'For Odoo 18 and older: your user name there.')),
+                    !needs && h('details', {}, h('summary', {}, 'More, when the system needs it'), field('User name', user, 'For Odoo 18 and older: your user name there.')),
                     h('div', { class: 'connections-buttons' }, go, button('Cancel', back)), said));
                 key.focus();
             }
@@ -327,7 +419,7 @@
 
         const box = h('section', { class: 'connections-admin card', hidden: true },
             h('h3', {}, 'My business systems'),
-            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It only reads. Your key goes into the vault, and nobody can read it again.'),
+            h('p', { class: 'connections-hint' }, 'The AI looks things up in these with your own rights, so you see there what you may see. It changes nothing without your yes. Your key goes into the vault, and nobody can read it again.'),
             status, list);
         box.refresh = async () => {
             const r = await call('GET', '/my-connections');

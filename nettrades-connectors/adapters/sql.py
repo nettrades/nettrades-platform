@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import math
 import ssl
@@ -37,9 +38,12 @@ from gateway.errors import ConnectorError
 from psycopg import sql
 from psycopg.rows import dict_row
 
-MAX_FILTERS = 20
-MAX_VALUES = 100
-MAX_ANSWER = 256 * 1024
+# -----------------------------------------------------------------------------
+# The limits, and what a question can use
+# -----------------------------------------------------------------------------
+MAX_FILTERS = 20  # in one question
+MAX_VALUES = 100  # in the list of one "in" filter
+MAX_ANSWER = 256 * 1024  # bytes of JSON; what doesn't fit is left out
 STATEMENT_TIMEOUT_MS = 10_000
 # A network that is gone is noticed in about 15 seconds: no answer comes that
 # the statement timeout could give.
@@ -49,8 +53,10 @@ _ALIVE = {
     "keepalives_count": 2,
     "tcp_user_timeout": 15_000,
 }
-AT_ONCE = 8
-WAIT_FOR_A_TURN = 20
+AT_ONCE = 8  # questions of all people together, for one database
+WAIT_FOR_A_TURN = 20  # seconds
+# Everything that a question can say besides names and values. A word that isn't
+# here never gets into a statement.
 _OPERATORS = {"eq", "ne", "lt", "lte", "gt", "gte", "in", "is_null", "contains"}
 _AGGREGATES = {
     "count": "COUNT",
@@ -59,6 +65,7 @@ _AGGREGATES = {
     "min": "MIN",
     "max": "MAX",
 }
+# Roles of PostgreSQL itself that write, or reach the server's files.
 _DANGEROUS_ROLES = {
     "pg_write_all_data",
     "pg_read_server_files",
@@ -125,8 +132,39 @@ _COLUMNS = """
        AND a.attnum > 0 AND NOT a.attisdropped
 """
 
+MAX_VIEWS = 200  # in one list to choose from
+MAX_COLUMNS = 100  # of one view
+# The views that the account can read, with what the database says about them.
+# A name with a dot in it can't be opened.
+_VIEWS = """
+    SELECT n.nspname || '.' || c.relname AS view,
+           coalesce(obj_description(c.oid, 'pg_class'), '') AS about,
+           array_agg(a.attname::text ORDER BY a.attnum) AS names,
+           array_agg(format_type(a.atttypid, NULL) ORDER BY a.attnum) AS types
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE c.relkind IN ('v', 'm') AND a.attnum > 0 AND NOT a.attisdropped
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND position('.' IN n.nspname || c.relname) = 0
+       AND (%(names)s::text[] IS NULL
+            OR n.nspname || '.' || c.relname = ANY(%(names)s::text[]))
+       AND n.nspname || '.' || c.relname ILIKE %(like)s
+       AND has_schema_privilege(n.oid, 'USAGE')
+       AND has_column_privilege(c.oid, a.attnum, 'SELECT')
+     GROUP BY c.oid, n.nspname, c.relname
+     ORDER BY n.nspname, c.relname
+     LIMIT %(most)s
+"""
 
+
+# -----------------------------------------------------------------------------
+# Errors, names and values
+# -----------------------------------------------------------------------------
+# Every message is safe to show: it never has the text of the driver, which can
+# hold an address or a value.
 def _invalid(message: str) -> ConnectorError:
+    """The question is wrong; the model can ask it in another way."""
     return ConnectorError("invalid", message)
 
 
@@ -135,10 +173,13 @@ def _unreachable() -> ConnectorError:
 
 
 def _not_allowed(message: str) -> ConnectorError:
+    """The question is right, and nobody opened what it asks for."""
     return ConnectorError("not_allowed", message)
 
 
 def _view_name(name: Any) -> tuple[str, str]:
+    """(schema, view) of "schema.view". 63 bytes is as long as PostgreSQL has a
+    name; it would cut a longer one, and then mean another view."""
     if not isinstance(name, str) or name.count(".") != 1:
         raise _invalid("view must be a schema and view name")
     schema, view = name.split(".")
@@ -153,7 +194,15 @@ def _view_name(name: Any) -> tuple[str, str]:
     return schema, view
 
 
+def _containing(text: str) -> str:
+    """The pattern for ILIKE that finds this text as it is."""
+    for special in "\\%_":
+        text = text.replace(special, "\\" + special)
+    return f"%{text}%"
+
+
 def _text(value: Any) -> str:
+    """What "contains" looks for."""
     if isinstance(value, str):
         if len(value) > MAX_FIELD * 2 or "\0" in value:
             raise _invalid("a filter value is too long")
@@ -162,6 +211,8 @@ def _text(value: Any) -> str:
 
 
 def _scalar(value: Any) -> bool:
+    """One simple value that can be bound. type() and not isinstance(): in
+    Python, True is a whole number too."""
     if value is None or type(value) in (int, bool):
         return True
     if isinstance(value, str):
@@ -197,28 +248,9 @@ def _name(*parts: str) -> sql.Composable:
 class Sql:
     """PostgreSQL adapter. ``views`` maps schema-qualified views to open columns."""
 
-    def __init__(self, access: dict, views: dict, *, connect=None):
-        if not isinstance(views, dict):
-            raise _invalid("opened views must be an object")
-        if len(views) > 100:
-            raise _invalid("at most 100 views may be opened")
-        self._views: dict[str, frozenset[str]] = {}
-        for name, columns in views.items():
-            _view_name(name)
-            if (
-                not isinstance(columns, list)
-                or len(columns) > 100
-                or any(
-                    not isinstance(c, str)
-                    or not c
-                    or "\0" in c
-                    or len(c.encode("utf-8")) > 63
-                    for c in columns
-                )
-                or len(columns) != len(set(columns))
-            ):
-                raise _invalid("each opened view needs a list of distinct columns")
-            self._views[name] = frozenset(columns)
+    def __init__(self, access: dict, views=None, *, transport=None, connect=None):
+        """transport: for the systems that speak HTTP; not used here."""
+        self._open_views({} if views is None else views)
 
         if not isinstance(access, dict):
             raise _invalid("database access must be an object")
@@ -263,11 +295,48 @@ class Sql:
         self._ca = ca
         self._connect = connect or psycopg.AsyncConnection.connect
         self._turns = asyncio.Semaphore(AT_ONCE)
+        self._described: dict[str, dict] = {}
+
+    def _open_views(self, views: Any) -> None:
+        """Keep the views that are open and their columns. Nothing else can be
+        asked for, so a mistake in them is refused here."""
+        if not isinstance(views, dict):
+            raise _invalid("opened views must be an object")
+        if len(views) > 100:
+            raise _invalid("at most 100 views may be opened")
+        self._views: dict[str, frozenset[str]] = {}
+        for name, columns in views.items():
+            _view_name(name)
+            if (
+                not isinstance(columns, list)
+                or len(columns) > 100
+                or any(
+                    not isinstance(c, str)
+                    or not c
+                    or "\0" in c
+                    or len(c.encode("utf-8")) > 63
+                    for c in columns
+                )
+                or len(columns) != len(set(columns))
+            ):
+                raise _invalid("each opened view needs a list of distinct columns")
+            self._views[name] = frozenset(columns)
+
+    def under(self, rules: dict) -> "Sql":
+        """This database with the views that the rules open. A copy: a question
+        that runs keeps its own, and all share the turns."""
+        views = rules.get("views") or {}
+        found = copy.copy(self)
+        found._open_views({name: list(v["columns"]) for name, v in views.items()})
+        found._described = views
+        return found
 
     async def close(self) -> None:
         return None
 
+    # -- the connection -------------------------------------------------------
     def _system_ca(self) -> str:
+        """The file with the authorities that this system trusts."""
         found = ssl.get_default_verify_paths().cafile
         if found and Path(found).is_file():
             return found
@@ -276,6 +345,8 @@ class Sql:
         )
 
     async def _open(self):
+        """A new, encrypted connection. Whoever runs the database reads in its
+        logs that it is ours, by application_name."""
         with tempfile.NamedTemporaryFile("w", suffix=".pem") as authority:
             # The driver reads authorities from a file only. /tmp is in memory.
             if self._ca:
@@ -310,6 +381,8 @@ class Sql:
                 raise _unreachable() from None
 
     async def _read_only(self, conn, work):
+        """Do the work in one transaction that can't write, and say in our own
+        words what went wrong."""
         try:
             await conn.set_read_only(True)
             async with conn.transaction():
@@ -346,6 +419,9 @@ class Sql:
             ) from None
 
     async def _with_connection(self, work):
+        """Do the work when it is its turn. The organisation's database has other
+        work to do, so only AT_ONCE questions run at a time, and nobody waits
+        for ever."""
         try:
             async with asyncio.timeout(WAIT_FOR_A_TURN):
                 await self._turns.acquire()
@@ -361,7 +437,12 @@ class Sql:
         finally:
             self._turns.release()
 
+    # -- what the gateway calls -------------------------------------------------
     async def test(self) -> dict:
+        """Before it is used, and when somebody asks: the account can only read,
+        and every open view and column is there. What it says tells an
+        administrator what to change."""
+
         async def check(conn):
             cursor = await conn.execute(_TOO_MUCH, (sorted(_DANGEROUS_ROLES),))
             right = await cursor.fetchone()
@@ -388,12 +469,56 @@ class Sql:
             version = conn.info.parameter_status("server_version")
             return {
                 "version": f"PostgreSQL {version}",
-                "capabilities": {"data.views.query": ""},
+                "capabilities": {"data.views.list": "", "data.views.query": ""},
             }
 
         return await self._with_connection(check)
 
+    async def views(self, text: str = "", names: Any = None) -> dict:
+        """For the administrator who opens views: those that the account can
+        read, by a part of their name, or these by their names."""
+
+        async def look(conn):
+            cursor = await conn.execute(
+                _VIEWS,
+                {"names": names, "like": _containing(text), "most": MAX_VIEWS + 1},
+            )
+            found = await cursor.fetchall()
+            return {
+                "views": [
+                    {
+                        "view": v["view"],
+                        "about": v["about"],
+                        "columns": dict(
+                            list(zip(v["names"], v["types"]))[:MAX_COLUMNS]
+                        ),
+                    }
+                    for v in found[:MAX_VIEWS]
+                ],
+                "more": len(found) > MAX_VIEWS,
+            }
+
+        return await self._with_connection(look)
+
+    def _list(self, args: dict) -> dict:
+        """What is open. The database isn't asked for this."""
+        text, limit = args.get("text", "").lower(), args["limit"]
+        rows = [
+            {"view": name, "about": v["about"], "columns": v["columns"]}
+            for name, v in sorted(self._described.items())
+            if text in f"{name} {v['about']} {' '.join(v['columns'])}".lower()
+        ]
+        return {"rows": rows[:limit], "more": len(rows) > limit}
+
     def _question(self, args: Any) -> tuple[sql.Composed, list, int]:
+        """(statement, values, limit) of a question.
+
+        A question comes from a model, so nothing in it is trusted. It goes part
+        by part, and each part is checked in the same way: does it have the right
+        form (if not: invalid), and is every name in it open (if not:
+        not_allowed)? Only then it is put into the statement, a name quoted by
+        the driver and a value bound beside it. Text of the question never
+        becomes SQL."""
         if not isinstance(args, dict):
             raise _invalid("the question must be an object")
         allowed = {
@@ -407,12 +532,15 @@ class Sql:
         }
         if set(args) - allowed:
             raise _invalid("the question has an unknown field")
+        # The view. "opened" is the set of columns that everything below is
+        # looked up in.
         name = args.get("view")
         _view_name(name)
         opened = self._views.get(name)
         if opened is None:
             raise _not_allowed("this PostgreSQL view isn't open")
 
+        # The columns to show.
         columns = args.get("columns", [])
         if (
             not isinstance(columns, list)
@@ -424,6 +552,7 @@ class Sql:
         if any(column not in opened for column in columns):
             raise _not_allowed("a requested PostgreSQL column isn't open")
 
+        # Sums, counts and the like: [{"function": "sum", "column": "amount"}].
         aggregates = args.get("aggregates", [])
         if (
             not isinstance(aggregates, list)
@@ -438,6 +567,7 @@ class Sql:
                 for aggregate in aggregates
             )
         ):
+            # The most helpful reason first: a column that isn't open.
             if isinstance(aggregates, list) and any(
                 isinstance(aggregate, dict)
                 and isinstance(aggregate.get("column"), str)
@@ -449,6 +579,8 @@ class Sql:
         if not columns and not aggregates:
             raise _invalid("select at least one column or aggregate")
 
+        # One row for each value of these. As in SQL, a column that is shown
+        # beside a sum must be one of them.
         group_by = args.get("group_by", [])
         if (
             not isinstance(group_by, list)
@@ -464,6 +596,8 @@ class Sql:
         elif group_by:
             raise _invalid("group_by requires an aggregate")
 
+        # Which rows. Each filter gives a piece of the WHERE and its values;
+        # all of them must be true.
         filters = args.get("filters", [])
         if not isinstance(filters, list) or len(filters) > MAX_FILTERS:
             raise _invalid(f"filters must be a list of at most {MAX_FILTERS} items")
@@ -503,12 +637,8 @@ class Sql:
                 predicates.append(sql.SQL("{} = ANY(%s)").format(identifier))
                 parameters.append(value)
             elif operator == "contains":
-                value = _text(value)
-                escaped = (
-                    value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                )
                 predicates.append(sql.SQL("{} ILIKE %s").format(identifier))
-                parameters.append(f"%{escaped}%")
+                parameters.append(_containing(_text(value)))
             else:
                 if not _scalar(value) or value is None:
                     raise _invalid("a comparison filter needs one simple value")
@@ -525,6 +655,8 @@ class Sql:
                 )
                 parameters.append(value)
 
+        # The statement so far. The sums are called aggregate_0, aggregate_1 and
+        # so on, in the order of the question: "sort" names them by the number.
         select = [_name(column) for column in columns] + [
             sql.SQL("{}({}) AS {}").format(
                 sql.SQL(_AGGREGATES[aggregate["function"]]),
@@ -544,6 +676,7 @@ class Sql:
                 sql.SQL(", ").join(_name(column) for column in group_by)
             )
 
+        # The order: by a column, or by one of the sums.
         sort = args.get("sort", [])
         if not isinstance(sort, list) or len(sort) > 20:
             raise _invalid("sort must be a list of at most 20 items")
@@ -586,6 +719,7 @@ class Sql:
         if orders:
             statement += sql.SQL(" ORDER BY {}").format(sql.SQL(", ").join(orders))
 
+        # How many rows. One more is fetched, to know whether there are more.
         limit = args.get("limit", 20)
         if type(limit) is not int or not 1 <= limit <= MAX_ROWS:
             raise _invalid(f"limit must be 1 to {MAX_ROWS}")
@@ -594,6 +728,9 @@ class Sql:
         return statement, parameters, limit
 
     async def call(self, name: str, args: dict) -> dict:
+        """One question: {"rows": [...], "more": whether there are others}."""
+        if name == "data.views.list":
+            return self._list(args)
         if name != "data.views.query":
             raise ConnectorError("not_there", "PostgreSQL doesn't have this question")
         statement, parameters, limit = self._question(args)

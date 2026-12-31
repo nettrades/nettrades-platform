@@ -1157,7 +1157,7 @@ There is a three-tier model (Node → Coordinator → Hub)
 
 The Coordinator is what a Node connects to when a team needs governance. 
 
-A business system, such as an ERP or CRM, is optional. An administrator connects it under **Connections**, chooses what the AI may ask it and for which workspaces, and the Connector Gateway asks it. It only reads. Odoo 18, 19 and 20 are supported today.
+A business system, such as an ERP or CRM, is optional. An administrator connects it under **Connections**, chooses what the AI may ask it and for which workspaces, and the Connector Gateway asks it. It reads, and it changes something only where an administrator allows that and a person says yes to each change. Odoo 18, 19 and 20 are supported today.
 
 For more details look at the [connector architecture](docs/developer/connector-architecture.md) and at [how to connect one](docs/user/business-systems.md).
 
