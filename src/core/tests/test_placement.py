@@ -273,7 +273,7 @@ class LocalNode:
         return R()
 
 
-def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
+def _ready(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
     engine, node = Engine(), LocalNode()
     q = placement.LocalQueue(target=1)
     if busy:
@@ -292,6 +292,11 @@ def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
         "messages": [{"role": "user", "content": "hello"}],
     }
     s.update(state or {})
+    return s, engine, node
+
+
+def _general(*args, **how):
+    s, engine, node = _ready(*args, **how)
     return run(supervisor.route(s)), engine, node
 
 
@@ -320,12 +325,12 @@ def test_route_on_a_free_node_never_sees_a_key(monkeypatch):
 
 
 def test_route_with_nothing_qualifying_fails_with_the_reason(monkeypatch):
-    state, engine, node = _general(
+    s, engine, node = _ready(
         monkeypatch, [provider(ceiling="shareable")], busy=False, local=()
     )
+    with pytest.raises(placement.NoPlacement, match="data class 'network'"):
+        run(supervisor.route(s))
     assert engine.calls == [] and node.calls == []
-    assert "data class 'network'" in state["error"]
-    assert "data class 'network'" in state["analysis"]
 
 
 def test_route_records_the_old_class_as_network(monkeypatch):

@@ -4125,10 +4125,12 @@ Authentication:
 Error responses:
 - 400: malformed JSON body
 - 401: missing or invalid API key
+- 404: the model that the request names isn't here
 - 422: missing required field
-- 500: unexpected failure inside the graph
-- 503: only the RPC cluster has the model of this request, and it is
-       away for a moment. The Retry-After header says when to ask again.
+- 500: the agents could not finish it; the log says why
+- 503: nothing may answer now, with the reason; or only the RPC cluster
+       has the model of this request, and it is away for a moment. The
+       Retry-After header says when to ask again.
 
 While the RPC cluster is away, no other model answers in its place
 unless the administrator allows it: people couldn't tell, and would take
