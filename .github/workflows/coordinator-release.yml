@@ -1,0 +1,246 @@
+# =============================================================================
+# FILE: .github/workflows/coordinator-release.yml
+# =============================================================================
+# PURPOSE:
+#   Builds the images of a Coordinator release for both kinds of processor and
+#   puts the release's files into the draft (ADR-041, #11). The steps are in
+#   scripts/release/coordinator_images.py; docs/developer/coordinator-updates.md
+#   tells a maintainer what to do.
+#
+#   Called by release.yml, with the tag of the draft:
+#
+#     plan      which images there are, whether release.json is about this
+#               version, and whether the updater has the key for signatures
+#     build     each image on a computer with that kind of processor; an image
+#               with a part whose critical problem is already repaired stops the
+#               release
+#     describe  one name for each image, the updater, and the files that the
+#               maintainer signs
+#     reach     can everybody download the images?
+#
+#   Otherwise (a pull request that changes how a release is made, or by hand)
+#   it is a trial: all of it with a registry inside the runner. A trial
+#   publishes nothing.
+#
+#   Nothing here can make an installation update: the maintainer's signature,
+#   whose key is not on GitHub, comes after it.
+# =============================================================================
+name: Coordinator release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The draft release, e.g. v1.2.3"
+        required: true
+        type: string
+      percent:
+        description: "Share of installations that get it first"
+        required: true
+        type: string
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/coordinator-release.yml"
+      - "scripts/release/coordinator_*.py"
+      - "scripts/testing/try-coordinator-release.sh"
+      - "**/Dockerfile"
+      - "**/Dockerfile.*"
+      - "nettrades-updater/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coordinator-release-${{ inputs.tag || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io/nettrades/coordinator
+
+jobs:
+  try:
+    name: Trial (${{ matrix.arch }})
+    if: ${{ !inputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nettrades-updater/go.mod
+          cache-dependency-path: nettrades-updater/go.sum
+      - name: Make a release and install nothing
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/testing/try-coordinator-release.sh "$ARCH"
+
+  plan:
+    name: Plan
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The images, and what release.json says
+        id: plan
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          python3 scripts/release/coordinator_images.py check --version "$version"
+          images="$(python3 scripts/release/coordinator_images.py list)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "images=$(jq -c '[.[].name]' <<<"$images")" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    needs: plan
+    # Images reach the public registry only after a reviewer of this
+    # environment has approved the run, like the installers in release.yml.
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+      - name: Build and publish, without a name
+        id: build
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          image="$(python3 scripts/release/coordinator_images.py build "$IMAGE" \
+            --arch "$ARCH" --registry "$REGISTRY" --out parts)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Look at the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.build.outputs.image }}
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: json
+          output: now.json
+        env:
+          TRIVY_PLATFORM: linux/${{ matrix.arch }}
+      - name: Nothing with a known critical problem
+        run: python3 scripts/testing/image_problems.py now.json --count
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coordinator-part-${{ matrix.image }}-${{ matrix.arch }}
+          path: parts/*.json
+          if-no-files-found: error
+
+  describe:
+    name: The release's files
+    needs: [plan, build]
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nettrades-updater/go.mod
+          cache-dependency-path: nettrades-updater/go.sum
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coordinator-part-*
+          path: out
+          merge-multiple: true
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+      - name: One name for each image
+        run: |
+          python3 scripts/release/coordinator_images.py join \
+            --registry "$REGISTRY" --version "$VERSION" --out out | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The updater
+        run: scripts/release/build-updaters.sh "$PWD/updaters"
+      - name: The list that is published now
+        # Older major versions stay in the new list, so it must not be lost
+        # without a word: only a repository without any release has none.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          latest="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 \
+            --json tagName,isLatest --jq '.[] | select(.isLatest).tagName')"
+          if [ -z "$latest" ]; then echo "No release is published yet."; exit 0; fi
+          has="$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '[.assets[].name] | index("coordinator-stable.json") != null')"
+          if [ "$has" = true ]; then
+            gh release download "$latest" --repo "$GITHUB_REPOSITORY" \
+              --pattern coordinator-stable.json --dir published
+          fi
+      - name: Describe the release and put it into the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          PERCENT: ${{ inputs.percent }}
+        run: |
+          list=()
+          if [ -f published/coordinator-stable.json ]; then
+            list=(--list published/coordinator-stable.json)
+          fi
+          python3 scripts/release/coordinator_images.py describe --version "$VERSION" \
+            --updaters updaters --percent "$PERCENT" --out out "${list[@]}"
+          # Signatures of an earlier run don't fit any more.
+          gh release delete-asset "$TAG" coordinator-release.json.sig \
+            --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null || echo "Not signed yet."
+          gh release upload "$TAG" out/release/* --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coordinator-images
+          path: out/images.json
+          if-no-files-found: error
+
+  reach:
+    name: Everybody can download the images
+    needs: describe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coordinator-images
+      - name: Ask for each image without signing in
+        run: |
+          failed=0
+          for image in $(jq -r '.[]' images.json | sort -u); do
+            if docker buildx imagetools inspect "$image" >/dev/null; then
+              echo "yes: $image"
+            else
+              echo "::error::$image can't be downloaded without signing in. On GitHub, open Packages, this image, Package settings, and make it public. That is needed once for each image. Then run this job again."
+              failed=1
+            fi
+          done
+          exit "$failed"

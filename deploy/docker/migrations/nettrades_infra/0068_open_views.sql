@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0066_open_views.sql: the views of a connected database that may be asked (#764)
+-- 0068_open_views.sql: the views of a connected database that may be asked (#764)
 -- =============================================================================
 --   nettrades_connection.views  {"report.sales": {"about": "Sales by month",
 --                               "columns": {"month": "date", ...}}}: what an

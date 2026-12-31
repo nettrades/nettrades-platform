@@ -4,7 +4,6 @@
 
 import asyncio
 import logging
-import traceback
 import uuid
 from collections import OrderedDict
 from typing import Any, Dict, List
@@ -14,9 +13,9 @@ from fastapi import APIRouter, HTTPException, Request
 import agent_memory
 import conversations
 from agents import asker
-from routes._shared import cluster_recovering, get_graph
+from routes._shared import get_graph, no_answer
 from routes.conversations import conversation_turn, without_a_record
-from supervisor import ClusterRecovering, invoke_supervisor_with_retry
+from supervisor import invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["threads"])
@@ -155,23 +154,8 @@ async def run_thread(thread_id: str, request: Request):
             "status": "completed",
             "messages": [assistant_message],
         }
-    except ClusterRecovering as e:
-        logger.warning("Cluster recovering: %s", e)
-        raise cluster_recovering(e)
     except Exception as e:
-        # str(e) is sometimes empty (StopIteration, CancelledError, custom
-        # exceptions with no message). Log the type and repr along with the
-        # full formatted traceback so the real cause is always captured.
-        logger.error(
-            "Run thread failed: %s: %r",
-            type(e).__name__,
-            e,
-        )
-        logger.error("Traceback:\n%s", traceback.format_exc())
-        raise HTTPException(
-            status_code=500,
-            detail=f"{type(e).__name__}: {e}" if str(e) else type(e).__name__,
-        )
+        raise no_answer(e) from None
 
 
 @runs_router.post("/runs")
@@ -236,23 +220,8 @@ async def create_run(request: Request):
             "status": "completed",
             "messages": [assistant_message],
         }
-    except ClusterRecovering as e:
-        logger.warning("Cluster recovering: %s", e)
-        raise cluster_recovering(e)
     except Exception as e:
-        # str(e) is sometimes empty (StopIteration, CancelledError, custom
-        # exceptions with no message). Log the type and repr along with the
-        # full formatted traceback so the real cause is always captured.
-        logger.error(
-            "Create run failed: %s: %r",
-            type(e).__name__,
-            e,
-        )
-        logger.error("Traceback:\n%s", traceback.format_exc())
-        raise HTTPException(
-            status_code=500,
-            detail=f"{type(e).__name__}: {e}" if str(e) else type(e).__name__,
-        )
+        raise no_answer(e) from None
 
 
 async def _run_for_a_person(request: Request, body: dict, asked) -> dict:
@@ -293,12 +262,8 @@ async def _run_for_a_person(request: Request, body: dict, asked) -> dict:
     except asyncio.CancelledError:
         state = "stopped"
         raise
-    except ClusterRecovering as e:
-        logger.warning("Cluster recovering: %s", e)
-        raise cluster_recovering(e)
     except Exception as e:
-        logger.error("The agents gave no answer: %s", type(e).__name__, exc_info=True)
-        raise HTTPException(status_code=500, detail="the agents could not finish it")
+        raise no_answer(e) from None
     finally:
         # Also when the person has gone: a task of its own isn't cancelled.
         await asyncio.shield(_done(graph, thread_id, turn, said, state))

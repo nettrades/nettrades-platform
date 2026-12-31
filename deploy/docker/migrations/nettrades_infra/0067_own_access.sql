@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0065_own_access.sql: business systems that are asked as each person (#844)
+-- 0067_own_access.sql: business systems that are asked as each person (#844)
 -- =============================================================================
 --   nettrades_connection.asks_as  'one': with the credential of the connection,
 --                                 as before; 'each': only with that of the

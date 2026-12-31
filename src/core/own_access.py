@@ -11,7 +11,7 @@
 #
 #   WHERE THINGS ARE. The credential is in OpenBao under a random name, where
 #   the Coordinator can write and only the gateway can read. The table
-#   nettrades_connection_access (migration 0065) says whose it is and for
+#   nettrades_connection_access (migration 0067) says whose it is and for
 #   which connection. connections.ask() looks there with the principal ID of
 #   the person who asks, so nobody can name the credential of somebody else.
 #

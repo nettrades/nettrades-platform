@@ -130,6 +130,7 @@ The Coordinator takes these from the [WireGuard](wireguard.md) interface of the 
 | `NETTRADES_KEYCLOAK_DB_PASSWORD_FILE`, `NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER` | File with the password of `nettrades_keycloak`, and who owns it | `schema_migrate.py` |
 | `NETTRADES_OIDC_ISSUER`, `NETTRADES_OIDC_AUDIENCE`, `NETTRADES_OIDC_JWKS_URL` | Whose access tokens the API accepts, for which audience, and where the signing keys are (#261) | `identity/tokens.py` |
 | `NETTRADES_KEYCLOAK_URL`, `NETTRADES_PEOPLE_SECRET_FILE` | How the Coordinator [makes and closes accounts](identity.md) | `accounts.py` |
+| `NETTRADES_PROVIDERS_SECRET_FILE` | File with the secret that lets the Coordinator connect the [organisation's own sign-in](identity.md#the-organisations-own-sign-in) | `providers.py` |
 | `NETTRADES_WEB_URL` | The web address in links and answers | `people.py`, `application_keys.py`, the web pages |
 | `NETTRADES_TENANT_NAME` | The organisation's name at the first start | `app.py` |
 | `NETTRADES_FILES_DIR` | The folder of the [file store](files.md). Empty: none | `file_store.py` |

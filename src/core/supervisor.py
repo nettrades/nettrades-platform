@@ -100,7 +100,7 @@ from agents.lead_gen_agent import create_lead_gen_agent
 from agents.recruitment_agent import create_recruitment_agent
 from agents.vision_agent import create_vision_agent
 from node_health import NodeHealth, get_health_monitor
-from placement import ClusterRecovering
+from placement import ClusterRecovering, NoPlacement
 
 # -----------------------------------------------------------------------------
 # Logging setup
@@ -118,6 +118,10 @@ NOT_CHECKED = (
     "important is missing from your question. Please try again in a moment. If "
     "it can't wait, ask somebody qualified, such as a doctor or a lawyer."
 )
+
+# What a person hears when an agent or a model broke off (#886). The reason can
+# name computers and addresses, so it is in the log only.
+COULD_NOT = "the agents could not finish it"
 
 # The model says that nothing is missing: the word itself, not "insufficient".
 _NOTHING_MISSING = re.compile(r"(?<!not )\bsufficient\b", re.IGNORECASE)
@@ -241,6 +245,10 @@ def _decide(track: str, reason: str, hardware: Dict[str, Any]) -> str:
     return track
 
 
+class AgentsFailed(Exception):
+    """There is no answer. The text is for the person who asked."""
+
+
 # =============================================================================
 # RESILIENT INVOCATION WRAPPER
 # =============================================================================
@@ -297,7 +305,10 @@ async def invoke_supervisor_with_retry(
         ClusterRecovering: If only the RPC cluster has the model and it can't
             answer now. This is NOT retried by tenacity — it propagates
             immediately to the caller, which returns 503 + Retry-After to
-            the client.
+            the client. The same for NoPlacement: nothing may answer now.
+        AgentsFailed: If an agent or its model broke off. It isn't tried again
+            and doesn't open the circuit breaker: one agent with a fault
+            must not close the way to all others.
     """
 
     await _remember_the_engine(supervisor, state, config)
@@ -307,12 +318,14 @@ async def invoke_supervisor_with_retry(
 
     try:
         result = await _supervisor_breaker.call_async(_invoke)
-        return result
     except CircuitBreakerError:
         _logger.error(
             "Circuit breaker is open - supervisor invocation temporarily blocked."
         )
         raise
+    if isinstance(result, dict) and result.get("error"):
+        raise AgentsFailed(result["error"])
+    return result
 
 
 # =============================================================================
@@ -921,6 +934,7 @@ async def route(state: dict) -> dict:
     """
     intent = state.get("intent", "general")
     track = state.get("inference_track", "local")
+    state.pop("error", None)  # of a turn before this one
 
     _logger.info(f"Routing intent: {intent} on track: {track}")
 
@@ -935,8 +949,7 @@ async def route(state: dict) -> dict:
             # NODE, on the RPC cluster or on a registered data-centre engine,
             # whichever has the request's model, never on the marketplace or
             # an external API. It records the engine's name, the model and
-            # the ADR-037 data class in the state; NoPlacement (nothing may
-            # serve) is reported by the handler below, with its reason.
+            # the ADR-037 data class in the state.
             result = await placement.answer(state)
 
         # Merge the result into the state.
@@ -953,20 +966,16 @@ async def route(state: dict) -> dict:
         # agent that leaves none, such as the one that plans a robot's
         # action, has the model answer the person.
         if not state.get("analysis"):
-            try:
-                reply_text = (await placement.answer(state))["analysis"]
-            except ClusterRecovering:
-                raise
-            except Exception as _e:
-                _logger.warning(f"Fallback LLM call failed: {_e}")
-                reply_text = f"Fallback Error: {_e}"
+            reply_text = (await placement.answer(state))["analysis"]
             state["analysis"] = reply_text
             state.setdefault("messages", []).append(
                 {"role": "assistant", "content": reply_text}
             )
 
-    except ClusterRecovering:
-        raise  # the routes answer it with 503 and the time to try again
+    except NoPlacement:
+        # Nothing may answer now, or the RPC cluster is away for a moment: the
+        # routes answer it with 503, the reason and when to try again.
+        raise
     except agent_stop.Stopped as e:
         _logger.info(f"Not started, the agents are stopped: {intent}")
         state["analysis"] = str(e)
@@ -974,9 +983,9 @@ async def route(state: dict) -> dict:
             {"role": "assistant", "content": str(e)}
         )
     except Exception as e:
-        _logger.error(f"Routing failed: {e}")
-        state["error"] = str(e)
-        state["analysis"] = f"An error occurred: {str(e)}"
+        # invoke_supervisor_with_retry() makes a failure of it.
+        _logger.error("Routing failed: %s: %s", type(e).__name__, e, exc_info=True)
+        state["error"] = state["analysis"] = COULD_NOT
 
     return state
 

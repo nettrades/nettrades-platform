@@ -69,9 +69,11 @@ def new_password() -> str:
     )
 
 
-def _keycloak() -> Optional[KeycloakAdmin]:
+def client(client_id: str, secret_file: str, timeout: float) -> Optional[KeycloakAdmin]:
+    """Keycloak, asked as one of the Coordinator's own clients. secret_file: the
+    setting that names the file with its secret."""
     url = os.environ.get("NETTRADES_KEYCLOAK_URL", "").strip()
-    file = os.environ.get("NETTRADES_PEOPLE_SECRET_FILE", "").strip()
+    file = os.environ.get(secret_file, "").strip()
     try:
         secret = Path(file).read_text().strip() if file else ""
     except OSError:
@@ -82,11 +84,15 @@ def _keycloak() -> Optional[KeycloakAdmin]:
         url,
         "",
         secret,
-        client_id=PEOPLE_CLIENT,
+        client_id=client_id,
         log=_logger.info,
-        timeout=ANSWER_SECONDS,
+        timeout=timeout,
         start_wait=0,
     )
+
+
+def _keycloak() -> Optional[KeycloakAdmin]:
+    return client(PEOPLE_CLIENT, "NETTRADES_PEOPLE_SECRET_FILE", ANSWER_SECONDS)
 
 
 async def _ask(work: Callable[[KeycloakAdmin], object]):

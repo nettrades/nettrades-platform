@@ -288,6 +288,9 @@ type Org struct {
 	// AgentServers are the programs with tools that people may add for the
 	// assistant (#646): just these commands. Not said is none.
 	AgentServers []AgentServer `json:"agent_servers,omitempty"`
+	// Updates is the rule for NETTRADES's own updates on this computer
+	// (#321); nil: the Coordinator has none.
+	Updates *UpdateRule `json:"updates,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -297,7 +300,7 @@ type Org struct {
 // Sovereign AI, every format off and models from the cache only, until the
 // Coordinator's next answer.
 func strictest() *Org {
-	return &Org{Mode: ModeSovereign, ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
+	return &Org{Mode: ModeSovereign, ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}, Updates: &UpdateRule{}}
 }
 
 // beforeFirstAnswer is the ceiling of an enrolled NODE that hasn't had an
@@ -305,7 +308,7 @@ func strictest() *Org {
 // cache only, so a NODE at a site without internet access never downloads
 // in the seconds before its Coordinator first answers.
 func beforeFirstAnswer() *Org {
-	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
+	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}, Updates: &UpdateRule{}}
 }
 
 func (o Org) lapse() time.Duration {
@@ -334,7 +337,9 @@ type OrgView struct {
 	MemoryCheck string    `json:"memory_check,omitempty"`
 	Chats       ChatRule  `json:"chats"`
 	OwnModels   OwnModels `json:"own_models"`
-	ReceivedAt  time.Time `json:"received_at,omitzero"`
+	// Updates is nil when the Coordinator has no rule for them.
+	Updates    *UpdateRule `json:"updates,omitempty"`
+	ReceivedAt time.Time   `json:"received_at,omitzero"`
 }
 
 // Effective is what is in force.
@@ -439,7 +444,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		Local:              local,
 		Organisation: &OrgView{
 			Mode: m, Formats: c.Formats, ModelSource: src,
-			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, OwnModels: own, ReceivedAt: c.ReceivedAt,
+			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, OwnModels: own, Updates: c.Updates, ReceivedAt: c.ReceivedAt,
 		},
 	}
 }
