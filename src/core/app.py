@@ -172,6 +172,7 @@ from routes import (
     model_store_router,
     notifications_router,
     people_router,
+    projects_router,
     ratings_router,
     reviews_router,
     routing_router,
@@ -747,6 +748,8 @@ app.include_router(conversations_router)
 # What the assistant remembers about a person (#282): likewise.
 app.include_router(memories_router)
 app.include_router(studio_router)
+# Projects, for the people who are in them (#281): likewise.
+app.include_router(projects_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).

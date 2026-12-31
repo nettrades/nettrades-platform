@@ -366,6 +366,18 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/conversations/{conversation_id}/download"),
             ("GET", "/conversations/{conversation_id}/messages/{number}"),
             ("PUT", "/conversations/{conversation_id}/messages/{number}/marks"),
+            ("PUT", "/conversations/{conversation_id}/project"),
+            # Projects (#281): to whoever isn't in one, it doesn't exist.
+            ("GET", "/projects"),
+            ("POST", "/projects"),
+            ("GET", "/projects/without-manager"),
+            ("GET", "/projects/{project_id}"),
+            ("PUT", "/projects/{project_id}"),
+            ("DELETE", "/projects/{project_id}"),
+            ("GET", "/projects/{project_id}/members"),
+            ("GET", "/projects/{project_id}/people"),
+            ("PUT", "/projects/{project_id}/members/{who}"),
+            ("DELETE", "/projects/{project_id}/members/{who}"),
             # What is remembered about a person (#282).
             ("GET", "/memories"),
             ("POST", "/memories"),

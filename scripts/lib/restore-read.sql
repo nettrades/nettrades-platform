@@ -64,7 +64,18 @@ BEGIN
          ' ''workspace_id'', c.detail->>''workspace_id'', ''role'', m.role)'
          ' FROM nettrades_tenancy_change c LEFT JOIN nettrades_workspace_membership m'
          ' ON m.principal_id = c.target AND m.workspace_id = c.detail->>''workspace_id'''
-         ' WHERE c.action IN (''add_member'', ''remove_member'') AND c.changed_at >= $1')
+         ' WHERE c.action IN (''add_member'', ''remove_member'') AND c.changed_at >= $1'),
+        -- Projects that were deleted, and the people who were taken out of one
+        -- (role null) or got another role in it.
+        ('project', 'nettrades_project_change',
+         'SELECT DISTINCT jsonb_build_object(''project_id'', target)'
+         ' FROM nettrades_project_change WHERE action = ''delete'' AND changed_at >= $1'),
+        ('project_member', 'nettrades_project_change',
+         'SELECT DISTINCT jsonb_build_object(''project_id'', c.target,'
+         ' ''principal_id'', c.detail->>''principal_id'', ''role'', m.role)'
+         ' FROM nettrades_project_change c LEFT JOIN nettrades_project_member m'
+         ' ON m.project_id = c.target AND m.principal_id = c.detail->>''principal_id'''
+         ' WHERE c.action IN (''put_member'', ''remove_member'') AND c.changed_at >= $1')
     ) AS v (kind, needs, query)
     LOOP
         CONTINUE WHEN to_regclass('public.' || q.needs) IS NULL;

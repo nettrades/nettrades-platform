@@ -74,6 +74,7 @@ api:
   /model-rules: [use.model-rules]
   /memories: [person.memory]
   /notifications: [use.ask-an-expert]
+  /projects: [person.project]
   /ratings: [use.ask-an-expert, use.usage]
   /recovery-kit: "untested: unit tests"
   /review-fields: [use.ask-an-expert]

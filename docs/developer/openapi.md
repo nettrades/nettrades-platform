@@ -1577,6 +1577,8 @@ Validation Error
 
 List Conversations
 
+The person's own. Also those in a project that they aren't in any more,
+because what they wrote stays theirs.
 
 
 ### Parameters
@@ -1585,6 +1587,7 @@ List Conversations
 |------|------|----------|-------------|
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2038,12 +2041,61 @@ Validation Error
 
 
 
+## PUT /conversations/{conversation_id}/project
+
+Put Conversation Into Project
+
+Put a chat into a project of its workspace, or take it out. It counts from
+the next question on. The chat stays the person's own.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Request Body
+
+[InProject](#inproject)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
 
-The documents of the workspace, the newest first. state, reason: how
-far each is, as in GET /documents/{file_id}.
+The documents of the workspace, or of one project, the newest first.
+state, reason: how far each is, as in GET /documents/{file_id}.
 
 
 ### Parameters
@@ -2052,6 +2104,7 @@ far each is, as in GET /documents/{file_id}.
 |------|------|----------|-------------|
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2307,7 +2360,7 @@ Validation Error
 
 List Files
 
-The files of the workspace, the newest first.
+The files of the workspace, or of one project, the newest first.
 
 
 ### Parameters
@@ -2317,6 +2370,7 @@ The files of the workspace, the newest first.
 | kind |  | False |  |
 | limit | integer | False |  |
 | before |  | False |  |
+| project |  | False |  |
 
 
 ### Responses
@@ -2361,6 +2415,7 @@ Store the body as a file. Its type is found from its content.
 | kind | string | True |  |
 | name | string | True |  |
 | keep_days |  | False |  |
+| project |  | False |  |
 
 
 ### Request Body
@@ -6008,6 +6063,426 @@ Validation Error
 
 
 
+## GET /projects
+
+My Projects
+
+The projects that the person is in, the newest first. next goes into
+before for the next page.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /projects
+
+New Project
+
+Whoever makes a project manages it.
+
+
+
+
+### Request Body
+
+[Project](#project)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/without-manager
+
+Projects Without A Manager
+
+For an administrator, who can name a manager for them or delete them. The
+name and the number of members, and nothing that is in them.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /projects/{project_id}
+
+Delete A Project
+
+With its documents. The chats stay with the people they belong to.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}
+
+One Project
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /projects/{project_id}
+
+Change A Project
+
+All of what it says. 409 when somebody changed it since version.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Request Body
+
+[routes__projects__Changed](#routes__projects__changed)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}/members
+
+Members Of A Project
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /projects/{project_id}/members/{who}
+
+Take Out A Member
+
+A manager takes somebody out; everybody can leave. What they added to the
+project stays.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| who | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /projects/{project_id}/members/{who}
+
+Put A Member
+
+Add somebody of the workspace, or give a member another role.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| who | string | True |  |
+
+
+### Request Body
+
+[Role](#role)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /projects/{project_id}/people
+
+People To Add
+
+For a manager: people of the workspace who aren't in the project yet and
+have this text in their name, the first 20.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| project_id | string | True |  |
+| text | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## PUT /ratings/answers/{request_id}
 
 Rate Answer
@@ -8011,7 +8486,7 @@ All of it, as a new version. 409 when version isn't the latest one.
 
 ### Request Body
 
-[Changed](#changed)
+[routes__studio__Changed](#routes__studio__changed)
 
 
 
@@ -9252,21 +9727,6 @@ Validation Error
 | capacity | integer |  |
 
 
-## Changed
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| about | string |  |
-| documents |  |  |
-| instructions | string |  |
-| model |  |  |
-| name | string |  |
-| starters | array |  |
-| version | integer |  |
-
-
 ## Choice
 
 
@@ -9328,6 +9788,15 @@ Validation Error
 | workspaces | array |  |
 
 
+## InProject
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| project |  |  |
+
+
 ## Look
 
 
@@ -9376,6 +9845,17 @@ exactly one of the two.
 | public_key | string |  |
 
 
+## Project
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| instructions | string |  |
+| name | string |  |
+
+
 ## ReviewRating
 
 
@@ -9383,6 +9863,15 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Role
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| role | string |  |
 
 
 ## Rule
@@ -9409,6 +9898,7 @@ null: as a wider rule says.
 |-------|------|-------------|
 | file_ids |  |  |
 | limit | integer |  |
+| project |  |  |
 | question | string |  |
 
 
@@ -9958,6 +10448,7 @@ What a set is made of. governance/fairness.py checks the rest.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| project |  |  |
 | title | string |  |
 
 
@@ -9981,6 +10472,18 @@ What a set is made of. governance/fairness.py checks the rest.
 | text | string |  |
 
 
+## routes__projects__Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| instructions | string |  |
+| name | string |  |
+| version | integer |  |
+
+
 ## routes__service_accounts___Create
 
 
@@ -9998,6 +10501,21 @@ What a set is made of. governance/fairness.py checks the rest.
 | Field | Type | Description |
 |-------|------|-------------|
 | value |  |  |
+
+
+## routes__studio__Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| documents |  |  |
+| instructions | string |  |
+| model |  |  |
+| name | string |  |
+| starters | array |  |
+| version | integer |  |
 
 
 ## routes__studio__New

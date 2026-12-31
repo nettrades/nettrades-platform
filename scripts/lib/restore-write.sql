@@ -11,6 +11,8 @@
 --     somebody wanted to be forgotten is forgotten again.
 --   - Who was closed, and what was revoked or removed, stays so. A NODE keeps
 --     the key that it has now.
+--   - Projects that were deleted are deleted again, with their documents, and
+--     nobody gets back into one that they were taken out of.
 --   - Data that were deleted because their person asked for it are deleted again:
 --     the job people.erase does it as soon as the services are there.
 --   - The operational mode is the stricter one of the two.
@@ -123,6 +125,26 @@ BEGIN
      WHERE line->>'kind' = 'member' AND t.principal_id = line #>> '{row,principal_id}'
        AND t.workspace_id = line #>> '{row,workspace_id}' AND t.role <> line #>> '{row,role}';
     GET DIAGNOSTICS number = ROW_COUNT; what := 'roles in workspaces'; RETURN NEXT;
+
+    -- First who isn't in a project any more, then what is gone altogether.
+    DELETE FROM nettrades_project_member t USING carried
+     WHERE line->>'kind' = 'project_member' AND t.project_id = line #>> '{row,project_id}'
+       AND t.principal_id = line #>> '{row,principal_id}' AND line #>> '{row,role}' IS NULL;
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'people taken out of projects again'; RETURN NEXT;
+    UPDATE nettrades_project_member t SET role = line #>> '{row,role}' FROM carried
+     WHERE line->>'kind' = 'project_member' AND t.project_id = line #>> '{row,project_id}'
+       AND t.principal_id = line #>> '{row,principal_id}' AND t.role <> line #>> '{row,role}';
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'roles in projects'; RETURN NEXT;
+    CREATE TEMP TABLE gone ON COMMIT DROP AS
+        SELECT DISTINCT line #>> '{row,project_id}' AS project_id FROM carried
+         WHERE line->>'kind' = 'project';
+    DELETE FROM nettrades_project_member t USING gone WHERE t.project_id = gone.project_id;
+    DELETE FROM nettrades_document t USING gone WHERE t.project_id = gone.project_id;
+    UPDATE nettrades_file t SET state = 'deleted', deleted_at = now() FROM gone
+     WHERE t.project_id = gone.project_id AND t.state = 'ready';
+    UPDATE nettrades_project t SET deleted_at = now(), sealed = NULL FROM gone
+     WHERE t.project_id = gone.project_id AND t.deleted_at IS NULL;
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'projects deleted again'; RETURN NEXT;
 
     INSERT INTO nettrades_erasure AS e (principal_id, received_on, started_by, started_at)
         SELECT r.principal_id, r.received_on, r.started_by, r.started_at

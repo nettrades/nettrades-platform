@@ -14,7 +14,8 @@
 #
 #     at once   conversations and questions to experts that nothing keeps;
 #               ratings, notifications, memories, assistants that nobody else
-#               uses, roles, workspaces, work as an expert;
+#               uses, projects that nobody else is in, with their documents,
+#               roles, workspaces, work as an expert;
 #               the sign-in account
 #     later     conversations that a rule keeps for a time, or a hold, as soon
 #               as nothing keeps them any more
@@ -22,7 +23,7 @@
 #               organisation has to know whose they are
 #
 #   WHAT STAYS. The organisation's own records, without the name: files and
-#   shared assistants in workspaces, answers that the person gave as an expert, the record of changes,
+#   shared assistants in workspaces and projects that others are in, answers that the person gave as an expert, the record of changes,
 #   and the records of requests and sign-ins for as long as those are kept. What
 #   a restored backup brings back is deleted again (scripts/lib/restore-*.sql).
 #
@@ -43,6 +44,7 @@ from psycopg.rows import dict_row
 import conversation_rules
 import conversations
 import jobs
+import projects
 import reviews
 import tenancy
 import wireguard_peers
@@ -250,6 +252,10 @@ async def carry_out(pool, principal_id: str) -> bool:
             )
             for (peer_id,) in await cur.fetchall():
                 await wireguard_peers.revoke_in(cur, peer_id, changed_by="system")
+            # Before the roles: with the workspace, a person leaves its projects.
+            counts["projects"] = await projects.delete_alone(
+                conn, principal_id, by="system"
+            )
             for what, statements in _DELETE.items():
                 counts[what] = 0
                 for sql in statements:
