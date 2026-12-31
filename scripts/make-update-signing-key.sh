@@ -10,7 +10,8 @@
 #
 #   Writes the private key to PRIVATE_KEY_FILE (mode 600; refuses to replace
 #   an existing file) and prints the public key to paste into
-#   launcher/update-signing-key.js. Keep the private key offline, for
+#   launcher/update-signing-key.js and, for the Coordinator's updater, into
+#   nettrades-updater/internal/updater/key.go. Keep the private key offline, for
 #   example on an encrypted USB drive, with a backup: without it no new
 #   Linux update can be signed, and Launchers in the field will not install
 #   updates signed with a different key.
@@ -26,5 +27,5 @@ umask 077
 openssl genpkey -algorithm ed25519 -out "$key"
 chmod 600 "$key"
 echo "Private key: $key (keep it offline, with a backup)"
-echo "Public key for launcher/update-signing-key.js:"
+echo "Public key for launcher/update-signing-key.js and nettrades-updater/internal/updater/key.go:"
 openssl pkey -in "$key" -pubout

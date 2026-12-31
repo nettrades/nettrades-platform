@@ -288,6 +288,19 @@ def begin(site, browser, to="/admin?tab=nodes"):
     return r
 
 
+def test_trying_the_organisations_own_sign_in(site):
+    """The address that the administration gives for the test (#638)."""
+    b = site.browser()
+    to = b.get("/auth/login", params={"with": "entra"}).headers["location"]
+    assert parse_qs(urlsplit(to).query)["kc_idp_hint"] == ["own-entra"]
+    to = b.get("/auth/login").headers["location"]
+    assert "kc_idp_hint" not in to
+    # Only those that exist: nobody is sent elsewhere by a link.
+    assert b.get("/auth/login", params={"with": "evil"}).status_code == 422
+    r = b.get("http://localhost:3002/auth/login", params={"with": "google"})
+    assert r.headers["location"] == f"{WEB}/auth/login?next=%2Fchat&with=google"
+
+
 def come_back(site, browser, **query):
     query = {"code": "c-1", "state": site.world.question["state"][0], **query}
     return browser.get("/auth/callback", params=query)
@@ -486,6 +499,27 @@ def test_a_person_without_an_invitation_is_told_so(site):
     r = come_back(site, b)
     assert r.status_code == 403 and "Ask an administrator" in r.text
     assert 'href="/auth/logout"' in r.text  # to use another account
+    assert b.get("/who").json() == {"token": ""}
+
+
+def test_who_has_to_use_the_organisations_own_sign_in_is_told_so(site):
+    b = site.browser()
+    begin(site, b)
+    site.world.me = (403, {"detail": "Use the sign-in of your organisation"})
+    r = come_back(site, b)
+    assert r.status_code == 403 and "the button of your organisation" in r.text
+    assert "not invited" not in r.text and 'href="/auth/logout"' in r.text
+    assert b.get("/who").json() == {"token": ""}
+
+
+def test_who_has_asked_to_join_is_told_so(site):
+    b = site.browser()
+    begin(site, b)
+    detail = "Your request to join waits for an administrator"
+    site.world.me = (403, {"detail": detail})
+    r = come_back(site, b)
+    assert r.status_code == 403 and "when they have approved it" in r.text
+    assert "not invited" not in r.text and 'href="/auth/logout"' in r.text
     assert b.get("/who").json() == {"token": ""}
 
 

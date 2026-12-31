@@ -21,9 +21,11 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `key_ending` | The owner of the key; administrators for a machine's key | [Before a key ends](application-keys.md#before-a-key-ends) |
 | `security` | The person, administrators, auditors | Somebody may read other people's [conversations](conversation-rules.md); there is no good [recovery kit](backup-and-restore.md#recovery-kit) |
 | `connection` | Administrators | [A business system](connector-architecture.md) stopped answering, or its credential ends soon |
+| `connection` | One person | Their own credential for a business system ends soon, or nobody knows whether [a change they approved](connector-architecture.md#changes) was made |
 | `update` | Administrators | A new major version waits for them, or [an update](coordinator-updates.md) didn't work |
 | `conversation_rules` | Administrators and auditors | A change of [the rules for conversations](conversation-rules.md) deletes more from a day on |
 | `fairness_failed` | Administrators | [A model treats people differently](fairness.md) |
+| `join_asked` | Administrators | The first of those who wait asks to [join](identity.md#joining-without-an-invitation) |
 | `invitation_accepted` | Administrators | Somebody signed in for the first time |
 | `node_offline`, `node_online` | Administrators, operators | A computer went away, or is back |
 | `alert`, `alert_over` | Administrators, operators | [The monitoring](monitoring.md#the-alerts) found something wrong, or it is over |

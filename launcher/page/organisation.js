@@ -8,7 +8,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, views, head, empty, ask, reason, operationalMode, webInstead, problem, switchTab,
-   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, EgressView, NodesAdmin, UpdatesAdmin */
+   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, ProvidersAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAccess, ConversationsAdmin, EgressView, NodesAdmin, UpdatesAdmin */
 
 async function callCoordinator(method, path, body) {
     const r = await ask('coordinatorRequest', { method, path, body });
@@ -39,7 +39,7 @@ const organisation = (title, about, panels, top = null) => function () {
 views['org-models'] = organisation('Models and mode', 'Where questions may go, and which model answers them.', () => [ModelRule, EgressView], () => operationalMode('organisation'));
 views['org-store'] = organisation('Models on the server', 'What a cluster and the server’s own engine can load. Models on this computer are under Models.', () => [ModelsAdmin]);
 views['org-network'] = organisation('Private network', 'Devices and NODEs that reach the Coordinator over the internet, through an encrypted network of their own.', () => [WireGuardAdmin]);
-views['org-people'] = organisation('People', 'Who is in your organisation, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, WorkspacesAdmin, ExpertsAdmin]);
+views['org-people'] = organisation('People', 'Who is in your organisation, how they sign in, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, ProvidersAdmin, WorkspacesAdmin, ExpertsAdmin]);
 views['org-keys'] = organisation('API keys', 'Programs use your AI with a key. Each belongs to a person or to a machine.', () => [KeysAdmin]);
 views['org-connections'] = organisation('Connections', 'The business systems that the AI may ask, and the mail server for notifications.', () => [ConnectionsAdmin, MailAdmin]);
 views['org-conversations'] = organisation('Conversations', 'How long people’s conversations are kept, who may delete them, and who may read them for an audit.', () => [ConversationsAdmin, ConversationsAccess]);

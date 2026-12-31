@@ -82,6 +82,7 @@ _FAIRNESS = "Whether models treat people alike"
 _NETWORK = "Private network"
 _CONNECTIONS = "Connected systems"
 _FEEDBACK = "What people think of the answers"
+_COMPUTERS = "NETTRADES on people's computers"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -256,6 +257,30 @@ SETTINGS = {
             " never who said what.",
         ),
         Setting(
+            "computers.update_by_themselves",
+            _COMPUTERS,
+            "NETTRADES on the computers of this organisation gets its updates by"
+            " itself",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="If not, none is looked for until you set it back to Yes. Repairs"
+            " for security wait then too, so do that for a short time only. It"
+            " reaches each computer with its next heartbeat.",
+        ),
+        Setting(
+            "computers.update_wait_days",
+            _COMPUTERS,
+            "How long a new version is out before these computers get it",
+            "days",
+            default=0,
+            low=0,
+            high=30,
+            hint="Time to try it on a computer that doesn't belong to the"
+            " organisation. Repairs for security wait too.",
+        ),
+        Setting(
             "signin.recent_minutes",
             _SIGNING_IN,
             "How long after signing in a person can take the most sensitive steps:"
@@ -266,6 +291,31 @@ SETTINGS = {
             low=5,
             high=480,
             hint="Changing this setting needs a recent sign-in too.",
+        ),
+        Setting(
+            "signin.provider_hours",
+            _SIGNING_IN,
+            "After how long somebody has to sign in again who uses your"
+            " organisation's own sign-in. So whoever leaves the organisation loses"
+            " the access here too.",
+            "hours",
+            default=24,
+            low=12,
+            high=720,
+            hint="It counts for the Launcher and other programs. A browser asks"
+            " after 10 hours at most.",
+        ),
+        Setting(
+            "keys.pause_days",
+            _KEYS,
+            "When the API keys of a person pause who uses your organisation's own"
+            " sign-in and hasn't signed in for so long. They work again after the"
+            " next sign-in.",
+            "days",
+            default=7,
+            low=1,
+            high=90,
+            hint="A program that has to run without a person uses a service account.",
         ),
         Setting(
             "keys.people_may_make",
@@ -300,6 +350,19 @@ SETTINGS = {
             high=1,
             hint="What a program reads here, it can pass on to the AI service"
             " that it uses. Tell people which programs they may connect.",
+        ),
+        Setting(
+            "mcp.connected_systems",
+            _MCP,
+            "These programs may also ask the connected business systems, for the"
+            " person who signed in to them",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="Only for people who sign in, never with an API key. It only"
+            " reads, and every question is recorded. The answers can go on to the"
+            " AI service that the program uses.",
         ),
         Setting(
             "retention.mcp_calls_days",
@@ -403,8 +466,21 @@ SETTINGS = {
             low=0,
             high=1,
             hint="For people who are signed in to the Launcher, with their own"
-            " rights. It only reads, and every question is recorded. The answers"
-            " are then on that computer, and in the chats that are kept there.",
+            " rights. Every question is recorded. It changes something only when"
+            " you allow that for a system, and the person says yes to each change."
+            " The answers are then on that computer, and in the chats that are kept"
+            " there.",
+        ),
+        Setting(
+            "connections.keep_changes_days",
+            _CONNECTIONS,
+            "Changes that people approved, with the values before and after",
+            "days",
+            default=365,
+            low=1,
+            high=3650,
+            hint="Only the person who approved a change sees its values. Who approved"
+            " which change stays in the record of changes.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

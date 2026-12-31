@@ -82,6 +82,13 @@ _DELETE = {
         "DELETE FROM nettrades_assistant WHERE owner = %(who)s"
         " AND shared = 'private'",
     ),
+    # Left to be forgotten in the vault too (own_access.py).
+    "connections": (
+        "UPDATE nettrades_connection_access SET principal_id = NULL"
+        " WHERE principal_id = %(who)s",
+        # Their values; who approved which change stays in the record.
+        "DELETE FROM nettrades_change_request WHERE principal_id = %(who)s",
+    ),
     "roles": (
         "DELETE FROM nettrades_field_reviewer WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_reviewer WHERE principal_id = %(who)s",

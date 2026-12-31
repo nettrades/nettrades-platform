@@ -8,9 +8,17 @@
 #     GET  /health                          the service runs
 #     GET  /v1/capabilities                 what can be asked, and which kinds of
 #                                           system there are
-#     POST /v1/connections/{name}/call      {"capability", "arguments"}
+#     POST /v1/connections/{name}/call      {"capability", "arguments"};
+#                                           "own": the access of a person, for a
+#                                           connection that asks as each (#844)
+#     POST /v1/connections/{name}/change    {"capability", "arguments", "own"}:
+#                                           what a change would do, field by
+#                                           field. With "seen", that answer
+#                                           again, it is made (#293)
 #     POST /v1/connections/{name}/test      the credential, the version, and what
 #                                           this system can answer
+#     POST /v1/connections/{name}/views     {"text"} or {"names"}: the views of a
+#                                           database that could be opened
 #     POST /v1/connections/{name}/send      {"mails": [{"id", "to", "subject",
 #                                           "text"}]}: only for the platform's
 #                                           mail server (adapters/smtp.py)
@@ -35,13 +43,21 @@ import os
 import secrets
 import time
 from pathlib import Path
+from typing import Optional
 
 from adapters import ADAPTERS
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .access import Connections
-from .capabilities import CAPABILITIES, arguments
+from .capabilities import (
+    CAPABILITIES,
+    CHANGES,
+    MAX_LIST,
+    MAX_TEXT,
+    arguments,
+    wanted,
+)
 from .errors import ConnectorError
 
 _logger = logging.getLogger("connector-gateway")
@@ -70,12 +86,22 @@ def the_coordinator(request: Request) -> None:
         raise NoKey
 
 
-async def _body(request: Request, most: int = MAX_BODY) -> dict:
+def _own(body: dict) -> Optional[str]:
+    own = body.get("own")
+    if own is not None and not isinstance(own, str):
+        raise ConnectorError("invalid", "own must be a name")
+    return own
+
+
+async def _body(request: Request, most: int = MAX_BODY, *, nothing=False) -> dict:
+    """nothing: a request without a body is one with an empty object."""
     read = bytearray()
     async for piece in request.stream():
         read += piece
         if len(read) > most:
             raise ConnectorError("invalid", "the question is too long")
+    if nothing and not read:
+        return {}
     try:
         body = json.loads(bytes(read))
     except ValueError:
@@ -133,8 +159,18 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
                     "about": c.about,
                     "takes": {k: t.__name__ for k, t in c.takes.items()},
                     "returns": list(c.returns),
+                    "schemas": c.schemas,
                 }
                 for name, c in CAPABILITIES.items()
+            }
+            | {
+                name: {
+                    "about": c.about,
+                    "takes": {k: t.__name__ for k, t in c.takes.items()},
+                    "needs": list(c.needs),
+                    "changes": True,
+                }
+                for name, c in CHANGES.items()
             },
         }
 
@@ -159,19 +195,53 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
     @app.post("/v1/connections/{name}/call", dependencies=coordinator)
     async def call(name: str, request: Request):
         body = await _body(request)
-        if set(body) - {"capability", "arguments"}:
-            raise ConnectorError("invalid", "only capability and arguments")
+        if set(body) - {"capability", "arguments", "own"}:
+            raise ConnectorError("invalid", "only capability, arguments and own")
         capability = body.get("capability")
         checked = arguments(capability, body.get("arguments") or {})
         return await noted(
             name,
             capability,
-            request.app.state.connections.call(name, capability, checked),
+            request.app.state.connections.call(name, capability, checked, _own(body)),
         )
+
+    @app.post("/v1/connections/{name}/change", dependencies=coordinator)
+    async def change(name: str, request: Request):
+        body = await _body(request)
+        if set(body) - {"capability", "arguments", "own", "seen"}:
+            raise ConnectorError("invalid", "only capability, arguments, own and seen")
+        capability, seen = body.get("capability"), body.get("seen")
+        if seen is not None and not isinstance(seen, dict):
+            raise ConnectorError("invalid", "seen must be an object")
+        checked = wanted(capability, body.get("arguments") or {})
+        work = request.app.state.connections.change(
+            name, capability, checked, _own(body), seen
+        )
+        return await noted(name, f"{capability}{' look' * (seen is None)}", work)
 
     @app.post("/v1/connections/{name}/test", dependencies=coordinator)
     async def test(name: str, request: Request):
-        return await noted(name, "test", request.app.state.connections.test(name))
+        body = await _body(request, nothing=True)
+        if set(body) - {"own"}:
+            raise ConnectorError("invalid", "only own")
+        work = request.app.state.connections.test(name, _own(body))
+        return await noted(name, "test", work)
+
+    @app.post("/v1/connections/{name}/views", dependencies=coordinator)
+    async def views(name: str, request: Request):
+        body = await _body(request, nothing=True)
+        text, names = body.get("text", ""), body.get("names")
+        if (
+            set(body) - {"text", "names"}
+            or not isinstance(text, str)
+            or len(text) > MAX_TEXT
+            or "\0" in text
+            or not (names is None or isinstance(names, list) and len(names) <= MAX_LIST)
+            or any(not isinstance(n, str) or "\0" in n for n in names or ())
+        ):
+            raise ConnectorError("invalid", "only text, or names")
+        work = request.app.state.connections.views(name, text, names)
+        return await noted(name, "views", work)
 
     @app.post("/v1/connections/{name}/send", dependencies=coordinator)
     async def send(name: str, request: Request):

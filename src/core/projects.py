@@ -7,7 +7,7 @@
 #
 #   WHO SEES ONE. Its members, and nobody else: not the rest of the workspace,
 #   not an administrator, not a service and not an application key. That holds
-#   for its documents too. The database keeps to it by itself (migration 0065):
+#   for its documents too. The database keeps to it by itself (migration 0070):
 #   a file with a project_id is shown only when the transaction names one of the
 #   project's members. Whoever leaves the workspace leaves its projects in the
 #   same moment.

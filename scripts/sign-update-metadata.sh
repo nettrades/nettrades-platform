@@ -3,8 +3,8 @@
 # FILE: scripts/sign-update-metadata.sh
 # =============================================================================
 # PURPOSE:
-#   Sign a draft release's Linux update metadata before publishing it
-#   (issue #193). Run on the maintainer's computer that holds the key.
+#   Sign a draft release before publishing it: the Linux update metadata
+#   (issue #193) and, when the draft has one, the Coordinator's release (#11). Run on the maintainer's computer that holds the key.
 #
 #   Usage:  sign-update-metadata.sh TAG PRIVATE_KEY_FILE
 #           sign-update-metadata.sh --local FILE.yml PRIVATE_KEY_FILE
@@ -13,6 +13,9 @@
 #   its version and SHA-512 hashes (signed_text) with Ed25519, check the
 #   signature with the public key, and upload FILE.yml.sig next to it.
 #   --local signs one file on disk instead (for tests).
+#
+#   coordinator-release.json is signed by sign-coordinator-release.sh, once
+#   its key is the one that the updater in this release accepts.
 #
 #   The staged rollout percentage is not signed, so rollout.yml can change
 #   it later. Any change to the version or hashes needs a new signature.
@@ -80,4 +83,19 @@ for yml in "${files[@]}"; do
     sign_one "$yml" "$key"
     gh release upload "$tag" "$yml.sig" --repo "$repo" --clobber
 done
+
+# The Coordinator's release: one signature covers the bundle and every image.
+if [[ "$(gh release view "$tag" --repo "$repo" --json assets --jq '[.assets[].name] | index("coordinator-release.json") != null')" == true ]]; then
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    public="$(openssl pkey -in "$key" -pubout | sed -n 2p)"
+    if ! grep -qF -- "$public" "$here/../nettrades-updater/internal/updater/key.go"; then
+        echo "sign-update-metadata: nettrades-updater/internal/updater/key.go has the public half of another key, so no Coordinator would install this release" >&2
+        exit 1
+    fi
+    gh release download "$tag" --repo "$repo" --pattern coordinator-release.json --dir "$work"
+    "$here/sign-coordinator-release.sh" "$work" "$key"
+    gh release upload "$tag" "$work/coordinator-release.json.sig" --repo "$repo" --clobber
+else
+    echo "The draft has no files for the Coordinator."
+fi
 echo "Signed. Review the draft, then publish it."

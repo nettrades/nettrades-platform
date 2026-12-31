@@ -52,12 +52,18 @@
 #   first. rollout.yml then widens it to 50% after 2 days and to everyone
 #   after 5 days, and is where a maintainer pauses (0) or sets it by hand.
 #
+# THE COORDINATOR (#11):
+#   The same draft gets the Coordinator's release: coordinator-release.yml
+#   builds its images for both kinds of processor and describes them.
+#
 # USAGE:
-#   1. Set "version" in launcher/package.json, merge.
+#   1. Set "version" in launcher/package.json and in scripts/release/release.json,
+#      where you also say what the Coordinator's release needs; merge.
 #   2. git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z
 #      (or run this workflow by hand from the Actions tab, optionally with a
 #      different starting percentage)
-#   3. Review the draft release, then publish it.
+#   3. Sign the draft with scripts/sign-update-metadata.sh, on the computer
+#      that holds the key. Review it, then publish it.
 #   4. Watch the rollout; pause with the "Update rollout" workflow
 #      (percentage 0) if anything is wrong.
 # =============================================================================
@@ -117,7 +123,7 @@ jobs:
             echo "draft $TAG exists"
           else
             gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "NETTRADES Launcher $TAG" \
-              --notes "Draft created by the release workflow. Review the installers, then publish."
+              --notes "Draft created by the release workflow. Sign it with scripts/sign-update-metadata.sh, review it, then publish."
           fi
 
   arm64-engine:
@@ -259,6 +265,17 @@ jobs:
             launcher/dist/*.yml
             launcher/dist/*.blockmap
           if-no-files-found: error
+
+  coordinator:
+    name: Coordinator
+    needs: draft
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/coordinator-release.yml
+    with:
+      tag: ${{ needs.draft.outputs.tag }}
+      percent: ${{ inputs.initial_percentage || '10' }}
 
   # Staged rollout (ADR-041): every feed of the draft starts at a share of
   # installations, so publishing never reaches everyone at once. Runs even

@@ -31,11 +31,11 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -74,6 +74,20 @@ def safe_next(value: Optional[str], other: str = "/chat") -> str:
         return other
     parts = urlsplit(value)
     return other if parts.scheme or parts.netloc else value
+
+
+# How the Coordinator begins its answer then (src/core/identity/access.py).
+OWN_SIGN_IN = "Use the sign-in of your organisation"
+WAITS = "Your request to join waits"
+
+
+class OtherWay(Exception):
+    """This person signs in with the organisation's own sign-in, not with a
+    password here."""
+
+
+class Waits(Exception):
+    """They have asked to join, and an administrator decides."""
 
 
 class LinkGone(Exception):
@@ -133,6 +147,10 @@ class SignIn:
                     f"{self.coordinator}/identity/me",
                     headers={"Authorization": f"Bearer {token}"},
                 )
+            if r.status_code == 403 and OWN_SIGN_IN in r.text:
+                raise OtherWay
+            if r.status_code == 403 and WAITS in r.text:
+                raise Waits
             if r.status_code in (401, 403):
                 raise Ended
             r.raise_for_status()
@@ -188,13 +206,18 @@ class SignIn:
 
     # -- the browser's way ------------------------------------------------------
     def begin(
-        self, next_page: str, again: Optional[dict] = None, invitation: str = ""
+        self,
+        next_page: str,
+        again: Optional[dict] = None,
+        invitation: str = "",
+        provider: str = "",
     ) -> tuple[str, str]:
         """(the address at Keycloak, what the flow cookie keeps). again: who has
         to come back ("id"), and where their session is now ("place"). Keycloak
         then asks for the password, and the second factor if there is one, also
         where the browser is signed in. invitation: the secret of a personal
-        link, which is used as soon as Keycloak has said who it is."""
+        link, which is used as soon as Keycloak has said who it is. provider: go
+        straight to this kind of the organisation's own sign-in."""
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = b64url(hashlib.sha256(verifier.encode()).digest())
         question = {
@@ -211,6 +234,9 @@ class SignIn:
         if again:
             question["prompt"] = "login"
             kept["again"] = again
+        if provider:
+            # Its name in Keycloak: src/core/identity/providers.py.
+            question["kc_idp_hint"] = f"own-{provider}"
         if invitation:
             kept["invitation"] = invitation
         return (
@@ -306,7 +332,13 @@ def _begin_again(request: Request, status: int, text: str, kept=None) -> Respons
 
 
 @router.get("/login")
-async def login(request: Request, next: str = "/chat"):
+async def login(
+    request: Request,
+    next: str = "/chat",
+    provider: Literal["", "entra", "google", "oidc"] = Query("", alias="with"),
+):
+    """with: one of the organisation's own sign-ins, which an administrator tries
+    before it is on the sign-in page (src/core/identity/providers.py)."""
     s, next_page = setup.signin, safe_next(next)
     if request.session.get("user"):
         return RedirectResponse(next_page, status_code=303)
@@ -317,10 +349,12 @@ async def login(request: Request, next: str = "/chat"):
         )  # fmt: skip
     if request.url.netloc != urlsplit(s.web).netloc:
         # Such as localhost:3002. Cookies and Keycloak know the one address.
+        more = {"with": provider} if provider else {}
         return RedirectResponse(
-            f"{s.web}/auth/login?{urlencode({'next': next_page})}", status_code=303
+            f"{s.web}/auth/login?{urlencode({'next': next_page, **more})}",
+            status_code=303,
         )
-    return _to_keycloak(*s.begin(next_page))
+    return _to_keycloak(*s.begin(next_page, provider=provider))
 
 
 @router.get("/again")
@@ -412,6 +446,24 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             request, 403, "This link does not work any more",
             "It works once and for a few days, and a newer one replaces it. Ask the"
             " administrator who invited you for a new one.",
+            action="/auth/logout", label="Use another account",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
+    except OtherWay:
+        page = _page(
+            request, 403, "Use the sign-in of your organisation",
+            "Your account is joined with the one that you have at work. Choose the"
+            " button of your organisation on the sign-in page.",
+            action="/auth/logout", label="Go back",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
+    except Waits:
+        page = _page(
+            request, 403, "An administrator lets you in",
+            "Your sign-in worked, and the administrators know that you would like to"
+            " join. Come back when they have approved it.",
             action="/auth/logout", label="Use another account",
         )  # fmt: skip
         page.delete_cookie(FLOW_COOKIE, path="/auth")

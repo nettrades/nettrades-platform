@@ -554,6 +554,8 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "unrecorded": False,
             "hold": False,
         }
+        # #321: and what the organisation says about updates.
+        updates = {"by_themselves": True, "wait_days": 0, "major": 0}
         assert r.json()["policy"] == {
             "operational_mode": "sovereign",
             "api_formats": formats,
@@ -565,6 +567,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "agent_servers": [],
             "chats": chats,
             "answers": False,
+            "updates": updates,
         }
 
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
@@ -593,6 +596,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             **new,
             "chats": chats,
             "answers": False,
+            "updates": updates,
         }
 
 
