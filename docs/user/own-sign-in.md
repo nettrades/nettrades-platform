@@ -2,7 +2,7 @@
 
 People sign in to NETTRADES with the account that they already have at work: Microsoft Entra ID, Google Workspace, or another provider that speaks OpenID Connect (Okta, Keycloak and many others). They have one password less, and the rules of your organisation count here too, such as a second factor.
 
-It lets nobody in by itself. You still [invite each person](people-and-roles.md#inviting-somebody).
+At first it lets nobody in by itself: you [invite each person](people-and-roles.md#inviting-somebody). You can also [let people join by themselves](#let-people-join-by-themselves).
 
 You need to be an administrator here, and to be allowed to add an application at your provider. It takes about ten minutes.
 
@@ -55,6 +55,18 @@ Invite them under **People**, and tick **They use my organisation's own sign-in*
 1. They press the button of your organisation's sign-in, and sign in there.
 2. They are told that somebody with their e-mail address exists. They press **Add to existing account**.
 3. They enter the password that they have here, once. From then on they use the account that they have at work, and stay the same person with everything that is theirs.
+
+## Let people join by themselves
+
+You don't have to invite everybody. Under the sign-in, choose **Who can join**:
+
+- **Only whom you invite:** so it is at first.
+- **Whoever signs in with it, after an administrator has approved them:** people press the button of your organisation, sign in, and read that an administrator lets them in. You get a notification 🔔 when the first one waits. Tick the people under **They would like to join** and press **Let them join** or **Refuse**.
+- **Whoever signs in with it, at once:** nobody has to approve. Look first who can sign in there: guests and outside staff often can. At Microsoft you can limit it to chosen people and groups: open the application under **Enterprise applications**, **Properties**, and set **Assignment required** to **Yes**.
+
+Everybody who joins is a member. Give other roles under **People** afterwards. Requests are deleted after 30 days, and somebody whom you refused can ask again then.
+
+This isn't possible with a sign-in where anybody can make an account, such as personal Google or Microsoft accounts.
 
 ## Good to know
 

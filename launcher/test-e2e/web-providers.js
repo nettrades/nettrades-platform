@@ -3,7 +3,7 @@
 // PURPOSE:
 //   The organisation's own sign-in (#638) in a real window: the administrator
 //   connects Microsoft Entra ID in the console (providers-admin.js), tries it,
-//   turns it on and off, and removes it.
+//   turns it on and off, lets people join with it, and removes it.
 //
 //   Run: npm run test:web-providers   (needs a display). test/screens.test.js
 //   runs it with the others.
@@ -20,10 +20,18 @@ const { webApp, EVIL } = require('./web-app');
 const TENANT = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 let provider = null;
 let mayChange = true;
+let waiting = ['Mia', `Max ${EVIL}`, 'Eva'].map((display_name, i) => ({ request_id: `jrq_${i}`, provider: 'entra', display_name, email: i ? `p${i}@example.org` : '', asked_at: '2026-12-31T08:00:00Z' }));
 const sent = [];
 
 function answer({ method, pathname, body, json }) {
     const asked = pathname.replace('/admin/api/coordinator', '');
+    if (asked === '/identity/join-requests') return json({ requests: provider ? waiting : [], next: null, may_decide: mayChange });
+    if (asked === '/identity/join-requests/decide') {
+        const { request_ids: ids } = JSON.parse(body);
+        sent.push([asked, JSON.parse(body)]);
+        waiting = waiting.filter((w) => !ids.includes(w.request_id));
+        return json({ decided: ids.length });
+    }
     if (!asked.startsWith('/identity/providers')) return false;
     if (method === 'GET') {
         return json({
@@ -34,13 +42,14 @@ function answer({ method, pathname, body, json }) {
     const data = body ? JSON.parse(body) : null;
     sent.push([`${method} ${asked}`, data]);
     if (method === 'DELETE') { provider = null; return json(null); }
+    if (asked.endsWith('/joining')) { provider = { ...provider, joining: data.who }; return json({ kind: 'entra', joining: data.who }); }
     if (asked.endsWith('/state')) {
         if (data.state === 'on' && !provider.used) return json({ detail: `nobody has signed in with it yet ${EVIL}` }, 409);
         provider = { ...provider, state: data.state };
         return json(provider);
     }
     if (data.organisation !== TENANT) return json({ detail: `the tenant is the Directory (tenant) ID ${EVIL}` }, 422);
-    provider = { kind: 'entra', state: 'test', used: false, ...provider, name: data.name || 'Microsoft', organisation: data.organisation, client_id: data.client_id };
+    provider = { kind: 'entra', state: 'test', used: false, joining: 'nobody', can_join: true, ...provider, name: data.name || 'Microsoft', organisation: data.organisation, client_id: data.client_id };
     return json(provider);
 }
 
@@ -88,6 +97,30 @@ app.whenReady().then(async () => {
     await p.until('that it is on', says('It is on the sign-in page now.'));
     checks.removingOnlyWhenOff = await p.js(`!${labelled('Remove')}`);
     await picture('providers-on.png');
+
+    // Who can join with it. The widest choice asks first.
+    const who = `${box}.querySelector('.providers-joining select')`;
+    const pick = (value) => p.js(`${who}.value = '${value}'; ${who}.dispatchEvent(new Event('change')); 0;`);
+    await pick('everyone');
+    checks.everybodyAsksFirst = await p.js(`${labelled('Yes, let them join')}.checkVisibility()`) && !sent.some(([what]) => what.endsWith('/joining'));
+    await press(labelled('No'));
+    checks.noChangesNothing = await p.js(`${who}.value === 'nobody' && !${labelled('Yes, let them join')}.checkVisibility()`);
+    await pick('approved');
+    await p.until('that it is saved', says('Saved.'));
+    checks.savesWhoJoins = JSON.stringify(sent.at(-1)) === JSON.stringify(['PUT /identity/providers/entra/joining', { who: 'approved' }]);
+    checks.showsWhoWaits = await p.js(`${harmless} && ${says('You find them here')} && ${says('Max <img')} && ${says('no address')}`);
+    await picture('providers-joining.png');
+    await press(labelled('Let them join'));
+    checks.nobodyTicked = await p.js(says('Tick somebody first.'));
+    const tick = (name) => press(`[...${box}.querySelectorAll('.providers-person')].find((l) => l.textContent.startsWith('${name}'))`);
+    await tick('Mia');
+    await press(labelled('Let them join'));
+    await p.until('that Mia is in', says('1 person can use NETTRADES now'));
+    await tick('All of these');
+    await press(labelled('Refuse'));
+    await p.until('that the others are refused', says('2 people refused.'));
+    checks.decides = JSON.stringify(sent.slice(-2).map(([, d]) => d)) === JSON.stringify([{ request_ids: ['jrq_0'], approve: true }, { request_ids: ['jrq_1', 'jrq_2'], approve: false }]);
+    checks.theListGoes = await p.js(`!${says('They would like to join')}`);
 
     // A new secret. Who the organisation is stays, because people have used it.
     await press(labelled('Change'));

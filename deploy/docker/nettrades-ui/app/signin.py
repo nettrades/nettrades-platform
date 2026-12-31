@@ -78,11 +78,16 @@ def safe_next(value: Optional[str], other: str = "/chat") -> str:
 
 # How the Coordinator begins its answer then (src/core/identity/access.py).
 OWN_SIGN_IN = "Use the sign-in of your organisation"
+WAITS = "Your request to join waits"
 
 
 class OtherWay(Exception):
     """This person signs in with the organisation's own sign-in, not with a
     password here."""
+
+
+class Waits(Exception):
+    """They have asked to join, and an administrator decides."""
 
 
 class LinkGone(Exception):
@@ -144,6 +149,8 @@ class SignIn:
                 )
             if r.status_code == 403 and OWN_SIGN_IN in r.text:
                 raise OtherWay
+            if r.status_code == 403 and WAITS in r.text:
+                raise Waits
             if r.status_code in (401, 403):
                 raise Ended
             r.raise_for_status()
@@ -449,6 +456,15 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             "Your account is joined with the one that you have at work. Choose the"
             " button of your organisation on the sign-in page.",
             action="/auth/logout", label="Go back",
+        )  # fmt: skip
+        page.delete_cookie(FLOW_COOKIE, path="/auth")
+        return page
+    except Waits:
+        page = _page(
+            request, 403, "An administrator lets you in",
+            "Your sign-in worked, and the administrators know that you would like to"
+            " join. Come back when they have approved it.",
+            action="/auth/logout", label="Use another account",
         )  # fmt: skip
         page.delete_cookie(FLOW_COOKIE, path="/auth")
         return page

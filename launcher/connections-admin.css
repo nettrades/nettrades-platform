@@ -23,6 +23,12 @@
     border-inline-start: 2px solid var(--border, rgba(255, 255, 255, 0.18));
 }
 .connections-field { display: grid; gap: 4px; }
+.connections-admin [hidden] { display: none; }
+.providers-joining { display: block; margin-top: 10px; max-width: 42em; }
+.providers-joining .connections-buttons { margin-top: 8px; align-items: center; }
+.providers-person { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.providers-person input { width: auto; margin: 3px 0 0; flex: none; }
+.providers-person small { display: block; }
 .connections-form fieldset { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
 .connections-form legend { padding: 0 0 6px; font-size: 13px; }
 .connections-form fieldset label { display: flex; align-items: baseline; gap: 6px; }

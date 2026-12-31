@@ -43,6 +43,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_workspace` | Workspaces inside the tenant, one default (ADR-044) | Shipped (0007) |
 | `nettrades_principal` | Users and service accounts, keyed by NETTRADES' own ID | Shipped (0007) |
 | `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034). For who comes in through the organisation's own sign-in: through which provider, and when last (#638) | Shipped (0007, 0065) |
+| `nettrades_join_request` | Who asks to [join](identity.md#joining-without-an-invitation) by the organisation's own sign-in, or was refused; deleted after 30 days (#638) | Shipped (0066) |
 | `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
 | `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
