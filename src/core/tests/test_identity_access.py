@@ -385,6 +385,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/studio/assistants/{assistant_id}"),
             ("DELETE", "/studio/assistants/{assistant_id}"),
             ("PUT", "/studio/assistants/{assistant_id}/sharing"),
+            ("PUT", "/studio/assistants/{assistant_id}/offer"),
+            ("DELETE", "/studio/assistants/{assistant_id}/offer"),
             ("GET", "/studio/assistants/{assistant_id}/versions"),
             ("POST", "/studio/assistants/{assistant_id}/versions/{number}/restore"),
             (
