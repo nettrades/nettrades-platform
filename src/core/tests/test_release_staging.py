@@ -10,6 +10,7 @@ checksums stay valid.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -146,7 +147,9 @@ def test_rollout_workflow_has_schedule_and_manual_control():
     assert re.search(r'staging"? advance', body) and re.search(r'staging"? set', body)
 
 
-@pytest.mark.parametrize("name", ["release.yml", "rollout.yml"])
+@pytest.mark.parametrize(
+    "name", ["release.yml", "rollout.yml", "coordinator-release.yml"]
+)
 def test_inputs_never_interpolated_into_shell(name):
     # ${{ inputs.* }} / ${{ github.event.* }} inside run: is script injection;
     # they must arrive through env: instead.
@@ -164,3 +167,55 @@ def test_a_bad_feed_changes_no_feed(tmp_path):
     assert good.read_text() == FEED
     assert staging.main(["set", "10", str(good)]) == 0
     assert staging.get_staging(good.read_text()) == 10
+
+
+# --- the Coordinator's list of releases -------------------------------------
+
+
+@pytest.fixture
+def listed(tmp_path):
+    file = tmp_path / "coordinator-stable.json"
+    releases = [
+        {"version": "2.0.0", "percent": 10},
+        {"version": "1.9.0", "percent": 100},
+    ]
+    file.write_text(json.dumps({"releases": releases}))
+    return file
+
+
+def shares(file):
+    return {
+        o["version"]: o["percent"] for o in json.loads(file.read_text())["releases"]
+    }
+
+
+def test_the_coordinators_share_grows_with_the_launchers(listed, tmp_path):
+    feed = tmp_path / "latest.yml"
+    feed.write_text(staging.set_staging(FEED, 10))
+    ago = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+    done = ["advance", "--published-at", ago, "--version", "2.0.0"]
+    assert staging.main([*done, str(feed), str(listed)]) == 0
+    assert staging.get_staging(feed.read_text()) == 50
+    assert shares(listed) == {"2.0.0": 50, "1.9.0": 100}
+
+
+def test_a_paused_coordinator_release_stays_paused(listed):
+    assert staging.main(["set", "0", "--version", "2.0.0", str(listed)]) == 0
+    done = ["advance", "--published-at", "2020-01-01T00:00:00Z", "--version", "2.0.0"]
+    assert staging.main([*done, str(listed)]) == 0
+    assert shares(listed) == {"2.0.0": 0, "1.9.0": 100}
+
+
+@pytest.mark.parametrize("version", [[], ["--version", "3.0.0"]])
+def test_a_version_that_is_not_in_the_list_changes_nothing(listed, tmp_path, version):
+    feed = tmp_path / "latest.yml"
+    feed.write_text(FEED)
+    before = listed.read_text()
+    assert staging.main(["set", "10", *version, str(feed), str(listed)]) == 1
+    assert (listed.read_text(), feed.read_text()) == (before, FEED)
+
+
+def test_the_rollout_covers_the_coordinator():
+    body = "\n".join(runs(load("rollout.yml")))
+    assert "feeds+=(coordinator-stable.json)" in body
+    assert body.count('--version "${tag#v}"') == 2
