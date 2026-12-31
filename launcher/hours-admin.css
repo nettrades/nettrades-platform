@@ -1,0 +1,37 @@
+/* =============================================================================
+   FILE: launcher/hours-admin.css
+   PURPOSE:
+     How the organisation's working hours look (hours-admin.js), in the
+     Launcher and on the Coordinator's web pages, light and dark. The colours
+     of the page are used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.hours-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.hours-admin h3, .hours-admin h4, .hours-admin p, .hours-admin ul { margin: 0; padding: 0; }
+.hours-admin h4 { margin-top: 12px; font-size: 14px; }
+.hours-admin > p, .hours-admin > div { margin-top: 12px; }
+.hours-admin small, .hours-hint, .hours-free { font-size: 13px; color: var(--muted, #8a9bb5); }
+.hours-form { display: grid; gap: 8px; }
+.hours-form > * { min-width: 0; }
+.hours-form > label { display: grid; gap: 4px; max-width: 20em; font-size: 13px; }
+.hours-day { display: grid; grid-template-columns: 7em 1fr; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.hours-times, .hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.hours-row { margin-bottom: 8px; }
+.hours-time { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hours-list { list-style: none; }
+.hours-list > li { padding: 4px 0; overflow-wrap: anywhere; }
+.hours-admin input, .hours-admin select {
+    box-sizing: border-box; width: auto; min-width: 0; max-width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+/* The pages stretch every field; here a day is one line. */
+.hours-form > label > input { width: 100%; }
+.hours-row > input { flex: 0 1 18em; }
+.hours-admin .btn { width: auto; margin: 0; }
+.hours-admin [hidden] { display: none; }
+.hours-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.hours-status { font-size: 13px; }
+.hours-status:empty { display: none; }
+.hours-admin .failed { color: var(--danger, #ff7b72); }
+@media (max-width: 480px) { .hours-day { grid-template-columns: 1fr; gap: 4px; } }
