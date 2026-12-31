@@ -292,6 +292,19 @@ SETTINGS = {
             " that it uses. Tell people which programs they may connect.",
         ),
         Setting(
+            "mcp.connected_systems",
+            _MCP,
+            "These programs may also ask the connected business systems, for the"
+            " person who signed in to them",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="Only for people who sign in, never with an API key. It only"
+            " reads, and every question is recorded. The answers can go on to the"
+            " AI service that the program uses.",
+        ),
+        Setting(
             "retention.mcp_calls_days",
             _KEEPING,
             "What other AI programs did here (MCP): who, with which tool, and"
