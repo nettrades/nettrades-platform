@@ -251,6 +251,10 @@ def test_the_working_hours_say_what_is_now(target, person, colleague):
     try:
         said = _good(ask(target, person, "PUT", path, {"hours": hours})).json()
         assert said["working_now"] is True and said["until"] is None
+        there = _good(ask(target, person, "GET", f"{path}/holidays")).json()
+        assert {"code": "ENG", "name": "England"} in there["countries"]["GB"]
+        days = _good(ask(target, person, "GET", f"{path}/holidays/GB")).json()["days"]
+        assert "Christmas Day" in {d["name"] for d in days}
         nowhere = {"hours": {**hours, "time_zone": "Nowhere"}}
         assert ask(target, person, "PUT", path, nowhere).status == 422
         assert _good(ask(target, person, "GET", path)).json()["hours"] == hours

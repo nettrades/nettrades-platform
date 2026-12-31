@@ -196,6 +196,68 @@ def test_hours_that_can_not_be_are_refused_with_the_reason(change, says):
 # -----------------------------------------------------------------------------
 # What waits
 # -----------------------------------------------------------------------------
+ENGLAND = {"country": "GB", "part": "ENG"}
+
+
+def test_public_holidays_are_closed_in_every_year():
+    hours = wh.validate({**OFFICE, "holidays": ENGLAND})
+    assert hours["holidays"] == ENGLAND
+    for monday in ("2026-04-06", "2027-03-29", "2035-03-26"):  # Easter Monday
+        assert not wh.working(hours, at(f"{monday} 10:00"))
+        assert wh.working(wh.validate(OFFICE), at(f"{monday} 10:00"))
+    # Scotland works on that day.
+    scotland = wh.validate({**OFFICE, "holidays": {"country": "GB", "part": "SCT"}})
+    assert wh.working(scotland, at("2027-03-29 10:00"))
+
+
+def test_the_day_of_a_holiday_is_that_of_the_time_zone():
+    # Christmas Day has begun in Auckland while it is Christmas Eve in London.
+    always = {day: [["00:00", "24:00"]] for day in wh.DAYS}
+    hours = {"time_zone": "Pacific/Auckland", "week": always, "closed": []}
+    hours = wh.validate({**hours, "holidays": {"country": "NZ", "part": None}})
+    assert not wh.working(hours, at("2029-12-24 12:00"))
+    assert wh.working(hours, at("2029-12-24 10:00"))
+    until = wh.next_change(hours, at("2029-12-24 10:00"))
+    assert until == at("2029-12-25 00:00", "Pacific/Auckland")
+
+
+@pytest.mark.parametrize(
+    "place, says",
+    [
+        ({"country": "GB"}, "exactly country and part"),
+        ("GB", "exactly country and part"),
+        ({"country": "gb", "part": None}, "two letters"),
+        ({"country": ["GB"], "part": None}, "two letters"),
+        ({"country": "XX", "part": None}, "two letters"),
+        ({"country": "GB", "part": "BY"}, "this part of GB isn't known"),
+        ({"country": "GB", "part": ["ENG"]}, "this part of GB isn't known"),
+    ],
+)
+def test_a_place_that_nobody_knows_is_refused(place, says):
+    with pytest.raises(wh.Invalid, match=says):
+        wh.validate({**OFFICE, "holidays": place})
+
+
+def test_no_place_is_the_same_as_none():
+    assert wh.validate({**OFFICE, "holidays": None}) == wh.validate(OFFICE)
+
+
+def test_every_country_and_part_can_be_chosen():
+    known = wh.countries()
+    assert len(known) > 200
+    assert {"code": "ENG", "name": "England"} in known["GB"]
+    for country, parts in known.items():
+        for part in [None, *(p["code"] for p in parts)]:
+            assert isinstance(wh.holidays_of(country, part, 2027), dict)
+
+
+def test_the_next_holidays_are_those_of_twelve_months():
+    days = wh.next_holidays("GB", "ENG", dt.date(2026, 12, 26))
+    assert days[0] == {"day": "2026-12-26", "name": "Boxing Day"}
+    assert days[-1]["day"] == "2027-12-25"
+    assert [d["day"] for d in days] == sorted(d["day"] for d in days)
+
+
 def _round_the_clock(works):
     """Hours in which it is working time now, or isn't, whenever this runs."""
     today = dt.datetime.now(UTC).date()
@@ -291,6 +353,13 @@ def test_the_api(coordinator):
     said = said.json()
     assert said["hours"] == OFFICE and said["changed_by"] == ada
     assert said["working_now"] in (True, False) and said["until"]
+    assert said["may_change"] is True
+    there = client.get(f"{path}/holidays", headers=admin).json()["countries"]
+    assert {"code": "ENG", "name": "England"} in there["GB"]
+    next_ones = client.get(f"{path}/holidays/GB?part=ENG", headers=admin).json()
+    assert "Christmas Day" in {d["name"] for d in next_ones["days"]}
+    unknown = client.get(f"{path}/holidays/GB?part=BY", headers=admin)
+    assert unknown.status_code == 422 and "isn't known" in unknown.json()["detail"]
     bad = {**OFFICE, "time_zone": "Nowhere"}
     refused = client.put(path, json={"hours": bad}, headers=admin)
     assert refused.status_code == 422 and "Europe/London" in refused.json()["detail"]
@@ -314,7 +383,12 @@ def test_the_api(coordinator):
 def test_only_an_administrator_changes_them(coordinator, role, reads):
     client, dsn = coordinator
     who, _ = sign_in(client, dsn, "bob", role)
-    assert client.get("/working-hours", headers=who).status_code == reads
+    said = client.get("/working-hours", headers=who)
+    assert said.status_code == reads
+    if reads == 200:
+        assert said.json()["may_change"] is False
+    for path in ("/working-hours/holidays", "/working-hours/holidays/GB"):
+        assert client.get(path, headers=who).status_code == reads
     changed = client.put("/working-hours", json={"hours": None}, headers=who)
     assert changed.status_code == 403
     assert client.get("/working-hours").status_code == 401

@@ -101,17 +101,19 @@ A request changes what it names and keeps the rest. With `"version"`, the number
 
 ## Working hours
 
-`GET /working-hours` shows when the organisation works, whether that is now, and when it changes. An administrator sets it with `PUT /working-hours`:
+On the screen it is **Settings → Working hours**, in the Launcher and in the admin console (`launcher/hours-admin.js`). `GET /working-hours` shows when the organisation works, whether that is now, and when it changes. An administrator sets it with `PUT /working-hours`:
 
 ```json
 {"hours": {
   "time_zone": "Europe/London",
   "week": {"mon": [["08:00", "12:30"], ["13:30", "18:00"]], "tue": [["22:00", "06:00"]]},
-  "closed": [{"first": "2026-12-24", "last": "2027-01-02", "name": "Winter break"}]
+  "closed": [{"first": "2026-12-24", "last": "2027-01-02", "name": "Winter break"}],
+  "holidays": {"country": "GB", "part": "ENG"}
 }}
 ```
 
 - A day that is left out is free. A time that ends before it begins goes on into the next day. A closure is whole days, the first and the last one included.
+- `holidays` may be left out. With it, the public holidays of the country, or of that part of it, are free days in every year. `GET /working-hours/holidays` lists the countries and their parts, `GET /working-hours/holidays/GB?part=ENG` the holidays of the next twelve months. They come from the package [holidays](https://pypi.org/project/holidays/), which is in the image and asks nothing on the internet. A government can still announce another day at short notice: add it as a closure.
 - The times are local, also after the clocks change in spring and autumn.
 - **What waits:** background jobs that are marked `quiet` ([Background jobs](background-jobs.md)), such as the daily check of the record of changes. They start when the hours are over, and after a day at the latest, because some organisations work day and night. An administrator can start one at any time.
 - Nothing is set at first, and then nothing waits. `{"hours": null}` takes the hours away again.
