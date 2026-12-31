@@ -89,6 +89,7 @@ from pydantic import (
 )
 
 import agent_memory
+import agent_packages
 import agent_stop
 import alerts
 import application_keys
@@ -150,6 +151,7 @@ from routes import (
     assistants_router,
     audit_router,
     backups_router,
+    connected_tools_router,
     connections_router,
     conversation_access_router,
     conversation_rules_router,
@@ -446,6 +448,8 @@ async def lifespan(app: FastAPI):
     connections.configure_from(os.environ)
     # Signs the record of changes (#621). Nothing waits for it here.
     audit_chain.configure_from(os.environ)
+    # Signs the assistants that people save as a file (#288), likewise.
+    agent_packages.configure_from(os.environ)
     # The alerts of the monitoring (#624), when that module is on.
     alerts.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
@@ -781,6 +785,9 @@ app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)
+# The same systems for the model on a person's computer (#829): each route
+# declares require_principal.
+app.include_router(connected_tools_router)
 # The mail server for the notifications (#624): each route declares
 # require_principal.
 app.include_router(mail_router)

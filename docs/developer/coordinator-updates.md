@@ -66,7 +66,7 @@ The updater uses the computer's proxy settings and trusted certificates.
 
 1. **Check.** The signature, the version, the space on the disk, and that the Coordinator is healthy now. Then all downloads: the files, compared with their signed checksum, and every image by its digest. An image that the release doesn't name is refused. The Coordinator works normally all this time.
 2. **Backup**, with `scripts/backup.sh`.
-3. **Replace** the files, then the services. The new version brings the database up to date before it answers. The Coordinator doesn't answer for a few minutes.
+3. **Replace** the files, then the services. The new version brings the database up to date before it answers. This waits a few seconds at most for a table that is in use, and builds new indexes while others read and write. The Coordinator doesn't answer for a few minutes.
 4. **Health gate** (`scripts/update-gate.sh`): every check of `verify-deployment.sh`, and one answer of the model.
 
 When something fails:

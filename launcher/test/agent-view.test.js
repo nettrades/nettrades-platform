@@ -108,6 +108,14 @@ test('in words', () => {
     assert.deepStrictEqual(odd.step, { tool: '', path: '', text: '', ok: false });
 });
 
+test('what was asked of the systems of the organisation', () => {
+    const step = (more) => stepText({ organisation: true, tool: 'Leads', systems: [], ok: false, ...more });
+    assert.strictEqual(step({ ok: true, systems: ['A', 'B'] }), '🏢 Asked A, B: Leads');
+    assert.strictEqual(step({ ok: true, systems: ['A'], why: 'no answer from B' }), '🏢 Asked A: Leads (no answer from B)');
+    assert.strictEqual(step({ why: 'no answer from B' }), '🏢 Leads: no answer from B');
+    assert.strictEqual(step({ tool: '', why: 'none is connected for you' }), '🏢 Your organisation\'s systems can\'t be used: none is connected for you');
+});
+
 test('code that the model ran', () => {
     assert.deepStrictEqual(requestOf({ messages: [] }, { code: true }).tools, [{ type: 'mcp', server_label: 'code' }]);
     const done = (status, code) => chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', server_label: 'code', name: 'run_python', arguments: JSON.stringify({ code }), status, output: 'SECRET' } }).step;
