@@ -2,7 +2,7 @@
 // The organisation's rules for its NODEs (nodes-admin.js, #616).
 const test = require('node:test');
 const assert = require('node:assert');
-const { consequences, offered, wrongWith } = require('../nodes-admin');
+const { consequences, offered, readyNow, wrongWith } = require('../nodes-admin');
 
 const [A, B] = ['a'.repeat(64), 'b'.repeat(64)];
 const policy = (choice, models = [], formats = {}) => ({
@@ -37,4 +37,11 @@ test('what takes something away from people is said before it is saved', () => {
     assert.deepStrictEqual(consequences(looking, using), []);
     assert.deepStrictEqual(consequences(using, { ...using, agent_servers: [{ command: 'npx', args: ['-y', 'my notes@2'] }] }), ['Models can\'t use “npx -y "my notes@1"” any more. A program that runs is stopped within a minute.']);
     assert.deepStrictEqual(consequences(policy('any'), policy('any', [], { responses: false })), ['Programs that use OpenAI Responses on these computers get no answer any more.']);
+});
+
+test('how many computers are ready to answer for others (#611)', () => {
+    const engine = (places, models = ['small']) => [{ kind: 'local', places: 4, models: ['x'] }, { kind: 'computers', places, models }];
+    for (const none of [undefined, [], engine(0, [])]) assert.match(readyNow(none), /^None is ready now\./);
+    assert.strictEqual(readyNow(engine(1)), 'One is ready or answering now, with small.');
+    assert.strictEqual(readyNow(engine(3, ['small', 'big'])), '3 are ready or answering now, with small, big.');
 });

@@ -413,6 +413,8 @@ def require_principal(
 
 
 WORKSPACE_HEADER = "x-nettrades-workspace"
+# A website's own ID of the visitor who asks (application_keys.py).
+VISITOR_HEADER = "x-nettrades-visitor"
 
 
 async def persons_workspace(request: Request) -> str:
@@ -473,7 +475,11 @@ def require_access(
                 status_code=503, detail="nettrades_infra is not available yet"
             )
         try:
-            k = await application_keys.authenticate(pool, presented, scope)
+            k = await application_keys.authenticate(
+                pool, presented, scope, _header(request, VISITOR_HEADER)
+            )
+        except application_keys.Invalid as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
         except application_keys.Refused as r:
             if r.status == 401:
                 raise _unauthorized(request, "Unauthorized") from None

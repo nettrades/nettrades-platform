@@ -8,8 +8,8 @@ settings in router_policy.py.
                                   models of the automatic choice that nothing
                                   serves now (readers)
   PUT  /router-policy             change it; every setting is needed (admin)
-  GET  /inference/engines         the NODEs, the RPC cluster that is started
-                                  and the registered engines, with their state
+  GET  /inference/engines         the NODEs, the RPC cluster that is started,
+                                  the computers that answer and the registered engines, with their state
                                   and what was measured; and what each kind
                                   of engine can do with models (readers)
   POST /inference/route-preview   what would happen to a sample request: the
@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import engine_kinds
 import inference_providers
 import model_rules
+import node_work
 import operational_mode
 import placement
 import router_policy
@@ -172,6 +173,20 @@ async def get_engines():
                 "context_tokens": cluster.context_tokens,
                 "images": cluster.images,
                 **_measured(stats.describe(placement.CLUSTER)),
+            }
+        )
+    computers = node_work.computers.places()
+    if computers:
+        places = sum(computers.values())
+        engines.append(
+            {
+                "engine": placement.COMPUTERS,
+                "kind": "computers",
+                "models": sorted(computers),
+                "usable": places > 0,
+                "why_not": None if places else "none of them is there",
+                "places": places,
+                **_measured(stats.describe(placement.COMPUTERS)),
             }
         )
     for p in registry.providers:

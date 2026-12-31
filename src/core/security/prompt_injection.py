@@ -58,6 +58,9 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 # its own, and is kept as it was written.
 #
 # The MCP server (routes/mcp.py) has a limit of its own, and its tools only read.
+#
+# What a computer answers (node_work.py) is a model's answer like any other
+# engine's. It is passed on while it is written, in pieces with a limit.
 OWN_BODY = frozenset(
     {
         "/v1/chat/completions",
@@ -69,6 +72,7 @@ OWN_BODY = frozenset(
         "/first-page",
         "/conversations/upload",
         "/mcp",
+        "/nodes/work/answer",
     }
 )
 

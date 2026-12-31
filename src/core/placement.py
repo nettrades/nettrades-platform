@@ -5,7 +5,9 @@
 #   engines it may use, and in which order they are tried. An engine is
 #     - this Coordinator's NODEs (the local endpoint),
 #     - the RPC cluster that the administrator has started: one model, split
-#       across several computers (rpc_scheduler.py, #480), or
+#       across several computers (rpc_scheduler.py, #480),
+#     - the organisation's computers that an administrator lets answer, each
+#       with the whole model that it has loaded (node_work.py, #611), or
 #     - a data-centre engine registered with inference_providers (#180).
 #
 #   0. The model is the one that was asked for, as far as the administrator's
@@ -30,12 +32,12 @@
 #        b. the NODEs, when they are free (NETTRADES_LOCAL_QUEUE_TARGET,
 #           default 4 requests in flight in this process) and expected to
 #           begin within the wait target;
-#        c. the registered engines and the RPC cluster, and NODEs that are
-#           free but slower than the target, by the expected time of an
-#           answer (engine_stats.py: measured first token, speed, and
+#        c. the registered engines, the RPC cluster, the computers, and NODEs
+#           that are free but slower than the target, by the expected time of
+#           an answer (engine_stats.py: measured first token, speed, and
 #           requests in flight);
-#        d. the NODEs and the RPC cluster when they are busy (all places of
-#           the cluster are taken): the request waits there;
+#        d. the NODEs, the RPC cluster and the computers when they are busy
+#           (all their places are taken): the request waits there;
 #        e. engines that have just failed and rest, the soonest one first.
 #      With nothing left, NoPlacement says why. ClusterRecovering says that
 #      only the RPC cluster has the model and will be back: another model
@@ -100,6 +102,7 @@ import engine_errors
 import engine_stats
 import inference_providers
 import model_rules
+import node_work
 import operational_mode
 import platform_modules
 import router_policy
@@ -117,6 +120,7 @@ AUTO = router_policy.AUTO
 # have one of them.
 NODES = "NODEs"
 CLUSTER = cluster_engine.NAME
+COMPUTERS = node_work.COMPUTERS
 
 # A request to an engine: 5 s to connect, and at most ten minutes for the
 # next byte. A long answer that is not streamed arrives in one piece.
@@ -316,7 +320,7 @@ class Needs:
 class Placement:
     """One engine for one request."""
 
-    kind: str  # "local", "cluster" or "provider"
+    kind: str  # "local", "cluster", "computers" or "provider"
     model: Optional[str]
     reason: str
     provider: Optional[str] = None  # its name; None for the NODEs
@@ -392,6 +396,8 @@ class Situation:
     jurisdictions: Optional[set] = None
     # The RPC cluster that is started, or None.
     cluster: Optional[rpc_scheduler.Running] = None
+    # The models that computers answer with, and how many of them each has.
+    computers: dict[str, int] = field(default_factory=dict)
 
 
 def _ms(value: Optional[float]) -> Optional[int]:
@@ -498,7 +504,11 @@ def _engine(
         reason = f"it has just failed; it rests for {math.ceil(rest)} s"
     elif places is not None and in_flight >= places:
         group, state = _BUSY, "busy"
-        reason = f"all its {places} places are taken; waiting for one"
+        reason = (
+            f"all its {places} places are taken; waiting for one"
+            if places
+            else "none of them is free at this moment; waiting for one"
+        )
     elif name == previous and state == "ready":
         group, by = _PREVIOUS, 0.0
         reason = "the previous turn's engine"
@@ -577,15 +587,17 @@ def _nothing(
 
 def _is_nowhere(model: str, now: Situation) -> bool:
     """Whether it is known that nothing here has this model: not a NODE, not the
-    RPC cluster, and no registered engine, not even one that is switched off or
-    may not get this request. Nor has the administrator's rule named it: then
-    it belongs here, for example as the model of a cluster that is off. While
-    the NODEs or the registry haven't said what they have, it isn't known."""
+    RPC cluster, not another computer, and no registered engine, not even one
+    that is switched off or may not get this request. Nor has the
+    administrator's rule named it: then it belongs here, for example as the
+    model of a cluster that is off. While the NODEs or the registry haven't
+    said what they have, it isn't known."""
     nodes_known = now.local_models or now.local_refusal == NO_LOCAL_ENGINE
     return bool(
         nodes_known
         and model not in now.local_models
         and (now.cluster is None or now.cluster.model != model)
+        and model not in now.computers
         and now.registry.known()
         and not now.registry.serving(model)
         and model not in (now.rule["default_model"], *now.rule["models"])
@@ -629,6 +641,9 @@ def _for_model(
             cluster = None
         else:
             no_engine = ""
+    computers = model is not None and model in now.computers
+    if computers:
+        no_engine = ""
 
     # The NODEs, unless they don't have the model or the mode forbids their
     # address. Without a model name their engine's own default answers.
@@ -646,6 +661,7 @@ def _for_model(
         ranked.append((order, placement))
 
     names = [p["name"] for p in engines] + ([CLUSTER] if cluster else [])
+    names += [COMPUTERS] if computers else []
     if previous is not None and not _stays(previous, model, names, now):
         previous = None
     for p in engines:
@@ -674,6 +690,20 @@ def _for_model(
                 reason,
                 now,
                 places=cluster.places,
+            )
+        )
+    if computers:
+        reason = "computers of the organisation have this model loaded"
+        ranked.append(
+            _engine(
+                "computers",
+                COMPUTERS,
+                model,
+                size,
+                previous,
+                reason,
+                now,
+                places=now.computers[model],
             )
         )
     ranked.sort(key=lambda r: r[0])
@@ -937,9 +967,10 @@ def cluster() -> Optional[rpc_scheduler.Running]:
 
 def served_models() -> set[str]:
     """The models that something can serve now, as far as is known: the
-    NODEs', the RPC cluster's while it is started (it may be loading), and
-    those of registered engines that are enabled and tested."""
-    names = set(local_models())
+    NODEs', the RPC cluster's while it is started (it may be loading), those
+    of the computers that answer, and those of registered engines that are
+    enabled and tested."""
+    names = set(local_models()) | set(node_work.computers.places())
     with contextlib.suppress(rpc_scheduler.Unknown):
         started = rpc_scheduler.running()
         if started is not None:
@@ -1015,6 +1046,12 @@ async def address(p: Placement) -> tuple[str, Optional[str]]:
                 f"the RPC cluster doesn't run the model {p.model!r} any more", "gone"
             )
         base, key = cluster_engine.URL + "/v1", None
+    elif p.kind == "computers":
+        if p.model not in node_work.computers.places():
+            raise engine_errors.not_allowed(
+                f"no computer has the model {p.model!r} any more", "gone"
+            )
+        base, key = node_work.URL, None
     elif p.kind == "provider":
         try:
             key = await inference_providers.api_key(p.provider, p.endpoint)
@@ -1055,6 +1092,7 @@ def situation(workspace_id: Optional[str] = None) -> Situation:
         local_models=local_models(),
         local_refusal=nodes_refusal(mode),
         cluster=cluster(),
+        computers=node_work.computers.places(),
     )
 
 
@@ -1082,7 +1120,7 @@ async def refresh(pool) -> None:
     """read_settings(), and the engines' keys. Never raises."""
     await read_settings(pool)
     registry = inference_providers.registry()
-    _stats.keep([NODES, CLUSTER, *(p["name"] for p in registry.providers)])
+    _stats.keep([NODES, CLUSTER, COMPUTERS, *(p["name"] for p in registry.providers)])
     try:
         async with asyncio.timeout(KEYS_WITHIN_SECONDS):
             await inference_providers.warm_keys()
@@ -1103,12 +1141,15 @@ async def refresh_loop(pool) -> None:
             _logger.error("routing data not refreshed: %s", type(e).__name__)
 
 
-def engine_client() -> httpx.AsyncClient:
-    """The HTTP client for the engines. One for the whole service: its
+def engine_client(p: Optional[Placement] = None) -> httpx.AsyncClient:
+    """The HTTP client for this engine; the computers that answer have one of
+    their own (node_work.py). All others share one for the whole service: its
     connections stay open between requests, and nothing a request brings
     stays in it (no cookies are kept). Redirects are not followed, so a key is
     sent to the registered endpoint only."""
     global _client, _client_for
+    if p is not None and p.kind == "computers":
+        return node_work.client()
     wanted = (asyncio.get_running_loop(), _transport)
     if _client is None or _client.is_closed or _client_for != wanted:
         _client = egress.Client(
@@ -1157,7 +1198,7 @@ async def chat_model(p: Placement):
         model=p.model,
         base_url=base,
         api_key=key or "none",
-        http_async_client=engine_client(),
+        http_async_client=engine_client(p),
         max_retries=0,
     )
 

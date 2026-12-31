@@ -156,6 +156,7 @@ const PASSED_ON = Object.freeze([
     ['POST', 'conversation-rules/holds'],
     ['POST', 'conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)'],
     ['GET', 'nodes'],
+    ['PUT', 'nodes/nd-[0-9a-f]{16}/answers'],
     ['GET', 'rpc-models'],
     ['GET', 'rpc-clusters'],
     ['POST', 'rpc-clusters'],

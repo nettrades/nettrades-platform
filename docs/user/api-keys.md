@@ -41,6 +41,7 @@ Under **🔑 API keys** in the admin console you see every key: whose it is, wha
 - **Find a key** by its name, its owner or its last four characters, for example when one turns up in a place where it shouldn't be. Then **Revoke** it.
 - **Accounts for machines** are for programs that belong to nobody in particular, such as a server that writes a report every night. Add an account, then press **New key** next to it. The account can't sign in and can use nothing but its keys. Administrators are told before such a key ends.
 - **Limits**: a key can be held to a number of requests a minute and a day.
+- **A website for your customers**: give its key a limit for each visitor as well, so that one of them can't use up what is there for all. Your web developer finds [how the website names its visitors](../developer/application-keys.md#a-website-with-visitors-of-its-own).
 - Under **Settings** you choose how long a new key can last (a year unless you change it) and whether people can make keys for themselves.
 
 Keys stop by themselves when their owner's account is closed, or when the owner leaves the workspace that the key is for. Every key that is made or revoked is under **Changes**.

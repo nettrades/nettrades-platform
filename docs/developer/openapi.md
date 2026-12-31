@@ -5292,7 +5292,7 @@ Validation Error
 List Nodes
 
 List every node registered with the health monitor, with its current
-health state and metrics.
+health state and metrics, and whether it answers for other people (#611).
 
 
 
@@ -5657,6 +5657,105 @@ Validation Error
 
 
 
+## POST /nodes/work
+
+Node Work Offer
+
+The next question for this NODE, which has loaded the model.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_NodeWorkRequest](#_nodeworkrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 204
+
+
+no question came in time
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/work/answer
+
+Node Work Answer
+
+What the NODE answers, while it is written. The job's ID, which only this
+NODE got, says which question it is for.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-nettrades-job | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /nodes/{node_id}/health
 
 Get Node Health
@@ -5669,6 +5768,59 @@ Get the health status of a single node by its node_id.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | node_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /nodes/{node_key}/answers
+
+Set Node Answers
+
+Whether this computer answers questions of other people in the
+organisation (node_work.py). Whoever manages it could read them.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| node_key | string | True |  |
+
+
+### Request Body
+
+[_NodeAnswers](#_nodeanswers)
+
+
+
+
+
 
 
 ### Responses
@@ -9696,6 +9848,15 @@ null: as a wider rule says.
 | name | string |  |
 
 
+## _NodeAnswers
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| on | boolean |  |
+
+
 ## _NodeModelFileRequest
 
 
@@ -9725,6 +9886,15 @@ null: as a wider rule says.
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
 | own_models |  |  |
+
+
+## _NodeWorkRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| sha256 | string |  |
 
 
 ## _OperationalModeRequest
@@ -9917,6 +10087,8 @@ What a set is made of. governance/fairness.py checks the rest.
 | quota_per_day |  |  |
 | quota_per_minute |  |  |
 | scopes | array |  |
+| visitor_per_day |  |  |
+| visitor_per_minute |  |  |
 | workspace_id |  |  |
 
 

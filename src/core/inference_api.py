@@ -594,7 +594,7 @@ class Exchange:
         if p.kind == "local":
             await stack.enter_async_context(placement.queue().slot())
         base, key = await placement.address(p)
-        client = placement.engine_client()
+        client = placement.engine_client(p)
         usage = (p.provider, p.endpoint) not in _WITHOUT_USAGE
         renewed = False
         while True:

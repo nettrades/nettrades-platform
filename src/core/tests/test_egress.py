@@ -350,6 +350,7 @@ INSTALLATION = {
     "identity/tokens.py": 1,  # Keycloak
     "inference_providers.py": 1,  # OpenBao
     "node_health.py": 1,  # enrolled NODEs
+    "node_work.py": 1,  # enrolled NODEs that wait for a question
 }
 
 

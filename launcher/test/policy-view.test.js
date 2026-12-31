@@ -202,3 +202,18 @@ test('a pause: for how long, and what is said about it', () => {
     assert.strictEqual(validBody({ paused_until: null }), true);
     for (const bad of ['tomorrow', 60, true, '2026-12-31', '2026-99-99T00:00:00Z']) assert.strictEqual(validBody({ paused_until: bad }), false, String(bad));
 });
+
+test('whether this computer answers for others, and what it does now (#611)', () => {
+    const { othersView } = require('../policy-view');
+    const said = (state, more = {}) => othersView(ok({ answer_others: true }), { coordinator: { answers: true }, answers_others: { state, answered: 0, ...more } });
+    assert.deepStrictEqual(said('waiting', { answered: 3 }), { on: true, allowed: true, says: 'It is ready for a question. Answered since the NODE started: 3.' });
+    for (const state of ['refused', 'no_model', 'not_ours', 'busy', 'waiting', 'answering', 'no_contact']) assert.match(said(state).says, /\.$/, state);
+    assert.strictEqual(said('something new').says, '');
+    const off = othersView(ok({ answer_others: true }), { coordinator: { answers: false }, answers_others: { state: 'off', answered: 0 } });
+    assert.match(off.says, /administrator hasn't turned this on/);
+    // A computer that belongs to no organisation, and a NODE that doesn't know it yet: no line.
+    for (const health of [undefined, {}, { answers_others: null }]) assert.strictEqual(othersView(ok({ answer_others: true }), health), null);
+    for (const r of [null, { success: false }, ok({})]) assert.strictEqual(othersView(r, { answers_others: { state: 'off', answered: 0 } }), null);
+    for (const on of [true, false, null]) assert.strictEqual(validBody({ answer_others: on }), true);
+    for (const on of ['yes', 1, {}]) assert.strictEqual(validBody({ answer_others: on }), false, JSON.stringify(on));
+});
