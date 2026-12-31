@@ -356,7 +356,7 @@ async def rate_expert(
                 " WHERE item_id = %(item)s AND state = 'answered'"
                 " AND answered_by <> %(me)s AND (asked_by = %(me)s OR EXISTS"
                 " (SELECT 1 FROM nettrades_passage p"
-                " JOIN nettrades_workspace_membership m USING (workspace_id)"
+                " JOIN nettrades_workspace_access m USING (workspace_id)"
                 " WHERE p.source = 'review' AND p.source_id = i.item_id"
                 " AND m.principal_id = %(me)s)) FOR UPDATE",
                 {"item": item_id, "me": principal_id},

@@ -3,7 +3,8 @@
 // PURPOSE:
 //   A change that the assistant wants to make to a file waits here for the
 //   person's yes or no (#645, ADR-050 decision 3), and so does a call of a
-//   tool of a program that the person added (#646).
+//   tool of a program that the person added (#646), and a change in a system of
+//   the organisation (#293).
 //
 //   It shows which file it is, where that is, and every line that goes or
 //   comes; or the program, the tool and everything that is sent to it. All of
@@ -49,6 +50,18 @@ const Questions = (() => {
         /^\{\s*\}$/.test(q.use.arguments) ? h('p', {}, 'Nothing is sent with it.') : [h('p', {}, 'This is sent to it:'),
             h('pre', { class: 'change mono', tabindex: '0', role: 'group', 'aria-label': 'What is sent' }, q.use.arguments.split('\n').map(TextChanges.reveal).join('\n'))]];
 
+    // The fields of a business system have names of ours (capabilities.py of the gateway).
+    const label = (name) => { const words = TextChanges.revealName(name).replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
+    const value = (v) => (v === null || v === '' ? h('span', { class: 'muted' }, 'empty') : TextChanges.reveal(String(v)));
+
+    /** A change in a system of the organisation: which record, and each field before and after. */
+    const inSystem = (q) => [h('h2', {}, `The model wants to change something in ${TextChanges.revealName(q.system)}`),
+        h('p', {}, h('strong', {}, TextChanges.revealName(q.title)), q.record && `: ${TextChanges.revealName(q.record.name)} (${q.record.id})`, h('br', {}), h('span', { class: 'muted mono' }, TextChanges.revealName(q.address))),
+        h('div', { class: 'change', tabindex: '0', role: 'group', 'aria-label': 'What would change' },
+            h('table', { class: 'change-fields' },
+                h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Field'), q.record && h('th', { scope: 'col' }, 'Now'), h('th', { scope: 'col' }, q.record ? 'After' : 'Value'))),
+                h('tbody', {}, q.fields.map((f) => h('tr', {}, h('th', { scope: 'row' }, label(f.name)), q.record && h('td', { class: 'change-gone' }, value(f.old)), h('td', { class: 'change-new' }, value(f.new)))))))];
+
     async function decide(q, allow) {
         shown = '';
         waiting = waiting.filter((other) => other.id !== q.id);
@@ -68,8 +81,9 @@ const Questions = (() => {
         const who = q.program ? `“${TextChanges.revealName(q.program)}”, a program on this computer,` : 'The model';
         const yes = h('button', { type: 'button', class: 'btn btn-primary', id: 'question-yes', disabled: '', click: () => decide(q, true) }, q.kind === 'tool' ? 'Allow this once' : 'Allow this change');
         setTimeout(() => { yes.disabled = false; }, READ_MS);
+        const what = { tool, change: inSystem }[q.kind] || file;
         fill(box,
-            q.kind === 'tool' ? tool(q, who) : file(q, who),
+            what(q, who),
             h('div', { class: 'buttons' }, h('button', { type: 'button', class: 'btn', id: 'question-no', click: () => decide(q, false) }, 'Don\'t allow'), yes,
                 h('span', { class: 'muted' }, `Without an answer by ${new Date(q.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, nothing is ${q.kind === 'tool' ? 'done' : 'changed'}.`)),
             more);

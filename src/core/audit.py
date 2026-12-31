@@ -45,6 +45,7 @@ DOMAINS = (
     "node",
     "node_policy",
     "operational_mode",
+    "project",
     "review",
     "router_policy",
     "rpc_cluster",

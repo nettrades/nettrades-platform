@@ -9,7 +9,13 @@
                                      key_ends_on?} -> 201. The credential is
                                      tried first; 422 with the reason when it
                                      doesn't work. Nothing may be asked yet
-  PUT    /connections/{name}         {title, capabilities, workspaces, enabled}
+  PUT    /connections/{name}         {title, capabilities, workspaces, enabled,
+                                     asks_as?}: one credential for all, or that
+                                     of "each" person (my_connections.py)
+                                     views, of a database: {"report.sales":
+                                     {about, columns: [...]}}, all that are open
+  GET    /connections/{name}/views   the views of a database that could be
+                                     opened; ?q= a part of the name
   PUT    /connections/{name}/access  another credential, with its address
   POST   /connections/{name}/test    ask the system now whether it answers
   DELETE /connections/{name}         forget it, and its credential
@@ -17,9 +23,9 @@
 Administrators change; operators test; auditors read.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 import connections
@@ -33,7 +39,14 @@ _reader = identity_access.require_principal("admin", "operator", "auditor")
 _operator = identity_access.require_principal("admin", "operator")
 # A connection holds a secret of a business system (#571).
 _admin = identity_access.require_principal("admin", recent=True)
+_opener = identity_access.require_principal("admin")
 _NAME = Path(pattern="^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+class _View(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    about: str = Field(default="", max_length=300)
+    columns: list[str] = Field(min_length=1, max_length=100)
 
 
 class _Use(BaseModel):
@@ -42,6 +55,9 @@ class _Use(BaseModel):
     capabilities: list[str] = Field(max_length=100)
     workspaces: Optional[list[str]] = Field(max_length=1000)
     enabled: bool
+    # Left out: as it is.
+    asks_as: Optional[Literal["one", "each"]] = None
+    views: Optional[dict[str, _View]] = None
 
 
 _STATUS = {
@@ -109,6 +125,18 @@ async def change(
         connections.change(
             infra_pool(request), name, body.model_dump(), changed_by=caller.changed_by
         )
+    )
+
+
+@router.get("/{name}/views")
+async def views(
+    request: Request,
+    name: str = _NAME,
+    q: str = Query(default="", max_length=100),
+    caller: identity_access.Caller = Depends(_opener),
+):
+    return await _done(
+        connections.views(infra_pool(request), name, q, by=caller.changed_by)
     )
 
 

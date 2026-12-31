@@ -44,22 +44,29 @@ function whoAsks({ apiKey, person }) {
     return { 'X-API-Key': apiKey, ...(person && { 'X-NETTRADES-On-Behalf-Of': encodeURIComponent(person) }) };
 }
 
+/** The same for whoever asks, also somebody who is signed in. again: with a new token, because the last one was refused. */
+const whoHeaders = async (deps, again = false) => (deps.session ? { Authorization: `Bearer ${await deps.session.token(again)}` } : whoAsks(deps));
+
 /**
  * deps: { fetch, baseUrl, waitMs }, and who asks: { session }, somebody who
  * is signed in (sign-in.js), with { confirm }, which asks them to sign in
  * again: a promise of whether they did; or { apiKey, person }. waitMs is for a request
- * that takes longer than others. A promise of { ok: true, status, data }, or
+ * that takes longer than others, headers goes with it, and signal, an
+ * AbortSignal, ends it early. body is sent as JSON, a Uint8Array as it is.
+ * A promise of { ok: true, status, data }, or
  * { ok: false, error, status, data } where status and data are missing when
  * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.session && !deps.apiKey) return { ok: false, error: 'You are not signed in to your organisation. Settings, General has the button.' };
+    const asItIs = body instanceof Uint8Array; // what is in a file
     const send = async (again) => {
-        const who = deps.session ? { Authorization: `Bearer ${await deps.session.token(again)}` } : whoAsks(deps);
+        const who = await whoHeaders(deps, again);
+        const tooLate = AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS);
         return deps.fetch(`${deps.baseUrl}${path}`, {
-            method, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS),
-            headers: { ...who, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-            ...(body !== undefined && { body: JSON.stringify(body) }),
+            method, signal: deps.signal ? AbortSignal.any([deps.signal, tooLate]) : tooLate,
+            headers: { ...who, ...deps.headers, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': asItIs ? 'application/octet-stream' : 'application/json' }) },
+            ...(body !== undefined && { body: asItIs ? body : JSON.stringify(body) }),
         });
     };
     let resp;
@@ -92,6 +99,7 @@ const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const FIELD = 'fld_[0-9A-Z]{26}';
 const PERSON = 'prn_[0-9A-Z]{26}';
 const WORKSPACE = 'wsp_[0-9A-Z]{26}';
+const GROUP = 'grp_[0-9A-Z]{26}';
 const INVITATION = 'inv_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
@@ -119,6 +127,15 @@ const PASSED_ON = Object.freeze([
     ['GET', `workspaces/${WORKSPACE}/(members|candidates)`],
     ['PUT', `workspaces/${WORKSPACE}/members/${PERSON}`],
     ['DELETE', `workspaces/${WORKSPACE}/members/${PERSON}`],
+    ['GET', 'groups'],
+    ['POST', 'groups'],
+    ['PUT', `groups/${GROUP}`],
+    ['DELETE', `groups/${GROUP}`],
+    ['GET', `groups/${GROUP}/people`],
+    ['PUT', `groups/${GROUP}/workspaces/${WORKSPACE}`],
+    ['DELETE', `groups/${GROUP}/workspaces/${WORKSPACE}`],
+    ['GET', `identity/people/${PERSON}/access`],
+    ['PUT', `identity/people/${PERSON}/groups`],
     ['GET', 'identity/service-accounts'],
     ['POST', 'identity/service-accounts'],
     ['POST', `identity/service-accounts/${PERSON}/disable`],
@@ -138,12 +155,18 @@ const PASSED_ON = Object.freeze([
     ['PUT', 'mail/(server|sender)'],
     ['DELETE', 'mail/server'],
     ['POST', 'mail/test'],
+    ['GET', 'identity/providers'],
+    ['PUT', 'identity/providers/(entra|google|oidc)(/state|/joining)?'],
+    ['GET', 'identity/join-requests'],
+    ['POST', 'identity/join-requests/decide'],
+    ['DELETE', 'identity/providers/(entra|google|oidc)'],
     ['GET', 'connections'],
     ['POST', 'connections'],
     ['PUT', 'connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['DELETE', 'connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['PUT', 'connections/[a-z0-9][a-z0-9-]{0,62}/access'],
     ['POST', 'connections/[a-z0-9][a-z0-9-]{0,62}/test'],
+    ['GET', 'connections/[a-z0-9][a-z0-9-]{0,62}/views'],
     ['GET', 'conversation-access'],
     ['POST', 'conversation-access'],
     ['DELETE', 'conversation-access/acs_[0-9A-Z]{26}'],
@@ -207,7 +230,13 @@ const PASSED_ON = Object.freeze([
 // What somebody who is signed in asks about themselves, for their own keys
 // (KeysAdmin.mine, #369). In the web interface it is on the list of the page
 // /keys (deploy/docker/nettrades-ui/app/keys.py). The service key is nobody.
-const OWN = Object.freeze([['GET', 'identity/me']]);
+const OWN = Object.freeze([
+    ['GET', 'identity/me'],
+    ['GET', 'my-connections'],
+    ['PUT', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
+    ['DELETE', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
+    ['GET', 'connected-changes'],
+]);
 
 /** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */
 async function passOn(deps, { method, path, body } = {}) {
@@ -222,4 +251,4 @@ async function passOn(deps, { method, path, body } = {}) {
     return call({ ...deps, waitMs }, method, url.pathname + url.search, body);
 }
 
-module.exports = { call, passOn, whoAsks, leads };
+module.exports = { call, passOn, whoAsks, whoHeaders, leads };

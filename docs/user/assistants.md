@@ -21,11 +21,34 @@ Press **Use** beside it. A new chat begins, and its name stands above the text b
 
 An assistant can only answer. It can't send, change or delete anything.
 
+## Check it before a change counts
+
+A small change to the instructions can spoil answers that were good before. Checks notice that:
+
+1. Press **Change**, open **Checks** and press **Add a check**.
+2. Write a question, and what a good answer says, for example `three months | 3 months`. Put `|` between several ways to say the same. You can also write what the answer must never say.
+3. Press **Save**. The new version answers all the questions.
+
+When all have passed, the new version is used. If one hasn't, the version before it goes on answering for everybody. You see the answer and what was wrong with it. Change the assistant, or the check if it asks for the wrong thing, and save again. **Ask them now** asks once more.
+
+Only you see these answers. A check looks for words, so read an answer yourself when the wording matters.
+
 ## Share it
 
 Only you see an assistant until you press **Share**. Then everybody in the workspace can use it and read its instructions, but only you can change it. It gives nobody new rights: whoever asks it gets only what they may read themselves.
 
 **Stop sharing** makes it yours alone again. An administrator can delete a shared one.
+
+## For the whole organisation
+
+An administrator can offer a shared assistant to everybody. It then stands in the list of every workspace, as **For everybody in the organisation**.
+
+1. Ask it something and read its instructions.
+2. Press **Offer to everybody**.
+
+Everybody gets exactly the version that was offered. When its owner changes it, only its own workspace has the change at once. The administrator then sees **Offer version … to everybody**.
+
+**Only for its workspace** takes it back. An assistant that answers from chosen documents can't be offered, because the others can't read them.
 
 ## Take it to another Coordinator
 

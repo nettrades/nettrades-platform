@@ -12,14 +12,13 @@
 import hmac
 import logging
 import os
-import traceback
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 
 from agents import asker
-from routes._shared import cluster_recovering, get_graph, record_metrics
-from supervisor import ClusterRecovering, invoke_supervisor_with_retry
+from routes._shared import get_graph, no_answer, record_metrics
+from supervisor import invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["invoke"])
@@ -49,10 +48,12 @@ async def invoke(
     Error responses:
     - 400: malformed JSON body
     - 401: missing or invalid API key
+    - 404: the model that the request names isn't here
     - 422: missing required field
-    - 500: unexpected failure inside the graph
-    - 503: only the RPC cluster has the model of this request, and it is
-           away for a moment. The Retry-After header says when to ask again.
+    - 500: the agents could not finish it; the log says why
+    - 503: nothing may answer now, with the reason; or only the RPC cluster
+           has the model of this request, and it is away for a moment. The
+           Retry-After header says when to ask again.
 
     While the RPC cluster is away, no other model answers in its place
     unless the administrator allows it: people couldn't tell, and would take
@@ -169,24 +170,8 @@ async def invoke(
 
         return result
 
-    except ClusterRecovering as e:
-        # Only the RPC cluster has the model, and it is away. A page that
-        # shows this lets the person ask again after Retry-After seconds,
-        # with the same thread_id: the conversation is kept.
-        logger.warning(f"Cluster recovering: {e}")
-        raise cluster_recovering(e)
-
     except Exception as e:
-        # str(e) is sometimes empty (StopIteration, CancelledError, custom
-        # exceptions with no message). Log the type and repr along with the
-        # full formatted traceback so the real cause is always captured.
-        logger.error(
-            "Graph invocation failed: %s: %r",
-            type(e).__name__,
-            e,
-        )
-        logger.error("Traceback:\n%s", traceback.format_exc())
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"{type(e).__name__}: {e}" if str(e) else type(e).__name__,
-        )
+        # While nothing may answer, a page that shows the reason lets the person
+        # ask again after Retry-After seconds, with the same thread_id: the
+        # conversation is kept.
+        raise no_answer(e) from None

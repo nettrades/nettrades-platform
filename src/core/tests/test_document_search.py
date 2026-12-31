@@ -399,6 +399,24 @@ def test_nobody_finds_what_another_workspace_has(setup, reader, engine):
     assert ask(setup, service, "rent")[0]["file_id"] == lease
 
 
+def test_a_project_is_searched_by_meaning_too(setup, reader, engine, monkeypatch):
+    """#281: the vectors know the project, with the index and without it."""
+    mia, _ = setup.person("mia", setup.default)
+    r = setup.client.post("/projects", headers=mia, json={"name": "Flats"})
+    project = r.json()["project_id"]
+    lease = add(setup, mia, LEASE, project=project)
+    menu = add(setup, mia, MENU, "menu.txt")
+    prepare(setup)
+    for exact in (document_search.EXACT, 0):
+        monkeypatch.setattr(document_search, "EXACT", exact)
+        found = ask(setup, mia, "Wohnung kündigen", project=project)
+        assert found[0]["file_id"] == lease and found[0]["similarity"] > 0.5
+        found = ask(setup, mia, "Wohnung kündigen")
+        assert {p["file_id"] for p in found} <= {menu}
+    kept = "SELECT DISTINCT file_id, project_id FROM nettrades_document_vector"
+    assert set(rows(setup.dsn, kept)) == {(lease, project), (menu, None)}
+
+
 def test_the_database_holds_no_text_and_no_words(setup, reader, engine):
     mia, _ = setup.person("mia", setup.default)
     other = setup.workspace("Other")

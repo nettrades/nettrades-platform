@@ -1,6 +1,6 @@
 # Conversations
 
-The Coordinator keeps people's conversations with models and agents (#643). A person goes on with one on any computer. The code is `src/core/conversations.py`, on migration 0040; the web chat is `chat.js`, `chat-list.js` and `conversations.js` in `deploy/docker/nettrades-ui/static/`.
+The Coordinator keeps people's conversations with models and agents (#643). A person goes on with one on any computer. The code is `src/core/conversations.py`, on migration 0040; the web chat is `chat.js`, `chat-list.js` and `conversations.js` in `deploy/docker/nettrades-ui/static/`. The Launcher has the same conversations for somebody who is signed in: `launcher/organisation-chats.js` asks, `launcher/page/organisation-chats.js` shows them (#620). Files that go with a question there: `launcher/question-files.js` and `launcher/page/chat-attachments.js`.
 
 How long they are kept, and who may delete them, the administrator decides: [the rules](conversation-rules.md).
 
@@ -51,6 +51,8 @@ PUT    /conversations/{id}/messages/{number}/marks   {"rating": true}
 ```
 
 ## Who can do what
+
+A conversation can be in a [project](projects.md). It then uses the project's instructions and documents, and stays the person's own: the other members don't see it.
 
 - Only the person, signed in. An administrator's role, a service and an application key have no way in. For an audit, one person can be given [an access of its own](conversation-rules.md#reading-other-peoples-conversations), and each look is recorded.
 - A conversation belongs to a workspace. Whoever leaves the workspace doesn't see its conversations any more.

@@ -101,7 +101,12 @@ def test_keycloak_ids_appear_only_in_the_identity_mapping(infra):
         "SELECT table_name FROM information_schema.columns"
         " WHERE table_schema = 'public' AND column_name IN ('issuer', 'subject')",
     )
-    assert {t for (t,) in cols} == {"nettrades_principal_identity"}
+    # Somebody who asks to join has no principal yet, so their request has the
+    # ID itself; it is gone when they are let in.
+    assert {t for (t,) in cols} == {
+        "nettrades_principal_identity",
+        "nettrades_join_request",
+    }
 
 
 def test_only_one_tenant_and_one_default_workspace_can_exist(infra):

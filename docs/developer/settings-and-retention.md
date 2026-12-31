@@ -43,14 +43,20 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `feedback.examples` | Whether people who rate an answer can let administrators [read it with its question](expert-review.md#examples). Off: nobody is offered it, and earlier ones can't be read | 1 (yes) | 0–1 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
 | `mcp.enabled` | Whether people can connect [other AI programs](mcp-server.md) to this Coordinator | 0 (no) | 0–1 |
+| `mcp.connected_systems` | Whether these programs may also ask [the connected business systems](mcp-server.md#the-connected-business-systems), for the person who signed in | 0 (no) | 0–1 |
 | `retention.mcp_calls_days` | How long the records of [what those programs did](mcp-server.md#records) are kept, in days | 365 | 30–3650 |
 | `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
+| `signin.provider_hours` | After how many hours somebody has to sign in again who uses the [organisation's own sign-in](identity.md#people-who-leave) | 24 | 12–720 |
+| `keys.pause_days` | After how many days without a sign-in the API keys of such a person pause | 7 | 1–90 |
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
 | `assistants.files` | People may [save an assistant as a file](agent-studio.md#as-a-file), and add one from a file | 1 (yes) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
 | `backup.kit_reminder_days` | How often administrators are reminded while there is no good [recovery kit](backup-and-restore.md#recovery-kit), in days | 7 | 1–90 |
 | `connections.on_computers` | Whether the model on a person's own computer may ask [the connected systems](connector-architecture.md#from-a-persons-computer) | 0 (no) | 0–1 |
+| `connections.keep_changes_days` | How long [changes that people approved](connector-architecture.md#changes) are kept with their values, in days | 365 | 1–3650 |
 | `wireguard.computers` | Whether NODEs and GPU workers have [a private network of their own](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers) | 0 (no) | 0–1 |
+| `computers.update_by_themselves` | Whether NETTRADES on people's computers [updates by itself](launcher-architecture.md#updates-in-an-organisation) | 1 (yes) | 0–1 |
+| `computers.update_wait_days` | How many days those computers wait with a new version after it came out | 0 | 0–30 |
 | `agents.stopped` | [All agents are stopped](building-agents.md#stopping-all-agents) | 0 (no) | 0–1 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.

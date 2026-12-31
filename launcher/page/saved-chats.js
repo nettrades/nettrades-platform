@@ -7,13 +7,13 @@
 //   copy. In an organisation its rule counts (#644): the NODE says for each
 //   chat whether it can be deleted, and the page says it beforehand. chat-view.js, loaded after this file, says when to save.
 //
-//   A chat in which the Coordinator's agent answered isn't saved here: it
-//   belongs to the organisation, not to this computer.
+//   A chat that the organisation answers isn't saved here: it belongs there
+//   (organisation-chats.js), not to this computer.
 //
 //   talk is the chat that is open:
 //     id, saved  how many of its messages the NODE has as they are now
 //     unsaved    true when the person wants it to be kept nowhere
-//     elsewhere  true once the Coordinator was asked in it
+//     elsewhere  true for one that the organisation answers
 //     gone       true when it was deleted; failed: when it couldn't be saved
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.

@@ -27,6 +27,12 @@ PASSED_ON = [
     ("GET", r"application-keys"),
     ("POST", r"application-keys"),
     ("POST", r"application-keys/key_[0-9A-Z]{26}/revoke"),
+    # Their own access to business systems (#844)
+    ("GET", r"my-connections"),
+    ("PUT", r"my-connections/[a-z0-9][a-z0-9-]{0,62}"),
+    ("DELETE", r"my-connections/[a-z0-9][a-z0-9-]{0,62}"),
+    # What was proposed to them there, and what became of it (#293)
+    ("GET", r"connected-changes"),
 ]
 
 

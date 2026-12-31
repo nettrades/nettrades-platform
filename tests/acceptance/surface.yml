@@ -50,6 +50,7 @@ api:
   /health: [host.services]
   /ready: [host.services]
   /operational-mode: [inference.key-rights]
+  /my-connections: [inference.key-rights]
   /node-policy: [inference.key-rights]
   /inference-providers: [inference.key-rights]
   /audit: [inference.key-rights, use.settings]
@@ -58,6 +59,7 @@ api:
   /assistants: "untested: unit tests"
   /backups: "untested: unit tests; the scripts are in data.backup-restore"
   /cluster: "untested: needs two computers with GPUs"
+  /connected-changes: [inference.key-rights]
   /connected-tools: [inference.key-rights]
   /connections: "untested: unit tests"
   /conversation-access: "untested: unit tests"
@@ -66,6 +68,7 @@ api:
   /egress: [outside.nothing-left]
   /files: [person.documents]
   /governance: "untested: unit tests"
+  /groups: [use.kept-apart]
   /inference: "untested: unit tests"
   /invoke: "untested: unit tests"
   /jobs: "untested: unit tests"
@@ -75,6 +78,7 @@ api:
   /model-rules: [use.model-rules]
   /memories: [person.memory]
   /notifications: [use.ask-an-expert]
+  /projects: [person.project]
   /ratings: [use.ask-an-expert, use.usage]
   /recovery-kit: "untested: unit tests"
   /review-fields: [use.ask-an-expert]

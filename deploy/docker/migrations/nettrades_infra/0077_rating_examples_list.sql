@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0066_rating_examples_list.sql - the list of 0065, the newest first (#609)
+-- 0077_rating_examples_list.sql - the list of 0076, the newest first (#609)
 -- =============================================================================
 -- An online file: people go on rating while it runs. Only few ratings are in
 -- the index, because few come with the permission.

@@ -220,6 +220,7 @@ _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 _FIELD = r"fld_[0-9A-Z]{26}"
 _PERSON = r"prn_[0-9A-Z]{26}"
 _WORKSPACE = r"wsp_[0-9A-Z]{26}"
+_GROUP = r"grp_[0-9A-Z]{26}"
 _INVITATION = r"inv_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
@@ -247,6 +248,15 @@ PASSED_ON = [
     ("GET", rf"workspaces/{_WORKSPACE}/(members|candidates)"),
     ("PUT", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),
     ("DELETE", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),
+    ("GET", r"groups"),
+    ("POST", r"groups"),
+    ("PUT", rf"groups/{_GROUP}"),
+    ("DELETE", rf"groups/{_GROUP}"),
+    ("GET", rf"groups/{_GROUP}/people"),
+    ("PUT", rf"groups/{_GROUP}/workspaces/{_WORKSPACE}"),
+    ("DELETE", rf"groups/{_GROUP}/workspaces/{_WORKSPACE}"),
+    ("GET", rf"identity/people/{_PERSON}/access"),
+    ("PUT", rf"identity/people/{_PERSON}/groups"),
     ("GET", r"identity/service-accounts"),
     ("POST", r"identity/service-accounts"),
     ("POST", rf"identity/service-accounts/{_PERSON}/disable"),
@@ -266,12 +276,18 @@ PASSED_ON = [
     ("PUT", r"mail/(server|sender)"),
     ("DELETE", r"mail/server"),
     ("POST", r"mail/test"),
+    ("GET", r"identity/providers"),
+    ("PUT", r"identity/providers/(entra|google|oidc)(/state|/joining)?"),
+    ("GET", r"identity/join-requests"),
+    ("POST", r"identity/join-requests/decide"),
+    ("DELETE", r"identity/providers/(entra|google|oidc)"),
     ("GET", r"connections"),
     ("POST", r"connections"),
     ("PUT", r"connections/[a-z0-9][a-z0-9-]{0,62}"),
     ("DELETE", r"connections/[a-z0-9][a-z0-9-]{0,62}"),
     ("PUT", r"connections/[a-z0-9][a-z0-9-]{0,62}/access"),
     ("POST", r"connections/[a-z0-9][a-z0-9-]{0,62}/test"),
+    ("GET", r"connections/[a-z0-9][a-z0-9-]{0,62}/views"),
     ("GET", r"conversation-access"),
     ("POST", r"conversation-access"),
     ("DELETE", r"conversation-access/acs_[0-9A-Z]{26}"),

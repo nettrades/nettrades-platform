@@ -15,6 +15,11 @@
 #   tenancy.workspace_scope(), so the database itself shows no other
 #   workspace's files. Another workspace's file is "not found".
 #
+#   A FILE OF A PROJECT (projects.py) is for the project's members only. The
+#   functions here take the person who asks; the database then shows the files
+#   of their projects as well. Without a person, or for somebody who isn't a
+#   member, such a file is "not found" and in no list.
+#
 #   A FILE IS NEVER HELD WHOLE. It is checked, hashed, scanned, encrypted and
 #   written in pieces while it arrives, so many large uploads at a time need
 #   little memory, and nothing unencrypted reaches the disk.
@@ -55,13 +60,14 @@ __all__ = ["Files", "KINDS", "NotFound", "Refused", "StoreError", "Unavailable"]
 _logger = logging.getLogger(__name__)
 
 MAX_LIST = 200
+MAX_IN_PROJECT = 1000  # files; a search in a project names them all
 MAX_KEEP_DAYS = 3650
 UPLOAD_SECONDS = 6 * 3600  # an upload that takes longer is given up
 CLEAN_EVERY = 3600
 PORTION = 200
 _COLUMNS = (
     "file_id, workspace_id, kind, name, media_type, size, sha256, created_by,"
-    " created_at, expires_at"
+    " created_at, expires_at, project_id"
 )
 
 
@@ -70,11 +76,16 @@ class NotFound(LookupError):
 
 
 class NotAllowed(PermissionError):
-    """Only who uploaded it, or an administrator of the workspace, may."""
+    """Only who uploaded it, or an administrator of the workspace, may. In a
+    project: a manager of the project."""
 
 
 class Invalid(ValueError):
     """The kind, the name or a number is not valid."""
+
+
+class NoRoom(RuntimeError):
+    """The project has as many files as one can have."""
 
 
 def clean_name(name: str) -> str:
@@ -91,11 +102,27 @@ def clean_name(name: str) -> str:
 
 
 @contextlib.asynccontextmanager
-async def _in_workspace(pool, workspace_id: str):
+async def in_workspace(pool, workspace_id: str, person: Optional[str] = None):
+    """A transaction that sees the files of the workspace, and with a person
+    those of their projects there too."""
     async with pool.connection() as conn, conn.transaction():
-        async with tenancy.workspace_scope(conn, workspace_id):
+        async with contextlib.AsyncExitStack() as scopes:
+            if person is not None:
+                await scopes.enter_async_context(tenancy.person_scope(conn, person))
+            await scopes.enter_async_context(
+                tenancy.workspace_scope(conn, workspace_id)
+            )
             async with conn.cursor(row_factory=dict_row) as cur:
                 yield cur
+
+
+@contextlib.asynccontextmanager
+async def _as_platform(pool):
+    """A transaction for the platform's own work on any file, such as reading a
+    new document. Never for a request."""
+    async with pool.connection() as conn, conn.transaction():
+        async with conn.cursor(row_factory=dict_row) as cur:
+            yield cur
 
 
 async def _record(cur, file_id, workspace_id, action, detail, by) -> None:
@@ -211,9 +238,12 @@ class Files:
         by: str,
         declared: Optional[int] = None,
         keep_days: Optional[int] = None,
+        person: Optional[str] = None,
+        project_id: Optional[str] = None,
     ) -> dict:
         """Store what source gives. declared is the size the sender announced,
-        if any; keep_days deletes the file by itself after that time. Raises
+        if any; keep_days deletes the file by itself after that time;
+        project_id puts it into a project that person is a member of. Raises
         Refused, with a record, for a file that isn't accepted."""
         if kind not in KINDS:
             raise Invalid(f"kind must be one of {', '.join(KINDS)}")
@@ -225,17 +255,18 @@ class Files:
             async with asyncio.timeout(UPLOAD_SECONDS):
                 return await self._put(
                     pool, workspace_id, file_id, kind, name, source, by,
-                    declared, keep_days,
+                    declared, keep_days, person, project_id,
                 )  # fmt: skip
         except Refused as r:
-            async with _in_workspace(pool, workspace_id) as cur:
+            async with in_workspace(pool, workspace_id) as cur:
                 detail = {"kind": kind, "reason": r.reason}
                 await _record(cur, file_id, workspace_id, "refuse", detail, by)
             raise
 
     async def _put(
-        self, pool, workspace_id, file_id, kind, name, source, by, declared, keep_days
-    ) -> dict:
+        self, pool, workspace_id, file_id, kind, name, source, by, declared,
+        keep_days, person, project_id,
+    ) -> dict:  # fmt: skip
         megabytes = await settings.value(pool, f"files.{kind}_mb")
         limit = megabytes * 1024**2
         too_large = Refused("size", f"the file is larger than {megabytes} MB")
@@ -256,13 +287,19 @@ class Files:
         text = file_checks.TextCheck() if file_checks.is_text(found) else None
 
         key_id, data_key = await self.key_in_use(pool)
-        async with _in_workspace(pool, workspace_id) as cur:
+        async with in_workspace(pool, workspace_id, person) as cur:
+            if project_id is not None:
+                await _room_in_project(cur, project_id)
             await cur.execute(
                 "INSERT INTO nettrades_file"
-                " (file_id, workspace_id, kind, name, key_id, created_by, expires_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(days => %s))",
-                (file_id, workspace_id, kind, name, key_id, by, keep_days),
-            )
+                " (file_id, workspace_id, kind, name, key_id, created_by, expires_at,"
+                " project_id) VALUES (%s, %s, %s, %s, %s, %s,"
+                " now() + make_interval(days => %s), %s)",
+                (
+                    file_id, workspace_id, kind, name, key_id, by, keep_days,
+                    project_id,
+                ),
+            )  # fmt: skip
         writing = scan = None
         try:
             if self._scanner:
@@ -288,7 +325,8 @@ class Files:
                 await scan.end()
             sha256 = await asyncio.to_thread(receiving.end)
 
-            async with _in_workspace(pool, workspace_id) as cur:
+            # Somebody who was taken out of the project meanwhile finds no row.
+            async with in_workspace(pool, workspace_id, person) as cur:
                 await cur.execute(
                     "UPDATE nettrades_file SET state = 'ready', media_type = %s,"
                     " size = %s, sha256 = %s"
@@ -301,12 +339,14 @@ class Files:
                     raise Unavailable("the upload was given up")
                 detail = {"kind": kind, "media_type": found, "size": row["size"]}
                 detail["sha256"] = sha256
+                if project_id is not None:
+                    detail["project_id"] = project_id
                 await _record(cur, file_id, workspace_id, "upload", detail, by)
                 if kind == "document":
                     await cur.execute(
-                        "INSERT INTO nettrades_document (file_id, workspace_id)"
-                        " VALUES (%s, %s)",
-                        (file_id, workspace_id),
+                        "INSERT INTO nettrades_document"
+                        " (file_id, workspace_id, project_id) VALUES (%s, %s, %s)",
+                        (file_id, workspace_id, project_id),
                     )
             return row
         except BaseException as e:
@@ -345,8 +385,10 @@ class Files:
             )
 
     # -- stat, list, get --------------------------------------------------------
-    async def stat(self, pool, workspace_id: str, file_id: str) -> dict:
-        async with _in_workspace(pool, workspace_id) as cur:
+    async def stat(
+        self, pool, workspace_id: str, file_id: str, *, person: Optional[str] = None
+    ) -> dict:
+        async with in_workspace(pool, workspace_id, person) as cur:
             return await self._row(cur, file_id)
 
     @staticmethod
@@ -370,17 +412,21 @@ class Files:
         kind: Optional[str] = None,
         limit: int = 50,
         before: Optional[str] = None,
+        person: Optional[str] = None,
+        project_id: Optional[str] = None,
     ) -> tuple[list[dict], Optional[str]]:
-        """(files, next): the newest first; next is before of the next page."""
-        async with _in_workspace(pool, workspace_id) as cur:
+        """(files, next): the newest first; next is before of the next page.
+        Those of the workspace, or those of one project."""
+        async with in_workspace(pool, workspace_id, person) as cur:
             await cur.execute(
                 f"SELECT {_COLUMNS} FROM nettrades_file"
                 " WHERE workspace_id = %s AND state = 'ready'"
                 " AND (expires_at IS NULL OR expires_at > now())"
+                + (" AND project_id = %s" if project_id else " AND project_id IS NULL")
                 + (" AND kind = %s" if kind else "")
                 + (" AND file_id < %s" if before else "")
                 + " ORDER BY file_id DESC LIMIT %s",
-                [workspace_id, *filter(None, (kind, before)), limit + 1],
+                [workspace_id, *filter(None, (project_id, kind, before)), limit + 1],
                 prepare=False,
             )
             found = await cur.fetchall()
@@ -388,13 +434,26 @@ class Files:
         return files, files[-1]["file_id"] if len(found) > limit else None
 
     async def get(
-        self, pool, workspace_id: str, file_id: str
+        self, pool, workspace_id: str, file_id: str, *, person: Optional[str] = None
     ) -> tuple[dict, AsyncIterator[bytes]]:
         """The row, and the content piece by piece. The first piece is opened
         before this returns, so a file that is missing or damaged is an error
         and not a download that breaks off."""
-        async with _in_workspace(pool, workspace_id) as cur:
+        async with in_workspace(pool, workspace_id, person) as cur:
             row = await self._row(cur, file_id, ", key_id")
+        return await self._content(pool, row)
+
+    async def get_as_platform(
+        self, pool, file_id: str
+    ) -> tuple[dict, AsyncIterator[bytes]]:
+        """As get(), of any workspace and project, for a job of the platform
+        that nobody asked for. Never for a request."""
+        async with _as_platform(pool) as cur:
+            row = await self._row(cur, file_id, ", key_id")
+        return await self._content(pool, row)
+
+    async def _content(self, pool, row: dict) -> tuple[dict, AsyncIterator[bytes]]:
+        file_id = row["file_id"]
         data_key = await self.key(pool, row.pop("key_id"))
         opened = await asyncio.to_thread(self._place.read, file_id)
         pieces = file_store.unseal(opened, data_key, file_id)
@@ -427,11 +486,18 @@ class Files:
     ) -> None:
         """Hide a file and leave its content to the clean-up. principal_id: the
         person who asks, who must have uploaded it or be an administrator of
-        the workspace; None for the platform itself."""
-        async with _in_workspace(pool, workspace_id) as cur:
+        the workspace, or a manager of the file's project; None for the platform
+        itself, which deletes the workspace's own files only."""
+        async with in_workspace(pool, workspace_id, principal_id) as cur:
             row = await self._row(cur, file_id, lock=" FOR UPDATE")
             if principal_id is not None and row["created_by"] != principal_id:
-                if await _role(cur, workspace_id, principal_id) != "admin":
+                if row["project_id"] is not None:
+                    if not await _manages(cur, row["project_id"]):
+                        raise NotAllowed(
+                            "only who uploaded a file, or a manager of its"
+                            " project, can delete it"
+                        )
+                elif await _role(cur, workspace_id, principal_id) != "admin":
                     raise NotAllowed(
                         "only who uploaded a file, or an administrator of its"
                         " workspace, can delete it"
@@ -504,9 +570,60 @@ async def _expire(pool) -> None:
                 return
 
 
+async def _room_in_project(cur, project_id: str) -> None:
+    """The project is one of the person of this transaction, and takes one more
+    file. Uploads at the same time wait for each other here."""
+    await cur.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        (f"files of {project_id}",),
+    )
+    await cur.execute(
+        "SELECT (SELECT count(*) FROM nettrades_file f"
+        " WHERE f.project_id = p.project_id AND f.state <> 'deleted') AS n"
+        " FROM nettrades_project p WHERE p.project_id = %s"
+        " AND p.deleted_at IS NULL",
+        (project_id,),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        raise NotFound("no such project")
+    if row["n"] >= MAX_IN_PROJECT:
+        raise NoRoom(f"a project has at most {MAX_IN_PROJECT:,} files")
+
+
+async def _manages(cur, project_id: str) -> bool:
+    """Whether the person of this transaction manages the project. The database
+    shows them no membership but their own."""
+    await cur.execute(
+        "SELECT 1 FROM nettrades_project_member"
+        " WHERE project_id = %s AND role = 'manager'",
+        (project_id,),
+    )
+    return await cur.fetchone() is not None
+
+
+async def delete_those_of(cur, project_id: str, *, by: str) -> int:
+    """Hide all files of a project that is deleted, in its transaction. Returns
+    how many. An upload that is still running finds the project gone."""
+    await cur.execute(
+        "WITH gone AS (UPDATE nettrades_file SET state = 'deleted',"
+        " deleted_at = now() WHERE project_id = %s AND state = 'ready'"
+        " RETURNING *),"
+        " passages AS (DELETE FROM nettrades_document d USING gone"
+        " WHERE d.file_id = gone.file_id)"
+        " INSERT INTO nettrades_file_change"
+        " (file_id, workspace_id, action, detail, changed_by)"
+        " SELECT file_id, workspace_id, 'delete', jsonb_build_object("
+        "'kind', kind, 'size', size, 'sha256', sha256, 'project_id', project_id),"
+        " %s FROM gone",
+        (project_id, by),
+    )
+    return cur.rowcount
+
+
 async def _role(cur, workspace_id: str, principal_id: str) -> Optional[str]:
     await cur.execute(
-        "SELECT role FROM nettrades_workspace_membership"
+        "SELECT role FROM nettrades_workspace_access"
         " WHERE workspace_id = %s AND principal_id = %s",
         (workspace_id, principal_id),
     )
@@ -518,7 +635,7 @@ async def workspaces_of(pool, principal_id: str) -> list[str]:
     """The workspaces a person is a member of."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT workspace_id FROM nettrades_workspace_membership"
+            "SELECT workspace_id FROM nettrades_workspace_access"
             " WHERE principal_id = %s ORDER BY workspace_id",
             (principal_id,),
         )

@@ -72,6 +72,26 @@ The NODE's program reads the graphics cards and their memory. For each model the
 
   The policy file is obeyed only if it and its folder are owned by root and no one else can write to them. Settings then says "turned off by your administrator". The environment variable `NETTRADES_DISABLE_AUTO_UPDATE=1`, set by an administrator for the service or the session, also still turns updates off.
 
+### Updates in an organisation
+
+On a computer that joined a Coordinator, the organisation decides too (#321). Under **Settings, NETTRADES on people's computers**, an administrator chooses:
+
+- whether those computers update by themselves (yes at first);
+- how many days they wait with a new version after it came out, 0 to 30 (0 at first). That leaves time to try it on a computer that doesn't belong to the organisation.
+
+The NODE gets the rule with each heartbeat and keeps it, so it also holds without a connection. The Launcher asks the NODE each time before it looks for an update:
+
+| What the NODE says | What the Launcher does |
+|---|---|
+| Update by themselves, no wait | As on any other computer |
+| Wait N days | Shows the version and the day it comes. Downloads nothing before |
+| Don't update | Looks for nothing, and says that the organisation decides |
+| Joined, but the rule didn't come yet or can't be read | Looks for nothing until it does |
+
+A new major version comes to these computers after their Coordinator has it, so an administrator approves it once, on the Coordinator, and nobody approves twice (ADR-041, decision 6). Until then the patches of the installed version go on. The Launcher shows the new version without a button. While the Coordinator's version isn't known, because no updater runs beside it, the person is asked as on a computer of their own.
+
+An update that was already downloaded when the rule came still installs when NETTRADES closes. The rule can only hold back an update. It can't turn on updates that this computer's own managed policy turned off. The file itself still comes from GitHub, with the same checks of its signature.
+
 ### Signing a Linux release (maintainer)
 
 1. Once: `scripts/make-update-signing-key.sh /secure/place/release.key`. Paste the printed public key into `launcher/update-signing-key.js` and merge it. Keep the private key offline, with a backup: Launchers in the field accept only this key.

@@ -321,6 +321,7 @@ class Turn:
     sources: Optional[list] = None
     memories: Optional[list] = None  # IDs of what the person had remembered
     assistant: Optional[dict] = None  # its ID, version and name
+    project_id: Optional[str] = None  # the project that the conversation is in
     kept: Optional[bool] = None
     _began: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
@@ -535,6 +536,7 @@ async def _begin(
         question=asks,
         answer=number,
         messages=first + _joined(before),
+        project_id=now["project_id"],
         _seal=seal,
         _word_key=word_key,
     )
@@ -569,21 +571,38 @@ async def _record(cur, action: str, target: str, detail: dict, by: str) -> None:
 async def _insert(cur, row: dict) -> None:
     await cur.execute(
         "INSERT INTO nettrades_conversation (conversation_id, principal_id,"
-        " workspace_id, key_id, title, last_number, shown, created_at, changed_at)"
+        " workspace_id, key_id, title, last_number, shown, created_at, changed_at,"
+        " project_id)"
         " VALUES (%(conversation_id)s, %(principal_id)s, %(workspace_id)s,"
         " %(key_id)s, %(title)s, %(last)s, %(last)s,"
-        " coalesce(%(created_at)s, now()), coalesce(%(changed_at)s, now()))",
-        row,
+        " coalesce(%(created_at)s, now()), coalesce(%(changed_at)s, now()),"
+        " %(project_id)s)",
+        {"project_id": None} | row,
     )
 
 
 def _shown(row: dict, title: str) -> dict:
-    keys = ("conversation_id", "workspace_id", "agents", "created_at", "changed_at")
+    keys = (
+        "conversation_id",
+        "workspace_id",
+        "project_id",
+        "agents",
+        "created_at",
+        "changed_at",
+    )
     return {"title": title} | {k: row[k] for k in keys}
 
 
-async def create(pool, principal_id: str, workspace_id: str, title: str = NEW) -> dict:
-    """An empty conversation. It gets its title from the first question."""
+async def create(
+    pool,
+    principal_id: str,
+    workspace_id: str,
+    title: str = NEW,
+    project_id: Optional[str] = None,
+) -> dict:
+    """An empty conversation. It gets its title from the first question.
+    project_id: a project that the person is a member of, which the caller has
+    checked. Each question in it looks again (projects.of)."""
     title = _checked_title(title)
     conversation_id = tenancy.new_id("cnv")
     key_id, key = await files.current().key_in_use(pool)
@@ -600,6 +619,7 @@ async def create(pool, principal_id: str, workspace_id: str, title: str = NEW) -
                 "last": 0,
                 "created_at": None,
                 "changed_at": None,
+                "project_id": project_id,
             },
         )
         row = await _row(cur, principal_id, conversation_id)
@@ -632,20 +652,33 @@ async def _seals(pool, rows: list[dict]) -> dict[str, _Seal]:
 
 
 async def page(
-    pool, principal_id: str, *, limit: int = 50, before: Optional[str] = None
+    pool,
+    principal_id: str,
+    *,
+    limit: int = 50,
+    before: Optional[str] = None,
+    project_id: Optional[str] = None,
 ) -> tuple[list[dict], Optional[str]]:
-    """(conversations, next) of a person in all their workspaces, the last one
-    first. Those without a message are left out."""
+    """(conversations, next) of a person in all their workspaces, or only those
+    in one project, the last one first. Those without a message are left out."""
     place = _place(before) if before else None
     mine = await files.workspaces_of(pool, principal_id)
     async with _mine(pool, principal_id) as cur:
         await cur.execute(
-            "SELECT conversation_id, workspace_id, key_id, title, agents, created_at,"
-            " changed_at FROM nettrades_conversation WHERE principal_id = %s"
+            "SELECT conversation_id, workspace_id, project_id, key_id, title,"
+            " agents, created_at, changed_at"
+            " FROM nettrades_conversation WHERE principal_id = %s"
             " AND deleted_at IS NULL AND last_number > 0 AND workspace_id = ANY(%s)"
+            + (" AND project_id = %s" if project_id else "")
             + (" AND (changed_at, conversation_id) < (%s, %s)" if place else "")
             + " ORDER BY changed_at DESC, conversation_id DESC LIMIT %s",
-            [principal_id, mine, *(place or ()), limit + 1],
+            [
+                principal_id,
+                mine,
+                *([project_id] if project_id else ()),
+                *(place or ()),
+                limit + 1,
+            ],
             prepare=False,
         )
         found = await cur.fetchall()
@@ -778,6 +811,26 @@ async def change(
             " shown = coalesce(%s, shown)"
             " WHERE principal_id = %s AND conversation_id = %s",
             (sealed, show, principal_id, conversation_id),
+        )
+
+
+async def workspace_of(pool, principal_id: str, conversation_id: str) -> str:
+    """The workspace of a person's conversation."""
+    row, _ = await _known(pool, principal_id, conversation_id)
+    return row["workspace_id"]
+
+
+async def put_into_project(
+    pool, principal_id: str, conversation_id: str, project_id: Optional[str]
+) -> None:
+    """From its next question on it is in this project, which the caller has
+    checked, or in none."""
+    async with _mine(pool, principal_id) as cur:
+        await _row(cur, principal_id, conversation_id, " FOR UPDATE")
+        await cur.execute(
+            "UPDATE nettrades_conversation SET project_id = %s"
+            " WHERE principal_id = %s AND conversation_id = %s",
+            (project_id, principal_id, conversation_id),
         )
 
 

@@ -17,7 +17,8 @@ ID of the request's record in nettrades_inference_request, and Server-Timing
 with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
 
-A question can be put to an assistant that somebody built (assistants.py), can
+A question can be asked in a project (projects.py), can be put to an assistant
+that somebody built (assistants.py), can
 ask for an answer from the documents of its workspace
 (grounding.py), can let the model have what the person wanted to be remembered
 (memories.py), and can belong to a conversation that is kept here
@@ -27,6 +28,7 @@ ask for an answer from the documents of its workspace
 import asyncio
 import logging
 import time
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -42,6 +44,7 @@ import memories
 import model_rules
 import openai_responses
 import placement
+import projects
 from identity import access as identity_access
 from routes.conversations import conversation_turn, without_a_record
 
@@ -203,10 +206,51 @@ async def _chat(request: Request, caller, check=None) -> Response:
     return response
 
 
-async def _answer(
-    request: Request, pool, caller, body: dict, record, headers: dict, turn
+async def answer_of_a_version(
+    request: Request, caller, assistant_id: str, version: int, question: str
 ) -> Response:
-    """The answer to a checked body. turn: the conversation it belongs to."""
+    """What a version of the person's own assistant answers, for its checks
+    (routes/studio.py). It is a question like any other: with the person's
+    rights, the organisation's rules and a place in the queue. Only the version
+    can be one that isn't in use yet. The temperature is 0, so that the same
+    version answers as evenly as the model can."""
+    body = inference_api.check_body(
+        {
+            "messages": [{"role": "user", "content": question}],
+            "temperature": 0,
+            grounding.FIELD: {"assistant": assistant_id},
+        }
+    )
+    record = inference_api.Record(
+        request_id=inference_api.new_request_id(),
+        key_id=caller.key_id,
+        principal_id=caller.principal_id,
+        workspace_id=caller.workspace_id,
+        model=None,
+        data_class=inference_api.data_class_of(request.headers),
+        stream=False,
+        started=time.monotonic(),
+    )
+    headers = {"X-Request-Id": record.request_id, "Cache-Control": "no-store"}
+    pool = _pool(request)
+    return await _answer(
+        request, pool, caller, body, record, headers, None, version=version
+    )
+
+
+async def _answer(
+    request: Request,
+    pool,
+    caller,
+    body: dict,
+    record,
+    headers: dict,
+    turn,
+    *,
+    version: Optional[int] = None,
+) -> Response:
+    """The answer to a checked body. turn: the conversation it belongs to.
+    version: of the assistant that it names, when it isn't the one in use."""
     request_id, stream = record.request_id, record.stream
 
     def about(sources) -> dict:
@@ -216,6 +260,7 @@ async def _answer(
             **({} if sources is None else {"sources": sources}),
             **({} if remembered is None else {"memories": remembered}),
             **({} if assistant is None else {"assistant": assistant.public()}),
+            **({} if project is None else {"project": project.public()}),
         }
 
     def timed() -> dict:
@@ -228,25 +273,31 @@ async def _answer(
             error = {**error, conversations.FIELD: about(None)}
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
 
-    asked, sources, remembered, assistant = body["messages"], None, None, None
+    def only_people(what: str, code: str) -> JSONResponse:
+        """The answer to a key or a service that asks for what belongs to a
+        person who is signed in, in one of their workspaces."""
+        return refusal(
+            engine_errors.error_body(
+                f"only a person who is signed in {what}", "invalid_request_error", code
+            ),
+            403,
+        )
+
+    is_person = caller.kind == "principal" and bool(caller.workspace_id)
+    asked, sources, remembered = body["messages"], None, None
+    assistant = project = None
     missing = "the assistant can't be used right now", "assistant_unavailable"
     try:
         names_engine = inference_api.wants_the_engine(body)
         wants_memory = memories.taken_from(body)
         named_assistant = assistants.taken_from(body)
+        named_project = projects.taken_from(body)
         documents = grounding.taken_from(body)
         if named_assistant is not None:
-            if caller.kind != "principal" or not caller.workspace_id:
-                return refusal(
-                    engine_errors.error_body(
-                        "only a person who is signed in can ask an assistant",
-                        "invalid_request_error",
-                        "assistant_not_allowed",
-                    ),
-                    403,
-                )
+            if not is_person:
+                return only_people("can ask an assistant", "assistant_not_allowed")
             assistant = await assistants.of(
-                pool, caller.principal_id, caller.workspace_id, named_assistant
+                pool, caller.principal_id, caller.workspace_id, named_assistant, version
             )
             assistant.put_into(body)
             asked = body["messages"]
@@ -256,16 +307,24 @@ async def _answer(
             record.assistant_version = assistant.version
             if turn is not None:
                 turn.assistant = assistant.public()
-        if wants_memory:
-            if caller.kind != "principal" or not caller.workspace_id:
-                return refusal(
-                    engine_errors.error_body(
-                        "only a person who is signed in has a memory",
-                        "invalid_request_error",
-                        "memory_not_allowed",
-                    ),
-                    403,
-                )
+        if turn is not None:
+            # The chat says which project it is in, not the program: a chat of
+            # one project never gets the documents of another.
+            if named_project not in (None, turn.project_id):
+                raise projects.Invalid("this conversation isn't in that project")
+            named_project = turn.project_id
+        if named_project is not None:
+            missing = "the project can't be used right now", "project_unavailable"
+            if not is_person:
+                return only_people("has projects", "project_not_allowed")
+            project = await projects.of(
+                pool, caller.principal_id, caller.workspace_id, named_project
+            )
+            project.put_into(body)
+            asked = body["messages"]
+            documents = grounding.in_project(documents, project.files)
+        if wants_memory and not is_person:
+            return only_people("has a memory", "memory_not_allowed")
         if documents is not None:
             missing = (
                 "the documents can't be searched right now",
@@ -282,7 +341,14 @@ async def _answer(
                     ),
                     403,
                 )
-            sources = await grounding.ground(pool, body, documents, caller.workspace_id)
+            sources = await grounding.ground(
+                pool,
+                body,
+                documents,
+                caller.workspace_id,
+                person=caller.principal_id if project is not None else None,
+                project_id=None if project is None else project.project_id,
+            )
             if turn is not None:
                 turn.sources = sources
         if wants_memory:
@@ -303,8 +369,16 @@ async def _answer(
             ),
             404,
         )
+    except projects.NotFound as e:
+        return refusal(
+            engine_errors.error_body(
+                str(e), "invalid_request_error", "project_not_found"
+            ),
+            404,
+        )
     except (
         assistants.Invalid,
+        projects.Invalid,
         grounding.Invalid,
         memories.Invalid,
         inference_api.BadRequest,
