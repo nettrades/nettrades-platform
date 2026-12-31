@@ -5752,6 +5752,26 @@
         ]
       }
     },
+    "/identity/applications/grafana": {
+      "get": {
+        "description": "Who this is in Grafana, for its sign-in (GF_AUTH_GENERIC_OAUTH_API_URL).",
+        "operationId": "grafana_identity_applications_grafana_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Grafana",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/invitations": {
       "get": {
         "description": "The invitations that can still be used, the newest first.",

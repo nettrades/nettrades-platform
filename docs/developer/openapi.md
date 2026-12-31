@@ -2980,6 +2980,29 @@ Successful Response
 
 
 
+## GET /identity/applications/grafana
+
+Grafana
+
+Who this is in Grafana, for its sign-in (GF_AUTH_GENERIC_OAUTH_API_URL).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /identity/invitations
 
 List Invitations

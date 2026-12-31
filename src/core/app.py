@@ -142,6 +142,7 @@ from node_health import get_health_monitor
 from routes import (
     api_description_router,
     application_keys_router,
+    applications_router,
     assistants_router,
     audit_router,
     backups_router,
@@ -464,6 +465,10 @@ async def lifespan(app: FastAPI):
     app.state.mcp_token_verifier = identity_tokens.TokenVerifier.from_env(
         audience=keycloak_admin.MCP_AUDIENCE
     )
+    # And those that Grafana gets (routes/applications.py).
+    app.state.grafana_token_verifier = identity_tokens.TokenVerifier.from_env(
+        audience=keycloak_admin.GRAFANA_AUDIENCE
+    )
     if app.state.token_verifier is None:
         logger.info(
             "sign-in not configured (NETTRADES_OIDC_ISSUER unset): service key only"
@@ -738,6 +743,7 @@ app.include_router(application_keys_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
+app.include_router(applications_router)
 app.include_router(workspaces_router)
 # Whether models treat people alike (#276): each route declares
 # require_principal.

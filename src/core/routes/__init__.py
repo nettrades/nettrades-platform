@@ -4,6 +4,7 @@
 
 from .api_description import router as api_description_router
 from .application_keys import router as application_keys_router
+from .applications import router as applications_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .backups import router as backups_router
@@ -48,6 +49,7 @@ from .workspaces import router as workspaces_router
 __all__ = [
     "api_description_router",
     "application_keys_router",
+    "applications_router",
     "first_page_router",
     "health_router",
     "metrics_router",
