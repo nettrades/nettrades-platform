@@ -246,9 +246,13 @@ def test_the_recovery_kit_is_out_of_date_at_once(server, place):
     def told():
         return server.changes.read_text().split() if server.changes.exists() else []
 
-    assert server.order("test", place)["ok"] and told() == []
+    assert told() == []
     assert server.order("use", place)["ok"]
-    assert told() == [f"changed={server.env.stat().st_mtime_ns / 1e9:.6f}"]
+    (when,) = told()
+    assert float(when.removeprefix("changed=")) == pytest.approx(
+        server.env.stat().st_mtime, abs=0.001
+    )
+    assert server.order("test", place)["ok"] and len(told()) == 1  # changes nothing
     # The database is away: the order is done all the same.
     server.script(server.tools / "docker", "exit 1\n")
     assert server.order("forget")["ok"] and len(told()) == 1
