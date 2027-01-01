@@ -168,3 +168,76 @@ def test_nothing_stops_the_vpn_that_runs():
     assert "wireguard-go" not in setup
     runs = PHASE.index('pgrep -f "wireguard-go wg0"')
     assert runs < PHASE.index('sudo pkill -f "wireguard-go wg0"')
+
+
+# -----------------------------------------------------------------------------
+# The kernel's own WireGuard (#897)
+# -----------------------------------------------------------------------------
+KERNEL = PHASE[
+    PHASE.index("kernel_wireguard() {") : PHASE.index("WG_MODULE_AVAILABLE=false")
+]
+
+
+def _stub(tmp_path, **programs):
+    for name, text in programs.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/bash\n{text}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+
+
+@pytest.mark.parametrize("module", [True, False], ids=["module", "built_in"])
+@pytest.mark.parametrize("has", [True, False])
+def test_the_kernel_is_tried_out_as_root(shell, tmp_path, has, module):
+    _stub(
+        tmp_path,
+        sudo='AS_ROOT=1 exec "$@"',
+        modprobe=f'[[ -n "${{AS_ROOT:-}}" ]] && exit {0 if module else 1}; exit 1',
+        ip='echo "ip $*" >> "$STATE/calls"\n'
+        f'[[ -n "${{AS_ROOT:-}}" ]] && exit {0 if has else 2}; exit 1',
+    )
+    _, out = shell(f"{KERNEL}\nif kernel_wireguard; then echo HAS; else echo NOT; fi")
+    assert out.split() == ["HAS" if has else "NOT"]
+    calls = (tmp_path / "calls").read_text().splitlines()
+    made = ["ip link add nt-wg-try type wireguard", "ip link delete nt-wg-try"]
+    assert calls == (made if has else made[:1])
+
+
+def test_the_vpn_moves_to_the_kernel_with_its_people(shell, tmp_path):
+    """wireguard-go runs; its interface goes with it, and the file stays."""
+    (tmp_path / "privatekey").write_text("not-a-real-key\n")
+    people = (
+        "[Interface]\nPrivateKey = not-a-real-key\nListenPort = 51821\n"
+        "Address = 10.10.10.1/24\n\n[Peer]\nPublicKey = ada\nAllowedIPs = 10.10.10.2/32\n"
+    )
+    (tmp_path / "wg0.conf").write_text(people)
+    (tmp_path / "userspace").touch()
+    _stub(
+        tmp_path,
+        pgrep='[[ -e "$STATE/userspace" ]]',
+        pkill='echo "pkill $*" >> "$STATE/calls"; rm -f "$STATE/userspace"',
+        install='cat > "$STATE/loaded"; echo "install ${@: -1}" >> "$STATE/calls"',
+        ip='echo "ip $*" >> "$STATE/calls"\n'
+        'if [[ "$*" == "link show wg0" ]]; then'
+        ' [[ -e "$STATE/userspace" || -e "$STATE/kernel" ]]; exit; fi\n'
+        'if [[ "$*" == "link add wg0 type wireguard" ]]; then touch "$STATE/kernel"; fi',
+    )
+    start = PHASE.index("admin_vpn_file() {")
+    section = PHASE[start : PHASE.index("elif ip link show wg0 &>/dev/null", start)]
+    code = (
+        f"PER_USER=true\nWG_MODULE_AVAILABLE=true\nWG_ADMIN_DIR='{tmp_path}'\n"
+        f"{section}fi"
+    )
+    status, out = shell(code)
+    assert status == 0, out
+    calls = (tmp_path / "calls").read_text().splitlines()
+    gone = calls.index("pkill -f wireguard-go wg0")
+    assert gone < calls.index("ip link add wg0 type wireguard")
+    assert "PublicKey = ada" in (tmp_path / "wg-got").read_text()
+    assert (tmp_path / "wg0.conf").read_text() == people
+    assert (tmp_path / "loaded").read_text() == "wireguard\n"
+    assert "install /etc/modules-load.d/nettrades-wireguard.conf" in calls
+    # The next run leaves it alone: nobody is cut off.
+    (tmp_path / "calls").unlink()
+    status, out = shell(code)
+    assert status == 0 and "already exists" in out, out
+    calls = (tmp_path / "calls").read_text()
+    assert "pkill" not in calls and "link add" not in calls and "delete" not in calls

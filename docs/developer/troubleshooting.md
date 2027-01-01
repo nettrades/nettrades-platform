@@ -82,6 +82,11 @@ and the exit code, are the same as a plain run; each failure also gets a
 `Fix:` line with the command to run next. The steps are in
 `scripts/lib/doctor-hints.sh`. Add `--verbose` to see each command's output.
 
+When this terminal can't use Docker, both say that in one message, run no check
+and exit 1. In a terminal that was opened before the installation they use the
+group `docker` by themselves. A check that couldn't look is `not known`: it
+doesn't count as passed, and the exit code is 1.
+
 The other verbs: `nettrades backup` runs `scripts/backup.sh` now,
 `nettrades version` prints the installed version (the `VERSION` file in a
 release, or `git describe` in a checkout), and `nettrades phases` lists the
