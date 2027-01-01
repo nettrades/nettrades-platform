@@ -16,7 +16,8 @@
 
 import platform
 import subprocess
-from .base import VendorHandler, RawPCIDevice, InstallResult, VerificationResult
+
+from .base import InstallResult, RawPCIDevice, VendorHandler, VerificationResult
 
 
 class AppleHandler(VendorHandler):
@@ -40,12 +41,14 @@ class AppleHandler(VendorHandler):
         if platform.system() != "Darwin":
             return []
 
-        return [RawPCIDevice(
-            pci_vendor="apple",
-            pci_device="0x0",
-            pci_bus_id="soc0",
-            sysfs_card="",
-        )]
+        return [
+            RawPCIDevice(
+                pci_vendor="apple",
+                pci_device="0x0",
+                pci_bus_id="soc0",
+                sysfs_card="",
+            )
+        ]
 
     # ─── Phase 2: software probe ────────────────────────────────────────────
 
@@ -62,7 +65,9 @@ class AppleHandler(VendorHandler):
         try:
             mem_out = subprocess.run(
                 ["sysctl", "-n", "hw.memsize"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True,
+                text=True,
+                timeout=5,
             ).stdout.strip()
             if mem_out:
                 memory_mb = int(mem_out) // (1024 * 1024)
@@ -73,26 +78,30 @@ class AppleHandler(VendorHandler):
         try:
             chip_out = subprocess.run(
                 ["sysctl", "-n", "machdep.cpu.brand_string"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True,
+                text=True,
+                timeout=5,
             ).stdout.strip()
             if chip_out:
                 model = chip_out
         except (FileNotFoundError, subprocess.TimeoutExpired):
             pass
 
-        return [{
-            "index": 0,
-            "vendor": "apple",
-            "pci_id": "apple:0x0",
-            "pci_bus_id": "soc0",
-            "model": model,
-            "memory_mb": memory_mb,
-            "memory_kind": "shared",
-            "pin_env_name": None,
-            "pin_env_value": None,
-            "rpc_port": 50052,
-            "power_state": "D0",
-        }]
+        return [
+            {
+                "index": 0,
+                "vendor": "apple",
+                "pci_id": "apple:0x0",
+                "pci_bus_id": "soc0",
+                "model": model,
+                "memory_mb": memory_mb,
+                "memory_kind": "shared",
+                "pin_env_name": None,
+                "pin_env_value": None,
+                "rpc_port": 50052,
+                "power_state": "D0",
+            }
+        ]
 
     # ─── Installation ───────────────────────────────────────────────────────
 

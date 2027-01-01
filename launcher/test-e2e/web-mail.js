@@ -20,6 +20,7 @@ const { webApp, EVIL } = require('./web-app');
 let server = null;
 let testError = `the mail server doesn't take mails for ada@example.org ${EVIL}`;
 let kinds = ['key_ending'];
+let signIn = { state: 'off', why: '' }; // src/core/keycloak_mail.py
 const sent = [];
 const choice = () => ({
     on: Boolean(server && server.enabled), address: 'ada@example.org',
@@ -36,7 +37,7 @@ function answer({ method, pathname, body, json }) {
     const asked = pathname.replace('/admin/api/coordinator', '');
     if (asked === '/connections') return json({ connections: [], kinds: ['odoo'], capabilities: {}, workspace_names: {}, may_change: true });
     if (!asked.startsWith('/mail')) return false;
-    if (method === 'GET') return json({ server, may_change: true });
+    if (method === 'GET') return json({ server, may_change: true, sign_in: signIn });
     sent.push([`${method} ${asked}`, data]);
     if (asked === '/mail/test') { if (testError) Object.assign(server, { status: 'failed', last_test_error: testError }); else server.status = 'ok'; return json({ to: 'ada@example.org', error: testError }); }
     if (method === 'DELETE') { server = null; return json(null); }
@@ -95,6 +96,16 @@ app.whenReady().then(async () => {
     await press(labelled('Send me a test message'));
     await p.until('that it went', says('The mail server has taken a message to ada@example.org.'));
     await picture('mail-admin.png');
+
+    // The sign-in page uses it too, and the line says so, or why it doesn't.
+    checks.saysThatTheSignInPageHasNothing = await p.js(says('There is no “Forgot password?” on the sign-in page.'));
+    signIn = { state: 'failed', why: `The sign-in service didn't take the settings. ${EVIL}` };
+    await press(labelled('Send me a test message'));
+    await p.until('why the sign-in page has none', says('couldn\'t be changed. The sign-in service didn\'t take the settings. <img'));
+    checks.theReasonIsOnlyText = await p.js(harmless);
+    signIn = { state: 'on', why: '' };
+    await press(labelled('Send me a test message'));
+    await p.until('that people get a link', says('People who forgot their password get a link by e-mail'));
 
     // Another server needs the password again; the port says how it is encrypted.
     await press(labelled('Another server or password'));

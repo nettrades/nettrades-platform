@@ -49,6 +49,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `signin.provider_hours` | After how many hours somebody has to sign in again who uses the [organisation's own sign-in](identity.md#people-who-leave) | 24 | 12–720 |
 | `keys.pause_days` | After how many days without a sign-in the API keys of such a person pause | 7 | 1–90 |
 | `signin.recent_minutes` | How many minutes after signing in a person can take [the most sensitive steps](identity.md#steps-that-need-a-recent-sign-in). After that they confirm first that it's them | 15 | 5–480 |
+| `people.forgot_password` | Whether people who forgot their password [can get a link by e-mail](identity.md#forgot-password). It needs a mail server | 1 (yes) | 0–1 |
 | `assistants.files` | People may [save an assistant as a file](agent-studio.md#as-a-file), and add one from a file | 1 (yes) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
 | `backup.kit_reminder_days` | How often administrators are reminded while there is no good [recovery kit](backup-and-restore.md#recovery-kit), in days | 7 | 1–90 |

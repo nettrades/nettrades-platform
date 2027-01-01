@@ -125,7 +125,9 @@ Go to **My Account** → **Security** → **Change Password**.
 
 ### I forgot my password. What do I do?
 
-Ask an administrator of your organisation for a new one. Are you the only owner of a Coordinator, for example at home? Then run `./scripts/nettrades new-password` on its computer ([how](people-and-roles.md#when-somebody-forgot-their-password)). On a computer that only has a NODE there is no password.
+Press **Forgot password?** on the sign-in page, enter your e-mail address, and open the link in the mail. If you have a second factor, you enter its code too. If the sign-in page doesn't have it, ask an administrator of your organisation for a new password.
+
+Are you the only owner of a Coordinator without a mail server, for example at home? Then run `./scripts/nettrades new-password` on its computer ([how](people-and-roles.md#when-somebody-forgot-their-password)). On a computer that only has a NODE there is no password.
 
 ### How do I delete my account?
 

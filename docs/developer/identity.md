@@ -124,6 +124,32 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **A new password on the server** (`src/core/new_password.py`): `nettrades new-password [address] [--second-factor] [--yes]` is for the only owner, who can't ask anybody. It runs in the Coordinator's container and uses the same code as **New password** under People. Without an address it takes the only owner; when there are several, it lists them. It is in the record of changes as done by `server`, and the owners and administrators hear of it under the bell. Whoever can use Docker on the server can run it; there is no way to it over the network.
 
+## Forgot password
+
+Keycloak sends its own mails through the [mail server of the notifications](notifications.md#by-e-mail) (#624). For people: [the guide](../user/notifications-by-email.md#forgot-password-on-the-sign-in-page).
+
+**How Keycloak gets the settings.** Changing the realm needs Keycloak's administrator, and the password of the mail server is in OpenBao. The Coordinator can read neither. So `scripts/keycloak-mail-console.py` runs on the server once a minute (`nettrades-keycloak-mail-console.timer`, or cron):
+
+1. It asks the Coordinator (`src/core/keycloak_mail.py`) whether Keycloak needs other settings. Mostly the answer is no, and it ends.
+2. It reads the password of the mail server and the one of `nettrades-break-glass` from OpenBao. When the server or the user in OpenBao isn't the one that the Coordinator named, somebody is changing it, and it waits.
+3. It starts `identity/keycloak_admin.py mail`, which gets the settings through standard input.
+4. It tells the Coordinator how it went. `GET /mail` has it as `sign_in`.
+
+After a failure it tries again in ten minutes. Once a day it hands the settings over in any case, so that a restored Keycloak gets them too. Without a mail server, when it is switched off, when the operational mode doesn't allow its place, or with `people.forgot_password` off, Keycloak gets none, and the sign-in page has no **Forgot password?**.
+
+**What the link opens** is a flow of our own in the realm, `nettrades reset password`. `init-keycloak.sh` puts it right when somebody has changed it. Its steps:
+
+1. The e-mail address, and the mail. The page says the same whether there is an account or not.
+2. The code of the second factor, for whoever has one.
+3. Whoever has no password here is told to use the account of their organisation. An account has one when its attribute `nettrades_password` is `yes`. The Coordinator sets it where it gives a password, and only administrators can see or change it.
+4. The new password. Every other session of the person ends, also the long one of a Launcher. This is so wherever somebody chooses a password or sets up a second factor: Keycloak's page has a box for it that isn't ticked, and ours always asks for it (`deploy/docker/keycloak/themes/nettrades`, the one page that we change).
+
+Keycloak sends the same person another mail only after a pause. What it sends isn't in the [record of what leaves](one-way-out.md), which is the Coordinator's own.
+
+**Not yet:** a mail server whose certificate comes from the organisation's own authority. Then Keycloak gets no mail server, and the page of the administrator says so.
+
+**Tests** with a real Keycloak: `test_keycloak_forgot_password.py`.
+
 ## The organisation's own sign-in
 
 An administrator connects Microsoft Entra ID, Google Workspace or another provider with OpenID Connect under **People** (`src/core/identity/providers.py`, `src/core/routes/providers.py`, panel `launcher/providers-admin.js`; for people: [Your organisation's own sign-in](../user/own-sign-in.md)). Keycloak keeps the configuration and asks the provider; the Coordinator has no copy of it.

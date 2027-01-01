@@ -1400,5 +1400,13 @@ if [[ "${PHASES[*]}" =~ "2" ]]; then
     log_info "token file it writes to the worker, and run scripts/install-node.sh there."
 fi
 
+# The phases have used the group by themselves (start_phase). The commands of
+# the documents that begin with "docker" need a terminal that knows it.
+if [[ "$OS" == "linux" && $EUID -ne 0 ]] && ! docker info &>/dev/null \
+        && grep -qw docker <<< "$(id -nG "$(id -un)" 2>/dev/null)"; then
+    log_info "Open a new terminal before you use the command docker yourself."
+    log_info "In WSL with VS Code, press F1 and choose \"Kill VS Code Server\" first."
+fi
+
 echo "To activate the Python virtual environment manually:"
 echo "  source $VENV_DIR/bin/activate"

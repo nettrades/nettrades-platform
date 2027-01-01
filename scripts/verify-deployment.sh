@@ -14,7 +14,8 @@
 #
 # EXITS:
 #   0 - all checks pass
-#   1 - one or more checks failed (details printed)
+#   1 - one or more checks failed or couldn't look (details printed), or this
+#       terminal can't use Docker, and then no check ran
 # =============================================================================
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
@@ -32,11 +33,16 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 
+# One message instead of a failure of every check.
+# shellcheck source=lib/docker-access.sh
+source "$SCRIPT_DIR/lib/docker-access.sh"
+nettrades_need_docker "${BASH_SOURCE[0]}" "$@"
+
 # shellcheck source=lib/doctor-hints.sh
 source "$SCRIPT_DIR/lib/doctor-hints.sh"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
-PASS=0; FAIL=0; WARN=0
+PASS=0; FAIL=0; WARN=0; UNKNOWN=0
 VERBOSE="${1:-}"
 
 section() { echo; echo -e "${BLUE}═══ $* ═══${NC}"; }
@@ -48,6 +54,8 @@ fail()    {
     [[ "${DOCTOR:-}" == "1" ]] && echo -e "      ${YELLOW}Fix:${NC} $(doctor_hint "$*")"
     return 0
 }
+# A check that couldn't look: neither passed nor failed, and not healthy.
+unknown() { UNKNOWN=$((UNKNOWN+1)); echo -e "  ${YELLOW}?${NC} not known: $*"; }
 warn()    { WARN=$((WARN+1)); echo -e "  ${YELLOW}⚠${NC} $*"; }
 
 run_check() {
@@ -144,7 +152,9 @@ else
     pass "Compose has no Odoo service"
 fi
 
-if FOUND=$(jq -r '.services | to_entries[] | .key as $s | (.value.environment // {}) | keys[]
+if [[ -z "$COMPOSE_CONFIG" ]]; then
+    unknown "whether a service gets a setting for Odoo"
+elif FOUND=$(jq -r '.services | to_entries[] | .key as $s | (.value.environment // {}) | keys[]
         | select(test("ODOO|NETTRADES_SERVICE_")) | "\($s): \(.)"' <<< "$COMPOSE_CONFIG" | grep .); then
     fail "Services get settings for Odoo: ${FOUND//$'\n'/, }"
 else
@@ -152,8 +162,10 @@ else
 fi
 
 # A container of an earlier version goes on running until it is removed.
-if FOUND=$(docker ps --filter "label=com.docker.compose.project.working_dir=$DEPLOY_DIR" \
-        --format '{{.Label "com.docker.compose.service"}}' | grep -xE "$RETIRED_SERVICES"); then
+if ! RUNNING=$(docker ps --filter "label=com.docker.compose.project.working_dir=$DEPLOY_DIR" \
+        --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null); then
+    unknown "whether a container of a retired service runs"
+elif FOUND=$(grep -xE "$RETIRED_SERVICES" <<< "$RUNNING"); then
     fail "Containers of retired services still run: ${FOUND//$'\n'/, }"
 else
     pass "No container of a retired service runs"
@@ -246,7 +258,9 @@ fi
 # langgraph-server is the only service that reads secrets/app: it must not see
 # the unseal key there.
 if grep -q '"State":"running"' < <(docker compose ps langgraph-server --format json 2>/dev/null); then
-    if docker compose exec -T langgraph-server sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
+    if ! SEEN=$(docker compose exec -T langgraph-server ls /run/secrets 2>/dev/null); then
+        unknown "whether langgraph-server can see the unseal key"
+    elif grep -qi unseal <<< "$SEEN"; then
         fail "langgraph-server can see the unseal key (anyone with it can mint a root token)"
     else
         pass "langgraph-server cannot see the unseal key"
@@ -283,10 +297,13 @@ fi
 # ─── Summary ───────────────────────────────────────────────────────────────
 echo
 echo "═══════════════════════════════════════════════════════════════════════════"
-echo -e "  ${GREEN}PASS${NC}: $PASS    ${YELLOW}WARN${NC}: $WARN    ${RED}FAIL${NC}: $FAIL"
+echo -e "  ${GREEN}PASS${NC}: $PASS    ${YELLOW}WARN${NC}: $WARN    ${RED}FAIL${NC}: $FAIL$( ((UNKNOWN == 0)) || echo "    NOT KNOWN: $UNKNOWN")"
 echo "═══════════════════════════════════════════════════════════════════════════"
 
-if [[ $FAIL -eq 0 ]]; then
+if [[ $FAIL -eq 0 && $UNKNOWN -gt 0 ]]; then
+    echo -e "  ${YELLOW}$UNKNOWN check(s) couldn't look, so nobody knows whether it is healthy.${NC}"
+    exit 1
+elif [[ $FAIL -eq 0 ]]; then
     echo -e "  ${GREEN}✅ Deployment is healthy.${NC}"
     exit 0
 else

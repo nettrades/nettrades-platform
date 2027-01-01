@@ -732,13 +732,18 @@ case "$ARCH" in
     *)       WG_GO_ARCH="amd64" ;;  # fallback
 esac
 
-# Check if WireGuard kernel module is available
+# kernel_wireguard: whether the kernel has WireGuard, tried out by making an
+# interface and taking it away again. Only root can load a module. A kernel can
+# also have it built in, and then there is no module to look for.
+kernel_wireguard() {
+    sudo modprobe wireguard 2>/dev/null || true
+    sudo ip link add nt-wg-try type wireguard 2>/dev/null || return 1
+    sudo ip link delete nt-wg-try
+}
+
 WG_MODULE_AVAILABLE=false
-if modprobe wireguard 2>/dev/null || grep -q wireguard < <(lsmod) || [[ -d "/sys/module/wireguard" ]]; then
+if kernel_wireguard; then
     WG_MODULE_AVAILABLE=true
-    log_info "WireGuard kernel module available"
-else
-    log_warning "WireGuard kernel module not available"
 fi
 
 # admin_vpn_file: the VPN's settings, made once. Afterwards they are the
@@ -767,11 +772,29 @@ admin_vpn_start() {
     sudo ip link set wg0 up
 }
 
+# admin_vpn_leave_userspace: an installation from before (#897) can run on
+# wireguard-go although the kernel has WireGuard. The program ends, and its
+# interface with it. The keys and the people are in the file, and the kernel's
+# interface gets them from there. Whoever is connected is back after a moment.
+admin_vpn_leave_userspace() {
+    pgrep -f "wireguard-go wg0" > /dev/null || return 0
+    log_info "The admin VPN moves from wireguard-go to the kernel's own WireGuard..."
+    sudo pkill -f "wireguard-go wg0" || true
+    for _ in {1..20}; do
+        ip link show wg0 &>/dev/null || return 0
+        sleep 0.25
+    done
+    sudo ip link delete wg0 || true
+}
+
 if [[ "$WG_MODULE_AVAILABLE" == true ]]; then
     # Use kernel WireGuard
-    log_info "Using kernel WireGuard module"
+    log_info "Using the kernel's own WireGuard"
+    # Loaded again at every start of the computer.
+    echo wireguard | sudo install -D -m 644 /dev/stdin /etc/modules-load.d/nettrades-wireguard.conf
 
     admin_vpn_file
+    admin_vpn_leave_userspace
 
     # Start WireGuard interface if not already up
     if ! ip link show wg0 &>/dev/null; then
@@ -788,7 +811,7 @@ else
     # =========================================================================
     # Fallback to wireguard-go for users without kernel module
     # =========================================================================
-    log_warning "WireGuard kernel module not available. Using userspace fallback."
+    log_warning "This kernel has no WireGuard, so the admin VPN uses the program wireguard-go. It does the same, more slowly."
 
     # Determine architecture for wireguard-go
     ARCH=$(uname -m)

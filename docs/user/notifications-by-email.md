@@ -35,6 +35,20 @@ You need to be an administrator, and need an account on your mail server that ma
 
 Does your mail server use a certificate from your own organisation? Paste the certificate of that authority under **More**.
 
+## "Forgot password?" on the sign-in page
+
+With a mail server, people who forgot their password help themselves:
+
+1. They press **Forgot password?** on the sign-in page and enter their e-mail address.
+2. They open the link in the mail. It works once, and for a few minutes only.
+3. They choose a new password. Their other devices are signed out.
+
+- Whoever has a second factor enters its code as well. Somebody who has lost it [asks an administrator](people-and-roles.md#when-somebody-forgot-their-password).
+- Whoever signs in with the account of your organisation has no password in NETTRADES, and gets none this way. They change it where they have their account.
+- The page says the same for every address, whether somebody has an account or not.
+
+A line under your mail server says how this is. After a change it takes a minute or two. To turn it off and keep the notifications, open **Settings**, **People who forgot their password can get a link by e-mail**.
+
 ## When it doesn't work
 
 | You see | What to do |
@@ -44,6 +58,8 @@ Does your mail server use a certificate from your own organisation? Paste the ce
 | No encrypted connection to the mail server | Try another port |
 | The mail server offers no encrypted connection | Switch on STARTTLS or TLS there. NETTRADES sends nothing without encryption |
 | The mail server refuses the address of the sender | The account may not send from that address. Press **Change the sender** |
+| "Forgot password?" couldn't be changed: a certificate of your own authority | The sign-in page can't use such a mail server yet. Notifications work |
+| The program on the server doesn't answer | On the server: `systemctl status nettrades-keycloak-mail-console.timer` |
 | The mail server can't be reached | Check the name and the port, and whether a firewall is in between |
 
 When the mail server is away, NETTRADES tries again for some time. Everything is also under the bell.

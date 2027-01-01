@@ -33,7 +33,9 @@ What it sets up:
   - an audience mapper on the sign-in clients: access tokens of the web
     interface and the Launcher carry aud=nettrades-api, and say through which
     provider of the organisation the person came in (identity/leavers.py);
-  - anonymous Dynamic Client Registration refused (no trusted hosts).
+  - anonymous Dynamic Client Registration refused (no trusted hosts);
+  - a flow of our own for "Forgot password?" (RESET_FLOW). It is off until there
+    is a mail server (set_mail, #624).
 No SPIs, custom providers or Keycloak authorisation services.
 
 Administrators of the master realm (bootstrap and break-glass) are managed
@@ -50,6 +52,7 @@ are not in any process list):
   ... ensure-admin --username nettrades-break-glass   (password: KC_NEW_ADMIN_PASSWORD)
   ... delete-user --username <temporary admin>
   ... client-secret nettrades-ui      prints the secret: capture it, don't show it
+  ... mail < settings.json           the mail server, or {} for none
   ... check                          exit 0 if the administrator can sign in
 
 Every other output line is a change or "no changes"; no secret is printed.
@@ -58,6 +61,7 @@ Every other output line is a change or "no changes"; no secret is printed.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -105,9 +109,10 @@ PASSWORD_POLICY = (
 REALM_SETTINGS: dict[str, Any] = {
     "enabled": True,
     "sslRequired": "external",
+    # deploy/docker/keycloak/themes: a new password signs out other devices.
+    "loginTheme": "nettrades",
     "registrationAllowed": False,
     "registrationEmailAsUsername": False,
-    "resetPasswordAllowed": False,
     "rememberMe": False,
     "loginWithEmailAllowed": True,
     "duplicateEmailsAllowed": False,
@@ -142,6 +147,58 @@ REALM_SETTINGS: dict[str, Any] = {
     # Details would copy request bodies (which can hold credentials) into
     # the event store.
     "adminEventsDetailsEnabled": False,
+}
+
+# "Forgot password?" (#624). Whoever opens the link in the mail has shown that
+# they can read the mailbox, and no more than that. So:
+#   - whoever has a second factor enters its code as well. Somebody who has lost
+#     it asks an administrator;
+#   - only an account with PASSWORD_MARK gets a new password. Somebody who signs
+#     in with the account of their organisation has none here, and a link must
+#     not give them one. The Coordinator sets the mark where it gives a password,
+#     and only administrators can see or change it. Without it the answer is no.
+# That answer comes after the mail, so that the sign-in page tells nobody who
+# has an account.
+RESET_FLOW = "nettrades reset password"
+STANDARD_RESET_FLOW = "reset credentials"
+PASSWORD_MARK = "nettrades_password"
+# The level in the flow, what, whether it has to be, and its settings. What is
+# CONDITIONAL is a part of the flow with a name of its own; the steps of level 1
+# after it belong to it, and its first step says whether the others count.
+_RESET_STEPS: list[tuple[int, str, str, dict]] = [
+    (0, "reset-credentials-choose-user", "REQUIRED", {}),
+    (0, "reset-credential-email", "REQUIRED", {}),
+    (0, "nettrades second factor", "CONDITIONAL", {}),
+    (1, "conditional-user-configured", "REQUIRED", {}),
+    (1, "auth-otp-form", "REQUIRED", {}),
+    (0, "nettrades no password here", "CONDITIONAL", {}),
+    (
+        1,
+        "conditional-user-attribute",
+        "REQUIRED",
+        {
+            "attribute_name": PASSWORD_MARK,
+            "attribute_expected_value": "yes",
+            "not": "true",
+        },
+    ),
+    (
+        1,
+        "deny-access-authenticator",
+        "REQUIRED",
+        {
+            "denyErrorMessage": "This account has no password of its own here."
+            " Sign in with the account of your organisation, or ask your"
+            " administrator."
+        },
+    ),
+    (0, "reset-password", "REQUIRED", {}),
+]
+# How Keycloak calls the two ways of encrypting, for the names of mail.py. With
+# "starttls" it sends nothing to a server that doesn't offer it.
+_MAIL_SECURITY = {
+    "starttls": {"starttls": "true", "ssl": "false"},
+    "tls": {"starttls": "false", "ssl": "true"},
 }
 
 _CLIENT_COMMON: dict[str, Any] = {
@@ -443,7 +500,8 @@ class KeycloakAdmin:
     def ensure_realm(self) -> None:
         r = self._call("GET", f"/realms/{REALM}", ok=(200, 404))
         if r.status_code == 404:
-            self._call("POST", "/realms", json={"realm": REALM, **REALM_SETTINGS})
+            first = {"realm": REALM, "resetPasswordAllowed": False, **REALM_SETTINGS}
+            self._call("POST", "/realms", json=first)
             self._changed(f"created realm {REALM}")
             return
         have = r.json()
@@ -451,6 +509,140 @@ class KeycloakAdmin:
         if diff:
             self._call("PUT", f"/realms/{REALM}", json={**have, **diff})
             self._changed(f"realm {REALM}: set {', '.join(sorted(diff))}")
+
+    def _realm_now(self) -> dict:
+        return self._call("GET", f"/realms/{REALM}").json()
+
+    def _set_realm(self, **new: Any) -> None:
+        """In what Keycloak returns, stars stand for the password of the mail
+        server. Given back, they mean that it stays."""
+        realm = {**self._realm_now(), **new}
+        self._call("PUT", f"/realms/{REALM}", json=realm)
+
+    # -- "Forgot password?" --------------------------------------------------
+    def ensure_password_mark(self) -> None:
+        """Keycloak keeps only the attributes that the realm declares."""
+        path = f"/realms/{REALM}/users/profile"
+        profile = self._call("GET", path).json()
+        want = {
+            "name": PASSWORD_MARK,
+            "displayName": "Has a password of its own",
+            "permissions": {"view": ["admin"], "edit": ["admin"]},
+            "multivalued": False,
+        }
+        rest = [a for a in profile["attributes"] if a["name"] != PASSWORD_MARK]
+        have = [a for a in profile["attributes"] if a["name"] == PASSWORD_MARK]
+        if have and not _differs(want, have[0]):
+            return
+        profile["attributes"] = [*rest, want]
+        self._call("PUT", path, json=profile)
+        self._changed("the mark of accounts that can use it: administrators only")
+        if not have:
+            self._mark_everybody()
+
+    def _mark_everybody(self) -> None:
+        """Once, in an installation from before the mark: whoever has a password
+        gets it. Somebody whom it misses asks an administrator, as before."""
+        first = 0
+        while page := self._call(
+            "GET", f"/realms/{REALM}/users", params={"first": first, "max": 100}
+        ).json():
+            for user in page:
+                if self.person_can_enter_here(user):
+                    self._mark_password(user["id"])
+            first += len(page)
+
+    def _reset_flow(self) -> list[tuple[int, str, str, dict]]:
+        """The flow as it is, in the form of _RESET_STEPS. []: there is none."""
+        base = f"/realms/{REALM}/authentication"
+        flows = self._call("GET", f"{base}/flows").json()
+        if not any(f["alias"] == RESET_FLOW for f in flows):
+            return []
+        found = []
+        path = f"{base}/flows/{quote(RESET_FLOW)}/executions"
+        for step in self._call("GET", path).json():
+            what = step.get("providerId") or step["displayName"]
+            config = {}
+            if step.get("authenticationConfig"):
+                at = f"{base}/config/{quote(step['authenticationConfig'])}"
+                config = self._call("GET", at).json()["config"]
+            found.append((step["level"], what, step["requirement"], config))
+        return found
+
+    def ensure_reset_flow(self) -> None:
+        """Nobody can use "Forgot password?" while the flow is being built."""
+        realm = self._realm_now()
+        right = self._reset_flow() == _RESET_STEPS
+        if right and realm.get("resetCredentialsFlow") == RESET_FLOW:
+            return
+        base = f"/realms/{REALM}/authentication"
+        if not right:
+            self._set_realm(
+                resetPasswordAllowed=False, resetCredentialsFlow=STANDARD_RESET_FLOW
+            )
+            for flow in self._call("GET", f"{base}/flows").json():
+                if flow["alias"] == RESET_FLOW:
+                    self._call("DELETE", f"{base}/flows/{quote(flow['id'])}")
+            self._build_reset_flow(base)
+        self._set_realm(
+            resetCredentialsFlow=RESET_FLOW,
+            resetPasswordAllowed=realm.get("resetPasswordAllowed", False),
+        )
+        self._changed('"Forgot password?": set up')
+
+    def _build_reset_flow(self, base: str) -> None:
+        top = f"{base}/flows/{quote(RESET_FLOW)}/executions"
+        self._call(
+            "POST",
+            f"{base}/flows",
+            json={
+                "alias": RESET_FLOW,
+                "description": "NETTRADES: a new password by e-mail",
+                "providerId": "basic-flow",
+                "topLevel": True,
+                "builtIn": False,
+            },
+        )
+        part = top
+        for level, what, requirement, config in _RESET_STEPS:
+            if level == 0:
+                part = top
+            if requirement == "CONDITIONAL":
+                sub = {"alias": what, "type": "basic-flow", "provider": ""}
+                self._call("POST", f"{part}/flow", json=sub)
+                part = f"{base}/flows/{quote(what)}/executions"
+            else:
+                self._call("POST", f"{part}/execution", json={"provider": what})
+            # Keycloak adds it at the end, and not yet as it has to be.
+            step = self._call("GET", top).json()[-1]
+            step["requirement"] = requirement
+            self._call("PUT", top, json=step, ok=(200, 202, 204))
+            if config:
+                about = {"alias": f"nettrades {what}", "config": config}
+                self._call("POST", f"{base}/executions/{step['id']}/config", json=about)
+
+    def set_mail(self, spec: dict) -> None:
+        """The mail server of the realm, and with it "Forgot password?". An
+        empty spec: Keycloak sends nothing, and forgets the password."""
+        if not spec:
+            self._set_realm(resetPasswordAllowed=False, smtpServer={})
+            self._changed("sends no mails")
+            return
+        server = {
+            "host": spec["host"],
+            "port": str(spec["port"]),
+            "from": spec["sender"],
+            "fromDisplayName": spec["sender_name"],
+            "auth": "true" if spec["username"] else "false",
+            **_MAIL_SECURITY[spec["security"]],
+        }
+        if spec["username"]:
+            server |= {"user": spec["username"], "password": spec["password"]}
+        # First what makes it safe, then the switch.
+        self.ensure_password_mark()
+        self.ensure_reset_flow()
+        self._set_realm(resetPasswordAllowed=True, smtpServer=server)
+        self._changed("sends mails with the organisation's mail server")
 
     # -- clients ------------------------------------------------------------
     def _client(self, client_id: str) -> Optional[dict]:
@@ -596,6 +788,8 @@ class KeycloakAdmin:
         self.ensure_right(made[PEOPLE_CLIENT], PEOPLE_RIGHT)
         self.ensure_right(made[PROVIDERS_CLIENT], PROVIDERS_RIGHT)
         self.refuse_anonymous_registration()
+        self.ensure_password_mark()
+        self.ensure_reset_flow()
         if not self.changes:
             self.log("[keycloak] no changes")
         return list(self.changes)
@@ -685,10 +879,13 @@ class KeycloakAdmin:
     def ensure_person(self, email: str, password: str) -> bool:
         """An account for this e-mail address. A new one gets a password that
         has to be changed at the first sign-in, and counts as verified: who
-        makes it vouches for the address. One that is there stays as it is.
+        makes it vouches for the address. One that is there stays as it is, but
+        for the mark that it has a password, if it has one.
         Returns whether it is new."""
         email = email.strip().lower()
-        if self.person_by_email(email):
+        if there := self.person_by_email(email):
+            if self.person_can_enter_here(there):
+                self._mark_password(there["id"])
             return False
         self._call(
             "POST",
@@ -699,6 +896,7 @@ class KeycloakAdmin:
                 "emailVerified": True,
                 "enabled": True,
                 "requiredActions": ["UPDATE_PASSWORD"],
+                "attributes": {PASSWORD_MARK: ["yes"]},
                 "credentials": [
                     {"type": "password", "value": password, "temporary": True}
                 ],
@@ -706,6 +904,16 @@ class KeycloakAdmin:
         )
         self._changed("created the account of a person")
         return True
+
+    def _mark_password(self, user_id: str) -> None:
+        """ "Forgot password?" works for this account from now on."""
+        path = f"/realms/{REALM}/users/{quote(user_id)}"
+        user = self._call("GET", path).json()
+        attributes = user.get("attributes") or {}
+        if attributes.get(PASSWORD_MARK) == ["yes"]:
+            return
+        user["attributes"] = {**attributes, PASSWORD_MARK: ["yes"]}
+        self._call("PUT", path, json=user)
 
     def set_first_password(self, user_id: str, password: str) -> None:
         """A password that has to be changed at the next sign-in. Sessions with
@@ -718,6 +926,7 @@ class KeycloakAdmin:
         )
         tries = f"/realms/{REALM}/attack-detection/brute-force/users/{quote(user_id)}"
         self._call("DELETE", tries, ok=(200, 204, 404))
+        self._mark_password(user_id)
         self.end_sessions(user_id)
 
     def remove_second_factors(self, user_id: str) -> None:
@@ -840,6 +1049,7 @@ def main(argv=None) -> int:
     d.add_argument("--username", required=True)
     s = sub.add_parser("client-secret")
     s.add_argument("client_id")
+    sub.add_parser("mail")
     sub.add_parser("check")
     args = ap.parse_args(argv)
 
@@ -865,6 +1075,8 @@ def main(argv=None) -> int:
             kc.delete_user(args.username)
             if not kc.changes:
                 print("[keycloak] no changes")
+        elif args.cmd == "mail":
+            kc.set_mail(json.load(sys.stdin))
         elif args.cmd == "check":
             kc._login()
         elif args.cmd == "client-secret":
