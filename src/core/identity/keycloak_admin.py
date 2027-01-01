@@ -527,6 +527,20 @@ class KeycloakAdmin:
         profile["attributes"] = [*rest, want]
         self._call("PUT", path, json=profile)
         self._changed(f"attribute {PASSWORD_MARK}: for administrators only")
+        if not have:
+            self._mark_everybody()
+
+    def _mark_everybody(self) -> None:
+        """Once, in an installation from before the mark: whoever has a password
+        gets it. Somebody whom it misses asks an administrator, as before."""
+        first = 0
+        while page := self._call(
+            "GET", f"/realms/{REALM}/users", params={"first": first, "max": 100}
+        ).json():
+            for user in page:
+                if self.person_can_enter_here(user):
+                    self._mark_password(user["id"])
+            first += len(page)
 
     def _reset_flow(self) -> list[tuple[int, str, str, dict]]:
         """The flow as it is, in the form of _RESET_STEPS. []: there is none."""
@@ -882,7 +896,7 @@ class KeycloakAdmin:
         return True
 
     def _mark_password(self, user_id: str) -> None:
-        """"Forgot password?" works for this account from now on."""
+        """ "Forgot password?" works for this account from now on."""
         path = f"/realms/{REALM}/users/{quote(user_id)}"
         user = self._call("GET", path).json()
         attributes = user.get("attributes") or {}

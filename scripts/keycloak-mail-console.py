@@ -131,7 +131,9 @@ def do(order):
 def ask(result=None):
     """Tells the Coordinator how it went, and returns what there is to do."""
     program = ("langgraph-server", "python", "server_console.py", "keycloak-mail")
-    said = _run("compose.sh", "exec", "-T", *program, given=json.dumps({"result": result}))
+    said = _run(
+        "compose.sh", "exec", "-T", *program, given=json.dumps({"result": result})
+    )
     return json.loads(said).get("order")
 
 

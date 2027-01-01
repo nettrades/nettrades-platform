@@ -101,7 +101,9 @@ NETTRADES tells you what it keeps and why. Whether that is right in your country
 
 ## When somebody forgot their password
 
-Press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
+With a [mail server](notifications-by-email.md#forgot-password-on-the-sign-in-page) they press **Forgot password?** on the sign-in page and do it themselves. Whoever has lost their second factor can't, and neither can anybody when there is no mail server.
+
+Then press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
 
 ## What you are told
 

@@ -3,7 +3,8 @@
 // PURPOSE:
 //   The organisation's mail server, through which notifications also come by
 //   e-mail (#624, src/core/routes/mail.py): enter it, send a test message,
-//   switch it off, remove it. For the Launcher's Organisation and the
+//   switch it off, remove it. The sign-in page uses it too, for "Forgot
+//   password?" (src/core/keycloak_mail.py), and a line says how that is. For the Launcher's Organisation and the
 //   Coordinator's admin console, below the business systems:
 //     MailAdmin.panel({ call })
 //   It looks as they do (connections-admin.css). The image of the web pages
@@ -41,6 +42,17 @@
         return server.status === 'failed' ? [`Doesn't work: ${server.last_test_error}`, true] : ['On', false];
     }
 
+    /** What the sign-in page does with this mail server (keycloak_mail.py), as
+     *  [text, whether somebody has to look at it]. null: nothing to say. */
+    function signIn(about, hasServer) {
+        const { state: how, why } = about || { state: 'off' };
+        if (how === 'on') return ['People who forgot their password get a link by e-mail, from “Forgot password?” on the sign-in page.', false];
+        if (how === 'waiting') return ['The sign-in page is being changed. This takes a minute or two.', false];
+        if (how === 'failed') return [`“Forgot password?” on the sign-in page couldn't be changed. ${why} It is tried again every ten minutes.`, true];
+        if (how === 'away') return ['The program on the server that looks after “Forgot password?” doesn\'t answer. Look there with: systemctl status nettrades-keycloak-mail-console.timer', true];
+        return hasServer ? ['There is no “Forgot password?” on the sign-in page.', false] : null;
+    }
+
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
     const field = (label, input, hint) => h('label', { class: 'connections-field' }, h('span', {}, label), input, hint && h('small', {}, hint));
     const input = (more) => h('input', { type: 'text', autocomplete: 'off', spellcheck: false, ...more });
@@ -48,6 +60,7 @@
     function panel({ call }) {
         let has = { server: null, may_change: false };
         const place = h('div', {});
+        const page = h('p', { class: 'mail-sign-in' }); // about the sign-in page
         const status = h('p', { class: 'connections-status', role: 'status' });
         const say = (text, bad = false) => {
             status.className = `connections-status${bad ? ' failed' : ''}`;
@@ -147,13 +160,15 @@
                     if (r.ok) await box.refresh();
                     say(r.ok ? 'The mail server is removed, and its password is forgotten.' : `Not removed: ${failure(r)}`, !r.ok);
                 },
-            }, h('p', {}, h('strong', {}, 'Remove the mail server?'), ' Nobody gets notifications by e-mail any more. On the pages they stay.'),
+            }, h('p', {}, h('strong', {}, 'Remove the mail server?'), ' Nobody gets notifications by e-mail any more. On the pages they stay. The sign-in page has no “Forgot password?” any more.'),
             h('div', { class: 'connections-buttons' }, button('Go back', back), h('button', { type: 'submit', class: 'btn btn-danger' }, 'Remove it'))));
             place.querySelector('button').focus();
         }
 
         function show() {
             const s = has.server;
+            const line = signIn(has.sign_in, s !== null);
+            page.replaceChildren(line ? h('small', { class: line[1] ? 'connections-look' : '' }, line[0]) : '');
             if (!s) {
                 place.replaceChildren(h('div', { class: 'connections-row' }, h('span', {}, 'No mail server is set up, so nothing is sent.'), has.may_change && button('Set up the mail server', enter, 'primary')));
                 return;
@@ -179,7 +194,7 @@
         const box = h('section', { class: 'connections-admin card' },
             h('h3', {}, 'Notifications by e-mail'),
             h('p', { class: 'connections-hint' }, 'People hear of what matters when they aren\'t signed in. It goes through your own mail server. A mail holds a title and a link, nothing of a document or a conversation. Everybody chooses under the bell what they get.'),
-            place, status);
+            place, page, status);
         box.refresh = async () => {
             say('');
             const r = await call('GET', '/mail');
@@ -193,7 +208,7 @@
         return box;
     }
 
-    const api = { panel, securityOf, state };
+    const api = { panel, securityOf, signIn, state };
     root.MailAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

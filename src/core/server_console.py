@@ -4,9 +4,9 @@
 #   Where the programs of the server and the administration meet (#636, #617,
 #   #626, #778, #624).
 #   scripts/backup-console.py, model-console.py, service-console.py,
-#   wireguard-console.py and keycloak-mail-console.py start this in the Coordinator's container once a minute,
-#   with a report on standard input, and read the answer from standard output,
-#   both as JSON. What they mean: backups.py, model_store.py, service_desk.py,
+#   wireguard-console.py and keycloak-mail-console.py start this in the
+#   Coordinator's container once a minute, with a report on standard input, and
+#   read the answer from standard output, both as JSON. What they mean: backups.py, model_store.py, service_desk.py,
 #   wireguard_peers.py and keycloak_mail.py.
 #
 # USAGE:   python server_console.py backups|models|services|wireguard|keycloak-mail
