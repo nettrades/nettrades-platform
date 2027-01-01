@@ -154,6 +154,7 @@ class Marks(_Body):
     review: Optional[str] = Field(None, max_length=60)
     rating: Optional[bool] = None
     reason: Optional[str] = Field(None, max_length=60)
+    example: Optional[bool] = None
 
 
 @router.get("")

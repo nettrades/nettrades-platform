@@ -103,6 +103,16 @@
       },
       "AnswerRating": {
         "properties": {
+          "example": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Example"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "helpful": {
             "anyOf": [
               {
@@ -313,6 +323,28 @@
         "title": "End",
         "type": "object"
       },
+      "Example": {
+        "description": "Where the answer is in the person's own conversations.",
+        "properties": {
+          "conversation_id": {
+            "maxLength": 40,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "number": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "number"
+        ],
+        "title": "Example",
+        "type": "object"
+      },
       "FieldBody": {
         "properties": {
           "about": {
@@ -472,6 +504,17 @@
       "Marks": {
         "additionalProperties": false,
         "properties": {
+          "example": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example"
+          },
           "rating": {
             "anyOf": [
               {
@@ -10771,7 +10814,7 @@
     },
     "/ratings/answers/{request_id}": {
       "put": {
-        "description": "Whether an answer of a model helped, and if not, why.",
+        "description": "Whether an answer of a model helped, and if not, why. With \"example\",\nadministrators may read this answer and its question; without it, they\ncan't, also when they could before.",
         "operationId": "rate_answer_ratings_answers__request_id__put",
         "parameters": [
           {
@@ -10810,6 +10853,96 @@
           }
         },
         "summary": "Rate Answer",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/ratings/examples": {
+      "get": {
+        "description": "Rated answers with their questions, where the person who asked allows\nadministrators to read them. They don't say who it was. Each page that is\nread is on record. next: what to send as before to get the page after.",
+        "operationId": "rated_examples_ratings_examples_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rated Examples",
         "tags": [
           "ratings"
         ]
@@ -10907,7 +11040,7 @@
     },
     "/ratings/session": {
       "get": {
-        "description": "Whether this person wants to be asked, and how often people are asked: at\nmost once in ask_days days, 0 for never.",
+        "description": "Whether this person wants to be asked, and how often people are asked: at\nmost once in ask_days days, 0 for never. examples: whether a rating can come\nwith its question and answer.",
         "operationId": "session_choice_ratings_session_get",
         "responses": {
           "200": {

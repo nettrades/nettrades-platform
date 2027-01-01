@@ -487,6 +487,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/ratings/answers/{request_id}"),
             ("PUT", "/ratings/reviews/{item_id}"),
             ("GET", "/ratings/models"),
+            ("GET", "/ratings/examples"),
             ("POST", "/ratings/session/ask"),
             ("GET", "/ratings/session"),
             ("PUT", "/ratings/session"),
