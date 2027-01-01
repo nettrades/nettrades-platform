@@ -53,6 +53,7 @@ KEYCLOAK_IMAGE = (
     "@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165"
 )
 REPO = Path(__file__).resolve().parents[3]
+THEME = REPO / "deploy" / "docker" / "keycloak" / "themes" / "nettrades"
 REDIRECT = "http://127.0.0.1/cb"
 WEB_REDIRECT = "http://127.0.0.1/auth/callback"
 # How long to wait for one answer. The first request of a kind is slow while
@@ -102,6 +103,8 @@ def keycloak():
             "KC_BOOTSTRAP_ADMIN_USERNAME",
             "-e",
             "KC_BOOTSTRAP_ADMIN_PASSWORD",
+            "-v",
+            f"{THEME}:/opt/keycloak/themes/nettrades:ro",
             KEYCLOAK_IMAGE,
             "start-dev",
         ],
@@ -486,6 +489,8 @@ class _Browser:
             answers = [a for a in answers if a is not fill]
             to = str(r.url.join(html.unescape(form.group(1))))
             data = {k: v() if callable(v) else v for k, v in fill.items()}
+            if 'type="hidden" name="logout-sessions" value="on"' in r.text:
+                data["logout-sessions"] = "on"  # as a browser does
             if "accept" in data:  # that page has a hidden field too
                 hidden = r'name="session_code" value="([^"]+)"'
                 data["session_code"] = re.search(hidden, r.text)[1]

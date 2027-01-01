@@ -111,6 +111,19 @@ SETTINGS = {
             high=1,
             hint="Such a file holds the instructions, and never documents or chats.",
         ),
+        # keycloak_mail.py
+        Setting(
+            "people.forgot_password",
+            _SIGNING_IN,
+            "People who forgot their password can get a link by e-mail",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="Needs a mail server under Connections. Whoever has a second factor"
+            " enters its code too, and whoever signs in with the account of your"
+            " organisation gets no password here.",
+        ),
         Setting(
             "retention.requests_days",
             _KEEPING,

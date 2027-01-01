@@ -15,6 +15,8 @@
 #           printf %s "$VALUE" | init-openbao.sh put NAME [TENANT]
 #           printf %s "$VALUE" | init-openbao.sh admin-put NAME [GROUP]
 #           init-openbao.sh admin-get NAME [GROUP]     value on stdout, no newline
+#           init-openbao.sh connection-get NAME        the access of a connected
+#                                                      system, as JSON on stdout
 #           init-openbao.sh admin-delete NAME [GROUP]
 #           init-openbao.sh snapshot > FILE            a consistent copy (backup.sh)
 #           init-openbao.sh restore-snapshot < FILE    into an empty OpenBao (restore.sh)
@@ -519,6 +521,22 @@ admin_get() {  # NAME [GROUP]
     printf '%s' "$value"
 }
 
+# The access of a connected system (secret/nettrades-connections/NAME/access).
+# No service but the Connector Gateway can read it. Here it is for programs of
+# the server: keycloak-mail-console.py gives Keycloak the mail server (#624).
+connection_get() {  # NAME
+    local name="${1:-}" value
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "invalid name of a connection: '$name'"
+    acquire_root
+    if ! value="$(bao env BAO_TOKEN="$ROOT_TOKEN" bao kv get -mount=secret \
+            -format=json "nettrades-connections/$name/access" 2>/dev/null)"; then
+        release_root
+        die "no access is stored for $name"
+    fi
+    release_root
+    printf '%s' "$value" | json 'json.dumps(d["data"]["data"])'
+}
+
 admin_delete() {  # NAME [GROUP]
     local name="${1:-}" group="${2:-keycloak}"
     check_admin_args "$name" "$group"
@@ -699,9 +717,10 @@ case "${1:-ensure}" in
     admin-put)      shift; admin_put "$@" ;;
     admin-get)      shift; admin_get "$@" ;;
     admin-delete)   shift; admin_delete "$@" ;;
+    connection-get) shift; connection_get "$@" ;;
     snapshot)       snapshot ;;
     restore-snapshot) restore_snapshot ;;
-    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|rotate-gateway-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]|snapshot|restore-snapshot]" ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|rotate-gateway-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]|connection-get NAME|snapshot|restore-snapshot]" ;;
 esac
 
 # These may have changed the key files, which the administrator screen

@@ -125,7 +125,7 @@ Go to **My Account** → **Security** → **Change Password**.
 
 ### I forgot my password. What do I do?
 
-Click **Forgot Password** on the login page, enter your email, and follow the reset link.
+Press **Forgot password?** on the sign-in page, enter your e-mail address, and open the link in the mail. If you have a second factor, you enter its code too. If the sign-in page doesn't have it, ask an administrator of your organisation for a new password.
 
 ### How do I delete my account?
 

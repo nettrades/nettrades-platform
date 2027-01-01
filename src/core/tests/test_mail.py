@@ -134,6 +134,7 @@ def test_enter_test_switch_and_remove(coordinator, post, security, caplog):
     assert client.get("/mail", headers=ada).json() == {
         "server": None,
         "may_change": True,
+        "sign_in": {"state": "off", "why": ""},
     }
     assert client.post("/mail/test", headers=ada).status_code == 404
 

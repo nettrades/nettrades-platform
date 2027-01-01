@@ -811,6 +811,24 @@ def test_admin_secrets_round_trip_and_leave_no_root(ready):
     assert json.loads(status.stdout)["started"] is False
 
 
+def test_the_access_of_a_connected_system(ready):
+    """scripts/keycloak-mail-console.py reads the mail server with it (#624)."""
+    access = {"endpoint": "smtp://mail.example.org:587", "api_key": 'it\'s "one"'}
+    made = ready.bao(
+        *("kv", "put", "-mount=secret", "nettrades-connections/nettrades-mail/access"),
+        "-",
+        token=ready.temp_root(),
+        stdin=json.dumps(access),
+    )
+    assert made.returncode == 0, made.stderr
+    r = ready.script("connection-get", "nettrades-mail")
+    assert r.returncode == 0 and json.loads(r.stdout) == access
+    assert "one" not in r.stderr
+    for name in ("nobody", "../nettrades-admin/keycloak", "a/b", ""):
+        r = ready.script("connection-get", name)
+        assert r.returncode != 0 and r.stdout == ""
+
+
 def test_no_service_token_can_read_admin_secrets(ready):
     assert (
         ready.script(

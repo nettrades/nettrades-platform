@@ -2,7 +2,9 @@
 # FILE: src/core/routes/mail.py
 """The organisation's mail server (#624). mail.py does the work.
 
-  GET    /mail         the server, never its password; null when there is none
+  GET    /mail         the server, never its password; null when there is none.
+                       sign_in: whether Keycloak sends with it too
+                       (keycloak_mail.state)
   PUT    /mail/server  enter it: {host, port, security, username?, password?,
                        ca?, place, sender, sender_name?, enabled}. It is tried
                        first; 422 with the reason when it doesn't work
@@ -17,6 +19,7 @@ gets by e-mail is under /notifications/mail.
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+import keycloak_mail
 import mail
 import tenancy
 from identity import access as identity_access
@@ -51,6 +54,7 @@ async def read_server(
         server["changed_by_name"] = names.get(server["changed_by"])
     return {
         "server": server,
+        "sign_in": await keycloak_mail.state(pool),
         "may_change": caller.kind != "principal"
         or identity_access.has_role(caller.roles, ("admin",)),
     }
