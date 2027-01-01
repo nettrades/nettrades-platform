@@ -525,6 +525,8 @@ services:
       - "127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081}:8080"
     volumes:
       - ./keycloak/entrypoint.sh:/opt/nettrades/entrypoint.sh:ro
+      # What is ours on the sign-in pages.
+      - ./keycloak/themes/nettrades:/opt/keycloak/themes/nettrades:ro
       - ./secrets/keycloak-db:/run/keycloak-db:ro
     deploy:
       resources:

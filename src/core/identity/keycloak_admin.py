@@ -101,6 +101,8 @@ PASSWORD_POLICY = (
 REALM_SETTINGS: dict[str, Any] = {
     "enabled": True,
     "sslRequired": "external",
+    # deploy/docker/keycloak/themes: a new password signs out other devices.
+    "loginTheme": "nettrades",
     "registrationAllowed": False,
     "registrationEmailAsUsername": False,
     "rememberMe": False,

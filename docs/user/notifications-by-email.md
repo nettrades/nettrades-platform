@@ -41,7 +41,7 @@ With a mail server, people who forgot their password help themselves:
 
 1. They press **Forgot password?** on the sign-in page and enter their e-mail address.
 2. They open the link in the mail. It works once, and for a few minutes only.
-3. They choose a new password.
+3. They choose a new password. Their other devices are signed out.
 
 - Whoever has a second factor enters its code as well. Somebody who has lost it [asks an administrator](people-and-roles.md#when-somebody-forgot-their-password).
 - Whoever signs in with the account of your organisation has no password in NETTRADES, and gets none this way. They change it where they have their account.

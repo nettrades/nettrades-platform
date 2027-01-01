@@ -21,10 +21,13 @@ import socketserver
 import subprocess
 import threading
 import time
+from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 
 from test_keycloak_integration import (
+    ANSWER_SECONDS,
     REDIRECT,
     _admin,
     _Browser,
@@ -39,8 +42,7 @@ from test_keycloak_integration import (
 __all__ = ["configured", "keycloak", "people_client"]  # the fixtures
 
 OLD, NEW = "Old-password-1234567", "New-password-7654321"
-# The page has the third one ticked: other devices are signed out.
-FORM = {"password-new": NEW, "password-confirm": NEW, "logout-sessions": "on"}
+FORM = {"password-new": NEW, "password-confirm": NEW}
 MAIL_USER, MAIL_PASSWORD = "nettrades", "the-password-of-the-mail-server"
 REALM = "/realms/nettrades"
 
@@ -214,6 +216,46 @@ def _enters(configured, address, password, **more):
     return r.status_code == 302 and r.headers["location"].startswith(REDIRECT)
 
 
+def _launcher(configured, address, password):
+    """Signs in as a Launcher does, and returns its refresh token."""
+    browser, (verifier, challenge) = _Browser(), _pkce()
+    base = f"{configured['base']}{REALM}/protocol/openid-connect"
+    back = "http://127.0.0.1:50000/callback"
+    wants = {
+        "client_id": "nettrades-launcher",
+        "response_type": "code",
+        "scope": "openid offline_access",
+        "redirect_uri": back,
+        "state": "s",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    to, _ = browser.go(
+        str(httpx.URL(f"{base}/auth", params=wants)),
+        [{"username": address, "password": password}],
+    )
+    form = {
+        "grant_type": "authorization_code",
+        "code": parse_qs(urlparse(to).query)["code"][0],
+        "redirect_uri": back,
+        "code_verifier": verifier,
+    }
+    return _token(base, form)
+
+
+def _renewed(configured, refresh):
+    """The next refresh token, or None when the session is over."""
+    base = f"{configured['base']}{REALM}/protocol/openid-connect"
+    return _token(base, {"grant_type": "refresh_token", "refresh_token": refresh})
+
+
+def _token(base, form):
+    form["client_id"] = "nettrades-launcher"
+    r = httpx.post(f"{base}/token", data=form, timeout=ANSWER_SECONDS)
+    assert r.status_code in (200, 400), r.text
+    return r.json().get("refresh_token")
+
+
 def _ask(configured, mails, address, seconds=10.0):
     """Presses "Forgot password?". Returns the browser, what the page says and
     the link in the mail, or None when none came."""
@@ -255,11 +297,15 @@ def test_a_new_password_by_mail(configured, realm, mails):
     assert _enters(configured, who, OLD)
     sessions = f"{REALM}/users/{realm.person_by_email(who)['id']}/sessions"
     (earlier,) = realm._call("GET", sessions).json()
+    # A Launcher stays signed in for weeks, with a session of another kind.
+    launcher = _launcher(configured, who, OLD)
+    assert (launcher := _renewed(configured, launcher)) is not None
     browser, _, link = _ask(configured, mails, who)
     assert mails.signed_in[-1] == (MAIL_USER, MAIL_PASSWORD)
     to, seen = browser.go(link, [FORM])
     assert to.startswith(REDIRECT) and seen == [sorted(FORM)]
     assert earlier["id"] not in [s["id"] for s in realm._call("GET", sessions).json()]
+    assert _renewed(configured, launcher) is None
     assert _enters(configured, who, NEW) and not _enters(configured, who, OLD)
     # The link works once.
     again, seen = _Browser().go(link, [FORM])
