@@ -368,13 +368,13 @@ def test_sign_in_with_pkce_then_call_node_policy(configured, monkeypatch, pg_dat
     from identity.keycloak_admin import KeycloakAdmin
 
     base = configured["base"]
-    email, password = "olga@example.org", secrets.token_urlsafe(18) + "aA1!"
+    email, password = "pia@example.org", secrets.token_urlsafe(18) + "aA1!"
     a = KeycloakAdmin(base, *configured["glass"], log=lambda *_: None)
     a._call(
         "POST",
         "/realms/nettrades/users",
         json={
-            "username": "olga",
+            "username": "pia",
             "email": email,
             "emailVerified": True,
             "enabled": True,
@@ -389,7 +389,7 @@ def test_sign_in_with_pkce_then_call_node_policy(configured, monkeypatch, pg_dat
     a.close()
 
     verifier, challenge = _pkce()
-    q = _sign_in(base, "olga", password, challenge=challenge)
+    q = _sign_in(base, "pia", password, challenge=challenge)
     assert "code" in q, q
     r = httpx.post(
         f"{base}/realms/nettrades/protocol/openid-connect/token",
