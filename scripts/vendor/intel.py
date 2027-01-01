@@ -16,7 +16,8 @@
 import glob
 import os
 import subprocess
-from .base import VendorHandler, RawPCIDevice, InstallResult, VerificationResult
+
+from .base import InstallResult, RawPCIDevice, VendorHandler, VerificationResult
 
 
 class IntelHandler(VendorHandler):
@@ -50,12 +51,14 @@ class IntelHandler(VendorHandler):
             pci_id = self._read_pci_id(card_dir) or "8086:unknown"
             _, device_id = pci_id.split(":", 1)
 
-            devices.append(RawPCIDevice(
-                pci_vendor="0x8086",
-                pci_device=f"0x{device_id}",
-                pci_bus_id=slot,
-                sysfs_card=os.path.basename(card_dir),
-            ))
+            devices.append(
+                RawPCIDevice(
+                    pci_vendor="0x8086",
+                    pci_device=f"0x{device_id}",
+                    pci_bus_id=slot,
+                    sysfs_card=os.path.basename(card_dir),
+                )
+            )
 
         devices.sort(key=lambda d: d.pci_bus_id)
         return devices
@@ -106,13 +109,16 @@ class IntelHandler(VendorHandler):
         try:
             out = subprocess.run(
                 ["xpu-smi", "discovery"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                timeout=10,
             ).stdout
             names = self._parse_xpu_smi_names(out)
             if names:
                 return [
-                    self._make_cap(dev, i,
-                                   model=names[i] if i < len(names) else "Intel GPU")
+                    self._make_cap(
+                        dev, i, model=names[i] if i < len(names) else "Intel GPU"
+                    )
                     for i, dev in enumerate(devices)
                 ]
         except FileNotFoundError:
@@ -123,13 +129,17 @@ class IntelHandler(VendorHandler):
         # clinfo fallback (older Intel iGPU with OpenCL-only driver).
         try:
             out = subprocess.run(
-                ["clinfo"], capture_output=True, text=True, timeout=10,
+                ["clinfo"],
+                capture_output=True,
+                text=True,
+                timeout=10,
             ).stdout
             if out and "intel" in out.lower():
                 names = self._parse_clinfo_intel_names(out)
                 return [
-                    self._make_cap(dev, i,
-                                   model=names[i] if i < len(names) else "Intel GPU")
+                    self._make_cap(
+                        dev, i, model=names[i] if i < len(names) else "Intel GPU"
+                    )
                     for i, dev in enumerate(devices)
                 ]
         except FileNotFoundError:
@@ -191,9 +201,16 @@ class IntelHandler(VendorHandler):
         try:
             cmds = [
                 ["sudo", "apt-get", "update", "-qq"],
-                ["sudo", "apt-get", "install", "-y",
-                 "intel-opencl-icd", "intel-level-zero-gpu", "level-zero",
-                 "intel-oneapi-compiler-dpcpp-cpp"],
+                [
+                    "sudo",
+                    "apt-get",
+                    "install",
+                    "-y",
+                    "intel-opencl-icd",
+                    "intel-level-zero-gpu",
+                    "level-zero",
+                    "intel-oneapi-compiler-dpcpp-cpp",
+                ],
             ]
             log = ""
             for cmd in cmds:
@@ -216,7 +233,9 @@ class IntelHandler(VendorHandler):
         try:
             r = subprocess.run(
                 ["xpu-smi", "discovery"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
             checks.append(("xpu-smi runs", r.returncode == 0, ""))
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
