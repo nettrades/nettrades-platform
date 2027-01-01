@@ -2389,6 +2389,101 @@ Validation Error
 
 
 
+## GET /diagnosis
+
+Read Diagnosis
+
+Every check with its outcome: works, limited, fails, not_known or
+not_used. "because" names the check that is the cause.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /diagnosis/checks
+
+Check Again
+
+Test the connected systems now. "checking" is true until it is done.
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /diagnosis/details
+
+Change Details
+
+More detail for developers, for one hour: times, versions and the
+technical answers. Everybody who can read the page sees it.
+
+
+
+
+### Request Body
+
+[Details](#details)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
@@ -11222,6 +11317,15 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | wanted | boolean |  |
+
+
+## Details
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| on | boolean |  |
 
 
 ## End

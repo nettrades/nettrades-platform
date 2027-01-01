@@ -14,6 +14,7 @@ from .connections import router as connections_router
 from .conversation_access import router as conversation_access_router
 from .conversation_rules import router as conversation_rules_router
 from .conversations import router as conversations_router
+from .diagnosis import router as diagnosis_router
 from .documents import router as documents_router
 from .egress import router as egress_router
 from .fairness import router as fairness_router
@@ -89,6 +90,7 @@ __all__ = [
     "conversation_access_router",
     "conversation_rules_router",
     "conversations_router",
+    "diagnosis_router",
     "documents_router",
     "fairness_router",
     "files_router",

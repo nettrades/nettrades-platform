@@ -308,6 +308,20 @@
         "title": "Choice",
         "type": "object"
       },
+      "Details": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "Details",
+        "type": "object"
+      },
       "End": {
         "additionalProperties": false,
         "properties": {
@@ -3515,6 +3529,7 @@
                     "backup",
                     "connection",
                     "conversation",
+                    "diagnosis",
                     "fairness",
                     "file",
                     "first_page",
@@ -3785,6 +3800,7 @@
                     "backup",
                     "connection",
                     "conversation",
+                    "diagnosis",
                     "fairness",
                     "file",
                     "first_page",
@@ -5596,6 +5612,86 @@
         "summary": "Put Conversation Into Project",
         "tags": [
           "conversations"
+        ]
+      }
+    },
+    "/diagnosis": {
+      "get": {
+        "description": "Every check with its outcome: works, limited, fails, not_known or\nnot_used. \"because\" names the check that is the cause.",
+        "operationId": "read_diagnosis_diagnosis_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Diagnosis",
+        "tags": [
+          "diagnosis"
+        ]
+      }
+    },
+    "/diagnosis/checks": {
+      "post": {
+        "description": "Test the connected systems now. \"checking\" is true until it is done.",
+        "operationId": "check_again_diagnosis_checks_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Again",
+        "tags": [
+          "diagnosis"
+        ]
+      }
+    },
+    "/diagnosis/details": {
+      "put": {
+        "description": "More detail for developers, for one hour: times, versions and the\ntechnical answers. Everybody who can read the page sees it.",
+        "operationId": "change_details_diagnosis_details_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Details"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Details",
+        "tags": [
+          "diagnosis"
         ]
       }
     },

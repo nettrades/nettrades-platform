@@ -501,6 +501,10 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/model-store"),
             ("POST", "/model-store/orders"),
             ("DELETE", "/model-store/orders"),
+            # What works and what doesn't (#891).
+            ("GET", "/diagnosis"),
+            ("POST", "/diagnosis/checks"),
+            ("PUT", "/diagnosis/details"),
             ("GET", "/service-desk"),
             ("POST", "/service-desk/orders"),
             ("DELETE", "/service-desk/orders"),

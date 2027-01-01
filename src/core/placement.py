@@ -99,6 +99,7 @@ import httpx
 import cluster_engine
 import egress
 import engine_errors
+import engine_kinds
 import engine_stats
 import inference_providers
 import model_rules
@@ -928,11 +929,38 @@ def _names_in(answer: Any) -> frozenset[str]:
     return frozenset(n for n in names if isinstance(n, str) and valid(n) and n != AUTO)
 
 
+async def _nodes_answer() -> Optional[frozenset[str]]:
+    """The models that the NODEs' engine names now; empty when it names none
+    that a request could use. None: no answer."""
+    base, key = local_endpoint()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        async with asyncio.timeout(NODES_WITHIN_SECONDS):
+            with egress.because("engine.models"):
+                response = await engine_client().get(base + "/models", headers=headers)
+            return _names_in(response.json()) if response.status_code == 200 else None
+    except Exception as e:  # not up yet, or not a model list
+        _logger.debug("the NODEs' models are not known: %s", type(e).__name__)
+        return None
+
+
+async def nodes_there() -> Optional[bool]:
+    """Whether the NODEs' engine answers at this moment, for the page
+    "Diagnosis" (diagnosis.py). None: it isn't asked, because there is none,
+    the mode doesn't allow it, or each question leaves the organisation."""
+    outside = operational_mode.destination_of_url(local_endpoint()[0])
+    if without_local_engine() or nodes_refusal(operational_mode.cached_mode()):
+        return None
+    if outside != operational_mode.LOCAL:
+        return None
+    return await _nodes_answer() is not None
+
+
 async def ask_nodes() -> None:
     """Ask the NODEs' engine which models it serves. Without an answer, or
     when it lists no name that a request could use, what was known stays."""
     global _nodes_models, _asked_outside_at
-    base, key = local_endpoint()
+    base, _ = local_endpoint()
     if os.environ.get("NETTRADES_LOCAL_MODELS", "").strip():
         return
     if nodes_refusal(operational_mode.cached_mode()):
@@ -942,15 +970,7 @@ async def ask_nodes() -> None:
         if time.monotonic() - _asked_outside_at < ASK_OUTSIDE_SECONDS:
             return
         _asked_outside_at = time.monotonic()
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    try:
-        async with asyncio.timeout(NODES_WITHIN_SECONDS):
-            with egress.because("engine.models"):
-                response = await engine_client().get(base + "/models", headers=headers)
-            names = _names_in(response.json()) if response.status_code == 200 else None
-    except Exception as e:  # not up yet, or not a model list
-        _logger.debug("the NODEs' models are not known: %s", type(e).__name__)
-        return
+    names = await _nodes_answer()
     if names and names != _nodes_models:
         _logger.info("the NODEs serve: %s", ", ".join(sorted(names)))
         _nodes_models = names
@@ -963,6 +983,97 @@ def cluster() -> Optional[rpc_scheduler.Running]:
         return rpc_scheduler.running()
     except rpc_scheduler.Unknown as e:
         raise NoPlacement(e.message) from None
+
+
+def _measured(described: dict) -> dict:
+    """The measurements, with their list under a name of its own: "models"
+    is what the engine serves."""
+    return {
+        "in_flight": described["in_flight"],
+        "resting_seconds": described["resting_seconds"],
+        "measured": described["models"],
+    }
+
+
+def engines() -> dict:
+    """Every engine with its state, its load and what was measured, for the
+    administrator: {"engines": [...], "unknown", "kinds"}."""
+    measured, waiting = stats(), queue()
+    registry = inference_providers.registry()
+    refusal = nodes_refusal(operational_mode.cached_mode())
+    said = [
+        {
+            "engine": NODES,
+            "kind": "local",
+            # None: it isn't known yet which models they serve.
+            "models": sorted(local_models()) or None,
+            "usable": refusal is None,
+            "why_not": refusal,
+            "queue": {"in_flight": waiting.in_flight, "target": waiting.target},
+            **_measured(measured.describe(NODES)),
+        }
+    ]
+    started, unknown = None, ""
+    try:
+        started = cluster()
+    except NoPlacement as e:
+        unknown = e.message
+    if started is not None:
+        why = cluster_away(started)
+        said.append(
+            {
+                "engine": CLUSTER,
+                "kind": "cluster",
+                "name": started.name,
+                "models": [started.model],
+                "usable": not why,
+                "why_not": why or None,
+                "places": started.places,
+                "context_tokens": started.context_tokens,
+                "images": started.images,
+                **_measured(measured.describe(CLUSTER)),
+            }
+        )
+    computers = node_work.computers.places()
+    if computers:
+        places = sum(computers.values())
+        said.append(
+            {
+                "engine": COMPUTERS,
+                "kind": "computers",
+                "models": sorted(computers),
+                "usable": places > 0,
+                "why_not": None if places else "none of them is there",
+                "places": places,
+                **_measured(measured.describe(COMPUTERS)),
+            }
+        )
+    for p in registry.providers:
+        why = None
+        if not registry.known():
+            why = "the provider registry is not available"
+        elif not p["enabled"]:
+            why = "it is disabled"
+        elif p["status"] != "ok":
+            why = "it failed its last test"
+        said.append(
+            {
+                "engine": p["name"],
+                "kind": p["kind"],
+                "models": [m["name"] for m in p["models"]],
+                "usable": why is None,
+                "why_not": why,
+                "data_class_ceiling": p["data_class_ceiling"],
+                "jurisdiction": p["jurisdiction"],
+                **_measured(measured.describe(p["name"])),
+            }
+        )
+    return {
+        "engines": said,
+        # Said while the Coordinator has just started; else "".
+        "unknown": unknown,
+        "kinds": engine_kinds.public(),
+    }
 
 
 def served_models() -> set[str]:
