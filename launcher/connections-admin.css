@@ -80,3 +80,9 @@
 .connections-problem ol { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted, #8a9bb5); }
 .connections-says { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .connections-admin .mail-sign-in:not(:empty) { margin-top: 10px; }
+/* What works and what doesn't (diagnosis-admin.js) */
+.diagnosis-admin .connections-list > li { display: grid; gap: 4px; }
+.diagnosis-admin .diagnosis-summary { margin-top: 14px !important; font-size: 15px; }
+.diagnosis-admin .diagnosis-items { display: grid; gap: 6px; padding-inline-start: 24px !important; font-size: 13px; overflow-wrap: anywhere; }
+.diagnosis-admin details { margin-top: 12px; }
+.diagnosis-admin code { white-space: pre-wrap; }

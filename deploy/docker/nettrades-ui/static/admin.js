@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, DiagnosisAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -143,6 +143,8 @@ const speechPanel = byId('speech-models') && SpeechAdmin.panel({ call: askCoordi
 if (speechPanel) byId('speech-models').replaceWith(speechPanel);
 const servicesPanel = ServicesAdmin.panel({ call: askCoordinator }); // (#778)
 byId('tab-services').append(servicesPanel);
+const diagnosisPanel = DiagnosisAdmin.panel({ call: askCoordinator }); // (#891)
+byId('tab-diagnosis').append(diagnosisPanel);
 const networkPanel = WireGuardAdmin.panel({ call: askCoordinator }); // (#626)
 byId('tab-network').append(networkPanel);
 const backupsPanel = BackupsAdmin.panel({ call: askCoordinator }); // (#636)
@@ -430,6 +432,7 @@ const LISTS = {
     usage: usagePanel.refresh,
     experts: expertsPanel.refresh,
     services: servicesPanel.refresh,
+    diagnosis: diagnosisPanel.refresh,
     nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); },
     cluster: () => { clusterPanel.refresh(); return loadCluster(); },
     routing: loadRouting,

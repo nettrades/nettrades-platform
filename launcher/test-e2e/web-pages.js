@@ -39,6 +39,7 @@ const nodesStandIn = require('./nodes-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
 const servicesStandIn = require('./services-stand-in');
+const diagnosisStandIn = require('./diagnosis-stand-in');
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
 
@@ -64,6 +65,7 @@ const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
     ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
     '/admin/api/coordinator/model-store': modelsStandIn(EVIL).answer('GET')[0],
+    '/admin/api/coordinator/diagnosis': diagnosisStandIn(EVIL).answer('GET', '/diagnosis')[0],
     '/admin/api/coordinator/service-desk': servicesStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/api/wireguard/screen': wireguardStandIn(EVIL).answer('GET', '/api/wireguard/screen')[0],
     '/admin/api/coordinator/backups': backupsStandIn(EVIL).answer('GET')[0],
@@ -493,6 +495,7 @@ app.whenReady().then(async () => {
     checks.themeIsKept = await p.js('document.documentElement.dataset.theme') === theme;
     checks.adminName = await p.js("document.querySelector('.header strong').textContent.startsWith('ada <img')");
     const shows = {
+        diagnosis: "document.querySelector('.diagnosis-admin').textContent.includes('Our ERP <img')",
         services: "document.querySelector('.services-admin').textContent.includes('another <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
         cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",

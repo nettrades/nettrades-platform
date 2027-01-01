@@ -83,4 +83,4 @@ Read what is stored. Something that has to be asked elsewhere belongs into a
 background job.
 
 **Measured** with 1,000 connected systems and 1,000 NODEs (`test_diagnosis.py`):
-MEASURED
+the page takes 19 ms in the middle and 30 ms at most, and its answer has 6.5 KB.

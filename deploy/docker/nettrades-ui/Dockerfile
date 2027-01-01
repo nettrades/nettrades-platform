@@ -54,6 +54,7 @@ COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/
 COPY launcher/services-admin.js ./static/
+COPY launcher/diagnosis-admin.js ./static/
 COPY launcher/wireguard-admin.js ./static/
 COPY launcher/backups-admin.js ./static/
 COPY launcher/conversations-admin.js ./static/
