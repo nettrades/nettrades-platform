@@ -11,6 +11,8 @@
 //                                         ones, to use, build, change, share, go
 //                                         back to an earlier version of, save
 //                                         as a file, add from one, or delete.
+//                                         An administrator offers one version of
+//                                         a shared one to the whole organisation.
 //                                         use(assistant) begins a chat
 //     Assistants.show(assistant, { leave, ask })   which one the conversation on
 //                                         the screen is with, above the field for
@@ -88,23 +90,44 @@
         };
 
         // ─── The list ───
-        const mayDelete = (a) => a.mine || Boolean(document.body.dataset.admin);
+        const administers = Boolean(document.body.dataset.admin);
+        /** Whose it is, and who has it. */
+        function whose(a) {
+            const by = a.owner_name || 'somebody who left';
+            if (!a.here) return `For everybody in the organisation, by ${a.mine ? 'you' : by}`;
+            const who = a.mine ? (a.shared === 'workspace' ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${by}`;
+            if (!a.offered) return who;
+            return `${who}, and with everybody in the organisation${a.offered === a.version ? '' : ` in version ${a.offered}`}`;
+        }
+        /** The buttons for everybody in the organisation: to offer the version in use, and to take it back. */
+        const forEverybody = (a) => [
+            administers && a.here && a.shared === 'workspace' && a.offered !== a.version && button(a.offered ? `Offer version ${a.version} to everybody` : 'Offer to everybody', async () => {
+                if (!await Conversations.sure(`Offer “${a.name}” to everybody in the organisation? They can use it and read its instructions, in every workspace. They get version ${a.version}: a later one only after you have offered it too.`, 'Offer')) return;
+                if (await act(() => call('PUT', `/${a.assistant_id}/offer`, { version: a.version }))) list('Everybody in the organisation can use it now.');
+            }, '', { 'aria-label': `Offer ${a.name} to everybody` }),
+            a.offered && (administers || (a.mine && a.here)) && button('Only for its workspace', async () => {
+                if (!await Conversations.sure(`Take “${a.name}” back? Only the workspace that it belongs to can use it then.`, 'Take back')) return;
+                if (await act(() => call('DELETE', `/${a.assistant_id}/offer`))) list('Only its own workspace can use it now.');
+            }, '', { 'aria-label': `Take ${a.name} back` })];
+
+        const mayDelete = (a) => a.here && (a.mine || administers);
         function row(a) {
             const shared = a.shared === 'workspace';
-            const who = a.mine ? (shared ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${a.owner_name || 'somebody who left'}`;
+            const own = a.mine && a.here;
             return h('li', {},
-                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [who, a.model && `answers with ${a.model}`, a.mine && a.latest > a.version && `version ${a.latest} waits for its checks`].filter(Boolean).join(' · '))),
+                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [whose(a), a.model && `answers with ${a.model}`, own && a.latest > a.version && `version ${a.latest} waits for its checks`].filter(Boolean).join(' · '))),
                 h('div', { class: 'assistants-do' },
                     button('Use', () => { dialog.close(); use({ id: a.assistant_id, name: a.name, about: a.about, starters: a.starters }); }, 'main', { 'aria-label': `Use ${a.name}` }),
-                    a.mine && a.latest > a.version && button('Checks', () => showChecks(a.assistant_id, a.latest), '', { 'aria-label': `Checks of ${a.name}` }),
-                    a.mine && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
-                    a.mine && button(shared ? 'Stop sharing' : 'Share', async () => {
+                    own && a.latest > a.version && button('Checks', () => showChecks(a.assistant_id, a.latest), '', { 'aria-label': `Checks of ${a.name}` }),
+                    own && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
+                    own && button(shared ? 'Stop sharing' : 'Share', async () => {
                         if (!shared && !await Conversations.sure(`Share “${a.name}”? Everybody in this workspace can then use it and read its instructions.`, 'Share')) return;
                         if (await act(() => call('PUT', `/${a.assistant_id}/sharing`, { shared: shared ? 'private' : 'workspace' }))) list(shared ? 'Only you see it now.' : 'Everybody in this workspace can use it now.');
                     }, '', { 'aria-label': `${shared ? 'Stop sharing' : 'Share'} ${a.name}` }),
+                    forEverybody(a),
                     button('Save as a file', () => save(a), '', { 'aria-label': `Save ${a.name} as a file` }),
                     mayDelete(a) && button('Delete', async () => {
-                        if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
+                        if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${a.offered ? ' Nobody in the organisation can use it any more.' : shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
                         if (await act(() => call('DELETE', `/${a.assistant_id}`))) list('Deleted.');
                     }, '', { 'aria-label': `Delete ${a.name}` })));
         }

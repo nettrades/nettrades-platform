@@ -18,6 +18,17 @@
 #   The sums are kept with their time, so a rating changes one row and no job
 #   has to go through all of them.
 #
+#   AN EXAMPLE is a rated answer that its person allows administrators to read
+#   with the question, one tick for each answer, never set beforehand. The
+#   rating then says where the answer is, and the texts stay in the person's
+#   encrypted conversation: when it is deleted, or the tick is taken away,
+#   there is nothing to read any more. scripts/evals/feedback.py makes proposed
+#   test cases of them. Nothing is trained with them.
+#
+#       await ratings.rate_answer(pool, "prn_...", "req_...", False, "wrong",
+#                                 example=("cnv_...", 2))
+#       await ratings.examples(pool, by="prn_...", days=90)
+#
 #   HOW A SESSION WENT: bad, fine or good. The Coordinator decides whether a
 #   person is asked: not more often than the setting feedback.ask_days says, and
 #   never who has turned it off. One answer to each time. It is kept with the
@@ -37,13 +48,19 @@
 # =============================================================================
 from __future__ import annotations
 
+import hashlib
+import logging
 from typing import Optional
 
 from psycopg.rows import dict_row
 
+import conversations
+import file_store
 import jobs
 import settings
 import tenancy
+
+_logger = logging.getLogger(__name__)
 
 SESSION = ("bad", "fine", "good")
 REASONS = ("wrong", "outdated", "incomplete", "unclear", "refused", "other")
@@ -65,14 +82,34 @@ class NotFound(Exception):
     """Nothing that this person can rate (404)."""
 
 
+class NotOffered(Exception):
+    """The organisation doesn't let administrators read rated answers (403)."""
+
+
 async def rate_answer(
     pool,
     principal_id: str,
     request_id: str,
     helpful: Optional[bool],
     reason: Optional[str] = None,
+    example: Optional[tuple[str, int]] = None,
 ) -> None:
-    """Whether a model's answer helped; None takes the rating back."""
+    """Whether a model's answer helped; None takes the rating back.
+
+    example: the conversation and the number of this answer in it, when the
+    person allows administrators to read it with its question. Without it, an
+    earlier permission ends."""
+    if helpful is not None and example:
+        if not await settings.value(pool, "feedback.examples"):
+            raise NotOffered("this organisation doesn't collect examples")
+        try:
+            said = await conversations.pair(pool, principal_id, *example)
+        except conversations.NotFound:
+            raise NotFound("no such answer") from None
+        # The answer that was rated, not another one of this person.
+        if said["request"] != request_id:
+            raise NotFound("no such answer")
+    where = example or (None, None)
     async with pool.connection() as conn, conn.transaction():
         if helpful is None:
             await conn.execute(
@@ -83,15 +120,16 @@ async def rate_answer(
             return
         cur = await conn.execute(
             "INSERT INTO nettrades_answer_rating (request_id, principal_id,"
-            " workspace_id, model, helpful, reason)"
+            " workspace_id, model, helpful, reason, conversation_id, answer_number)"
             " SELECT request_id, principal_id, workspace_id,"
-            " coalesce(served_model, model), %s, %s"
+            " coalesce(served_model, model), %s, %s, %s, %s"
             " FROM nettrades_inference_request WHERE request_id = %s"
             " AND principal_id = %s AND key_id IS NULL"
             " AND coalesce(served_model, model) IS NOT NULL"
             " ON CONFLICT (request_id) DO UPDATE SET helpful = excluded.helpful,"
-            " reason = excluded.reason, rated_at = now()",
-            (helpful, None if helpful else reason, request_id, principal_id),
+            " reason = excluded.reason, conversation_id = excluded.conversation_id,"
+            " answer_number = excluded.answer_number, rated_at = now()",
+            (helpful, None if helpful else reason, *where, request_id, principal_id),
         )
         if not cur.rowcount:
             raise NotFound("no such answer")
@@ -115,6 +153,97 @@ async def models(pool, days: int) -> list[dict]:
         return await cur.fetchall()
 
 
+def _hidden(identifier: str) -> str:
+    """The same for the same ID, and nobody finds the ID from it."""
+    return hashlib.sha256(identifier.encode()).hexdigest()[:32]
+
+
+async def examples(
+    pool,
+    *,
+    by: str,
+    days: int,
+    workspace_id: Optional[str] = None,
+    limit: int = 100,
+    before: Optional[str] = None,
+) -> dict:
+    """The rated answers that their people let administrators read, the newest
+    first, in the form that scripts/evals/feedback.py takes. They never say who
+    it was. left_out: how many of this page can't be read any more, because the
+    conversation is deleted or the person has left its workspace.
+
+    That somebody read them is on record before anything is shown."""
+    if not await settings.value(pool, "feedback.examples"):
+        raise NotOffered("this organisation doesn't collect examples")
+    at, last = conversations._place(before) if before else (None, None)
+    async with pool.connection() as conn, conn.transaction():
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                "SELECT request_id, principal_id, conversation_id, answer_number,"
+                " model, helpful, reason, rated_at FROM nettrades_answer_rating"
+                " WHERE conversation_id IS NOT NULL"
+                " AND rated_at > now() - make_interval(days => %(days)s)"
+                " AND (%(workspace)s::text IS NULL OR workspace_id = %(workspace)s)"
+                " AND (%(at)s::timestamptz IS NULL"
+                " OR (rated_at, request_id) < (%(at)s, %(last)s))"
+                " ORDER BY rated_at DESC, request_id DESC LIMIT %(limit)s",
+                {
+                    "days": days,
+                    "workspace": workspace_id,
+                    "at": at,
+                    "last": last,
+                    "limit": limit + 1,
+                },
+            )
+            found = await cur.fetchall()
+            more, found = len(found) > limit, found[:limit]
+            if found:
+                await conversations._record(
+                    cur,
+                    "read_examples",
+                    workspace_id or "all",
+                    {"examples": len(found)},
+                    by,
+                )
+    readable = []
+    for r in found:
+        try:
+            said = await conversations.pair(
+                pool, r["principal_id"], r["conversation_id"], r["answer_number"]
+            )
+        except conversations.NotFound:
+            continue
+        except file_store.Damaged:
+            _logger.warning("an example of a rated answer can't be opened")
+            continue
+        readable.append(
+            {
+                "id": _hidden(r["request_id"]),
+                "conversation_id": _hidden(r["conversation_id"]),
+                "workspace_id": said["workspace_id"],
+                "source": "answer",
+                "rating": "good" if r["helpful"] else "bad",
+                "reason": r["reason"],
+                "prompt": said["question"],
+                "answer": said["answer"],
+                "model": r["model"],
+                "files": said["files"],
+                "follows": said["follows"],
+                # For looking and for test cases. Nobody was asked about training.
+                "allows": {"evaluation": True, "training": False},
+            }
+        )
+    end = found[-1] if more else None
+    return {
+        "examples": readable,
+        "left_out": len(found) - len(readable),
+        "next": end
+        and conversations._cursor(
+            {"changed_at": end["rated_at"], "conversation_id": end["request_id"]}
+        ),
+    }
+
+
 async def may_ask(pool, principal_id: str) -> bool:
     """Whether to ask this person now how the session went. True opens the
     question, for this moment's page only: another one gets false."""
@@ -133,7 +262,8 @@ async def may_ask(pool, principal_id: str) -> bool:
 
 
 async def session_choice(pool, principal_id: str) -> dict:
-    """Whether this person wants to be asked, and whether anybody is."""
+    """Whether this person wants to be asked, whether anybody is, and whether
+    a rating can come with its question and answer."""
     async with pool.connection() as conn:
         cur = await conn.execute(
             "SELECT wanted FROM nettrades_session_ask WHERE principal_id = %s",
@@ -143,6 +273,7 @@ async def session_choice(pool, principal_id: str) -> dict:
     return {
         "wanted": row[0] if row else True,
         "ask_days": await settings.value(pool, "feedback.ask_days"),
+        "examples": bool(await settings.value(pool, "feedback.examples")),
     }
 
 

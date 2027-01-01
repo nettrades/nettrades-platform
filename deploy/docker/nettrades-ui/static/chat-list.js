@@ -270,10 +270,10 @@ async function showVersion(number) {
     await readAgain(conv);
 }
 
-/** What the person noted about a message: its question to an expert, and whether it helped. */
+/** What the person noted about a message: its question to an expert, whether it helped, and whether administrators may read it. */
 function keepMarks(m) {
     const conv = state.conversations.find((c) => c.messages.includes(m));
     if (!conv || !isKept(conv) || !m.number) { saveConversations(); return; }
-    Conversations.call('PUT', `/${conv.id}/messages/${m.number}/marks`, { review: m.review ?? null, rating: m.rating ?? null, reason: m.reason ?? null })
+    Conversations.call('PUT', `/${conv.id}/messages/${m.number}/marks`, { review: m.review ?? null, rating: m.rating ?? null, reason: m.reason ?? null, example: m.example ?? null })
         .catch((e) => say(`This isn't noted in the conversation: ${e.message}.`));
 }

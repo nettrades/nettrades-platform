@@ -45,8 +45,8 @@ PASSED_ON = [
     ("POST", r"studio/assistants"),
     ("POST", r"studio/assistants/from-file(/look)?"),
     ("GET", rf"{_ASSISTANT}(/versions|/file)?"),
-    ("PUT", rf"{_ASSISTANT}(/sharing)?"),
-    ("DELETE", _ASSISTANT),
+    ("PUT", rf"{_ASSISTANT}(/sharing|/offer)?"),
+    ("DELETE", rf"{_ASSISTANT}(/offer)?"),
     ("POST", rf"{_ASSISTANT}/versions/\d{{1,9}}/(restore|checks/\d{{1,2}})"),
 ]
 # One conversation that a browser kept; the Coordinator has the same limit.

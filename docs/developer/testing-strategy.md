@@ -143,6 +143,9 @@ graph LR
 - **Permission, workspace and private data** are checked first (ADR-039). Evaluating is not a
   permission to train.
 
+Ratings of answers come from the admin console: [answers that people let administrators read](expert-review.md#examples)
+are downloaded in the form that this program takes.
+
 The session rating is asked for rarely and never required. It is stored with the model and version that answered.
 Compare a version with the one before it, not with a fixed number: people who answer
 aren't a fair sample of everyone.

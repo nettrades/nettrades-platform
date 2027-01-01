@@ -16,12 +16,14 @@ An assistant has:
 ## The API
 
 ```
-GET    /studio/assistants                       one's own and the shared ones, the newest first; limit, before
+GET    /studio/assistants                       one's own, the shared ones and those for everybody, the newest first; limit, before
 POST   /studio/assistants                       the fields above, and "shared": "private" or "workspace"
 GET    /studio/assistants/{id}                  everything in it; ?version=3 for an earlier version
 PUT    /studio/assistants/{id}                  the fields above, and "version": the one that was changed
 DELETE /studio/assistants/{id}
 PUT    /studio/assistants/{id}/sharing          {"shared": "workspace"}
+PUT    /studio/assistants/{id}/offer            {"version": 3}: for everybody in the organisation
+DELETE /studio/assistants/{id}/offer            only its own workspace has it again
 GET    /studio/assistants/{id}/versions         who made which version, and when
 POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}: the latest one
 POST   /studio/assistants/{id}/versions/{n}/checks/{i}    asks version n its question i
@@ -39,6 +41,23 @@ The header `X-NETTRADES-Workspace` names the workspace; whoever is in only one c
 - Only its owner changes it. An administrator can delete a shared one.
 - Only people who are signed in: a service and an application key have no way in.
 - The database keeps this apart too: every query runs with Row-Level Security for the person and the workspace.
+
+## For the whole organisation
+
+An administrator can offer a shared assistant to everybody. They offer **one version**, the one that they looked at.
+
+| | In its own workspace | Everywhere else |
+|---|---|---|
+| Which version answers | The one in use | The offered one |
+| After its owner changes it | The new one, at once | Still the offered one, until an administrator offers the new one |
+| What can be read | Every version | The offered version |
+| Who can change or delete it | Its owner; an administrator can delete it | Nobody |
+
+- `offered` is that version, and `here` says whether the assistant belongs to the workspace that was asked about.
+- Offering another version than the one in use gives 409: somebody changed it since the administrator looked.
+- An assistant that answers from chosen documents can't be offered, because people elsewhere can't read them (422). One that answers from **all** documents can: it searches those of the workspace in which it is asked.
+- Its owner takes it back in its own workspace, and an administrator in any. It is also taken back when its owner stops sharing it.
+- The database keeps to this by itself: from another workspace the policies allow only reading, and only the offered version.
 
 ## Versions
 
@@ -109,14 +128,14 @@ letters.nettrades.zip
 
 ## What is kept
 
-Each version is encrypted with a key of its own, which comes from [the files' key](files.md). The [record of changes](changes-and-audit.md) says who made, changed, shared or deleted which assistant, never what is in it.
+Each version is encrypted with a key of its own, which comes from [the files' key](files.md). The [record of changes](changes-and-audit.md) says who made, changed, shared, offered or deleted which assistant, never what is in it.
 
 A deleted assistant is gone with all its versions; the conversations with it stay. When a [person's data are deleted](conversation-rules.md#deleting-a-persons-data), their private assistants go. Shared ones stay, because others use them.
 
 ## Size
 
-Up to 200 of a person's own in one workspace, and any number of shared ones. Measured in a database in memory, with 600,000 assistants in 1,001 workspaces, half of them in one: 5 ms for a page of the list, wherever it starts, and 3.5 ms more for a question that names an assistant.
+Up to 200 of a person's own in one workspace, and any number of shared ones. Measured in a database in memory, with 600,000 assistants in 1,001 workspaces, half of them in one and 20,000 offered to everybody: 9 ms for a page of the list, wherever it starts and in every workspace, and 4 ms for one assistant.
 
 ## Not built yet
 
-Tools and skills, checks in the saved file, sharing with the whole organisation, and adding a saved assistant on a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
+Tools and skills, checks in the saved file, documents for the whole organisation, and adding a saved assistant on a NODE ([#288](https://github.com/nettrades/nettrades-platform/issues/288)). An assistant can only answer. It can't act until the rules for what an agent may do are there (#293).
