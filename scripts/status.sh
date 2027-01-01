@@ -24,7 +24,7 @@
 #
 # USAGE:   ./scripts/status.sh
 # EXITS:   0 - no subsystem failed (WARN lines allowed)
-#          1 - at least one subsystem failed
+#          1 - at least one subsystem failed, or this terminal can't use Docker
 # ENV:     NETTRADES_BACKUP_MAX_AGE_HOURS  backup age that fails (default 24)
 #          NO_COLOR                         plain output
 # =============================================================================
@@ -43,6 +43,10 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/published-host.sh
 source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
+# One message instead of a failure of every line.
+# shellcheck source=lib/docker-access.sh
+source "$SCRIPT_DIR/lib/docker-access.sh"
+nettrades_need_docker "${BASH_SOURCE[0]}" "$@"
 BACKUP_PROM="$DEPLOY_DIR/node-exporter-textfile/nettrades_backup.prom"
 MAX_AGE_H="${NETTRADES_BACKUP_MAX_AGE_HOURS:-24}"
 

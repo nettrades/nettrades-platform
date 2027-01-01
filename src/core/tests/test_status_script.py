@@ -13,6 +13,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 from conftest import REPO
 
 SCRIPTS = REPO / "scripts"
@@ -199,3 +201,94 @@ def test_the_cli_has_status_doctor_backup_and_version(tmp_path):
     assert re.search(r"backup\)\n(.*\n){0,2}.*backup\.sh", text)
     u = run("nonsense")
     assert u.returncode != 0
+
+
+# -----------------------------------------------------------------------------
+# A terminal that can't use Docker (#899)
+# -----------------------------------------------------------------------------
+DENIED = "permission denied while trying to connect to the Docker daemon socket"
+DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock."
+
+
+def _without_docker(tmp_path, script, says, *, member=False, sg=""):
+    """Docker refuses. sg: what the command that changes the group does."""
+    env, root = _fakes(tmp_path)
+    fakes = tmp_path / "bin"
+    real = (fakes / "docker").read_text().split("\n", 1)[1]
+    (fakes / "docker").write_text(
+        '#!/bin/bash\nif [[ -z "${GROUP_IS_ON:-}" ]]; then\n'
+        f'echo "$*" >> "{tmp_path}/asked"; echo "{says}" >&2; exit 1\nfi\n{real}'
+    )
+    groups = "ada docker" if member else "ada"
+    (fakes / "id").write_text(
+        f'#!/bin/bash\n[[ "$1" == -nG ]] && echo "{groups}" || echo ada\n'
+    )
+    (fakes / "sg").write_text(f'#!/bin/bash\necho x >> "{tmp_path}/sg"\n{sg}\n')
+    for f in fakes.iterdir():
+        f.chmod(0o755)
+    r = subprocess.run(
+        ["bash", str(root / "scripts" / script), "--verbose"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    r.asked = (tmp_path / "asked").read_text().splitlines()
+    return r
+
+
+@pytest.mark.parametrize("script", ["status.sh", "doctor.sh"])
+@pytest.mark.parametrize(
+    "says, member, fix",
+    [
+        (DENIED, False, "usermod -aG docker ada"),
+        (DENIED, True, "open a new terminal"),
+        (DOWN, False, "systemctl start docker"),
+    ],
+)
+def test_without_docker_there_is_one_message(tmp_path, script, says, member, fix):
+    # This sg starts the script again, and the group changes nothing.
+    r = _without_docker(tmp_path, script, says, member=member, sg='bash -c "$3"')
+    assert r.returncode == 1
+    what, todo = r.stdout.splitlines()
+    assert what.strip().startswith("✗") and "Nothing was checked" in what
+    assert todo.strip().startswith("Fix:") and fix in todo
+    # No check ran, and it doesn't start again and again.
+    assert set(r.asked) == {"info --format {{.DockerRootDir}}"}
+    assert len(r.asked) == (2 if member else 1)
+
+
+def test_a_terminal_from_before_the_installation_just_works(tmp_path):
+    r = _without_docker(
+        tmp_path,
+        "status.sh",
+        DENIED,
+        member=True,
+        sg='[[ "$1 $2" == "docker -c" ]] && GROUP_IS_ON=1 bash -c "$3"',
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("PASS") == len(SUBSYSTEMS)
+    assert (tmp_path / "sg").read_text() == "x\n"
+
+
+def test_a_check_that_could_not_look_has_not_passed(tmp_path):
+    """The stand-in answers neither `compose config` nor `ps` nor the look into
+    a container."""
+    env, root = _fakes(tmp_path)
+    fake = tmp_path / "bin" / "docker"
+    one = '*"compose ps langgraph-server"*) echo \'{"State":"running"}\'; exit 0;;'
+    fake.write_text(
+        fake.read_text().replace('case "$args" in', f'case "$args" in\n{one}')
+    )
+    r = subprocess.run(
+        ["bash", str(root / "scripts" / "verify-deployment.sh")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
+    assert r.returncode == 1 and "NOT KNOWN: 3" in out
+    for what in ("a setting for Odoo", "a retired service", "the unseal key"):
+        assert re.search(rf"\? not known: .*{what}", out), what
+        assert not re.search(rf"✓ .*{what}", out), what
