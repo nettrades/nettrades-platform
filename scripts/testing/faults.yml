@@ -108,3 +108,10 @@ faults:
     find: "    while whole.read(1024 * 1024):\n        pass"
     replace: "    return"
     tests: [tests/test_unpack_backup.py]
+
+  - id: an-installation-that-stopped-says-so
+    promise: when a step of the installation ends with an error, the last lines say that it is not finished
+    file: scripts/nettrades-setup.sh
+    find: "    if ((code != 0 && code != 130)); then"
+    replace: "    if false; then"
+    tests: [tests/test_setup_first_install.py]

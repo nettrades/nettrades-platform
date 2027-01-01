@@ -1271,7 +1271,7 @@ log_info "Platform: $PLATFORM"
 echo ""
 
 # -----------------------------------------------------------------------------
-# run_phase SCRIPT: start a phase script, with the rights to use Docker
+# start_phase SCRIPT: start a phase script, with the rights to use Docker
 # -----------------------------------------------------------------------------
 # Phase 0 installs Docker and adds the person to the docker group. Linux gives
 # a group to new sessions only, so in this terminal `docker` would answer
@@ -1283,7 +1283,23 @@ echo ""
 # file would belong to it; the second `sg` puts the person's own group back,
 # and docker stays as an extra one. Settings (FORCE, AUTO, ...) are exported
 # above and go with it.
+#
+# run_phase SCRIPT: the same, and says so when the phase didn't end well.
+# A phase that ends with an error has said why, as a rule. One that was cut off
+# says nothing, so the installation itself always says that it isn't finished
+# (after Ctrl+C, 130, the script has done so already).
 run_phase() {
+    local code=0
+    start_phase "$1" || code=$?
+    if ((code != 0 && code != 130)); then
+        log_error "The installation is NOT finished: $(basename "$1") stopped (exit code $code)."
+        log_error "The reason is in the lines above. Steps that are finished stay done:"
+        log_error "to go on, run the same command again."
+    fi
+    return "$code"
+}
+
+start_phase() {
     local script="$1" me main
     me="$(id -un)"
     main="$(id -gn)"
@@ -1316,7 +1332,7 @@ run_service_phase() {
 # run where there is something to upgrade.
 if [[ "$UPGRADE" == true && "$NO_BACKUP" != true ]] && phase_completed 2; then
     log_header "Backup before the upgrade"
-    if ! run_phase "$SCRIPT_DIR/backup.sh"; then
+    if ! start_phase "$SCRIPT_DIR/backup.sh"; then
         log_error "The backup failed, so nothing was upgraded. The messages above say why."
         log_error "If the services are stopped, start them (./scripts/nettrades start) and try again."
         log_error "To upgrade without a backup: --upgrade --no-backup"

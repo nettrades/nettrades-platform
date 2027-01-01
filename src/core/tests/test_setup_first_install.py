@@ -162,6 +162,22 @@ def test_missing_tools_are_installed_without_a_question(computer):
     assert code == 0, out
 
 
+@pytest.mark.parametrize(
+    "phases, script", [("0", "phase-system.sh"), ("2", "phase-deploy.sh")]
+)
+def test_a_phase_that_ends_without_a_word_is_not_taken_for_success(
+    computer, phases, script
+):
+    """A program that is cut off ends with 141 and prints nothing. To a person
+    the last line before it, a green one, looks like the end."""
+    (computer.root / "scripts" / script).write_text("#!/bin/bash\nexit 141\n")
+    code, out, calls = computer(f"--phases={phases},5", "--auto", HAS_DOCKER_GROUP="1")
+    assert code == 141
+    assert f"NOT finished: {script} stopped (exit code 141)" in out
+    assert "run the same command again" in out
+    assert "phase-monitoring.sh" not in calls  # nothing after it was started
+
+
 # -----------------------------------------------------------------------------
 # Phase 0: can a container use the graphics card?
 # -----------------------------------------------------------------------------

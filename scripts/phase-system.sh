@@ -1051,8 +1051,10 @@ if [[ "$SSH_SETTINGS_KEPT" != true ]]; then
     log_step "Verifying SSH access (to prevent lockout)..."
 
     # The SSH server must answer after the restart. It says its name before any
-    # sign-in, so nothing is tried here that could ask a question.
-    ssh_port="$(sudo sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }')"
+    # sign-in, so nothing is tried here that could ask a question. awk reads all
+    # of sshd's list: a program that is still writing when its reader has gone
+    # ends with an error (141), and that would end this script.
+    ssh_port="$(sudo sshd -T 2>/dev/null | awk '$1 == "port" && !port { port = $2 } END { print port }')"
     if ssh_answers 127.0.0.1 "${ssh_port:-22}" 10; then
         log_success "The SSH server answers on port ${ssh_port:-22}"
     else

@@ -183,3 +183,23 @@ def test_fail2ban_watches_port_22():
     assert "[sshd]" in out and "enabled = true" in out and "port = 22" in out
     assert "/etc/fail2ban/jail.d/nettrades-sshd.conf" in CODE
     assert "fail2ban-client status sshd" in CODE
+
+
+def test_the_ssh_port_is_found_in_a_long_list(tmp_path):
+    """sshd -T writes some hundred lines, the port first. The line that reads
+    it runs as phase-system.sh runs it: an error in a pipe ends the script."""
+    sudo = tmp_path / "sudo"
+    sudo.write_text(
+        "#!/bin/bash\necho 'port 2022'\necho 'port 22'\n"
+        'for i in {1..20000}; do echo "setting$i value" || exit 141; done\n'
+    )
+    sudo.chmod(0o755)
+    line = re.search(r"^ *ssh_port=.*sshd -T.*$", CODE, re.M)
+    assert line, "phase-system.sh asks sshd for its port"
+    r = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\n{line.group()}\necho "port=$ssh_port"'],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode, r.stdout) == (0, "port=2022\n"), r.stderr
