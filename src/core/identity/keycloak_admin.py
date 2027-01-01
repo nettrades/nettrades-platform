@@ -528,7 +528,7 @@ class KeycloakAdmin:
             return
         profile["attributes"] = [*rest, want]
         self._call("PUT", path, json=profile)
-        self._changed(f"attribute {PASSWORD_MARK}: for administrators only")
+        self._changed("the mark of accounts that can use it: administrators only")
         if not have:
             self._mark_everybody()
 
