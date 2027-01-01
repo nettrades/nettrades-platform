@@ -623,7 +623,7 @@ async def delete_those_of(cur, project_id: str, *, by: str) -> int:
 
 async def _role(cur, workspace_id: str, principal_id: str) -> Optional[str]:
     await cur.execute(
-        "SELECT role FROM nettrades_workspace_membership"
+        "SELECT role FROM nettrades_workspace_access"
         " WHERE workspace_id = %s AND principal_id = %s",
         (workspace_id, principal_id),
     )
@@ -635,7 +635,7 @@ async def workspaces_of(pool, principal_id: str) -> list[str]:
     """The workspaces a person is a member of."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT workspace_id FROM nettrades_workspace_membership"
+            "SELECT workspace_id FROM nettrades_workspace_access"
             " WHERE principal_id = %s ORDER BY workspace_id",
             (principal_id,),
         )

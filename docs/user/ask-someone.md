@@ -36,6 +36,8 @@ Press **👍** or **👎** under an answer of the AI or of an expert. After 👎
 
 Only the rating is sent, not your question or the answer. Nobody sees who gave it. Ratings of the AI show your administrator which model helps people. Ratings of experts help to choose who is asked. Nothing is trained with them.
 
+Beside your rating of the AI there can be a tick: **Administrators may read this question and answer to improve the assistant.** It is off until you set it, and counts for this one answer. They don't see your name, but they see what you wrote. Files that you added aren't part of it. Take the tick away or delete the conversation, and they can't read it any more; a copy that they downloaded before stays with them.
+
 ## Answering
 
 If you answer for a subject, **🙋 Questions to experts** shows how many questions wait for you.
@@ -51,6 +53,6 @@ Under **My answers** you can say that an answer must not be used for anything el
 
 Open **Experts** in the admin console, or **Settings** in a Launcher that administers the Coordinator. Add a subject, then press **Experts** next to it and choose who answers, by name or e-mail address. The person must have signed in once.
 
-**AI models** in the admin console shows how often the answers of each model helped in the last 30 days.
+**AI models** in the admin console shows how often the answers of each model helped in the last 30 days. **Answers that people let you read** downloads those with the tick, with their questions and without names. Keep that file as safe as the conversations. The setting **People who rate an answer can allow administrators to read it** turns it off for everybody.
 
 How long an expert has for a question is in the settings, under **Asking an expert**. There you also decide whether ratings help to choose the expert (yes at first), and whether administrators see how each expert is rated (no at first). The second is information about how people work: check your own rules and employment law before you turn it on. Programs can use the [API](../developer/expert-review.md).

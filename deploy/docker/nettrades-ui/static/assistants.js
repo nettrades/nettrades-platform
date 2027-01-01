@@ -11,6 +11,8 @@
 //                                         ones, to use, build, change, share, go
 //                                         back to an earlier version of, save
 //                                         as a file, add from one, or delete.
+//                                         An administrator offers one version of
+//                                         a shared one to the whole organisation.
 //                                         use(assistant) begins a chat
 //     Assistants.show(assistant, { leave, ask })   which one the conversation on
 //                                         the screen is with, above the field for
@@ -21,7 +23,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations */
+/* global h, Conversations, AssistantChecks */
 
 (function (root) {
     'use strict';
@@ -88,22 +90,44 @@
         };
 
         // ─── The list ───
-        const mayDelete = (a) => a.mine || Boolean(document.body.dataset.admin);
+        const administers = Boolean(document.body.dataset.admin);
+        /** Whose it is, and who has it. */
+        function whose(a) {
+            const by = a.owner_name || 'somebody who left';
+            if (!a.here) return `For everybody in the organisation, by ${a.mine ? 'you' : by}`;
+            const who = a.mine ? (a.shared === 'workspace' ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${by}`;
+            if (!a.offered) return who;
+            return `${who}, and with everybody in the organisation${a.offered === a.version ? '' : ` in version ${a.offered}`}`;
+        }
+        /** The buttons for everybody in the organisation: to offer the version in use, and to take it back. */
+        const forEverybody = (a) => [
+            administers && a.here && a.shared === 'workspace' && a.offered !== a.version && button(a.offered ? `Offer version ${a.version} to everybody` : 'Offer to everybody', async () => {
+                if (!await Conversations.sure(`Offer “${a.name}” to everybody in the organisation? They can use it and read its instructions, in every workspace. They get version ${a.version}: a later one only after you have offered it too.`, 'Offer')) return;
+                if (await act(() => call('PUT', `/${a.assistant_id}/offer`, { version: a.version }))) list('Everybody in the organisation can use it now.');
+            }, '', { 'aria-label': `Offer ${a.name} to everybody` }),
+            a.offered && (administers || (a.mine && a.here)) && button('Only for its workspace', async () => {
+                if (!await Conversations.sure(`Take “${a.name}” back? Only the workspace that it belongs to can use it then.`, 'Take back')) return;
+                if (await act(() => call('DELETE', `/${a.assistant_id}/offer`))) list('Only its own workspace can use it now.');
+            }, '', { 'aria-label': `Take ${a.name} back` })];
+
+        const mayDelete = (a) => a.here && (a.mine || administers);
         function row(a) {
             const shared = a.shared === 'workspace';
-            const who = a.mine ? (shared ? 'Yours, shared with this workspace' : 'Only you see it') : `Shared by ${a.owner_name || 'somebody who left'}`;
+            const own = a.mine && a.here;
             return h('li', {},
-                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [who, a.model && `answers with ${a.model}`].filter(Boolean).join(' · '))),
+                h('div', {}, h('strong', {}, a.name), a.about && h('span', {}, a.about), h('small', {}, [whose(a), a.model && `answers with ${a.model}`, own && a.latest > a.version && `version ${a.latest} waits for its checks`].filter(Boolean).join(' · '))),
                 h('div', { class: 'assistants-do' },
                     button('Use', () => { dialog.close(); use({ id: a.assistant_id, name: a.name, about: a.about, starters: a.starters }); }, 'main', { 'aria-label': `Use ${a.name}` }),
-                    a.mine && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
-                    a.mine && button(shared ? 'Stop sharing' : 'Share', async () => {
+                    own && a.latest > a.version && button('Checks', () => showChecks(a.assistant_id, a.latest), '', { 'aria-label': `Checks of ${a.name}` }),
+                    own && button('Change', () => edit(a.assistant_id), '', { 'aria-label': `Change ${a.name}` }),
+                    own && button(shared ? 'Stop sharing' : 'Share', async () => {
                         if (!shared && !await Conversations.sure(`Share “${a.name}”? Everybody in this workspace can then use it and read its instructions.`, 'Share')) return;
                         if (await act(() => call('PUT', `/${a.assistant_id}/sharing`, { shared: shared ? 'private' : 'workspace' }))) list(shared ? 'Only you see it now.' : 'Everybody in this workspace can use it now.');
                     }, '', { 'aria-label': `${shared ? 'Stop sharing' : 'Share'} ${a.name}` }),
+                    forEverybody(a),
                     button('Save as a file', () => save(a), '', { 'aria-label': `Save ${a.name} as a file` }),
                     mayDelete(a) && button('Delete', async () => {
-                        if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
+                        if (!await Conversations.sure(`Delete “${a.name}” with all its versions?${a.offered ? ' Nobody in the organisation can use it any more.' : shared ? ' Nobody in this workspace can use it any more.' : ''} It can't be brought back.`, 'Delete')) return;
                         if (await act(() => call('DELETE', `/${a.assistant_id}`))) list('Deleted.');
                     }, '', { 'aria-label': `Delete ${a.name}` })));
         }
@@ -237,16 +261,32 @@
                 if (!found) return;
                 rows.replaceChildren(...found.versions.map((v) => h('li', {},
                     h('span', {}, `Version ${v.version}, ${day(v.made_at)}`),
-                    v.version === a.latest ? h('small', {}, 'in use') : button('Go back to this', async () => {
+                    v.version === a.in_use ? h('small', {}, 'in use') : button('Go back to this', async () => {
                         const done = await act(() => call('POST', `/${a.assistant_id}/versions/${v.version}/restore`, { version: a.latest }));
-                        if (done) edit(a.assistant_id, `It is as it was in version ${v.version} again. That is version ${done.version}.`);
+                        if (done && done.in_use !== done.version) showChecks(a.assistant_id, done.version, true);
+                        else if (done) edit(a.assistant_id, `It is as it was in version ${v.version} again. That is version ${done.version}.`);
                     }, '', { 'aria-label': `Go back to version ${v.version}` }))));
             } }, h('summary', {}, 'Earlier versions'), rows);
             return part;
         }
 
+        /** How the checks of a version went. now: asks them at once. */
+        async function showChecks(id, version, now = false) {
+            const one = await act(() => call('GET', `/${id}?version=${version}`));
+            if (!one) return;
+            const found = AssistantChecks.results(one, { call, say, goOn: () => dialog.isConnected && body.contains(found.element) });
+            const go = button('Ask them now', async () => { go.disabled = true; await found.run(); go.disabled = false; }, 'main');
+            title.textContent = `Checks of “${one.name}”, version ${version}`;
+            body.replaceChildren(found.element);
+            buttons.replaceChildren(button('Back', () => list()), button('Change', () => edit(id)), go);
+            say(one.in_use === version ? '' : `Version ${one.in_use} goes on answering until all have passed.`);
+            if (now) go.click();
+        }
+
         async function edit(id, done = '') {
-            const a = id ? await act(() => call('GET', `/${id}`)) : {};
+            let a = id ? await act(() => call('GET', `/${id}`)) : {};
+            // What waits for its checks is what the person changed last.
+            if (a && a.latest > a.in_use) a = await act(() => call('GET', `/${id}?version=${a.latest}`));
             if (!a) return;
             title.textContent = id ? `Change “${a.name}”` : 'Build an assistant';
             const name = h('input', { type: 'text', maxlength: 80, required: true, value: a.name || '', placeholder: 'For example: Letter writer' });
@@ -257,6 +297,7 @@
             starters.value = (a.starters || []).join('\n');
             const model = modelField(a.model);
             const documents = documentsField(a.documents);
+            const checks = AssistantChecks.field(a.checks || []);
             const save = h('button', { type: 'submit', class: 'main', form: 'assistants-form' }, 'Save');
             const form = h('form', { id: 'assistants-form', submit: async (e) => {
                 e.preventDefault();
@@ -267,18 +308,21 @@
                 const definition = {
                     name: name.value, about: line.value, instructions: instructions.value, starters: questions, model: model.value || null,
                     documents: wanted && { ...wanted, ...(documents.limit && { limit: documents.limit }) },
+                    checks: checks.value(),
                 };
                 save.disabled = true;
                 const saved = await act(() => (id ? call('PUT', `/${id}`, { ...definition, version: a.latest }) : call('POST', '', definition)));
                 save.disabled = false;
-                if (saved) list(id ? `Saved as version ${saved.version}.` : 'It is built. Only you see it until you share it.');
+                if (saved && definition.checks.length) showChecks(id || saved.assistant_id, saved.version, true);
+                else if (saved) list(id ? `Saved as version ${saved.version}.` : 'It is built. Only you see it until you share it.');
             } },
             field('Name', name),
             field('What it is for', line, 'One sentence, for whoever sees it in the list.'),
             field('Instructions', instructions, 'What it should do, how it should answer, and what it must not do. Write it as you would to a new colleague. No passwords: whoever can use it can read this.'),
             field('Questions to begin with', starters, `Up to ${MOST_STARTERS}, one on each line.`),
             field('Model', model),
-            documents.element);
+            documents.element,
+            checks.element);
             body.replaceChildren(form, id ? versionsOf(a) : '');
             buttons.replaceChildren(button('Back', () => list()), save);
             say(done);

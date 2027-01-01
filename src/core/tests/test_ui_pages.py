@@ -316,6 +316,7 @@ def test_the_image_shares_files_with_the_launcher():
         "first-page.css",
         "people-admin.js",
         "people-admin.css",
+        "groups-admin.js",
         "workspaces-admin.js",
         "workspaces-admin.css",
         "keys-admin.js",

@@ -39,7 +39,7 @@ there already:
 | A column | `ADD COLUMN x text` or with a fixed `DEFAULT` | Changes no rows |
 | A column that points to another table | `ADD COLUMN x text REFERENCES other (id)` | Every value is empty, so there is nothing to check |
 | A rule for a new column, or a new rule | `ADD CONSTRAINT name CHECK (...) NOT VALID`, and `VALIDATE CONSTRAINT` in an online file after it | New rows are checked at once, the old ones while people work |
-| One more value in a rule | `DROP CONSTRAINT name, ADD CONSTRAINT name CHECK (...) NOT VALID` | The old rows kept the stricter rule, so they needn't be checked again |
+| One more value in a rule | `DROP CONSTRAINT name, ADD CONSTRAINT name CHECK (...) NOT VALID` | The old rows kept the stricter rule, so they needn't be checked again. Copy the list of the **newest** migration that has this rule: a value that is left out can't be stored any more |
 | An index | `CREATE INDEX CONCURRENTLY` in an online file | An ordinary one stops every write until it is ready |
 | Changed values | A background job (rule 5) | |
 

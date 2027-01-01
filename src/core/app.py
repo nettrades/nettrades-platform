@@ -164,6 +164,7 @@ from routes import (
     fairness_router,
     files_router,
     first_page_router,
+    groups_router,
     health_router,
     inference_router,
     invoke_router,
@@ -780,6 +781,7 @@ app.include_router(application_keys_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
+app.include_router(groups_router)
 app.include_router(applications_router)
 app.include_router(workspaces_router)
 app.include_router(working_hours_router)

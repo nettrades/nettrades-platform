@@ -65,6 +65,20 @@ BEGIN
          ' FROM nettrades_tenancy_change c LEFT JOIN nettrades_workspace_membership m'
          ' ON m.principal_id = c.target AND m.workspace_id = c.detail->>''workspace_id'''
          ' WHERE c.action IN (''add_member'', ''remove_member'') AND c.changed_at >= $1'),
+        -- Groups that are gone, who left one, and what one doesn't open any more.
+        ('group', 'nettrades_group',
+         'SELECT jsonb_build_object(''group_id'', c.target) FROM nettrades_tenancy_change c'
+         ' WHERE c.action = ''delete_group'' AND c.changed_at >= $1'),
+        ('group_member', 'nettrades_group_member',
+         'SELECT DISTINCT jsonb_build_object(''principal_id'', c.target, ''group_id'', c.detail->>''group_id'')'
+         ' FROM nettrades_tenancy_change c WHERE c.action = ''leave_group'' AND c.changed_at >= $1'
+         ' AND NOT EXISTS (SELECT 1 FROM nettrades_group_member m'
+         ' WHERE m.principal_id = c.target AND m.group_id = c.detail->>''group_id'')'),
+        ('group_workspace', 'nettrades_group_workspace',
+         'SELECT DISTINCT jsonb_build_object(''group_id'', c.target, ''workspace_id'', c.detail->>''workspace_id'')'
+         ' FROM nettrades_tenancy_change c WHERE c.action = ''group_closes'' AND c.changed_at >= $1'
+         ' AND NOT EXISTS (SELECT 1 FROM nettrades_group_workspace w'
+         ' WHERE w.group_id = c.target AND w.workspace_id = c.detail->>''workspace_id'')'),
         -- Projects that were deleted, and the people who were taken out of one
         -- (role null) or got another role in it.
         ('project', 'nettrades_project_change',

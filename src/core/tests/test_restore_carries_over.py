@@ -332,3 +332,67 @@ def test_a_project_is_as_closed_as_before(stack, tmp_path):
     assert s.psql(states) == f"{here}|ready\n{gone}|deleted"
     closed = "SELECT project_id FROM nettrades_project WHERE sealed IS NULL"
     assert s.psql(closed) == gone
+
+
+def test_what_groups_no_longer_open_stays_closed(stack, tmp_path):
+    s = stack
+    with_migrations(s)(1, 9999)
+    kept, gone, left = (ident("grp", n) for n in (1, 2, 3))
+
+    def joined(who, group):
+        return (
+            "INSERT INTO nettrades_group_member (principal_id, group_id, added_by)"
+            f" VALUES ('{who}', '{group}', 'boss');\n"
+        )
+
+    def opens(group, workspace):
+        return (
+            "INSERT INTO nettrades_group_workspace (group_id, workspace_id, opened_by)"
+            f" VALUES ('{group}', '{workspace}', 'boss');\n"
+        )
+
+    s.psql(
+        BEFORE
+        + people(MIA, ROB)
+        + "INSERT INTO nettrades_group (group_id, tenant_id, name, created_by) VALUES "
+        + ", ".join(
+            f"('{g}', '{ident('tnt', 1)}', '{name}', 'boss')"
+            for g, name in ((kept, "Accounts"), (gone, "Garden"), (left, "Law"))
+        )
+        + ";\n"
+        + "".join(joined(who, g) for who in (MIA, ROB) for g in (kept, gone, left))
+        + opens(kept, HOME)
+        + opens(kept, LAW)
+        + opens(gone, LAW)
+        + opens(left, LAW)
+    )
+    bk = tmp_path / "backups"
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    s.psql(
+        f"DELETE FROM nettrades_group WHERE group_id = '{gone}';"
+        + record("delete_group", gone, {}, "boss", "tenancy")
+        + "DELETE FROM nettrades_group_member"
+        f" WHERE principal_id = '{ROB}' AND group_id = '{left}';"
+        + record("leave_group", ROB, {"group_id": left}, "boss", "tenancy")
+        # Mia left and came back.
+        + record("leave_group", MIA, {"group_id": left}, "boss", "tenancy")
+        + "DELETE FROM nettrades_group_workspace"
+        f" WHERE group_id = '{kept}' AND workspace_id = '{LAW}';"
+        + record("group_closes", kept, {"workspace_id": LAW}, "boss", "tenancy")
+    )
+    r = s.script("restore.sh", str(only_backup(bk)), "--auto")
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+    assert r.returncode == 0, out
+    for line in (
+        "groups deleted again: 1",
+        "people taken out of groups again: 1",
+        "workspaces closed for groups again: 1",
+    ):
+        assert line in out
+    may = "SELECT principal_id || ' ' || workspace_id FROM nettrades_workspace_access"
+    assert set(s.psql(may).split("\n")) == {
+        f"{MIA} {HOME}",
+        f"{MIA} {LAW}",
+        f"{ROB} {HOME}",
+    }

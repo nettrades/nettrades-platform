@@ -36,7 +36,7 @@ _NAME = 'lower(name) COLLATE "C"'
 _SHOWN = (
     "SELECT w.workspace_id, w.name, w.is_default, w.created_at, w.archived_at,"
     " w.memory_allowed,"
-    " (SELECT count(*) FROM (SELECT 1 FROM nettrades_workspace_membership m"
+    " (SELECT count(*) FROM (SELECT 1 FROM nettrades_workspace_access m"
     " JOIN nettrades_principal p USING (principal_id)"
     " WHERE m.workspace_id = w.workspace_id AND p.kind = 'user'"
     f" AND p.disabled_at IS NULL LIMIT {COUNT_MAX + 1}) counted) AS members"

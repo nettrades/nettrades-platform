@@ -40,6 +40,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `reviews.show_ratings` | Whether administrators see how each expert is rated | 0 (no) | 0–1 |
 | `notifications.check_seconds` | How often an open web page looks for new [notifications](notifications.md), in seconds | 60 | 15–3600 |
 | `feedback.ask_days` | How often a person is asked [how a session went](expert-review.md#how-a-session-went), in days; 0 is never | 14 | 0–365 |
+| `feedback.examples` | Whether people who rate an answer can let administrators [read it with its question](expert-review.md#examples). Off: nobody is offered it, and earlier ones can't be read | 1 (yes) | 0–1 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
 | `mcp.enabled` | Whether people can connect [other AI programs](mcp-server.md) to this Coordinator | 0 (no) | 0–1 |
 | `mcp.connected_systems` | Whether these programs may also ask [the connected business systems](mcp-server.md#the-connected-business-systems), for the person who signed in | 0 (no) | 0–1 |
