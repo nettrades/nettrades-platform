@@ -2,14 +2,15 @@
 # FILE: src/core/server_console.py
 # PURPOSE:
 #   Where the programs of the server and the administration meet (#636, #617,
-#   #626, #778).
-#   scripts/backup-console.py, model-console.py, service-console.py and
-#   wireguard-console.py start this in the Coordinator's container once a minute,
+#   #626, #778, #624).
+#   scripts/backup-console.py, model-console.py, service-console.py,
+#   wireguard-console.py and keycloak-mail-console.py start this in the Coordinator's container once a minute,
 #   with a report on standard input, and read the answer from standard output,
-#   both as JSON. What they mean: backups.py, model_store.py, service_desk.py and
-#   wireguard_peers.py.
+#   both as JSON. What they mean: backups.py, model_store.py, service_desk.py,
+#   wireguard_peers.py and keycloak_mail.py.
 #
-# USAGE:   python server_console.py backups|models|services|wireguard < report.json
+# USAGE:   python server_console.py backups|models|services|wireguard|keycloak-mail
+#              < report.json
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -24,6 +25,7 @@ from psycopg_pool import AsyncConnectionPool
 
 import backups
 import db
+import keycloak_mail
 import model_store
 import server_orders
 import service_desk
@@ -34,6 +36,7 @@ PARTS = {
     "models": model_store,
     "services": service_desk,
     "wireguard": wireguard_peers,
+    "keycloak-mail": keycloak_mail,
 }
 
 
