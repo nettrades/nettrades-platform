@@ -13,7 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { OUTCOMES, ago, failure, inOrder, summary } = require('../diagnosis-admin');
+const { DO, OUTCOMES, ago, failure, inOrder, ranAs, summary } = require('../diagnosis-admin');
 
 const check = (id, outcome, because = null) => ({ id, outcome, because });
 const ids = (rows) => rows.map((c) => c.id);
@@ -52,6 +52,21 @@ test('a person reads when something was looked at', () => {
     const said = (at) => ago(at, now);
     assert.deepEqual(['2027-01-02T11:59:30Z', '2027-01-02T12:00:09Z', '2027-01-02T11:59:00Z', '2027-01-02T10:00:00Z', '2026-12-30T12:00:00Z'].map(said),
         ['just now', 'just now', '1 minute ago', '2 hours ago', '3 days ago']);
+});
+
+test('a job has run again only when a new run has ended', () => {
+    const job = (last_state, last_started_at) => ({ about: 'Checks files', last_state, last_started_at });
+    for (const waits of [undefined, job('queued', 'old'), job('running', 'new'), job('failed', 'old'), job('done', 'old')]) assert.equal(ranAs(waits, 'old'), null);
+    assert.deepEqual(ranAs(job('done', 'new'), 'old'), ['“Checks files” ran without an error.', false]);
+    assert.equal(ranAs(job('failed', 'new'), 'old')[1], true);
+});
+
+test('the Coordinator names no operation that this page has no button for', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../src/core/diagnosis.py'), 'utf8');
+    const named = [...source.matchAll(/"do": "(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual(named.sort(), ['run', 'test']);
+    assert.match(source, /for do in \("start", "restart"\)/);
+    assert.deepEqual(Object.keys(DO).sort(), ['restart', 'run', 'start', 'test']);
 });
 
 test('without the Coordinator the page says where to look instead', () => {

@@ -913,6 +913,19 @@
       "ServiceOrder": {
         "additionalProperties": false,
         "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "pattern": "^[a-z_]+(\\.[a-z_]+)*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
           "service": {
             "maxLength": 100,
             "title": "Service",

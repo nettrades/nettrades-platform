@@ -13,6 +13,8 @@
 A program there says how they are, and comes for an order once a minute.
 """
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +33,10 @@ class ServiceOrder(BaseModel):
 
     what: str = Field(max_length=20)
     service: str = Field(max_length=100)
+    # The check on the page Diagnosis that it is for. Only for the record.
+    check: Optional[str] = Field(
+        default=None, max_length=60, pattern=r"^[a-z_]+(\.[a-z_]+)*$"
+    )
 
 
 async def _said(request: Request, caller: identity_access.Caller) -> dict:
@@ -71,6 +77,7 @@ async def order(
         infra_pool(request),
         body.what,
         service=body.service,
+        check=body.check,
         changed_by=caller.changed_by,
     )
     return await _done(request, caller, work)

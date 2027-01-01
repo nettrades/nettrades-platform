@@ -91,7 +91,10 @@ CORE += ("traefik", "valkey")
 @dataclass
 class Found:
     """What a check says. items: the things that need somebody, each with a
-    title, a text and perhaps what to do. technical: for more detail only."""
+    title, a text and perhaps what to do. button: what an administrator can do
+    about it there, {"do": restart, start, test or run, "name": of what}. Each
+    is an operation that has a page of its own, with the same right (#892).
+    technical: for more detail only."""
 
     outcome: str
     text: str
@@ -234,7 +237,12 @@ async def _services(here: Here) -> Found:
         outcome, words = _service_is(s)
         if outcome == WORKS:
             continue
-        bad.append({"title": s["service"], "text": words, "outcome": outcome})
+        one = {"title": s["service"], "text": words, "outcome": outcome}
+        can = next((do for do in ("start", "restart") if do in s["may"]), None)
+        # One that is starting needs time and not another start.
+        if can and s["health"] != "starting":
+            one["button"] = {"do": can, "name": s["service"]}
+        bad.append(one)
         down = outcome == FAILS or s["state"] not in ("running", "restarting")
         worst = FAILS if worst == FAILS or (s["service"] in CORE and down) else LIMITED
     technical = {"images": {s["service"]: s.get("image", "") for s in there}}
@@ -355,7 +363,8 @@ async def _connections(here: Here) -> Found:
         " ORDER BY title, name LIMIT %s",
         (sovereign, SHOWN),
     ):
-        items.append({"title": c["title"], **_why(c)})
+        again = {"do": "test", "name": c["name"]}
+        items.append({"title": c["title"], **_why(c), "button": again})
         technical[c["name"]] = c["last_test_error"]
     return Found(
         FAILS if failed == count else LIMITED,
@@ -496,6 +505,8 @@ async def _jobs(here: Here) -> Found:
         todo = "They are tried again by themselves. Background jobs says more."
         technical = {j["name"]: j["last_error"] for j in failed}
         items, more = _of_jobs(failed), _rest(failed)
+        for i in items:
+            i["button"] = {"do": "run", "name": i["text"]}
         return Found(LIMITED, text, todo, items=items, more=more, technical=technical)
     return Found(WORKS, f"{_n(len(there), 'job')}, and all of them work.")
 
