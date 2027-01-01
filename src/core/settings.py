@@ -257,6 +257,19 @@ SETTINGS = {
             " never who said what.",
         ),
         Setting(
+            "feedback.examples",
+            _FEEDBACK,
+            "People who rate an answer can allow administrators to read it with"
+            " its question",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="The tick is off for every answer until the person sets it. You"
+            " don't see who it was, except from what they wrote. If this is off,"
+            " nobody is offered it, and what was allowed before can't be read.",
+        ),
+        Setting(
             "computers.update_by_themselves",
             _COMPUTERS,
             "NETTRADES on the computers of this organisation gets its updates by"

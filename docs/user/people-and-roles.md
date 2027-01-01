@@ -47,6 +47,26 @@ Below the people you can **add**, **rename** and **archive** workspaces, and cho
 - **Remove** takes a person out of a workspace. Their API keys for it are revoked. What they wrote there stays.
 - **Archive** puts a workspace away: nobody gets into it, and its API keys stop. Tick **Archived** to find it and bring it back, with everybody who was in it.
 
+## Groups for departments
+
+A group is a department or another circle of people, and opens workspaces for everybody in it. Put somebody into *Accounts* once, and they are a member of every workspace that *Accounts* opens. When they change the department, one change takes the old workspaces and gives the new ones.
+
+- **Rights add up.** Somebody in two groups can open what either of them opens. No group takes away what another one, or you directly, gave.
+- **A group never makes an administrator,** neither of a workspace nor of the organisation. Roles are given to each person by name.
+- **When a workspace closes for somebody,** their API keys for it are revoked. What they wrote there stays.
+
+**Make one** under **Groups for departments**, below the people:
+
+1. Type its name and press **Make a group**.
+2. Press **Workspaces**, and choose what it opens.
+3. Press **People**, and add everybody who belongs to it.
+
+**Somebody changes department:** find them under **People** and press **Access**. Take them out of the old group, add the new one and press **Save the groups**. Both happen in the same moment.
+
+**What can somebody open, and why?** Press **Access** beside their name. An auditor can look there too.
+
+**Delete** removes a group. Its people lose what only this group opened. The workspaces stay.
+
 ## When somebody leaves
 
 Press **Close account**. At once:

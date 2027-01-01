@@ -118,6 +118,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **Workspaces** (`src/core/workspaces.py`, `src/core/routes/workspaces.py`, panel `launcher/workspaces-admin.js`): an administrator of the organisation makes, renames, archives and restores them, and an auditor reads them. The administrator of a workspace (role `admin` in `nettrades_workspace_membership`) manages its members only, on the web page `/workspaces`; every other workspace is a 404 for them. To add somebody they search `GET /workspaces/{id}/candidates` with at least two letters, which gives 8 people at most, with name and address. An archived workspace keeps its content and its members, but the membership and the application keys don't count until it is back.
 
+**Groups** (`src/core/groups.py`, `src/core/routes/groups.py`, [#842](https://github.com/nettrades/nettrades-platform/issues/842)): a group opens workspaces for the people in it, as members and never as administrators, and gives no role. Whatever asks "may they use this workspace?" reads the view `nettrades_workspace_access`, which adds up the direct memberships and those of the groups; `nettrades_workspace_membership` holds only who was put in directly. Leaving a group, taking a workspace off it and deleting it revoke in the same transaction the application keys of everybody who has no other way in. Every change is in `nettrades_tenancy_change`, and after a restore what was closed since the backup is closed again. With 100,000 people in 1,000 groups and 200 workspaces, the check of a request takes less than half a millisecond in the database.
+
 **What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
 ## The organisation's own sign-in
@@ -193,6 +195,8 @@ Keycloak puts the provider into the access token (`identity_provider`, from the 
 | `GET /workspaces`, `GET /workspaces/{id}/members` | yes | admin or auditor; the administrator of a workspace for that one |
 | `POST /workspaces`, `PUT /workspaces/{id}`, `POST /workspaces/{id}/archive` and `/restore` | yes | admin |
 | `GET /workspaces/{id}/candidates`, `PUT`/`DELETE /workspaces/{id}/members/{person}` | yes | admin; the administrator of a workspace for that one |
+| `GET /groups`, `GET /groups/{id}/people`, `GET /identity/people/{id}/access` | yes | admin or auditor |
+| `POST /groups`, `PUT`/`DELETE /groups/{id}`, `PUT`/`DELETE /groups/{id}/workspaces/{workspace}`, `PUT /identity/people/{id}/groups` | yes | admin |
 | `GET /identity/service-accounts` | yes | admin or auditor |
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
@@ -215,9 +219,9 @@ A session lasts for hours, and a computer can be left alone. So the most sensiti
 - making and stopping application keys
 - connections to business systems, somebody's own access to one, the mail server and its sender, adding or removing an inference provider
 - enrolment tokens for NODEs, removing a NODE, letting a WireGuard device in or out
-- letting somebody read other people's conversations
+- letting somebody read other people's conversations, and downloading the [rated answers](expert-review.md#examples) that people let administrators read
 
-Whoever signed in longer ago is asked to **confirm that it's them**. The sign-in page opens in a window of its own and asks for the password, and for the second factor if they have one. After that the same step goes on: nothing is typed twice. Looking at things never needs it.
+Whoever signed in longer ago is asked to **confirm that it's them**. The sign-in page opens in a window of its own and asks for the password, and for the second factor if they have one. After that the same step goes on: nothing is typed twice. Looking at anything else never needs it.
 
 How long is the setting `signin.recent_minutes`, from 5 minutes to 8 hours. Changing it needs a recent sign-in too.
 

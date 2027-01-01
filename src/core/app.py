@@ -164,6 +164,7 @@ from routes import (
     fairness_router,
     files_router,
     first_page_router,
+    groups_router,
     health_router,
     inference_router,
     invoke_router,
@@ -180,6 +181,7 @@ from routes import (
     my_connections_router,
     notifications_router,
     people_router,
+    projects_router,
     providers_router,
     ratings_router,
     reviews_router,
@@ -761,6 +763,8 @@ app.include_router(conversations_router)
 # What the assistant remembers about a person (#282): likewise.
 app.include_router(memories_router)
 app.include_router(studio_router)
+# Projects, for the people who are in them (#281): likewise.
+app.include_router(projects_router)
 # How long they are kept, and holds (#622).
 app.include_router(conversation_rules_router)
 # Reading those of others, with a right that one person gets for a time (#622).
@@ -777,6 +781,7 @@ app.include_router(application_keys_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
+app.include_router(groups_router)
 app.include_router(applications_router)
 app.include_router(workspaces_router)
 app.include_router(working_hours_router)

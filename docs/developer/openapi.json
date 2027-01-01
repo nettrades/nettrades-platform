@@ -103,6 +103,16 @@
       },
       "AnswerRating": {
         "properties": {
+          "example": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Example"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "helpful": {
             "anyOf": [
               {
@@ -244,70 +254,44 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
-      "Changed": {
+      "Check": {
         "additionalProperties": false,
         "properties": {
-          "about": {
-            "default": "",
-            "maxLength": 1200,
-            "title": "About",
-            "type": "string"
+          "names_passage": {
+            "default": false,
+            "title": "Names Passage",
+            "type": "boolean"
           },
-          "documents": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Documents"
-          },
-          "instructions": {
-            "maxLength": 40000,
-            "title": "Instructions",
-            "type": "string"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "name": {
-            "maxLength": 320,
-            "title": "Name",
-            "type": "string"
-          },
-          "starters": {
+          "never": {
             "default": [],
             "items": {
+              "maxLength": 300,
               "type": "string"
             },
-            "maxItems": 6,
-            "title": "Starters",
+            "maxItems": 10,
+            "title": "Never",
             "type": "array"
           },
-          "version": {
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
+          "question": {
+            "maxLength": 4000,
+            "title": "Question",
+            "type": "string"
+          },
+          "says": {
+            "default": [],
+            "items": {
+              "maxLength": 300,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Says",
+            "type": "array"
           }
         },
         "required": [
-          "name",
-          "instructions",
-          "version"
+          "question"
         ],
-        "title": "Changed",
+        "title": "Check",
         "type": "object"
       },
       "Choice": {
@@ -337,6 +321,28 @@
           "reason"
         ],
         "title": "End",
+        "type": "object"
+      },
+      "Example": {
+        "description": "Where the answer is in the person's own conversations.",
+        "properties": {
+          "conversation_id": {
+            "maxLength": 40,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "number": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "number"
+        ],
+        "title": "Example",
         "type": "object"
       },
       "FieldBody": {
@@ -455,6 +461,28 @@
         "title": "Hold",
         "type": "object"
       },
+      "InProject": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "InProject",
+        "type": "object"
+      },
       "Look": {
         "additionalProperties": false,
         "properties": {
@@ -476,6 +504,17 @@
       "Marks": {
         "additionalProperties": false,
         "properties": {
+          "example": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example"
+          },
           "rating": {
             "anyOf": [
               {
@@ -631,6 +670,33 @@
         "title": "PeerRequest",
         "type": "object"
       },
+      "Project": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 40000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Project",
+        "type": "object"
+      },
       "ReviewRating": {
         "properties": {
           "helpful": {
@@ -649,6 +715,24 @@
           "helpful"
         ],
         "title": "ReviewRating",
+        "type": "object"
+      },
+      "Role": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "member",
+              "manager"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "Role",
         "type": "object"
       },
       "Rule": {
@@ -765,6 +849,18 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
           },
           "question": {
             "maxLength": 20000,
@@ -1252,6 +1348,24 @@
           "text"
         ],
         "title": "_Group",
+        "type": "object"
+      },
+      "_Groups": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "_Groups",
         "type": "object"
       },
       "_HeartbeatRequest": {
@@ -2403,6 +2517,18 @@
       "routes__conversations__New": {
         "additionalProperties": false,
         "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
           "title": {
             "default": "New conversation",
             "maxLength": 1000,
@@ -2516,6 +2642,39 @@
         "title": "New",
         "type": "object"
       },
+      "routes__projects__Changed": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 40000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
       "routes__service_accounts___Create": {
         "additionalProperties": false,
         "properties": {
@@ -2561,6 +2720,81 @@
         "title": "_Change",
         "type": "object"
       },
+      "routes__studio__Changed": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "maxItems": 20,
+            "title": "Checks",
+            "type": "array"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "instructions": {
+            "maxLength": 40000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "starters": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Starters",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "instructions",
+          "version"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
       "routes__studio__New": {
         "additionalProperties": false,
         "properties": {
@@ -2569,6 +2803,15 @@
             "maxLength": 1200,
             "title": "About",
             "type": "string"
+          },
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "maxItems": 20,
+            "title": "Checks",
+            "type": "array"
           },
           "documents": {
             "anyOf": [
@@ -3283,6 +3526,7 @@
                     "node",
                     "node_policy",
                     "operational_mode",
+                    "project",
                     "review",
                     "router_policy",
                     "rpc_cluster",
@@ -3552,6 +3796,7 @@
                     "node",
                     "node_policy",
                     "operational_mode",
+                    "project",
                     "review",
                     "router_policy",
                     "rpc_cluster",
@@ -4791,6 +5036,7 @@
         ]
       },
       "get": {
+        "description": "The person's own. Also those in a project that they aren't in any more,\nbecause what they wrote stays theirs.",
         "operationId": "list_conversations_conversations_get",
         "parameters": [
           {
@@ -4820,6 +5066,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
             }
           }
         ],
@@ -5290,9 +5553,55 @@
         ]
       }
     },
+    "/conversations/{conversation_id}/project": {
+      "put": {
+        "description": "Put a chat into a project of its workspace, or take it out. It counts from\nthe next question on. The chat stays the person's own.",
+        "operationId": "put_conversation_into_project_conversations__conversation_id__project_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Conversation Into Project",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/documents": {
       "get": {
-        "description": "The documents of the workspace, the newest first. state, reason: how\nfar each is, as in GET /documents/{file_id}.",
+        "description": "The documents of the workspace, or of one project, the newest first.\nstate, reason: how far each is, as in GET /documents/{file_id}.",
         "operationId": "list_documents_documents_get",
         "parameters": [
           {
@@ -5322,6 +5631,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
             }
           }
         ],
@@ -5568,7 +5894,7 @@
     },
     "/files": {
       "get": {
-        "description": "The files of the workspace, the newest first.",
+        "description": "The files of the workspace, or of one project, the newest first.",
         "operationId": "list_files_files_get",
         "parameters": [
           {
@@ -5615,6 +5941,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
             }
           }
         ],
@@ -5683,6 +6026,23 @@
                 }
               ],
               "title": "Keep Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
             }
           }
         ],
@@ -6281,6 +6641,368 @@
         ]
       }
     },
+    "/groups": {
+      "get": {
+        "description": "The groups, by name, with how many people are in each and what it opens.",
+        "operationId": "find_groups_groups_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Groups",
+        "tags": [
+          "identity"
+        ]
+      },
+      "post": {
+        "description": "Make a group. Nobody is in it, and it opens nothing yet.",
+        "operationId": "create_group_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/groups/{group_id}": {
+      "delete": {
+        "description": "Remove a group. Its people lose what only this group opened.",
+        "operationId": "delete_group_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "identity"
+        ]
+      },
+      "put": {
+        "description": "Give a group another name.",
+        "operationId": "rename_group_groups__group_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Group",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/groups/{group_id}/people": {
+      "get": {
+        "description": "The people in a group, by name.",
+        "operationId": "list_group_people_groups__group_id__people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Group People",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/groups/{group_id}/workspaces/{workspace_id}": {
+      "delete": {
+        "description": "The group doesn't open the workspace any more.",
+        "operationId": "close_workspace_groups__group_id__workspaces__workspace_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Workspace",
+        "tags": [
+          "identity"
+        ]
+      },
+      "put": {
+        "description": "The people of the group are members of the workspace too.",
+        "operationId": "open_workspace_groups__group_id__workspaces__workspace_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Workspace",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Liveness probe: the process is up and answering. Always 200.\n\nUse /ready to know whether it can serve (its databases answer).",
@@ -6785,6 +7507,47 @@
         ]
       }
     },
+    "/identity/people/{principal_id}/access": {
+      "get": {
+        "description": "What a person can open, and which group each right comes from.",
+        "operationId": "access_of_identity_people__principal_id__access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Access Of",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/identity/people/{principal_id}/disable": {
       "post": {
         "description": "Close a person's account: no access from now on, their sessions end and\ntheir application keys are revoked.",
@@ -6976,6 +7739,57 @@
           }
         },
         "summary": "Erase Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/groups": {
+      "put": {
+        "description": "The person is in these groups and no others.",
+        "operationId": "set_groups_identity_people__principal_id__groups_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Groups"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Groups",
         "tags": [
           "identity"
         ]
@@ -9566,9 +10380,441 @@
         "summary": "Put Operational Mode"
       }
     },
+    "/projects": {
+      "get": {
+        "description": "The projects that the person is in, the newest first. next goes into\nbefore for the next page.",
+        "operationId": "my_projects_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Projects",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Whoever makes a project manages it.",
+        "operationId": "new_project_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Project"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/without-manager": {
+      "get": {
+        "description": "For an administrator, who can name a manager for them or delete them. The\nname and the number of members, and nothing that is in them.",
+        "operationId": "projects_without_a_manager_projects_without_manager_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Projects Without A Manager",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}": {
+      "delete": {
+        "description": "With its documents. The chats stay with the people they belong to.",
+        "operationId": "delete_a_project_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete A Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "operationId": "one_project_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "All of what it says. 409 when somebody changed it since version.",
+        "operationId": "change_a_project_projects__project_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__projects__Changed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change A Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/members": {
+      "get": {
+        "operationId": "members_of_a_project_projects__project_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Members Of A Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/members/{who}": {
+      "delete": {
+        "description": "A manager takes somebody out; everybody can leave. What they added to the\nproject stays.",
+        "operationId": "take_out_a_member_projects__project_id__members__who__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "who",
+            "required": true,
+            "schema": {
+              "title": "Who",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Out A Member",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Add somebody of the workspace, or give a member another role.",
+        "operationId": "put_a_member_projects__project_id__members__who__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "who",
+            "required": true,
+            "schema": {
+              "title": "Who",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Role"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put A Member",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/people": {
+      "get": {
+        "description": "For a manager: people of the workspace who aren't in the project yet and\nhave this text in their name, the first 20.",
+        "operationId": "people_to_add_projects__project_id__people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Text",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "People To Add",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/ratings/answers/{request_id}": {
       "put": {
-        "description": "Whether an answer of a model helped, and if not, why.",
+        "description": "Whether an answer of a model helped, and if not, why. With \"example\",\nadministrators may read this answer and its question; without it, they\ncan't, also when they could before.",
         "operationId": "rate_answer_ratings_answers__request_id__put",
         "parameters": [
           {
@@ -9607,6 +10853,96 @@
           }
         },
         "summary": "Rate Answer",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/ratings/examples": {
+      "get": {
+        "description": "Rated answers with their questions, where the person who asked allows\nadministrators to read them. They don't say who it was. Each page that is\nread is on record. next: what to send as before to get the page after.",
+        "operationId": "rated_examples_ratings_examples_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rated Examples",
         "tags": [
           "ratings"
         ]
@@ -9704,7 +11040,7 @@
     },
     "/ratings/session": {
       "get": {
-        "description": "Whether this person wants to be asked, and how often people are asked: at\nmost once in ask_days days, 0 for never.",
+        "description": "Whether this person wants to be asked, and how often people are asked: at\nmost once in ask_days days, 0 for never. examples: whether a rating can come\nwith its question and answer.",
         "operationId": "session_choice_ratings_session_get",
         "responses": {
           "200": {
@@ -11247,7 +12583,7 @@
     },
     "/studio/assistants": {
       "get": {
-        "description": "The person's own and the shared ones, the newest first. next goes into\nbefore for the next page.",
+        "description": "The person's own, the shared ones and those that are offered to everybody\n(offered: which version), the newest first. here says whether one belongs to\nthis workspace. next goes into before for the next page.",
         "operationId": "my_assistants_studio_assistants_get",
         "parameters": [
           {
@@ -11463,7 +12799,7 @@
         ]
       },
       "get": {
-        "description": "Everything in it, as it is now or was in a version. latest is the version\nof now.",
+        "description": "Everything in it, as it is now or in a version. in_use is the version that\nanswers, and latest the last one: it is newer while it waits for its checks.\noutcomes, for the owner only: how the last run of each check went.",
         "operationId": "one_assistant_studio_assistants__assistant_id__get",
         "parameters": [
           {
@@ -11519,7 +12855,7 @@
         ]
       },
       "put": {
-        "description": "All of it, as a new version. 409 when version isn't the latest one.",
+        "description": "All of it, as a new version. 409 when version isn't the latest one. A\nversion with checks waits for them: in_use says so.",
         "operationId": "change_an_assistant_studio_assistants__assistant_id__put",
         "parameters": [
           {
@@ -11536,7 +12872,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Changed"
+                "$ref": "#/components/schemas/routes__studio__Changed"
               }
             }
           },
@@ -11624,6 +12960,86 @@
         ]
       }
     },
+    "/studio/assistants/{assistant_id}/offer": {
+      "delete": {
+        "description": "Only its own workspace has it from now on. For its owner, and for an\nadministrator in every workspace.",
+        "operationId": "take_an_assistant_back_studio_assistants__assistant_id__offer_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take An Assistant Back",
+        "tags": [
+          "studio"
+        ]
+      },
+      "put": {
+        "description": "Everybody in the organisation can use this version, in every workspace.\nFor an administrator; 409 when it isn't the version in use. A later version\nhas to be offered again.",
+        "operationId": "offer_an_assistant_to_everybody_studio_assistants__assistant_id__offer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/From"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer An Assistant To Everybody",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
     "/studio/assistants/{assistant_id}/sharing": {
       "put": {
         "operationId": "share_an_assistant_studio_assistants__assistant_id__sharing_put",
@@ -11704,6 +13120,65 @@
           }
         },
         "summary": "Versions Of An Assistant",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/assistants/{assistant_id}/versions/{number}/checks/{check}": {
+      "post": {
+        "description": "Asks this version one of its questions, and keeps how it went. One request\nfor each check, so nothing is lost when one of them breaks off, and the\nperson sees how far it is. When the last one passes, the version is used.",
+        "operationId": "run_a_check_studio_assistants__assistant_id__versions__number__checks__check__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check",
+            "required": true,
+            "schema": {
+              "title": "Check",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run A Check",
         "tags": [
           "studio"
         ]

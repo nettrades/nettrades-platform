@@ -99,6 +99,7 @@ const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const FIELD = 'fld_[0-9A-Z]{26}';
 const PERSON = 'prn_[0-9A-Z]{26}';
 const WORKSPACE = 'wsp_[0-9A-Z]{26}';
+const GROUP = 'grp_[0-9A-Z]{26}';
 const INVITATION = 'inv_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
@@ -128,6 +129,15 @@ const PASSED_ON = Object.freeze([
     ['GET', `workspaces/${WORKSPACE}/(members|candidates)`],
     ['PUT', `workspaces/${WORKSPACE}/members/${PERSON}`],
     ['DELETE', `workspaces/${WORKSPACE}/members/${PERSON}`],
+    ['GET', 'groups'],
+    ['POST', 'groups'],
+    ['PUT', `groups/${GROUP}`],
+    ['DELETE', `groups/${GROUP}`],
+    ['GET', `groups/${GROUP}/people`],
+    ['PUT', `groups/${GROUP}/workspaces/${WORKSPACE}`],
+    ['DELETE', `groups/${GROUP}/workspaces/${WORKSPACE}`],
+    ['GET', `identity/people/${PERSON}/access`],
+    ['PUT', `identity/people/${PERSON}/groups`],
     ['GET', 'identity/service-accounts'],
     ['POST', 'identity/service-accounts'],
     ['POST', `identity/service-accounts/${PERSON}/disable`],
@@ -197,6 +207,7 @@ const PASSED_ON = Object.freeze([
     ['GET', 'usage'],
     ['GET', 'usage/requests'],
     ['GET', 'ratings/models'],
+    ['GET', 'ratings/examples'],
     ['GET', 'ratings/sessions'],
     ['GET', 'review-fields/overview'],
     ['POST', 'review-fields'],

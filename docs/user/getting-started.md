@@ -141,7 +141,7 @@ The form says who sees your question. The [guide](ask-someone.md) has the rest.
 
 ### Did the answer help?
 
-Press **👍** or **👎** under an answer of the AI or of an expert. After 👎 you can say why. It shows your organisation which model helps people, and helps to choose the expert who is asked next. Only the rating is sent, and nobody sees who gave it. See [Did it help?](ask-someone.md#did-it-help)
+Press **👍** or **👎** under an answer of the AI or of an expert. After 👎 you can say why. It shows your organisation which model helps people, and helps to choose the expert who is asked next. Only the rating is sent, unless you tick that administrators may read the answer too, and nobody sees who gave it. See [Did it help?](ask-someone.md#did-it-help)
 
 ### Finding your way in the Launcher
 

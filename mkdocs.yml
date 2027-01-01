@@ -121,6 +121,7 @@ nav:
       - Job Matching: user/job-matching.md
       - Ask Someone: user/ask-someone.md
       - Answers from your documents: user/documents.md
+      - Projects with others: user/projects.md
       - Assistants that you build: user/assistants.md
       - What the assistant remembers: user/memory.md
       - People and Roles: user/people-and-roles.md
@@ -174,6 +175,7 @@ nav:
       - Files: developer/files.md
       - Conversations: developer/conversations.md
       - What the assistant remembers: developer/memory.md
+      - Projects: developer/projects.md
       - Agent Studio: developer/agent-studio.md
       - How long conversations are kept: developer/conversation-rules.md
       - Reading Documents: developer/documents.md

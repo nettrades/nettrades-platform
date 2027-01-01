@@ -249,7 +249,7 @@ async def _membership(cur, principal_id: str):
     if p is None or p["disabled_at"] is not None:
         return None, [], []
     await cur.execute(
-        "SELECT workspace_id FROM nettrades_workspace_membership"
+        "SELECT workspace_id FROM nettrades_workspace_access"
         " WHERE principal_id = %s ORDER BY workspace_id",
         (principal_id,),
     )
@@ -318,7 +318,7 @@ SELECT count(*) FROM (
     UNION ALL
     (SELECT 1 FROM nettrades_notification n
       WHERE n.workspace_id IN (SELECT workspace_id
-                FROM nettrades_workspace_membership WHERE principal_id = %(who)s)
+                FROM nettrades_workspace_access WHERE principal_id = %(who)s)
         AND NOT {read} LIMIT %(most)s)
     UNION ALL
     (SELECT 1 FROM nettrades_notification n

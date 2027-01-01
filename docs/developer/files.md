@@ -22,6 +22,8 @@ curl -X POST "$COORDINATOR/api/files?kind=document&name=report.pdf" \
 
 ## Who can do what
 
+With `?project=prj_…`, a file belongs to a [project](projects.md): only its members see it, and only who added it or a manager deletes it. This is about all other files.
+
 - Every member of a workspace can upload, list and read its files. Nobody else can, and that includes administrators of the organisation: they have to become a member first, which is recorded.
 - Who uploaded a file can delete it, and so can an administrator of the workspace.
 - A person with more than one workspace names it in the header `X-NETTRADES-Workspace`. A service with the service key always does. Application keys don't work here.

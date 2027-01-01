@@ -137,6 +137,118 @@ def test_an_administrator_deletes_a_shared_one_only(setup, mia):
     assert rows(setup.dsn, "SELECT count(*) FROM nettrades_assistant_version") == [(1,)]
 
 
+@pytest.fixture
+def boss(setup):
+    who, pid = sign_in(setup.client, setup.dsn, "boss", "admin")
+    setup.join(pid, setup.default)
+    return who | {"X-NETTRADES-Workspace": setup.default}
+
+
+@pytest.fixture
+def ben(setup):
+    """Somebody who is only in another workspace."""
+    return setup.person("ben", setup.workspace("Sales"))
+
+
+def test_an_administrator_offers_one_version_to_everybody(setup, model, mia, ben, boss):
+    (hers, _), (his, _) = mia, ben
+    one = build(setup, hers, shared="workspace")
+    offer, everybody = f"/{one}/offer", {"version": 1}
+    do(setup, his, "GET", f"/{one}", status=404)
+    do(setup, hers, "PUT", offer, everybody, 403)
+    do(setup, boss, "PUT", offer, everybody, 204)
+    (listed,) = do(setup, his, "GET")["assistants"]
+    assert (listed["here"], listed["offered"], listed["version"]) == (False, 1, 1)
+    assert (listed["name"], listed["owner_name"]) == ("Tutor", "mia")
+    ask(setup, his, one)
+    assert TUTOR["instructions"] in sent(model)["messages"][0]["content"]
+
+    # Its own workspace has a newer version at once, and the others don't.
+    do(setup, hers, "PUT", f"/{one}", {**TUTOR, "instructions": "Now in verse.", "version": 1})  # fmt: skip
+    seen = do(setup, his, "GET", f"/{one}")
+    assert (seen["version"], seen["latest"], seen["in_use"]) == (1, 1, 1)
+    assert seen["instructions"] == TUTOR["instructions"]
+    do(setup, his, "GET", f"/{one}?version=2", status=404)
+    assert [v["version"] for v in do(setup, his, "GET", f"/{one}/versions")["versions"]] == [1]  # fmt: skip
+    ask(setup, his, one)
+    assert "verse" not in sent(model)["messages"][0]["content"]
+    ask(setup, hers, one)
+    assert "verse" in sent(model)["messages"][0]["content"]
+
+    # What was looked at is what is offered.
+    do(setup, boss, "PUT", offer, everybody, 409)
+    do(setup, boss, "PUT", offer, {"version": 2}, 204)
+    assert do(setup, his, "GET", f"/{one}")["instructions"] == "Now in verse."
+    recorded = "SELECT action, detail - 'workspace_id' FROM nettrades_assistant_change WHERE action = 'offer' ORDER BY id"  # fmt: skip
+    assert rows(setup.dsn, recorded) == [
+        ("offer", {"version": 1}),
+        ("offer", {"version": 2, "instead_of": 1}),
+    ]
+
+
+def test_whoever_is_elsewhere_changes_nothing(setup, model, mia, ben, boss):
+    (hers, pid), (his, _) = mia, ben
+    one = build(setup, hers, shared="workspace")
+    do(setup, boss, "PUT", f"/{one}/offer", {"version": 1}, 204)
+    research = setup.workspace()
+    setup.join(pid, research)
+    # Not its owner either, when they are in another workspace.
+    for who in (his, hers | {"X-NETTRADES-Workspace": research}):
+        do(setup, who, "PUT", f"/{one}", {**TUTOR, "version": 1}, 404)
+        do(setup, who, "PUT", f"/{one}/sharing", {"shared": "private"}, 404)
+        do(setup, who, "POST", f"/{one}/versions/1/restore", {"version": 1}, 404)
+        do(setup, who, "DELETE", f"/{one}", status=404)
+    do(setup, his, "DELETE", f"/{one}/offer", status=403)
+    at_home = hers | {"X-NETTRADES-Workspace": setup.default}
+    assert do(setup, at_home, "GET", f"/{one}")["latest"] == 1
+
+
+def test_it_can_be_taken_back(setup, model, mia, ben, boss):
+    (hers, _), (his, _) = mia, ben
+    one = build(setup, hers, shared="workspace")
+    offer = f"/{one}/offer"
+
+    def gone():
+        assert names(setup, his) == []
+        ask(setup, his, one, status=404)
+        assert names(setup, hers) == ["Tutor"]
+
+    do(setup, boss, "PUT", offer, {"version": 1}, 204)
+    do(setup, hers, "DELETE", offer, status=204)
+    gone()
+    do(setup, boss, "PUT", offer, {"version": 1}, 204)
+    # An administrator who is somewhere else.
+    other = setup.workspace("Office")
+    (pid,) = rows(setup.dsn, "SELECT principal_id FROM nettrades_principal WHERE display_name = 'boss'")[0]  # fmt: skip
+    setup.join(pid, other)
+    do(setup, boss | {"X-NETTRADES-Workspace": other}, "DELETE", offer, status=204)
+    gone()
+    do(setup, boss, "PUT", offer, {"version": 1}, 204)
+    # Sharing it again doesn't offer it again.
+    do(setup, hers, "PUT", f"/{one}/sharing", {"shared": "private"}, 204)
+    gone()
+    do(setup, hers, "PUT", f"/{one}/sharing", {"shared": "workspace"}, 204)
+    gone()
+
+
+def test_what_can_not_be_offered(setup, mia, boss):
+    hers, _ = mia
+    own = build(setup, hers)
+    do(setup, boss, "PUT", f"/{own}/offer", {"version": 1}, 404)
+    bosses = build(setup, boss)
+    said = do(setup, boss, "PUT", f"/{bosses}/offer", {"version": 1}, 422)
+    assert said["detail"] == "share it with its workspace first"
+    do(setup, boss, "PUT", f"/{bosses}/offer", {"version": 2}, 404)
+    # People elsewhere can't read a document of this workspace.
+    file = setup.upload(boss).json()["file_id"]
+    chosen = build(
+        setup, boss, shared="workspace", documents={"file_ids": [file], "limit": 3}
+    )
+    said = do(setup, boss, "PUT", f"/{chosen}/offer", {"version": 1}, 422)
+    assert "chosen documents" in said["detail"]
+    assert rows(setup.dsn, "SELECT count(offered) FROM nettrades_assistant") == [(0,)]
+
+
 def test_no_service_and_no_key_gets_in(setup, model, mia):
     who, _ = mia
     one = build(setup, who, shared="workspace")

@@ -139,6 +139,10 @@ Contact support at [support@nettrades.ai](mailto:support@nettrades.ai) to reques
 
 They say whether an answer helped you. Ratings of the AI show your administrator which model works well for people. Ratings of experts help to choose who is asked next. Nothing is trained with them. See [Did it help?](ask-someone.md#did-it-help)
 
+### Can somebody read an answer that I rated?
+
+Only if you tick **Administrators may read this question and answer** beside your rating. The tick is off for every answer until you set it. They don't see your name, but they do see what you wrote, so don't tick it if that says who you are. Take the tick away, or delete the conversation, and they can't read it any more. A copy that they downloaded before stays with them.
+
 ### Who sees my ratings?
 
 Nobody sees who gave a rating. Experts see how many people their answers helped, once at least 5 have rated. Administrators see that only if your organisation has turned it on.

@@ -19,6 +19,7 @@ from .egress import router as egress_router
 from .fairness import router as fairness_router
 from .files import router as files_router
 from .first_page import router as first_page_router
+from .groups import router as groups_router
 from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
@@ -35,6 +36,7 @@ from .model_store import router as model_store_router
 from .my_connections import router as my_connections_router
 from .notifications import router as notifications_router
 from .people import router as people_router
+from .projects import router as projects_router
 from .providers import router as providers_router
 from .ratings import router as ratings_router
 from .reviews import router as reviews_router
@@ -57,6 +59,7 @@ __all__ = [
     "application_keys_router",
     "applications_router",
     "first_page_router",
+    "groups_router",
     "health_router",
     "metrics_router",
     "invoke_router",
@@ -92,6 +95,7 @@ __all__ = [
     "reviews_router",
     "knowledge_router",
     "people_router",
+    "projects_router",
     "ratings_router",
     "settings_router",
     "sign_in_router",

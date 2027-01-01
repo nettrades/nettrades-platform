@@ -4,8 +4,10 @@
 how a question to a model or an agent becomes part of one.
 
   GET    /conversations                 the last one first; ?limit=1..100,
-                                        ?before= for the next page
-  POST   /conversations                 a new one; {"title": "..."}
+                                        ?before= for the next page, ?project=
+                                        only those in one project
+  POST   /conversations                 a new one; {"title": "...",
+                                        "project": "prj_..."}
   GET    /conversations/search?text=    the ones with a message that has all
                                         the words
   GET    /conversations/download        all of them, a line of JSON for each
@@ -17,6 +19,8 @@ how a question to a model or an agent becomes part of one.
   PATCH  /conversations/{id}            {"title": "..."}; {"show": 7} shows
                                         that version and what follows it
   DELETE /conversations/{id}
+  PUT    /conversations/{id}/project    {"project": "prj_..."}; null takes it
+                                        out of its project
   GET    /conversations/{id}/download
   GET    /conversations/{id}/messages/{number}         with its files
   PUT    /conversations/{id}/messages/{number}/marks   what the person noted
@@ -39,6 +43,7 @@ import conversation_access
 import conversation_rules
 import conversations
 import files
+import projects
 from identity import access as identity_access
 from routes._shared import infra_pool
 from routes.files import workspace_of
@@ -52,7 +57,7 @@ _caller = identity_access.require_principal()
 
 def refusal(e: Exception) -> HTTPException:
     """The answer for what conversations.py raised."""
-    if isinstance(e, conversations.NotFound):
+    if isinstance(e, (conversations.NotFound, projects.NotFound)):
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, conversations.NotAllowed):
         return HTTPException(status_code=403, detail=str(e))
@@ -133,6 +138,11 @@ class _Body(BaseModel):
 
 class New(_Body):
     title: str = Field(conversations.NEW, max_length=1000)
+    project: Optional[str] = Field(None, max_length=40)
+
+
+class InProject(_Body):
+    project: Optional[str] = Field(max_length=40)
 
 
 class Change(_Body):
@@ -144,6 +154,7 @@ class Marks(_Body):
     review: Optional[str] = Field(None, max_length=60)
     rating: Optional[bool] = None
     reason: Optional[str] = Field(None, max_length=60)
+    example: Optional[bool] = None
 
 
 @router.get("")
@@ -151,11 +162,18 @@ async def list_conversations(
     request: Request,
     limit: int = Query(50, ge=1, le=conversations.MAX_LIST),
     before: Optional[str] = Query(None, max_length=200),
+    project: Optional[str] = Query(None, max_length=40),
     principal_id: str = Depends(person),
 ):
+    """The person's own. Also those in a project that they aren't in any more,
+    because what they wrote stays theirs."""
     try:
         found, following = await conversations.page(
-            infra_pool(request), principal_id, limit=limit, before=before
+            infra_pool(request),
+            principal_id,
+            limit=limit,
+            before=before,
+            project_id=project,
         )
     except Exception as e:
         raise refusal(e) from None
@@ -169,9 +187,12 @@ async def new_conversation(
     principal_id: str = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
+    pool = infra_pool(request)
     try:
+        if body.project is not None:
+            await projects.must_be_in(pool, principal_id, workspace_id, body.project)
         return await conversations.create(
-            infra_pool(request), principal_id, workspace_id, body.title
+            pool, principal_id, workspace_id, body.title, body.project
         )
     except Exception as e:
         raise refusal(e) from None
@@ -334,6 +355,27 @@ async def delete_conversation(
     the organisation keeps it, GET /conversations/rules says."""
     try:
         await conversations.delete(infra_pool(request), principal_id, conversation_id)
+    except Exception as e:
+        raise refusal(e) from None
+
+
+@router.put("/{conversation_id}/project", status_code=204)
+async def put_conversation_into_project(
+    conversation_id: str,
+    body: InProject,
+    request: Request,
+    principal_id: str = Depends(person),
+):
+    """Put a chat into a project of its workspace, or take it out. It counts from
+    the next question on. The chat stays the person's own."""
+    pool = infra_pool(request)
+    try:
+        there = await conversations.workspace_of(pool, principal_id, conversation_id)
+        if body.project is not None:
+            await projects.must_be_in(pool, principal_id, there, body.project)
+        await conversations.put_into_project(
+            pool, principal_id, conversation_id, body.project
+        )
     except Exception as e:
         raise refusal(e) from None
 

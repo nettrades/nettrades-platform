@@ -44,9 +44,10 @@ async def documents_page(request: Request):
 
 # PUT, because no form of another site can send that.
 @router.put("/ui/documents/upload")
-async def upload(request: Request, name: str) -> Response:
+async def upload(request: Request, name: str, project: str = "") -> Response:
     """Passes a document on to the Coordinator while it arrives. The
-    Coordinator knows how large it may be."""
+    Coordinator knows how large it may be. project: into this project (#281)
+    and not for the whole workspace."""
     coordinator.signed_in(request)
     headers = {"Content-Type": "application/octet-stream"}
     for given in (_WORKSPACE, "Content-Length"):
@@ -57,7 +58,8 @@ async def upload(request: Request, name: str) -> Response:
         "/files",
         person=request.state.token,
         headers=headers,
-        params={"kind": "document", "name": name},
+        params={"kind": "document", "name": name}
+        | ({"project": project} if project else {}),
         content=request.stream(),
         # Checking and encrypting a large file takes its time.
         timeout=httpx.Timeout(330, connect=5),

@@ -197,9 +197,77 @@ def test_a_person_builds_an_assistant_and_asks_it(target, person):
         back = studio("POST", f"/{one}/versions/1/restore", {"version": 2})
         assert back.json()["version"] == 3
         assert studio("GET", f"/{one}").json()["about"] == ""
+        # A version with a check is used after the model has passed it.
+        check = {"question": "Say hello.", "never": ["zzqx"]}
+        checked = {**definition, "checks": [check], "version": 3}
+        waits = studio("PUT", f"/{one}", checked).json()
+        assert (waits["version"], waits["in_use"]) == (4, 3)
+        went = ask(
+            target,
+            person,
+            "POST",
+            f"{built}/{one}/versions/4/checks/1",
+            headers=here,
+            timeout=300,
+        )
+        assert went.status == 200, went.text[:300]
+        assert went.json()["passed"] and went.json()["in_use"] == 4
     finally:
         assert studio("DELETE", f"/{one}").status == 204
     assert name not in studio("GET").text
+
+
+@pytest.mark.scenario("person.project")
+def test_a_project_has_documents_of_its_own(target, person):
+    """What is in a project is found there, and nowhere else in the workspace."""
+    me = ask(target, person, "GET", "/ui/documents/identity/me").json()
+    here = {"X-NETTRADES-Workspace": next(iter(me["workspaces"]))}
+    through = "/ui/conversations"
+    said = {"name": "Acceptance", "instructions": "Answer in one short sentence."}
+    made = ask(target, person, "POST", f"{through}/projects", said, headers=here)
+    assert made.status == 201, made.text[:300]
+    one = made.json()["project_id"]
+    try:
+        name = f"bridge {uuid.uuid4().hex[:8]}.txt"
+        sent = ask(
+            target, person, "PUT",
+            f"/ui/documents/upload?name={quote(name)}&project={one}",
+            b"The key of the bridge house lies under the third green stone.",
+            headers={**here, "Content-Type": "application/octet-stream"},
+        )  # fmt: skip
+        assert sent.status == 201, sent.text[:300]
+        listed = "/ui/documents/documents"
+        everybodys = ask(target, person, "GET", listed, headers=here).json()
+        assert name not in [d["name"] for d in everybodys["documents"]]
+        for _ in range(60):
+            own = f"{listed}?project={one}"
+            (document,) = ask(target, person, "GET", own, headers=here).json()[
+                "documents"
+            ]
+            if document["state"] != "waiting":
+                break
+            time.sleep(2)
+        assert document["state"] == "ready", document.get("reason")
+
+        chat = ask(
+            target, person, "POST", f"{through}/conversations", {"project": one},
+            headers=here,
+        ).json()["conversation_id"]  # fmt: skip
+        body = {
+            "messages": [{"role": "user", "content": "Where is the bridge house key?"}],
+            "conversation": {"id": chat, "parent": 0},
+        }
+        answer = ask(
+            target, person, "POST", "/ui/chat", body, headers=here, timeout=300
+        )
+        assert answer.status == 200, answer.text[:300]
+        about = [piece.get("nettrades") or {} for piece in pieces(answer)]
+        assert {"id": one, "name": "Acceptance"} in [a.get("project") for a in about]
+        sources = [s["name"] for a in about for s in a.get("sources", [])]
+        assert name in sources
+    finally:
+        gone = ask(target, person, "DELETE", f"{through}/projects/{one}", headers=here)
+        assert gone.status == 204, gone.text[:300]
 
 
 @pytest.mark.scenario("person.key")
