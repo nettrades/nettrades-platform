@@ -138,6 +138,11 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
     member = f"/projects/{shared}/members/{expert_id}"
     r = setup.client.put(member, headers=who, json={"role": "member"})
     assert r.status_code == 204, r.text
+    execute(  # how a check of each went
+        setup.dsn,
+        "INSERT INTO nettrades_assistant_check (assistant_id, version, number, good,"
+        " outcome) SELECT assistant_id, version, 1, true, '' FROM nettrades_assistant",
+    )
     reviews.reviewer("mia")
     waits = reviews.asked(headers=expert)  # and is asked herself
     assert reviews.state(waits) == ("asked", pid)
@@ -218,6 +223,7 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
     assert rows(setup.dsn, members) == [(shared, expert_id)]
     kept = rows(setup.dsn, "SELECT shared FROM nettrades_assistant")
     assert kept == [("workspace",)]
+    assert rows(setup.dsn, "SELECT count(*) FROM nettrades_assistant_check") == [(0,)]
     after = said(setup, boss, pid)
     assert after["name"] == erasure.NO_NAME and after["erasure"]["finished_at"]
     assert after["erasure"]["deleted"]["conversations"] == 1

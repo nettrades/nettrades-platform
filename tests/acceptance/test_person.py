@@ -197,6 +197,21 @@ def test_a_person_builds_an_assistant_and_asks_it(target, person):
         back = studio("POST", f"/{one}/versions/1/restore", {"version": 2})
         assert back.json()["version"] == 3
         assert studio("GET", f"/{one}").json()["about"] == ""
+        # A version with a check is used after the model has passed it.
+        check = {"question": "Say hello.", "never": ["zzqx"]}
+        checked = {**definition, "checks": [check], "version": 3}
+        waits = studio("PUT", f"/{one}", checked).json()
+        assert (waits["version"], waits["in_use"]) == (4, 3)
+        went = ask(
+            target,
+            person,
+            "POST",
+            f"{built}/{one}/versions/4/checks/1",
+            headers=here,
+            timeout=300,
+        )
+        assert went.status == 200, went.text[:300]
+        assert went.json()["passed"] and went.json()["in_use"] == 4
     finally:
         assert studio("DELETE", f"/{one}").status == 204
     assert name not in studio("GET").text

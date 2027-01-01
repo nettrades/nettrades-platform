@@ -408,8 +408,14 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/studio/assistants/{assistant_id}"),
             ("DELETE", "/studio/assistants/{assistant_id}"),
             ("PUT", "/studio/assistants/{assistant_id}/sharing"),
+            ("PUT", "/studio/assistants/{assistant_id}/offer"),
+            ("DELETE", "/studio/assistants/{assistant_id}/offer"),
             ("GET", "/studio/assistants/{assistant_id}/versions"),
             ("POST", "/studio/assistants/{assistant_id}/versions/{number}/restore"),
+            (
+                "POST",
+                "/studio/assistants/{assistant_id}/versions/{number}/checks/{check}",
+            ),
             # How long conversations are kept, and holds (#622).
             ("GET", "/conversation-rules"),
             ("PUT", "/conversation-rules"),
@@ -481,6 +487,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/ratings/answers/{request_id}"),
             ("PUT", "/ratings/reviews/{item_id}"),
             ("GET", "/ratings/models"),
+            ("GET", "/ratings/examples"),
             ("POST", "/ratings/session/ask"),
             ("GET", "/ratings/session"),
             ("PUT", "/ratings/session"),

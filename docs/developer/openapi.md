@@ -7572,7 +7572,9 @@ Validation Error
 
 Rate Answer
 
-Whether an answer of a model helped, and if not, why.
+Whether an answer of a model helped, and if not, why. With "example",
+administrators may read this answer and its question; without it, they
+can't, also when they could before.
 
 
 ### Parameters
@@ -7598,6 +7600,53 @@ Whether an answer of a model helped, and if not, why.
 
 
 Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /ratings/examples
+
+Rated Examples
+
+Rated answers with their questions, where the person who asked allows
+administrators to read them. They don't say who it was. Each page that is
+read is on record. next: what to send as before to get the page after.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| days | integer | False |  |
+| workspace_id |  | False |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
 
 
 
@@ -7711,7 +7760,8 @@ Validation Error
 Session Choice
 
 Whether this person wants to be asked, and how often people are asked: at
-most once in ask_days days, 0 for never.
+most once in ask_days days, 0 for never. examples: whether a rating can come
+with its question and answer.
 
 
 
@@ -9386,8 +9436,9 @@ Validation Error
 
 My Assistants
 
-The person's own and the shared ones, the newest first. next goes into
-before for the next page.
+The person's own, the shared ones and those that are offered to everybody
+(offered: which version), the newest first. here says whether one belongs to
+this workspace. next goes into before for the next page.
 
 
 ### Parameters
@@ -9605,8 +9656,9 @@ Validation Error
 
 One Assistant
 
-Everything in it, as it is now or was in a version. latest is the version
-of now.
+Everything in it, as it is now or in a version. in_use is the version that
+answers, and latest the last one: it is newer while it waits for its checks.
+outcomes, for the owner only: how the last run of each check went.
 
 
 ### Parameters
@@ -9649,7 +9701,8 @@ Validation Error
 
 Change An Assistant
 
-All of it, as a new version. 409 when version isn't the latest one.
+All of it, as a new version. 409 when version isn't the latest one. A
+version with checks waits for them: in_use says so.
 
 
 ### Parameters
@@ -9742,6 +9795,95 @@ Validation Error
 
 
 
+## DELETE /studio/assistants/{assistant_id}/offer
+
+Take An Assistant Back
+
+Only its own workspace has it from now on. For its owner, and for an
+administrator in every workspace.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /studio/assistants/{assistant_id}/offer
+
+Offer An Assistant To Everybody
+
+Everybody in the organisation can use this version, in every workspace.
+For an administrator; 409 when it isn't the version in use. A later version
+has to be offered again.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[From](#from)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## PUT /studio/assistants/{assistant_id}/sharing
 
 Share An Assistant
@@ -9800,6 +9942,52 @@ Versions Of An Assistant
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | assistant_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/assistants/{assistant_id}/versions/{number}/checks/{check}
+
+Run A Check
+
+Asks this version one of its questions, and keeps how it went. One request
+for each check, so nothing is lost when one of them breaks off, and the
+person sees how far it is. When the last one passes, the version is used.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| number | integer | True |  |
+| check | integer | True |  |
 
 
 ### Responses
@@ -10982,6 +11170,7 @@ Validation Error
 
 | Field | Type | Description |
 |-------|------|-------------|
+| example |  |  |
 | helpful |  |  |
 | reason |  |  |
 
@@ -11014,6 +11203,18 @@ Validation Error
 | capacity | integer |  |
 
 
+## Check
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| names_passage | boolean |  |
+| never | array |  |
+| question | string |  |
+| says | array |  |
+
+
 ## Choice
 
 
@@ -11030,6 +11231,18 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
+
+
+## Example
+
+
+Where the answer is in the person's own conversations.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| conversation_id | string |  |
+| number | integer |  |
 
 
 ## FieldBody
@@ -11099,6 +11312,7 @@ Validation Error
 
 | Field | Type | Description |
 |-------|------|-------------|
+| example |  |  |
 | rating |  |  |
 | reason |  |  |
 | review |  |  |
@@ -11866,6 +12080,7 @@ What a set is made of. governance/fairness.py checks the rest.
 | Field | Type | Description |
 |-------|------|-------------|
 | about | string |  |
+| checks | array |  |
 | documents |  |  |
 | instructions | string |  |
 | model |  |  |
@@ -11881,6 +12096,7 @@ What a set is made of. governance/fairness.py checks the rest.
 | Field | Type | Description |
 |-------|------|-------------|
 | about | string |  |
+| checks | array |  |
 | documents |  |  |
 | instructions | string |  |
 | model |  |  |
