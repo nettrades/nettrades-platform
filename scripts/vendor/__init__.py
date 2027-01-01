@@ -1,11 +1,12 @@
 # File: scripts/vendor/__init__.py
-from .base import VendorHandler, RawPCIDevice, InstallResult, VerificationResult
-from .nvidia import NvidiaHandler
 from .amd import AmdHandler
-from .intel import IntelHandler
 from .apple import AppleHandler
+from .base import InstallResult, RawPCIDevice, VendorHandler, VerificationResult
+from .intel import IntelHandler
+from .nvidia import NvidiaHandler
 
 VENDOR_HANDLERS = [NvidiaHandler(), AmdHandler(), IntelHandler(), AppleHandler()]
+
 
 def handler_for_pci_id(pci_vendor):
     for h in VENDOR_HANDLERS:
@@ -13,8 +14,16 @@ def handler_for_pci_id(pci_vendor):
             return h
     return None
 
+
 __all__ = [
-    'VendorHandler', 'RawPCIDevice', 'InstallResult', 'VerificationResult',
-    'NvidiaHandler', 'AmdHandler', 'IntelHandler', 'AppleHandler',
-    'VENDOR_HANDLERS', 'handler_for_pci_id',
+    "VendorHandler",
+    "RawPCIDevice",
+    "InstallResult",
+    "VerificationResult",
+    "NvidiaHandler",
+    "AmdHandler",
+    "IntelHandler",
+    "AppleHandler",
+    "VENDOR_HANDLERS",
+    "handler_for_pci_id",
 ]
