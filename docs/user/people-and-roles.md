@@ -103,6 +103,14 @@ NETTRADES tells you what it keeps and why. Whether that is right in your country
 
 Press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
 
+**You are the only owner, and nobody can press that for you?** Then run this on the computer where the Coordinator is installed:
+
+```bash
+./scripts/nettrades new-password
+```
+
+It asks first, and shows a new password once. You choose your own at the next sign-in. It needs no mail server and no second person. For somebody else, add their address. Is your phone with the codes lost too? Add `--second-factor`.
+
 ## What you are told
 
 The bell 🔔 at the top of every page shows what is new for you: an expert has answered your question, or an API key of yours ends soon. Administrators and operators also hear when a computer goes offline or a background job fails, and administrators when somebody signs in for the first time. Press an entry to go to the page that it is about.
