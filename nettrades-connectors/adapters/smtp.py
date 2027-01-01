@@ -38,6 +38,7 @@ from email.policy import SMTP as WIRE
 from email.utils import formatdate
 from urllib.parse import urlsplit
 
+from gateway import steps
 from gateway.errors import ConnectorError
 from gateway.web import tls
 
@@ -87,23 +88,35 @@ def _why(e: Exception) -> ConnectorError:
         if 400 <= e.smtp_code < 500:
             return ConnectorError("busy", "the mail server asks to try again later")
         return ConnectorError(
-            "refused", "the mail server refuses the user name or the password"
+            "refused",
+            "the mail server refuses the user name or the password",
+            step="sign_in",
         )
     if isinstance(e, ssl.SSLCertVerificationError):
         return ConnectorError(
-            "unreachable", "the certificate of the mail server isn't trusted"
+            "unreachable",
+            "the certificate of the mail server isn't trusted",
+            step="certificate",
         )
     if isinstance(e, ssl.SSLError):
         return ConnectorError(
             "unreachable",
             "no encrypted connection to the mail server; is it the right port?",
+            step="encryption",
         )
     if isinstance(e, TimeoutError):
-        return ConnectorError("unreachable", "the mail server didn't answer in time")
-    if isinstance(
-        e, (OSError, smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected)
-    ):
-        return ConnectorError("unreachable", "the mail server can't be reached")
+        return ConnectorError(
+            "unreachable", "the mail server didn't answer in time", step="address"
+        )
+    # Before OSError, which they are as well: these had a connection.
+    if isinstance(e, (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected)):
+        return ConnectorError(
+            "unreachable", "the mail server can't be reached", step="answer"
+        )
+    if isinstance(e, OSError):
+        return ConnectorError(
+            "unreachable", "the mail server can't be reached", step=steps.of(e)
+        )
     return ConnectorError("bad_answer", "the mail server answered something unexpected")
 
 
@@ -141,7 +154,9 @@ class Smtp:
             if not self._at_once_encrypted:
                 if not server.has_extn("starttls"):
                     raise ConnectorError(
-                        "refused", "the mail server offers no encrypted connection"
+                        "refused",
+                        "the mail server offers no encrypted connection",
+                        step="encryption",
                     )
                 server.starttls(context=self._tls)
                 server.ehlo()
@@ -150,7 +165,9 @@ class Smtp:
                     server.login(self._user, self._password)
                 except smtplib.SMTPNotSupportedError:
                     raise ConnectorError(
-                        "refused", "the mail server takes no user name on this port"
+                        "refused",
+                        "the mail server takes no user name on this port",
+                        step="sign_in",
                     ) from None
             return server
         except BaseException:
@@ -199,7 +216,9 @@ class Smtp:
             server.rset()
             if code >= 500:
                 raise ConnectorError(
-                    "refused", "the mail server refuses the address of the sender"
+                    "refused",
+                    "the mail server refuses the address of the sender",
+                    step="rights",
                 )
             return "later"
         code, _ = server.rcpt(message["To"].addresses[0].addr_spec)

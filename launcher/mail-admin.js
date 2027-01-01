@@ -181,7 +181,7 @@
                 has.may_change && h('span', { class: 'connections-buttons' },
                     s.enabled && button('Send me a test message', test),
                     button(s.enabled ? 'Switch off' : 'Switch on', () => turn(!s.enabled)),
-                    button('Change the sender', sender), button('Another server or password', enter), button('Remove', remove))));
+                    button('Change the sender', sender), button('Another server or password', enter), button('Remove', remove))), (s.enabled && s.status === 'failed' && root.ConnectionsAdmin.problem(s.problem)) || '');
         }
 
         function back() {

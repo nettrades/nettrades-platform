@@ -75,6 +75,20 @@
         return c.enabled ? ['On', false] : ['Switched off', false];
     }
 
+    const RESULTS = { works: ['✓', 'works'], failed: ['✗', 'fails'], not_known: ['–', 'not known yet'] };
+
+    /** Where a connection that doesn't work ends, what is wrong and what to do
+     *  (src/core/connection_steps.py). null: nobody knows. Also for mail-admin.js. */
+    function problem(p) {
+        if (!p) return null;
+        return h('div', { class: 'connections-problem' },
+            h('p', {}, h('strong', {}, p.wrong), ' ', p.todo),
+            h('ol', { 'aria-label': 'How far the connection came' }, p.steps.map((s) => {
+                const [sign, says] = RESULTS[s.result] || RESULTS.not_known;
+                return h('li', { class: s.result === 'failed' ? 'connections-look' : '' }, h('span', { 'aria-hidden': 'true' }, `${sign} `), s.title, h('span', { class: 'connections-says' }, `: ${says}`));
+            })));
+    }
+
     const secretName = (kind) => (KINDS[kind] && KINDS[kind].secret) || 'API key';
     const kindName = (kind) => (KINDS[kind] ? KINDS[kind].name : kind);
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
@@ -285,7 +299,7 @@
                     c.last_test_at && h('small', {}, `Tested on ${new Date(c.last_test_at).toLocaleString()}`)),
                 h('span', { class: 'connections-buttons' },
                     has.may_test && button('Test', test),
-                    has.may_change && [button('Change', () => open(useForm(c, { cancel: back }))), button('New key', renew), button('Remove', remove)])), form || '');
+                    has.may_change && [button('Change', () => open(useForm(c, { cancel: back }))), button('New key', renew), button('Remove', remove)])), c.status === 'failed' ? problem(c.problem) || '' : '', form || '');
             const back = () => { show(); el.querySelector('button').focus(); };
             const open = (form) => {
                 show(form);
@@ -431,7 +445,7 @@
         return box;
     }
 
-    const api = { mine, mineState, nameFrom, panel, state };
+    const api = { mine, mineState, nameFrom, panel, problem, state };
     root.ConnectionsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

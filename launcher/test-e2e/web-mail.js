@@ -18,6 +18,8 @@ const { webApp, EVIL } = require('./web-app');
 
 // A stand-in for src/core/routes/mail.py and routes/notifications.py.
 let server = null;
+// As src/core/connection_steps.py answers.
+const problem = { step: 'port', wrong: `The connection is refused on this port. ${EVIL}`, todo: 'Check the port.', steps: [['Name', 'works'], ['Port', 'failed'], ['Sign-in', 'not_known']].map(([title, result]) => ({ title, result })) };
 let testError = `the mail server doesn't take mails for ada@example.org ${EVIL}`;
 let kinds = ['key_ending'];
 let signIn = { state: 'off', why: '' }; // src/core/keycloak_mail.py
@@ -39,7 +41,7 @@ function answer({ method, pathname, body, json }) {
     if (!asked.startsWith('/mail')) return false;
     if (method === 'GET') return json({ server, may_change: true, sign_in: signIn });
     sent.push([`${method} ${asked}`, data]);
-    if (asked === '/mail/test') { if (testError) Object.assign(server, { status: 'failed', last_test_error: testError }); else server.status = 'ok'; return json({ to: 'ada@example.org', error: testError }); }
+    if (asked === '/mail/test') { if (testError) Object.assign(server, { status: 'failed', last_test_error: testError, problem }); else server.status = 'ok'; return json({ to: 'ada@example.org', error: testError }); }
     if (method === 'DELETE') { server = null; return json(null); }
     if (asked === '/mail/sender') { Object.assign(server, data); return json(server); }
     if (data.password === 'wrong') return json({ detail: `the mail server refuses the user name or the password ${EVIL}` }, 422);
@@ -64,6 +66,7 @@ app.whenReady().then(async () => {
     const picture = async (name) => {
         if (!process.env.SHOTS) return;
         await p.js('new Promise((r) => setTimeout(r, 900))');
+        await p.win.webContents.capturePage(); // the first one can be the page from before
         fs.writeFileSync(path.join(process.env.SHOTS, name), (await p.win.webContents.capturePage()).toPNG());
     };
     const bell = "document.querySelector('.bell-button')";
@@ -92,9 +95,13 @@ app.whenReady().then(async () => {
 
     await press(labelled('Send me a test message'));
     await p.until('why it did not go', `${says('Not sent: the mail server doesn\'t take mails')} && ${says('Doesn\'t work:')}`);
+    const walk = `[...${box}.querySelectorAll('.connections-problem li')].map((l) => l.textContent).join()`;
+    checks.saysHowFarItCame = await p.js(`${harmless} && ${walk} === '✓ Name: works,✗ Port: fails,– Sign-in: not known yet' && ${says('Check the port.')}`);
+    await picture('mail-problem.png');
     testError = '';
     await press(labelled('Send me a test message'));
     await p.until('that it went', says('The mail server has taken a message to ada@example.org.'));
+    checks.nothingToDoWhenItWorks = await p.js(`!${box}.querySelector('.connections-problem')`);
     await picture('mail-admin.png');
 
     // The sign-in page uses it too, and the line says so, or why it doesn't.

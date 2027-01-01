@@ -103,7 +103,7 @@ def _none() -> connections.NotFound:
 # -----------------------------------------------------------------------------
 _COLUMNS = (
     "host, port, security, username, place, sender, sender_name, enabled, status,"
-    " last_test_at, last_test_error, changed_by, changed_at"
+    " last_test_at, last_test_error, last_test_step, changed_by, changed_at"
 )
 
 
@@ -195,7 +195,7 @@ async def connect(pool, spec: Any, *, changed_by: str) -> dict:
             " username = excluded.username, place = excluded.place,"
             " sender = excluded.sender, sender_name = excluded.sender_name,"
             " enabled = excluded.enabled, status = 'ok', last_test_error = '',"
-            " last_test_at = now(), changed_by = excluded.changed_by,"
+            " last_test_step = '', last_test_at = now(), changed_by = excluded.changed_by,"
             f" changed_at = now() RETURNING {_COLUMNS}",
             (at.hostname, at.port, spec["security"], access["user"], place)
             + (sender["sender"], sender["sender_name"], sender["enabled"], changed_by),
@@ -333,14 +333,15 @@ def _leaving(pool, row: dict, purpose: str, by: str):
     return connections.to_system(pool, there, purpose, by)
 
 
-async def _how_it_is(pool, error: str) -> None:
+async def _how_it_is(pool, error: str, step: str = "") -> None:
     """Whether the server works, for the screen."""
     async with pool.connection() as conn:
         await conn.execute(
             "UPDATE nettrades_mail_server SET status = %(status)s,"
-            " last_test_error = %(error)s, last_test_at = now()"
-            " WHERE status <> %(status)s OR last_test_error <> %(error)s",
-            {"status": "failed" if error else "ok", "error": error},
+            " last_test_error = %(error)s, last_test_step = %(step)s,"
+            " last_test_at = now() WHERE status <> %(status)s"
+            " OR last_test_error <> %(error)s OR last_test_step <> %(step)s",
+            {"status": "failed" if error else "ok", "error": error, "step": step},
         )
 
 
@@ -359,7 +360,7 @@ async def test(pool, principal_id: Optional[str], *, changed_by: str) -> dict:
     await store.put(NAME, "rules", _rules(row))
     mail_id = _mail_id(tenancy.new_id("ntf"), principal_id)
     mail = _mail(mail_id, to, "A test message from NETTRADES", None)
-    error = ""
+    error = step = ""
     async with _leaving(pool, row, "mail.test", changed_by) as left:
         left.records = 1
         try:
@@ -370,10 +371,10 @@ async def test(pool, principal_id: Optional[str], *, changed_by: str) -> dict:
                     "later": "the mail server asks to try again later",
                 }.get(said, "the connection broke; look whether the message has come")
         except connections._Failed as e:
-            error = str(e)
+            error, step = str(e), e.step
         if error:
             left.result = "failed"
-    await _how_it_is(pool, error)
+    await _how_it_is(pool, error, step)
     return {"to": to, "error": error}
 
 
@@ -499,7 +500,7 @@ async def _send(work: jobs.Work) -> None:
             _mail(mail_id, p["email"], said["title"], said["link"])
             for mail_id, p in mine.items()
         ]
-        error = ""
+        error = step = ""
         async with _leaving(pool, row, JOB, "system") as left:
             left.records = len(mails)
             try:
@@ -508,6 +509,7 @@ async def _send(work: jobs.Work) -> None:
                 became, error = {}, str(e)
             except (connections.Unavailable, connections._Failed) as e:
                 became, error = dict.fromkeys(mine, "later"), str(e)
+                step = getattr(e, "step", "")
             if error:
                 left.result = "failed"
         became = {
@@ -515,7 +517,7 @@ async def _send(work: jobs.Work) -> None:
             for mail_id, p in mine.items()
         }
         await _settle(pool, notification_id, became)
-        await _how_it_is(pool, error)
+        await _how_it_is(pool, error, step)
         if error:
             raise jobs.JobFailed(error)
         later = later or "later" in became.values()

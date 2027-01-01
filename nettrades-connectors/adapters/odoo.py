@@ -200,15 +200,19 @@ def text_of(html: str) -> str:
 
 
 def _no_right(app: str) -> ConnectorError:
-    return ConnectorError("refused", f"the Odoo user may not read {app}")
+    return ConnectorError("refused", f"the Odoo user may not read {app}", step="rights")
 
 
 def _may_not_change(app: str) -> ConnectorError:
-    return ConnectorError("refused", f"the Odoo user may not change {app}")
+    return ConnectorError(
+        "refused", f"the Odoo user may not change {app}", step="rights"
+    )
 
 
 def _wrong_key() -> ConnectorError:
-    return ConnectorError("refused", "Odoo refuses the API key; it may have ended")
+    return ConnectorError(
+        "refused", "Odoo refuses the API key; it may have ended", step="sign_in"
+    )
 
 
 def _not_accepted() -> ConnectorError:
@@ -218,7 +222,9 @@ def _not_accepted() -> ConnectorError:
 
 
 def _no_database() -> ConnectorError:
-    return ConnectorError("refused", "Odoo doesn't know the database; give its name")
+    return ConnectorError(
+        "refused", "Odoo doesn't know the database; give its name", step="sign_in"
+    )
 
 
 class Odoo:
@@ -284,7 +290,7 @@ class Odoo:
         if status == 404:
             raise _no_database()
         if status in (502, 503, 504):
-            raise ConnectorError("unreachable", "Odoo isn't ready")
+            raise ConnectorError("unreachable", "Odoo isn't ready", step="answer")
         if status == 422 and once:
             raise _not_accepted()
         raise ConnectorError("bad_answer", f"Odoo reports an error (HTTP {status})")
@@ -304,7 +310,7 @@ class Odoo:
         if once and (status != 200 or not isinstance(answer, dict)):
             raise unknown()
         if status in (502, 503, 504):
-            raise ConnectorError("unreachable", "Odoo isn't ready")
+            raise ConnectorError("unreachable", "Odoo isn't ready", step="answer")
         if status != 200 or not isinstance(answer, dict):
             raise ConnectorError("bad_answer", f"Odoo reports an error (HTTP {status})")
         error = answer.get("error")
@@ -336,6 +342,7 @@ class Odoo:
             raise ConnectorError(
                 "refused",
                 "this version of Odoo needs the database and the user name as well",
+                step="sign_in",
             )
 
         async def sign_in():
