@@ -6,14 +6,19 @@ assistants.py does the work.
   GET    /studio/assistants                 the person's own and the shared ones
   POST   /studio/assistants                 {"name", "about", "instructions",
                                             "starters", "model", "documents",
-                                            "shared"}
+                                            "checks", "shared"}
   GET    /studio/assistants/{id}            everything in it; ?version=3
   PUT    /studio/assistants/{id}            a new version. "version" is the one
                                             that the change was made from
   DELETE /studio/assistants/{id}
   PUT    /studio/assistants/{id}/sharing    {"shared": "workspace"} or "private"
+  PUT    /studio/assistants/{id}/offer      {"version": 3}: an administrator offers
+                                            this version to the whole organisation
+  DELETE /studio/assistants/{id}/offer      only its own workspace has it again
   GET    /studio/assistants/{id}/versions
   POST   /studio/assistants/{id}/versions/{n}/restore   {"version": 4}
+  POST   /studio/assistants/{id}/versions/{n}/checks/{i}   asks this version its
+                                            question i, and says how it went
   GET    /studio/assistants/{id}/file       as a signed file; ?version=3
   POST   /studio/assistants/from-file/look  what is in such a file: the body
   POST   /studio/assistants/from-file       add it; ?keep_model=false
@@ -23,8 +28,10 @@ X-NETTRADES-Workspace names. A question is put to an assistant with
 POST /v1/chat/completions.
 """
 
+import dataclasses
+import json
 import logging
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -32,10 +39,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import ClientDisconnect
 
 import agent_packages
+import assistant_checks
 import assistants
+import conversations
 import files
+import grounding
 import settings
 from identity import access as identity_access
+from routes import inference
 from routes._shared import infra_pool
 from routes.files import workspace_of
 
@@ -89,6 +100,22 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+_Lines = Annotated[
+    list[Annotated[str, Field(max_length=assistant_checks.MAX_LINE)]],
+    Field(max_length=assistant_checks.MAX_LINES),
+]
+
+
+class Check(_Body):
+    question: str = Field(max_length=2 * assistant_checks.MAX_QUESTION)
+    # Each line must be in the answer; "3 months | three months": one of them.
+    says: _Lines = []
+    # None of these is in the answer.
+    never: _Lines = []
+    # The answer names a passage of a document, such as [1].
+    names_passage: bool = Field(False, strict=True)
+
+
 class Definition(_Body):
     name: str = Field(max_length=4 * assistants.MAX_NAME)
     about: str = Field("", max_length=4 * assistants.MAX_ABOUT)
@@ -100,6 +127,9 @@ class Definition(_Body):
     # {} for all documents of the workspace, {"file_ids": [...]} for these,
     # nothing for none. As in a question (grounding.py).
     documents: Optional[dict] = None
+    # Questions that a new version answers before it is used
+    # (assistant_checks.py).
+    checks: list[Check] = Field([], max_length=assistant_checks.MAX_CHECKS)
 
 
 class New(Definition):
@@ -126,8 +156,9 @@ async def my_assistants(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """The person's own and the shared ones, the newest first. next goes into
-    before for the next page."""
+    """The person's own, the shared ones and those that are offered to everybody
+    (offered: which version), the newest first. here says whether one belongs to
+    this workspace. next goes into before for the next page."""
     found, following = await _done(
         assistants.page(
             infra_pool(request),
@@ -294,8 +325,9 @@ async def one_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """Everything in it, as it is now or was in a version. latest is the version
-    of now."""
+    """Everything in it, as it is now or in a version. in_use is the version that
+    answers, and latest the last one: it is newer while it waits for its checks.
+    outcomes, for the owner only: how the last run of each check went."""
     return await _done(
         assistants.get(
             infra_pool(request),
@@ -315,7 +347,8 @@ async def change_an_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    """All of it, as a new version. 409 when version isn't the latest one."""
+    """All of it, as a new version. 409 when version isn't the latest one. A
+    version with checks waits for them: in_use says so."""
     new = await _done(
         assistants.change(
             infra_pool(request),
@@ -327,7 +360,7 @@ async def change_an_assistant(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new}
+    return {"assistant_id": assistant_id, **new}
 
 
 @router.delete("/{assistant_id}", status_code=204)
@@ -371,6 +404,54 @@ async def share_an_assistant(
     )
 
 
+@router.put("/{assistant_id}/offer", status_code=204)
+async def offer_an_assistant_to_everybody(
+    assistant_id: str,
+    body: From,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Everybody in the organisation can use this version, in every workspace.
+    For an administrator; 409 when it isn't the version in use. A later version
+    has to be offered again."""
+    if not identity_access.has_role(caller.roles, ("admin",)):
+        raise HTTPException(
+            status_code=403, detail="only an administrator can offer it to everybody"
+        )
+    await _done(
+        assistants.offer(
+            infra_pool(request),
+            caller.principal_id,
+            workspace_id,
+            assistant_id,
+            body.version,
+            by=caller.changed_by,
+        )
+    )
+
+
+@router.delete("/{assistant_id}/offer", status_code=204)
+async def take_an_assistant_back(
+    assistant_id: str,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Only its own workspace has it from now on. For its owner, and for an
+    administrator in every workspace."""
+    await _done(
+        assistants.take_back(
+            infra_pool(request),
+            caller.principal_id,
+            workspace_id,
+            assistant_id,
+            administrator=identity_access.has_role(caller.roles, ("admin",)),
+            by=caller.changed_by,
+        )
+    )
+
+
 @router.get("/{assistant_id}/versions")
 async def versions_of_an_assistant(
     assistant_id: str,
@@ -407,4 +488,44 @@ async def go_back_to_a_version(
             by=caller.changed_by,
         )
     )
-    return {"assistant_id": assistant_id, "version": new}
+    return {"assistant_id": assistant_id, **new}
+
+
+# -----------------------------------------------------------------------------
+# Checks: a new version is used when all of them have passed
+# -----------------------------------------------------------------------------
+@router.post("/{assistant_id}/versions/{number}/checks/{check}")
+async def run_a_check(
+    assistant_id: str,
+    number: int,
+    check: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Asks this version one of its questions, and keeps how it went. One request
+    for each check, so nothing is lost when one of them breaks off, and the
+    person sees how far it is. When the last one passes, the version is used."""
+    pool = infra_pool(request)
+    asked = pool, caller.principal_id, workspace_id
+    one, wanted = await _done(assistants.check_of(*asked, assistant_id, number, check))
+    # workspace_of() has checked it: the person may be in more than one.
+    asks = dataclasses.replace(caller, workspace_id=workspace_id)
+    answer = await inference.answer_of_a_version(
+        request, asks, assistant_id, number, wanted["question"]
+    )
+    if answer.status_code != 200:
+        # The model didn't answer, so this says nothing about the assistant.
+        return answer
+    said = json.loads(answer.body)
+    passages = (said.get(grounding.FIELD) or {}).get("sources") or []
+    return await _done(
+        assistants.checked_once(
+            *asked,
+            one,
+            check,
+            conversations.answer_of([answer.body])["content"],
+            len(passages),
+            by=caller.changed_by,
+        )
+    )

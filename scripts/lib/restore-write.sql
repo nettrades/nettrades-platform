@@ -125,6 +125,17 @@ BEGIN
      WHERE line->>'kind' = 'member' AND t.principal_id = line #>> '{row,principal_id}'
        AND t.workspace_id = line #>> '{row,workspace_id}' AND t.role <> line #>> '{row,role}';
     GET DIAGNOSTICS number = ROW_COUNT; what := 'roles in workspaces'; RETURN NEXT;
+    DELETE FROM nettrades_group t USING carried
+     WHERE line->>'kind' = 'group' AND t.group_id = line #>> '{row,group_id}';
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'groups deleted again'; RETURN NEXT;
+    DELETE FROM nettrades_group_member t USING carried
+     WHERE line->>'kind' = 'group_member' AND t.principal_id = line #>> '{row,principal_id}'
+       AND t.group_id = line #>> '{row,group_id}';
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'people taken out of groups again'; RETURN NEXT;
+    DELETE FROM nettrades_group_workspace t USING carried
+     WHERE line->>'kind' = 'group_workspace' AND t.group_id = line #>> '{row,group_id}'
+       AND t.workspace_id = line #>> '{row,workspace_id}';
+    GET DIAGNOSTICS number = ROW_COUNT; what := 'workspaces closed for groups again'; RETURN NEXT;
 
     -- First who isn't in a project any more, then what is gone altogether.
     DELETE FROM nettrades_project_member t USING carried

@@ -184,6 +184,35 @@ def test_conversations_belong_to_one_person(target, person, colleague, shared):
 
 
 @pytest.mark.scenario("use.kept-apart")
+def test_a_department_opens_its_workspace_and_closes_it(
+    target, person, colleague, private
+):
+    listed = "/ui/documents/documents"
+
+    def opened():
+        return ask(target, colleague.browser, "GET", listed, headers=_in(private))
+
+    assert opened().status == 403
+    name = {"name": f"department {uuid.uuid4().hex[:8]}"}
+    group = _good(ask(target, person, "POST", f"{ADMIN}/groups", name)).json()
+    one = f"{ADMIN}/groups/{group['group_id']}"
+    of = f"{ADMIN}/identity/people/{colleague.principal_id}"
+    try:
+        _good(ask(target, person, "PUT", f"{one}/workspaces/{private}", {}))
+        joined = {"groups": [group["group_id"]]}
+        _good(ask(target, person, "PUT", f"{of}/groups", joined))
+        _good(opened())
+        said = _good(ask(target, person, "GET", f"{of}/access")).json()["workspaces"]
+        (why,) = [w for w in said if w["workspace_id"] == private]
+        assert why["groups"] == [name["name"]] and not why["directly"]
+        # Another department: the way in closes with the same change.
+        _good(ask(target, person, "PUT", f"{of}/groups", {"groups": []}))
+        assert opened().status == 403
+    finally:
+        _good(ask(target, person, "DELETE", one))
+
+
+@pytest.mark.scenario("use.kept-apart")
 def test_a_member_does_not_administer(target, colleague):
     for path in ("settings", "audit", "identity/people", "usage", "model-rules"):
         answer = ask(target, colleague.browser, "GET", f"{ADMIN}/{path}")

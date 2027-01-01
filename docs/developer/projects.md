@@ -1,6 +1,6 @@
 # Projects
 
-A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migrations 0070 and 0071. There is no screen yet.
+A project is for a few people in a [workspace](identity.md) who work on something together (#281). It has instructions for the model, documents of its own, and the chats that each of them has about it. The code is `src/core/projects.py`, on migrations 0070 and 0071. In the web chat it is **📁 Projects**: `static/projects.js`, with the list of documents that the page Documents has too (`static/documents-list.js`). [What people see](../user/projects.md).
 
 ## Who sees what
 
@@ -92,4 +92,4 @@ The time follows what is shown, not how much there is. Nothing is kept in a proc
 
 ## Not built yet
 
-The screen in the web chat and the Launcher, a notification for somebody who is added, agents in a project, and a measured set of questions for the quality of the answers ([#281](https://github.com/nettrades/nettrades-platform/issues/281)).
+The screen in the Launcher's own chat, a notification for somebody who is added, agents in a project, and a measured set of questions for the quality of the answers ([#281](https://github.com/nettrades/nettrades-platform/issues/281)).

@@ -93,9 +93,13 @@ def test_a_person_turns_it_off_and_on(setup):
         assert r.status_code == 200, r.text
         return r.json()
 
-    assert choice() == {"wanted": True, "ask_days": 14}
+    assert choice() == {"wanted": True, "ask_days": 14, "examples": True}
     assert may_ask(setup, setup.asker)
-    assert choice(wanted=False) == {"wanted": False, "ask_days": 14}
+    assert choice(wanted=False) == {
+        "wanted": False,
+        "ask_days": 14,
+        "examples": True,
+    }
     assert rate(setup, setup.asker, "bad", answers(setup, "a")) == 404
     let_days_pass(setup, 100)
     assert not may_ask(setup, setup.asker)

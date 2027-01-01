@@ -8,15 +8,15 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Conversations, state, writing, el, closeSidebar, settingsDropdown, save, saveText, renderMessages, renderAttachments, loadModels, loadReviews */
-/* exported deleteAll, downloadAll, keepMarks, showEarlier, showVersion */
+/* global h, Conversations, Projects, state, writing, el, closeSidebar, settingsDropdown, save, saveText, renderMessages, renderAttachments, loadModels, loadReviews */
+/* exported deleteAll, downloadAll, keepMarks, putIntoProject, showEarlier, showVersion */
 'use strict';
 
 // A conversation has the ID of the Coordinator once it is kept there.
 const NEW = 'New chat';
 const isKept = (c) => c.id.startsWith('cnv_');
 const currentOne = () => state.conversations.find((c) => c.id === state.currentId);
-const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, agents: c.agents, messages: [], unread: true });
+const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, agents: c.agents, project: c.project_id, messages: [], unread: true });
 const say = (text) => { el.inputHint.textContent = text; };
 
 async function loadConversations() {
@@ -103,6 +103,12 @@ const sidebar = Conversations.sidebar({
         saveConversations();
         sidebar.show();
     },
+    mayMove: (c) => isKept(c) && Projects.isThere(),
+    async move(c) {
+        let project;
+        try { project = await Projects.choose(c); } catch (e) { say(`The projects can't be read: ${e.message}.`); return; }
+        if (project !== undefined) await putIntoProject(c, project);
+    },
     async download(c) {
         if (isKept(c)) save(`/ui/conversations/conversations/${c.id}/download`, 'conversation.jsonl');
         else saveText(JSON.stringify(c), 'conversation.json', 'application/json');
@@ -120,6 +126,16 @@ const sidebar = Conversations.sidebar({
         else newChat();
     },
 });
+
+/** From its next question on, the chat uses this project; null takes it out of the one it is in. */
+async function putIntoProject(c, project) {
+    if (writing.has(c.id)) { say('An answer is being written. Stop it first.'); return; }
+    try {
+        if (isKept(c)) await Conversations.call('PUT', `/${c.id}/project`, { project });
+    } catch (e) { say(`It stays where it is: ${e.message}.`); return; }
+    c.project = project;
+    if (c.id === state.currentId) { renderMessages(); el.messageInput.focus(); }
+}
 
 async function deleteAll() {
     settingsDropdown.classList.remove('open');
@@ -254,10 +270,10 @@ async function showVersion(number) {
     await readAgain(conv);
 }
 
-/** What the person noted about a message: its question to an expert, and whether it helped. */
+/** What the person noted about a message: its question to an expert, whether it helped, and whether administrators may read it. */
 function keepMarks(m) {
     const conv = state.conversations.find((c) => c.messages.includes(m));
     if (!conv || !isKept(conv) || !m.number) { saveConversations(); return; }
-    Conversations.call('PUT', `/${conv.id}/messages/${m.number}/marks`, { review: m.review ?? null, rating: m.rating ?? null, reason: m.reason ?? null })
+    Conversations.call('PUT', `/${conv.id}/messages/${m.number}/marks`, { review: m.review ?? null, rating: m.rating ?? null, reason: m.reason ?? null, example: m.example ?? null })
         .catch((e) => say(`This isn't noted in the conversation: ${e.message}.`));
 }
