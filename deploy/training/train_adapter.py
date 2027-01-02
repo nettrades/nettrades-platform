@@ -109,6 +109,20 @@ def turns(rows):
     return {"prompt": prompts, "completion": answers}
 
 
+def whole(rows):
+    """Only the examples that fit into "length" with their complete answer, and how
+    many didn't. Cut off at the end, they would teach the model to stop in the
+    middle of a sentence."""
+
+    def fits(row):
+        said = row["prompt"] + row["completion"]
+        tokens = tokenizer.apply_chat_template(said, return_dict=True)["input_ids"]
+        return len(tokens) <= wanted["length"]
+
+    fitting = rows.filter(fits)
+    return fitting, len(rows) - len(fitting)
+
+
 def answers_to(questions):
     """What the model says to these questions now, each alone. None when an answer
     isn't complete: learning it would teach the model to stop in the middle."""
@@ -172,11 +186,32 @@ if wanted["held_out"]:
     parts = examples.train_test_split(wanted["held_out"], seed=wanted["seed"])
     examples, asked = parts["train"], parts["test"]
     asked = asked.map(turns, batched=True, remove_columns=asked.column_names)
+    asked, _ = whole(asked)
+examples = examples.map(turns, batched=True, remove_columns=examples.column_names)
+examples, too_long = whole(examples)
+if too_long:
+    print(
+        f"nettrades: {too_long} examples are left out, because they are longer than"
+        f" {wanted['length']} tokens (--length)",
+        flush=True,
+    )
+if not len(examples) or (asked is not None and not len(asked)):
+    sys.exit("Too few examples are short enough. Choose a larger --length.")
+
+# As many of its own answers as examples. A few examples are read more often, so they
+# are repeated within a pass instead: then many different answers of its own stand
+# beside them, and not the same few again and again.
+times = 1
+if asked is None:
+    times = min(math.ceil(len(QUESTIONS) / len(examples)), wanted["epochs"])
+    wanted["epochs"] = max(round(wanted["epochs"] / times), 1)
+    examples = concatenate_datasets([examples] * times)
 own = own_answers(min(len(examples), len(QUESTIONS)))
 print(f"nettrades: {len(own)} answers of its own, so that it forgets less", flush=True)
 if own:
-    examples = concatenate_datasets([examples, Dataset.from_list(own)])
-examples = examples.map(turns, batched=True, remove_columns=examples.column_names)
+    own = Dataset.from_list(own)
+    own = own.map(turns, batched=True, remove_columns=own.column_names)
+    examples = concatenate_datasets([examples, own])
 
 
 def measured():
@@ -216,6 +251,7 @@ class Progress(TrainerCallback):
             return
         now = {"step": state.global_step, "steps": state.max_steps}
         now["flops"] = state.total_flos  # for the record of the model
+        now["too_long"] = too_long
         each = (time.monotonic() - self.since) / max(now["step"] - self.first, 1)
         now["seconds_left"] = round(each * (now["steps"] - now["step"]))
         with open("/out/progress.new", "w", encoding="utf-8") as f:
