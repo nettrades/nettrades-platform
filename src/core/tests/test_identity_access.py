@@ -509,6 +509,12 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/diagnosis/support-file"),
             ("POST", "/diagnosis/support-file"),
             ("DELETE", "/diagnosis/support-file"),
+            # Training a model (#945)
+            ("GET", "/training"),
+            ("POST", "/training/orders"),
+            ("DELETE", "/training/orders"),
+            ("POST", "/training/examples"),
+            ("DELETE", "/training/examples/{key}"),
             ("GET", "/service-desk"),
             ("POST", "/service-desk/orders"),
             ("DELETE", "/service-desk/orders"),
