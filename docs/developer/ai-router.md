@@ -207,6 +207,7 @@ Prometheus reads them from `/metrics` inside the stack; the gateway doesn't pass
 | `router_metrics.py` | The metrics |
 | `rpc_scheduler.py` | Whether the RPC cluster can answer now (`running()`) |
 | `node_work.py` | The computers that answer for others: who waits, and passing questions and answers on |
+| `going_on.py` | What to ask another computer when one goes in the middle of an answer |
 | `engine_kinds.py` | What each kind of engine can do with models |
 | `inference_api.py`, `routes/inference.py` | Sending a request and passing the answer on |
 | `routes/routing.py` | The administrator's routes |

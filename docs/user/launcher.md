@@ -163,6 +163,8 @@ To refuse, turn off **Settings, Models, Answer questions of my organisation**. T
 
 **A spare computer** can be ready with nobody at it: choose the **model that it keeps ready** beside its switch. It gets that model from the Coordinator, loads it, and does so again after a restart. When two computers keep the same model ready, one takes over when the other is switched off. Whoever sits down there still comes first: after they stopped a model, the computer waits ten minutes before it loads its own again.
 
+**If a computer is switched off while it writes an answer,** another one with the same model writes the rest. You see a short pause. When no other computer has the model, the chat says so and keeps what was written; press **Try again**.
+
 ## Spelling
 
 Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.
