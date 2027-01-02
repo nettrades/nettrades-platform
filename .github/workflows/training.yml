@@ -1,0 +1,54 @@
+# =============================================================================
+# training: trains a small model for real, and asks it what it has learned (#945).
+#
+# The image of deploy/training is built as on a customer's computer, with every
+# checksum and every licence checked. Then the smallest model is trained on the
+# processor, stopped in the middle and continued, made into a file for llama.cpp,
+# and has to give the answers that it has learned
+# (scripts/testing/train-for-real.py).
+#
+# Only when something changes that the training is made of, and once a week: the
+# packages are downloaded anew, so it is known when one has disappeared. GitHub's
+# computers have no graphics card. What needs one is tried by hand with --on-card.
+# =============================================================================
+name: training
+
+on:
+  pull_request:
+    paths:
+      - "deploy/training/**"
+      - "scripts/train.py"
+      - "scripts/testing/train-for-real.py"
+      - "scripts/testing/training_use_cases.py"
+      - ".github/workflows/training.yml"
+  schedule:
+    - cron: "40 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Room for the image (tools of this runner that nobody uses here)
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - name: Train, stop, go on, and ask
+        run: python scripts/testing/train-for-real.py
+        env:
+          NETTRADES_TRAINING_DIR: ${{ runner.temp }}/training
+      - name: What was said
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/training/test-*/*.log

@@ -60,6 +60,10 @@ import train
 
 TRAIN = [sys.executable, str(ROOT / "scripts" / "train.py")]
 SMALLEST = "smollm2-135m"
+# It reads its examples twice as often as train.py would let it. So small a model has
+# learned them only just by then, and another make of processor rounds differently:
+# 12 of 12 answers were right on one, and 10 on another. All of them have to be.
+LONGER = ["--epochs", 60]
 
 
 def free_port():
@@ -264,7 +268,8 @@ def main():
             for case in cases
         ]
     else:  # the smallest model can learn words, and is too small for the others
-        runs = [lambda: one(SMALLEST, "words", *more, stop=True, everywhere=True)]
+        longer = [*more, *map(str, LONGER)]
+        runs = [lambda: one(SMALLEST, "words", *longer, stop=True, everywhere=True)]
         if args.on_card:
             runs += [lambda c=c: one("qwen3-0.6b", c, everywhere=True) for c in CASES]
             runs += [lambda: one("qwen3-4b", "form")]
