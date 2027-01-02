@@ -29,11 +29,11 @@ const { coordinatorDeps } = require('./coordinator');
 registerSafe('coordinator-models', async (_evt, workspace) => {
     const deps = coordinatorDeps();
     const mine = deps.session ? await chats.workspaces(deps) : {};
-    if (mine.success === false) return mine;
+    if (mine.success === false) return { ...mine, signedIn: true };
     const { workspaces = [] } = mine;
     const chosen = workspaces.some((w) => w.id === workspace) ? workspace : mine.workspace || '';
     const r = await coordinatorApi.call(chats.inWorkspace(deps, chosen), 'GET', '/v1/models');
-    if (!r.ok) return { success: false, error: r.error };
+    if (!r.ok) return { success: false, error: r.error, signedIn: !!deps.session };
     const { data, default_model: standard } = r.data || {};
     const models = (Array.isArray(data) ? data : []).map((m) => m && m.id).filter((id) => typeof id === 'string');
     return { success: true, models, standard: typeof standard === 'string' ? standard : '', signedIn: !!deps.session, workspaces, workspace: chosen };

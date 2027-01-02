@@ -32,6 +32,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 )
@@ -227,6 +228,35 @@ func ParseVMStat(out []byte) uint64 {
 		return 0
 	}
 	return pages * page
+}
+
+// Monitor remembers whether this computer has had a monitor since the NODE
+// started. Some monitors count as disconnected when they are switched off, and
+// the desktop keeps its GPU memory then. So the answer changes once at most,
+// from no to yes.
+type Monitor struct {
+	// Driven is whether a display is driven now, or whether that is unknown.
+	Driven func() bool
+
+	mu   sync.Mutex
+	seen bool
+}
+
+// NewMonitor looks at this computer. gpus are its cards.
+func NewMonitor(gpus func() []gpu.Info) *Monitor {
+	osrelease, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	wsl := IsWSL(string(osrelease))
+	return &Monitor{Driven: func() bool {
+		return DisplayDriven(runtime.GOOS, wsl, gpus(), ConnectorStates("/sys/class/drm"))
+	}}
+}
+
+// Seen reports whether there is a monitor, or was one.
+func (m *Monitor) Seen() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.seen = m.seen || m.Driven()
+	return m.seen
 }
 
 // Detect gathers the facts for LlamaArgs on this machine.

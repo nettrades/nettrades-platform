@@ -375,6 +375,18 @@ that moment. The daemon makes the final decision: it refuses a model that will
 not fit, see
 [Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
+**A card that isn't used (#934).** The engine falls back to the processor by
+itself. So the NODE asks it once after the start which cards it can use
+(`llama-server --list-devices`, with the rights that it has for a model). When
+this computer has a card of its own and the engine finds none, `/health` has
+`card_not_used`: a sentence for the person with what to do. The Launcher shows it
+on Home, and `nettrades-node status` and the log have it too. In WSL this is the
+usual case: NVIDIA's tools are there, and Vulkan for the card isn't.
+
+The same model gives answers of the same quality on the processor, and much later.
+So the NODE never changes the model by itself. What it recommends and what it says
+about the speed of a model count such a card as none.
+
 ### Engine
 
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
@@ -910,7 +922,8 @@ computer answered.
    off, the engine is stopped at once.
 
 Until the first piece of an answer has come, another computer is asked when one
-goes away. After that, the caller gets a message that says so, and asks again.
+goes away. After that, another computer with the same model writes the rest (next
+section).
 
 `/health` says `answers_others`: how many questions were answered since the
 start, how many are being answered now (`now`), and `state`:
@@ -965,6 +978,31 @@ questions took 2.1 seconds together instead of 7.6 one after the other. Four
 conversations of 900 words in a context of 2,816 tokens came one after the other,
 and all four were answered whole; begun together without the rule above, all of them
 had ended with an error.
+
+#### A computer goes in the middle of an answer (#949)
+
+It is switched off, loses the network, or its person needs the model. Then another
+computer with the same model file goes on (`src/core/going_on.py`). It gets the same
+question and, behind it, what is written so far as the beginning of the assistant's
+message; llama.cpp writes only what is new. The caller sees one answer, with one ID
+and the tokens of both parts.
+
+- **Up to twice for one answer.** If other computers have the model but are busy, a
+  free one is waited for as for a new question. If there is no other one, the caller
+  is told after two seconds, and what was written stays.
+- **Not joined:** a tool that is being called, an answer that has to follow a schema
+  or a grammar, several answers at once, and the probabilities of tokens.
+- **An answer that isn't streamed** begins again from the start, because nobody has
+  seen anything of it.
+- A computer that says nothing counts as gone after 15 seconds; one that is switched
+  off properly, at once.
+- This is for the computers that answer whole questions. An answer of a cluster, or of
+  a registered engine, still ends with a message.
+
+Measured with two real engines (b13047, a model with 0.6 billion parameters, on a
+processor): cut in the middle of a thought, at its end and in the text, no gap, no
+word twice, and a pause of 0.2 seconds at most. With a long conversation the pause is
+longer, because the second computer has to read it first.
 
 #### A model that is kept ready (#939)
 

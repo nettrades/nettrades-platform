@@ -36,7 +36,7 @@ func TestPlanOneRPCServerPerGPUPinnedToIt(t *testing.T) {
 
 func TestPlanWithoutGPUsRunsOneCPUServer(t *testing.T) {
 	procs, err := Plan(Config{Bin: "rpc-server", Host: "192.168.1.20", BasePort: 50052})
-	if err != nil || len(procs) != 1 || procs[0].Device != "cpu" || len(procs[0].Args) != 4 || len(ReportedVRAM(procs)) != 0 {
+	if err != nil || len(procs) != 1 || procs[0].Device != "cpu" || len(procs[0].Args) != 4 || len(ReportedVRAM(procs, true)) != 0 {
 		t.Fatalf("plan = %+v, %v", procs, err)
 	}
 }
@@ -68,12 +68,38 @@ func TestBackends(t *testing.T) {
 	}
 }
 
+// Six AMD cards, whose driver doesn't say which of them drives a display: what
+// is known of the whole computer decides.
+func TestReportedVRAMOfARigWithoutAMonitor(t *testing.T) {
+	rig := make([]Proc, 6)
+	for i := range rig {
+		rig[i].GPU = &gpu.Info{Vendor: "amd", Index: i, VRAMTotalMiB: 12288}
+	}
+	for display, each := range map[bool]int64{false: 12288 - 512, true: 12288 - 1536} {
+		for i, got := range ReportedVRAM(rig, display) {
+			if got != each {
+				t.Errorf("display=%v: card %d offers %d MiB, want %d", display, i, got, each)
+			}
+		}
+	}
+	// What the driver of a card says counts more than the rest of the computer.
+	both := []Proc{
+		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 24576, Display: gpu.DisplayOff}},
+		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 24576, Display: gpu.DisplayOn}},
+	}
+	for _, display := range []bool{false, true} {
+		if got := ReportedVRAM(both, display); got[0] != 24576-512 || got[1] != 24576-1536 {
+			t.Errorf("display=%v: NVIDIA cards offer %v", display, got)
+		}
+	}
+}
+
 func TestReportedVRAMKeepsTheReserveBack(t *testing.T) {
 	got := ReportedVRAM([]Proc{
 		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 24576, Display: gpu.DisplayOff}},
 		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 8192, Display: gpu.DisplayOn}},
 		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 256, Display: gpu.DisplayOn}},
-	})
+	}, true)
 	if len(got) != 3 || got[0] >= 24576 || got[1] >= got[0] || got[2] != 0 {
 		t.Fatalf("reported VRAM = %v (each GPU keeps its reserve back; never below zero)", got)
 	}

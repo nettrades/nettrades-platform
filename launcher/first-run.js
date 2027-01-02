@@ -101,7 +101,7 @@ function hardwareSummary({ gpuResult, gpuError, totalRamBytes = 0 } = {}) {
     const why = unreadable(gpuResult, gpuError);
     if (why) return { gpu: `could not be read (${why})`, ram };
     const gpus = gpuResult.gpus.filter(Boolean);
-    if (gpus.length === 0) return { gpu: 'none found, so models run on the processor', ram };
+    if (gpus.length === 0) return { gpu: gpuResult.unused ? 'it can\'t be used now, so models run on the processor' : 'none found, so models run on the processor', ram };
     const gpu = gpus.map((g) => {
         const total = Number(g.vram_total_mib) > 0 ? `, ${gb(Number(g.vram_total_mib))} GB` : (g.unified_memory || g.vendor === 'apple' ? ', shared memory' : '');
         return `${String(g.name || g.vendor || 'not named')}${total}`;

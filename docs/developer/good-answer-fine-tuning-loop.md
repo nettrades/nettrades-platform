@@ -9,6 +9,10 @@
 > - **M4:** datasets, LoRA fine-tuning and an **evaluation gate**;
 > - **M6:** outside experts through the HUB.
 >
+> What trains a model today is [a command](../user/train-a-model.md) with a
+> file of examples (`scripts/train.py`, #945). It isn't connected with the
+> rest yet.
+>
 > Under the new design, a fine-tuned model is promoted only after passing
 > the evaluation gate, as a new named version that can be rolled back, and
 > an organisation's data trains only its own models unless it opts in. See

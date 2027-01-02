@@ -181,6 +181,21 @@ app.whenReady().then(async () => {
     checks.agentsAnswer = await second.js(`${last}.querySelector('.message-by').textContent === 'Coordinator, track: rpc, intent: general'`);
     second.win.destroy();
 
+    // Without a graphics card a new chat begins with the organisation (#938).
+    process.env.NT_TEST_PROCESSOR_ONLY = '1';
+    const weak = await open(PRELOAD);
+    const menu = "document.getElementById('chat-model')";
+    const places = "document.querySelector('.chat-where').textContent";
+    await weak.until("the organisation's model", `${menu}.value === 'org:'`);
+    checks.beginsWithTheOrganisation = await weak.js(`/no graphics card .* your organisation's model answers.*goes there/.test(${places})`);
+    await weak.js(`(() => { ${menu}.value = [...${menu}.options].find((o) => o.value.startsWith('node:')).value; ${menu}.dispatchEvent(new Event('change')); })()`);
+    await weak.js("[...document.querySelectorAll('button')].find((b) => b.textContent === 'New chat').click(); 0;");
+    await weak.until('this computer, as the person chose', `/stays here/.test(${places})`);
+    checks.staysWhereThePersonChose = await weak.js(`${menu}.value.startsWith('node:') && !/graphics card/.test(${places})`)
+        && same((await weak.js('window.__chatCalls()')).filter((c) => c.name === 'newChatsHere').map((c) => c.args), [[true]]);
+    weak.win.destroy();
+    delete process.env.NT_TEST_PROCESSOR_ONLY;
+
     // No model and no Coordinator: the way to one, and nothing to send to.
     process.env.NT_TEST_ORGANISATION = '[]';
     process.env.NT_TEST_MODELS = '[]';

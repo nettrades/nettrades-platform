@@ -45,6 +45,7 @@ With **Instructions** above the chat you tell a model on this computer something
 
 Sign in to your organisation under **Settings, General**. Its models and agents are then in the **Model** menu of the chat, with 🏢 and 🤖 before their names, beside those on this computer (💻).
 
+- **Without a graphics card** that models can use, a new chat begins with your organisation's model, which answers faster there. The line below the message box says so. When you choose a model on this computer (💻), new chats begin here from then on.
 - **Your organisation keeps these chats,** not this computer. Go on with them here or in the browser, on any computer. The list beside the chat has them under **Organisation**; the field above it looks in everything that was said.
 - **What you delete there** is gone in the browser too. Your organisation may keep it for a time; the Launcher says so before.
 - **Going on with a chat at the other place:** choose another model and write on. When a chat that is only on this computer would go to your organisation, the Launcher asks first. The other way round, it goes on here, and a copy stays with your organisation.
@@ -166,6 +167,8 @@ To refuse, turn off **Settings, Models, Answer questions of my organisation**. T
 **For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. 
 
 **A spare computer** can be ready with nobody at it: choose the **model that it keeps ready** beside its switch. It gets that model from the Coordinator, loads it, and does so again after a restart. When two computers keep the same model ready, one takes over when the other is switched off. Whoever sits down there still comes first: after they stopped a model, the computer waits ten minutes before it loads its own again.
+
+**If a computer is switched off while it writes an answer,** another one with the same model writes the rest. You see a short pause. When no other computer has the model, the chat says so and keeps what was written; press **Try again**.
 
 ## Spelling
 

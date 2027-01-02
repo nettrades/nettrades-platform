@@ -38,6 +38,11 @@ env:
   IMAGE_NAME: ${{ github.repository }}
   DOCKER_BUILDKIT: 1
 
+# What GitHub's token may do here: read the code. A job that needs more says so
+# itself, as the security job does.
+permissions:
+  contents: read
+
 jobs:
   # =========================================================================
   # 1. LINT AND QUALITY CHECKS

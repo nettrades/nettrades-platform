@@ -81,6 +81,10 @@ env:
   DOCKER_BUILDKIT: 1
   COMPOSE_DOCKER_CLI_BUILD: 1
 
+# GitHub's token may do nothing here: the job below only prints a text. A
+# deployment job that is added names the rights that it needs.
+permissions: {}
+
 jobs:
   # =========================================================================
   # PLACEHOLDER JOB

@@ -132,6 +132,10 @@ REALM_SETTINGS: dict[str, Any] = {
     "otpPolicyAlgorithm": "HmacSHA1",
     "otpPolicyDigits": 6,
     "otpPolicyPeriod": 30,
+    # The code before the one that the authenticator shows now counts as well:
+    # somebody reads it, types it, and it has just changed. So does the next one,
+    # for a telephone whose clock is fast. RFC 6238 advises one step at most.
+    "otpPolicyLookAheadWindow": 1,
     "accessTokenLifespan": 300,
     "revokeRefreshToken": True,
     "refreshTokenMaxReuse": 0,
