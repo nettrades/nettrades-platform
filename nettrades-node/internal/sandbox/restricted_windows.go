@@ -135,6 +135,11 @@ func Wrap(cmd *exec.Cmd, _ string, p Policy) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Token = syscall.Token(token)
+	// With a token, Go would give it the environment of a new sign-in instead of
+	// this program's.
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
 	runtime.AddCleanup(cmd, func(t windows.Token) { t.Close() }, token)
 }
 

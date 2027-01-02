@@ -155,6 +155,18 @@ func TestTheEngineAnswersAndIsTheProcessThatWasStarted(t *testing.T) {
 	allowed(t, p, "pid", "")
 }
 
+// It gets the variables of the NODE, as it would without fewer rights.
+func TestTheEnvironmentIsThatOfTheNode(t *testing.T) {
+	t.Setenv(helperEnv, "child")
+	p, _ := theEngine(t)
+	self, _ := os.Executable()
+	cmd := exec.Command(self, "pid", "")
+	Wrap(cmd, self, p)
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "allowed") {
+		t.Errorf("%v %s", err, out)
+	}
+}
+
 // A program that only works on what it is given: reading a PDF file (#647), or
 // the code of a model (#648), which has one folder to write in.
 func TestAProgramAloneHasOnlyItsFolder(t *testing.T) {
