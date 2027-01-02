@@ -117,6 +117,8 @@ test('Home says how things are, the most urgent first', () => {
     assert.deepStrictEqual(home({ success: false, error: 'x' }, one, null), ['bad', 'Your AI is not running', 'again']);
     assert.strictEqual(home({ success: true, data: { engine_check: { done: true, ok: false, error: 'no' } } }, one, null)[1], 'This computer can’t run a model yet');
     assert.deepStrictEqual(home(up, one, null), ['good', 'Your AI is ready', 'chat']);
+    const hot = { success: true, data: { ...up.data, too_hot: { degrees: 87, limit: 85 } } };
+    assert.deepStrictEqual(home(hot, one, null), ['warn', 'The graphics card is too hot', undefined]);
     assert.deepStrictEqual(home(up, { ...one, starting: 'a.gguf' }, null), ['warn', 'Starting Model A…', 'chat']);
     assert.match(page('homeState')(up, { ...one, loaded: 'a.gguf' }, null).text, /^Model A is loaded/);
     assert.deepStrictEqual(home(up, { models: [] }, { name: 'Model B', percent: 5 }), ['warn', 'Model B is on its way', 'downloads']);

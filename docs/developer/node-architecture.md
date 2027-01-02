@@ -515,7 +515,27 @@ The next request loads the model again, with the memory check above, and with
 as many layers on the GPU as fit then. A request without `model` gets the one
 that was stopped. A request that comes while a model is being stopped waits.
 `/health` says why no model runs: `model_stopped` is `not_used`,
-`memory_needed`, `paused` or `after_sleep`. When a request came is in no log and no answer.
+`memory_needed`, `paused`, `after_sleep` or `too_hot`. When a request came is in no log and no answer.
+
+### The temperature limit (#173)
+
+`temperature_limit` in `PUT /v1/policy` is 60 to 85 °C, 85 at first. The hottest
+graphics card counts, whichever program made it hot
+(`internal/giveback/heat.go`).
+
+- **Above the limit** in two looks, five seconds apart, nobody gets a new
+  answer: 503, why, and `Retry-After`. The person's own questions too, because
+  they would heat the card as much as any other.
+- **Answers that are being written may end.** After two minutes they have 15
+  seconds more, and then the model is stopped. Else it stays loaded: a model that
+  does nothing makes little heat.
+- **It goes on by itself** when the card is 10 °C below the limit. A card that
+  stops telling its temperature counts as cool after two looks.
+- The Coordinator gives the computer no question meanwhile, and asks another.
+- `/health` says `too_hot` with `degrees` and `limit`, while it lasts.
+- The temperature is read only while a model is loaded, because asking a card
+  wakes it up. Intel and Apple graphics don't tell it, so there is no limit there.
+- A GPU worker isn't covered: a cluster's work doesn't come through the daemon.
 
 ### Pause (#173)
 
