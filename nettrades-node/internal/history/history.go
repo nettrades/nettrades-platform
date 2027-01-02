@@ -40,6 +40,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
 
@@ -115,6 +116,9 @@ type Conversation struct {
 	Delete    string    `json:"delete"` // DeleteYes, DeleteKept or DeleteNo
 	CreatedAt time.Time `json:"created_at"`
 	ChangedAt time.Time `json:"changed_at"`
+	// Instructions are what the model is told in it (#296): a copy of the saved
+	// ones that the person chose. Only Get gives them.
+	Instructions *preset.Instructions `json:"instructions,omitempty"`
 }
 
 // Key finds the key of the conversations. fits says whether a key is the one
@@ -145,6 +149,12 @@ var validID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 // after its conversation was deleted doesn't bring it back. title "" leaves
 // the title as it is.
 func (s *Store) Save(ctx context.Context, id, title string, from int, messages []Message) (Conversation, error) {
+	return s.SaveWith(ctx, id, title, from, messages, nil)
+}
+
+// SaveWith is Save, and keeps with the conversation what the model is told in
+// it. nil: that stays as it is; empty: it is told nothing any more.
+func (s *Store) SaveWith(ctx context.Context, id, title string, from int, messages []Message, told *preset.Instructions) (Conversation, error) {
 	if !validID.MatchString(id) {
 		return Conversation{}, InvalidError("a conversation needs a UUID as its id")
 	}
@@ -158,6 +168,13 @@ func (s *Store) Save(ctx context.Context, id, title string, from int, messages [
 		if m.Role != "user" && m.Role != "assistant" {
 			return Conversation{}, InvalidError("the role of a message is user or assistant")
 		}
+	}
+	if told != nil && *told != (preset.Instructions{}) {
+		clean, err := told.Clean()
+		if err != nil {
+			return Conversation{}, err
+		}
+		told = &clean
 	}
 	title = strings.Join(strings.Fields(title), " ")
 	if r := []rune(title); len(r) > MaxTitle {
@@ -226,6 +243,12 @@ func (s *Store) Save(ctx context.Context, id, title string, from int, messages [
 				return err
 			}
 		}
+		// After that, so what was replaced is kept with the ones it had.
+		if told != nil {
+			if err := tell(ctx, tx, seal, id, *told); err != nil {
+				return err
+			}
+		}
 		return write(ctx, tx, seal, id, from, messages)
 	})
 	if err == nil && removed {
@@ -249,6 +272,39 @@ func write(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, id string, from in
 		}
 	}
 	return nil
+}
+
+// instructionsPlace is where the instructions of a conversation are encrypted for.
+const instructionsPlace = "instructions"
+
+// tell sets what the model is told in a conversation. Empty: nothing.
+func tell(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, id string, i preset.Instructions) error {
+	var sealed []byte
+	if i != (preset.Instructions{}) {
+		text, err := json.Marshal(i)
+		if err != nil {
+			return err
+		}
+		if sealed, err = encrypt(seal, text, id, instructionsPlace); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE conversation SET instructions = ? WHERE id = ?", sealed, id)
+	return err
+}
+
+// toldIn gives what the model is told in a conversation; nil: nothing.
+func toldIn(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, id string) (*preset.Instructions, error) {
+	var sealed []byte
+	if err := tx.QueryRowContext(ctx, "SELECT instructions FROM conversation WHERE id = ?", id).Scan(&sealed); err != nil || sealed == nil {
+		return nil, err
+	}
+	text, err := decrypt(seal, sealed, id, instructionsPlace)
+	if err != nil {
+		return nil, err
+	}
+	var i preset.Instructions
+	return &i, json.Unmarshal(text, &i)
 }
 
 // List gives the conversations, the last changed first. before is the last one
@@ -311,6 +367,9 @@ func (s *Store) Get(ctx context.Context, id string) (Conversation, []Message, er
 			return ErrNotFound
 		}
 		if err != nil {
+			return err
+		}
+		if c.Instructions, err = toldIn(ctx, tx, seal, id); err != nil {
 			return err
 		}
 		messages, err = messagesOf(ctx, tx, seal, id, 0)

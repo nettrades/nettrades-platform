@@ -28,6 +28,8 @@
 //                                  #296)
 //     PUT  /v1/model-settings/{name}  choose it; it counts from the next
 //                                  question on
+//     GET, PUT, DELETE /v1/presets[/{id}]  instructions that the person saved
+//                                  for conversations (presets.go, #296)
 //     POST /v1/chat/completions    OpenAI Chat Completions, forwarded to llama-server
 //     POST /v1/responses           OpenAI Responses, forwarded (#184)
 //     POST /v1/messages            Anthropic Messages, forwarded (#184)
@@ -232,6 +234,9 @@ type Deps struct {
 	// ModelSettings keeps what the person chose for each model (#296). nil:
 	// nothing can be chosen.
 	ModelSettings ModelSettings
+	// Presets are the instructions that the person saved (#296). nil: none
+	// can be saved.
+	Presets Presets
 	// SettingsChanged, if set, is called after a person changed the local
 	// settings.
 	SettingsChanged func()
@@ -290,6 +295,9 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
 	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
+	mux.HandleFunc("GET /v1/presets", s.listPresets)
+	mux.HandleFunc("PUT /v1/presets/{id}", s.putPreset)
+	mux.HandleFunc("DELETE /v1/presets/{id}", s.deletePreset)
 	mux.HandleFunc("GET /v1/documents", s.listDocuments)
 	mux.HandleFunc("POST /v1/documents", s.addDocument)
 	mux.HandleFunc("POST /v1/documents/meaning", s.getMeaning)
