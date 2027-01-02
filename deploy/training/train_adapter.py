@@ -32,6 +32,7 @@
 
 import json
 import os
+import time
 
 import torch
 from datasets import load_dataset
@@ -90,12 +91,19 @@ examples = examples.map(turns, batched=True, remove_columns=examples.column_name
 
 
 class Progress(TrainerCallback):
-    """How far it is, for whoever looks: step, steps, and the error of each step."""
+    """How far it is, for whoever looks: step, steps, the error of each step, and
+    about how many seconds are left."""
+
+    def on_step_begin(self, args, state, control, **more):
+        if not hasattr(self, "since"):  # of this run, not of the one before a stop
+            self.since, self.first = time.monotonic(), state.global_step
 
     def on_log(self, args, state, control, logs=None, **more):
         if "loss" not in (logs or {}):
             return
         now = {"step": state.global_step, "steps": state.max_steps}
+        each = (time.monotonic() - self.since) / max(now["step"] - self.first, 1)
+        now["seconds_left"] = round(each * (now["steps"] - now["step"]))
         with open("/out/progress.new", "w", encoding="utf-8") as f:
             json.dump(now | {"loss": float(logs["loss"])}, f)
         os.replace("/out/progress.new", "/out/progress.json")

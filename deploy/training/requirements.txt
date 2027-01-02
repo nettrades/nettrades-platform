@@ -1247,7 +1247,7 @@ transformers==5.27.1 \
     #   -r requirements.in
     #   peft
     #   trl
-triton==3.9.0 ; python_full_version < '3.16' and sys_platform == 'linux' \
+triton==3.9.0 ; sys_platform == 'never' \
     --hash=sha256:1622118a038b0c6e16fa4a0305da62c8b3c15904ee1cc4d4e65846a25969e41e \
     --hash=sha256:5542f4328472fd827dbb1ec43873364c2894682cc3f5d1c74a643762900e243e \
     --hash=sha256:5e52ab4e2f1d64f0ac494c9aa723697b793f81a91c4cae4c36608ca0bc4267bf \
@@ -1256,7 +1256,9 @@ triton==3.9.0 ; python_full_version < '3.16' and sys_platform == 'linux' \
     --hash=sha256:bac2ed42a2b7aa232aeec57c2f7b0d88b61a74a29b3bf358f4cec6b20be356f6 \
     --hash=sha256:eab30be40d412e947f3b74b20f50e4f8e07dd11439e7ddc6bd6184cabda2be79 \
     --hash=sha256:feaaec13578ca84301d561d034cb08b3ae293d7f0b7ab6b8ddbb2d6796363716
-    # via torch
+    # via
+    #   --override overrides.txt
+    #   torch
 trl==1.21.0 \
     --hash=sha256:3608f1ae2b389bf8a772b65ae3c570ca0f55d471a9a0dc5f89395ed8caf70b66 \
     --hash=sha256:d95ff2facf327dd99c65236f0584d0ce0cf421c4a95a7378421f5ddcc318b615

@@ -54,7 +54,10 @@ case "$1" in
         out="$(printf '%s\n' "$@" | sed -n 's|^--volume=\(.*\):/out$|\1|p')"
         case "$*" in
             *finish.py*) [ -e "$PLACE/finish-fails" ] && exit 3
-                touch "$out/${!#}.gguf" ;;
+                case "${!#}" in
+                    folder) mkdir "$out/${@: -2:1}" ;;
+                    *) touch "$out/${!#}.gguf" ;;
+                esac ;;
             *) echo "learning"; mkdir -p "$out/checkpoints/checkpoint-50"
                 [ -e "$PLACE/training-fails" ] && exit 7 ;;
         esac
@@ -399,6 +402,8 @@ def test_a_model_is_trained(computer):
         # Nothing gets out, and nothing but the folder of the training is written.
         assert "--network=none" in asked and "--cap-drop=ALL" in asked
         assert "--read-only" in asked and "no-new-privileges" in asked
+        # Nothing is looked for on the internet, code for a graphics card neither.
+        assert "HF_HUB_OFFLINE=1" in asked and "USE_HUB_KERNELS=NO" in asked
         volumes = re.findall(r"--volume=(\S+)", asked)
         assert [v for v in volumes if not v.endswith(":ro")] == [f"{home}/out:/out"]
         # With the rights of the person who started it, and no more.
@@ -489,6 +494,30 @@ def test_a_file_that_isnt_the_right_one_isnt_used(computer):
     code, said = computer.train("--download-only")
     assert code == 0 and (model / "config.json").exists()
     assert computer.asked("run") == []
+
+
+def test_a_complete_training_for_a_data_centre(computer):
+    """The folder that Dynamo, vLLM and SGLang load, without training again."""
+    code, said = computer("folder", "mine")
+    assert code == 1 and "no complete training 'mine'" in said
+    computer("install")
+    computer.train()
+    code, said = computer("folder", "mine")
+    assert code == 0 and f"Complete: {computer.home}/mine/out/mine" in said
+    *_, asked = runs = computer.asked("run")
+    assert asked.endswith("finish.py mine folder") and "--network=none" in asked
+    assert f"--volume={computer.home}/models/{computer.model}:/base:ro" in asked
+    assert computer("folder", "mine")[0] == 0  # once more: it is there
+    assert computer.asked("run") == runs
+
+
+def test_the_model_for_the_folder_is_gone(computer):
+    computer("install")
+    computer.train()
+    shutil.rmtree(computer.home / "models" / computer.model)
+    code, said = computer("folder", "mine")
+    assert code == 1 and "isn't in" in said
+    assert computer("folder", "../mine")[0] == 1
 
 
 def test_a_model_of_ones_own(computer):
