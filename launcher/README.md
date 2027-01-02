@@ -40,12 +40,14 @@ The page never sends an address: it names a model of the catalogue or a file of 
 
 ## How an answer is shown
 
-Models write their answers in Markdown. `markdown.js` reads it and builds the page's elements (#416): headings, lists, tables, quotes, code and links. It is our own file, with no library, because the page it runs in can reach `window.api`:
+Models write their answers in Markdown. `markdown.js` reads it and builds the page's elements (#416): headings, lists, tables, quotes, code and links. It is our own file because the page it runs in can reach `window.api`:
 
 - Every word of an answer is set as text. HTML in an answer is shown, never used.
 - Only `http` and `https` addresses become links. They open in the browser, and a link shows the site it goes to when its words don't.
 - Pictures are never fetched. Their description and address are shown.
 - While an answer is being written, only the part that changes is drawn again, so finished parts can be selected and copied.
+
+- Formulas in LaTeX are drawn by `formulas.js` (#296), which is the one place that uses a library: [Temml](https://github.com/ronkok/Temml), MIT, an exact version, kept here as `temml.js`. It makes MathML elements and never reads text as HTML. Links, pictures and styles aren't possible in a formula. When a new version comes, a test says which file to copy.
 
 `Markdown.show(element, text, options)` draws an answer, and `Markdown.parse(text)` gives its parts as plain data. The file's header lists where it differs from CommonMark, and why.
 
