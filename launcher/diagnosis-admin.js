@@ -132,7 +132,7 @@
                 show();
                 return [...inside.querySelectorAll('button')].find((b) => b.textContent === 'Leave it').focus();
             };
-            return h('li', {}, h('strong', {}, title), `: ${i.text}`, i.todo && ` ${i.todo}`, i.at && h('small', {}, `Checked ${ago(i.at)}`),
+            return h('li', {}, title && h('strong', {}, `${title}: `), i.text, i.todo && ` ${i.todo}`, i.at && h('small', {}, `Checked ${ago(i.at)}`),
                 may && !asked && h('span', { class: 'connections-buttons' }, button(DO[i.button.do], press, 'secondary', { 'aria-label': `${DO[i.button.do]}: ${title}` })),
                 asked && h('span', { class: 'connections-buttons' }, h('span', {}, `Restart ${title}? ${root.ServicesAdmin.notice('restart', i.button.name)}`),
                     button('Leave it', () => { asking = null; show(); }), button('Restart it', () => act(check, i, title), 'primary')));
@@ -238,7 +238,7 @@
             }
             inside.replaceChildren(...parts);
             buttons.replaceChildren(...(has.may_change ? [
-                has.checking ? h('span', {}, '⏳ The connected systems are tested…') : button('Check now', check, 'primary'),
+                has.checking ? h('span', {}, '⏳ The connected systems and the server are checked. That can take some minutes.') : button('Check now', check, 'primary'),
                 button(has.details ? 'Less detail' : 'More detail for an hour', () => details(!has.details)),
             ] : []));
         }
@@ -277,7 +277,7 @@
 
         const box = h('section', { class: 'connections-admin diagnosis-admin card' },
             h('h3', {}, 'Diagnosis'),
-            h('p', { class: 'connections-hint' }, 'What works, what doesn\'t, and what to do about it. Opening this page changes nothing and asks no other system. “Check now” tests the connected systems.'),
+            h('p', { class: 'connections-hint' }, 'What works, what doesn\'t, and what to do about it. Opening this page changes nothing and asks no other system. “Check now” tests the connected systems and the installation on the server.'),
             buttons, inside, status);
         box.refresh = refresh;
         return box;

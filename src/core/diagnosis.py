@@ -14,8 +14,9 @@
 #   tested by a background job, NODEs send signs of life. So opening the page
 #   asks no other system, and it costs the same with one Coordinator replica or
 #   ten. Only the databases and this computer's own engine are asked at that
-#   moment. check_again() queues the job that tests the connected systems; the
-#   queue lets it run once, however many people press the button.
+#   moment. check_again() queues the job that tests the connected systems, and
+#   asks the server for the checks of the installation. Each runs once, however
+#   many people press the button.
 #
 #   NOT KNOWN is an outcome of its own, never shown as good or as bad: for a
 #   check that takes too long, one that fails itself, and one that needs
@@ -44,6 +45,7 @@ import datetime as dt
 import logging
 import os
 import platform
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
@@ -258,6 +260,50 @@ async def _services(here: Here) -> Found:
         at=at,
         technical=technical,
     )
+
+
+# A service that is away has its line under Services, which is newer.
+_AWAY = re.compile(r"([\w-]+) (?:container|sidecar) is not running\b")
+
+
+async def _installation(here: Here) -> Found:
+    """The checks of scripts/verify-deployment.sh, which `nettrades doctor` runs
+    too. service-console.py brings them every six hours or when asked."""
+    said, _ = await service_desk.checks(here.pool)
+    if said is None:
+        text = "The server hasn't looked yet. It does so within some minutes."
+        return Found(NOT_KNOWN, text)
+    at = dt.datetime.fromisoformat(said["at"])
+    services = (await service_desk.overview(here.pool))["services"]
+    names = {s["service"] for s in services}
+    found = []
+    for f in said["found"]:
+        away = _AWAY.match(f["text"])
+        if not (away and away[1] in names):
+            found.append(f)
+    technical = {"passed": said["passed"], "found": said["found"]}
+    failed = [f for f in found if f["outcome"] == "fail"]
+    unsure = [f for f in found if f["outcome"] == "unknown"]
+    there = [(f, "") for f in failed] + [(f, "Not known: ") for f in unsure]
+    items = [
+        {
+            "title": "",
+            "text": f"{before}{f['text']}",
+            "todo": f["todo"] and f"On the server: {f['todo']}",
+        }
+        for f, before in there[:SHOWN]
+    ]
+    more = {"items": items, "more": _rest(there), "at": at, "technical": technical}
+    if failed:
+        text = f"{_n(len(failed), 'check')} failed, and {said['passed']:,} passed."
+        return Found(FAILS, text, "Press Check now after a repair.", **more)
+    if not said["complete"]:
+        text = "The checks didn't come to their end."
+        return Found(NOT_KNOWN, text, ON_THE_SERVER, **more)
+    if unsure:
+        text = f"{_n(len(unsure), 'check')} couldn't look."
+        return Found(NOT_KNOWN, text, ON_THE_SERVER, **more)
+    return Found(WORKS, f"{_n(said['passed'], 'check')} passed.", **more)
 
 
 ENGINES = {"local": "This computer's own engine", "cluster": "The cluster"}
@@ -568,6 +614,13 @@ CHECKS = (
         (_DB, "server.programs"),
     ),
     Check(
+        "server.installation",
+        "Installation on the server",
+        "Something may stop working, or is protected less than it should be.",
+        _installation,
+        (_DB, "server.programs"),
+    ),
+    Check(
         "server.backups",
         "Backups",
         "After a loss, what is newer than the last backup is gone.",
@@ -711,6 +764,7 @@ async def page(pools) -> dict:
         # There is none yet while the Coordinator starts for the first time.
         for job in await jobs.overview(here.pool, name=connections.CHECK_JOB):
             checking = job["last_state"] in ("queued", "running")
+        checking = checking or (await service_desk.checks(here.pool))[1]
     checks = []
     for c in CHECKS:
         found, took, because = said[c.id]
@@ -738,7 +792,9 @@ async def page(pools) -> dict:
 
 
 async def check_again(pool) -> bool:
-    """Tests the connected systems now. False: that is going on already."""
+    """Tests the connected systems and the installation now. False: the systems
+    are being tested already."""
+    await service_desk.ask_for_checks(pool)
     return await jobs.run_now(pool, connections.CHECK_JOB)
 
 

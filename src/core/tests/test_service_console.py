@@ -4,11 +4,13 @@ It runs in a folder of its own with a real database. Programs named docker and
 compose.sh stand in for Docker, on a file that holds how each service is. Tested
 here: what it reports; that an order is looked up again and only ever becomes
 one of three commands; that an installation or a backup goes first; and that an
-order is done once, also when the Coordinator is away at its end.
+order is done once, also when the Coordinator is away at its end. And the checks
+of the installation (#891): when they run, and what is brought of them.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import fcntl
 import importlib.util
 import json
@@ -19,7 +21,7 @@ import pytest
 
 import service_desk
 from conftest import REPO
-from test_application_keys import infra, run
+from test_application_keys import execute, infra, run
 
 __all__ = ["infra"]  # the fixture
 
@@ -103,6 +105,7 @@ class Server:
             f'exec "{programs}/compose.sh" "$@"\n'
         )
         (self.root / "scripts" / "nettrades-setup.sh").write_text("")
+        self.checks()
         monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
         monkeypatch.setattr(sys, "argv", ["service-console.py"])
         self.set(
@@ -129,6 +132,22 @@ class Server:
         m.BACKUPS = self.home / ".nettrades" / "backups"
         m.LOOK_SECONDS, m.WELL_SECONDS = 0.01, 0.05
         m.ask = self.ask
+
+    def checks(self, *lines, returns=0, also=""):
+        """What verify-deployment.sh finds from now on. It counts its runs."""
+        lines = lines or ("pass\tPostgres is there\t",)
+        runs = self.home / "checks-run"
+        (self.root / "scripts" / "verify-deployment.sh").write_text(
+            f'echo run >> "{runs}"\n'
+            + "".join(f"printf '%s\\n' '{x}' >> \"$RESULTS_TO\"\n" for x in lines)
+            + f"{also}\necho 'words for a person'\nexit {returns}\n"
+        )
+
+    @property
+    def checked(self):
+        """How often the checks ran."""
+        runs = self.home / "checks-run"
+        return len(runs.read_text().splitlines()) if runs.exists() else 0
 
     def set(self, **changed):
         has = json.loads(self.file.read_text()) if self.file.exists() else {}
@@ -291,6 +310,78 @@ def test_the_page_stays_as_it_is_while_one_works(server):
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert server.program.main() == 0
     assert len(server.heard) == before
+
+
+def test_the_checks_run_when_it_is_time_or_when_asked(server):
+    assert server.checked == 1  # at the first visit
+    server.come()
+    assert server.checked == 1
+    said, waits = run(server.dsn, service_desk.checks)
+    assert (said["passed"], said["complete"], waits) == (1, True, False)
+
+    async def ask(pool):
+        for _ in range(3):
+            await service_desk.ask_for_checks(pool)
+        return await service_desk.checks(pool)
+
+    assert run(server.dsn, ask)[1] is True
+    failed = "fail\tOpenBao is sealed\trun scripts/x.sh"
+    server.checks("pass\ta\t", "warn\tb\t", "unknown\tc\t", failed, returns=1)
+    server.come()
+    server.come()
+    assert server.checked == 2  # once for three who asked
+    said, waits = run(server.dsn, service_desk.checks)
+    assert (said["passed"], said["complete"], waits) == (1, True, False)
+    assert said["found"] == [
+        {"outcome": "fail", "text": "OpenBao is sealed", "todo": "run scripts/x.sh"},
+        {"outcome": "unknown", "text": "c", "todo": ""},
+        {"outcome": "warn", "text": "b", "todo": ""},
+    ]
+    # Six hours later, with a clock that was wrong, and with a broken file.
+    due = server.program._due
+    now = dt.datetime.now(dt.timezone.utc)
+    assert not due({"at": (now - dt.timedelta(hours=5)).isoformat()})
+    for age in (7, -1):
+        assert due({"at": (now - dt.timedelta(hours=age)).isoformat()})
+    for broken in (None, {}, [], {"at": None}, {"at": "x"}, {"at": "2026-01-01"}):
+        assert due(broken), broken
+
+
+def test_checks_that_do_not_end_are_not_all(server, monkeypatch, capsys):
+    monkeypatch.setattr(server.program, "CHECK_SECONDS", 1)
+    server.checks("pass\ta\t", also="sleep 30")
+    made = server.program.check()
+    assert (made["complete"], made["passed"]) == (False, 1)
+    # One that can't even begin has found nothing, and isn't "all is well".
+    (server.root / "scripts" / "verify-deployment.sh").write_text("exit 1\n")
+    assert server.program.check()["complete"] is False
+    (server.root / "scripts" / "verify-deployment.sh").unlink()
+    assert server.program.check()["complete"] is False
+    many = [f"warn\t{i}\t" for i in range(150)] + ["fail\t" + "x" * 999 + "\t"]
+    server.checks(*many, returns=1)
+    found = server.program.check()["found"]
+    assert len(found) == server.program.CHECKS_SHOWN
+    assert found[0]["outcome"] == "fail" and len(found[0]["text"]) == 300
+
+
+def test_an_order_goes_first_and_an_installation_puts_the_checks_off(server):
+    run(server.dsn, service_desk.ask_for_checks)
+    server.order("restart", "grafana")
+    with open(server.root / "scripts" / "nettrades-setup.sh") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        server.come()
+        assert server.checked == 1
+    server.come()
+    assert server.checked == 2
+
+
+def test_nobody_waits_for_a_server_that_does_not_come(server):
+    execute(
+        server.dsn,
+        "UPDATE nettrades_service_desk SET reported_at = now() - interval '1 h'",
+    )
+    run(server.dsn, service_desk.ask_for_checks)
+    assert run(server.dsn, service_desk.checks)[1] is False
 
 
 def test_show_only_shows(server, monkeypatch, capsys):

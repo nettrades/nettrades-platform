@@ -10,6 +10,10 @@
 #   comes for the orders (server_orders.py). Its report says for each service
 #   what can be asked for ("may"), and it looks again before it does it.
 #
+#   THE CHECKS OF THE INSTALLATION (#891) come with the same report. diagnosis.py
+#   shows them. They aren't an order: they only read, nobody has to take them
+#   back, and a service can be restarted while somebody waits for them.
+#
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
@@ -24,12 +28,30 @@ import server_orders
 from server_orders import Conflict, Invalid
 
 ORDERS = ("restart", "start", "stop")
+CHECK_OUTCOMES = ("warn", "fail", "unknown")
+# Longer than that nobody waits for the checks: the program may be an older one.
+CHECKS_AT_MOST = dt.timedelta(minutes=10)
 SILENT_AFTER = dt.timedelta(minutes=15)
 _desk = server_orders.Desk("nettrades_service_desk")
 
 
+def _are_checks(checks: Any) -> bool:
+    """None: there are none yet, or the program is an older one."""
+    return checks is None or (
+        dt.datetime.fromisoformat(checks["at"]).tzinfo is not None
+        and isinstance(checks["complete"], bool)
+        and isinstance(checks["passed"], int)
+        and all(
+            f["outcome"] in CHECK_OUTCOMES
+            and isinstance(f["text"], str)
+            and isinstance(f["todo"], str)
+            for f in checks["found"]
+        )
+    )
+
+
 def _is_report(report: dict) -> bool:
-    return all(
+    return _are_checks(report.get("checks")) and all(
         isinstance(s["service"], str)
         and isinstance(s["state"], str)
         and isinstance(s["health"], str)
@@ -103,8 +125,35 @@ async def take_back(pool, *, changed_by: str) -> None:
         await _desk.done(cur)
 
 
+async def checks(pool) -> tuple[Optional[dict], bool]:
+    """(what the checks of the installation found, or None; whether somebody
+    waits for new ones)"""
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT report->'checks' AS checks,"
+            " coalesce(checks_asked_at > now() - %s, false) AS waits"
+            " FROM nettrades_service_desk",
+            (CHECKS_AT_MOST,),
+        )
+        row = await cur.fetchone()
+    return row["checks"], row["waits"]
+
+
+async def ask_for_checks(pool) -> None:
+    """The server runs them with its next visit, once for everybody who asked.
+    Nobody waits for a server that doesn't come."""
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE nettrades_service_desk SET checks_asked_at = now()"
+            " WHERE reported_at > now() - %s",
+            (SILENT_AFTER,),
+        )
+
+
 async def exchange(pool, report: dict) -> dict:
-    """Keeps the server's report, and returns its order."""
+    """Keeps the server's report, and returns its order, and whether somebody
+    waits for the checks."""
     result = report.pop("result", None)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -119,4 +168,12 @@ async def exchange(pool, report: dict) -> dict:
             action = "done" if result["ok"] else "not_done"
             await _desk.record(cur, action, order["service"], went, row["asked_by"])
             await _desk.done(cur)
-        return {"order": await _desk.order(cur)}
+        # New ones have come, so nobody waits any more.
+        had, has = (row["report"] or {}).get("checks"), report.get("checks")
+        new = has is not None and has["at"] != (had or {}).get("at")
+        if new:
+            await cur.execute(
+                "UPDATE nettrades_service_desk SET checks_asked_at = NULL"
+            )
+        waits = row["checks_asked_at"] is not None and not new
+        return {"order": await _desk.order(cur), "check": waits}

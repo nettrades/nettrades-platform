@@ -16,6 +16,11 @@
 #   WHAT CAN'T BE STOPPED. Without one of STAYS nobody could reach the page to
 #   start it again. These can only be restarted.
 #
+#   THE CHECKS OF THE INSTALLATION (#891) are those of verify-deployment.sh,
+#   which `nettrades doctor` runs too. They only read. This program runs them
+#   every six hours, and when somebody presses "Check now" on the page
+#   Diagnosis, and brings what they found with each report.
+#
 #   AN INSTALLATION OR A BACKUP goes first: the order is not done, and the page
 #   says why.
 #
@@ -34,6 +39,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -65,6 +71,9 @@ ASK_SECONDS = 60
 DO_SECONDS = 180
 WELL_SECONDS = 120  # until a service has to answer after its start
 LOOK_SECONDS = 2
+CHECK_EVERY = dt.timedelta(hours=6)
+CHECK_SECONDS = 300  # for all of them; usually they take less than one minute
+CHECKS_SHOWN = 100  # of those that need somebody
 
 
 class Failed(Exception):
@@ -195,10 +204,65 @@ def do(order):
 
 
 # -----------------------------------------------------------------------------
+# The checks of the installation
+# -----------------------------------------------------------------------------
+def check():
+    """Runs them: {"at", "complete", "passed", "found": [{"outcome", "text",
+    "todo"}]}. complete is false when they didn't come to their end."""
+    began, done = now(), None
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "results"
+        # timeout ends what the script has started, too.
+        script = str(ROOT / "scripts" / "verify-deployment.sh")
+        command = ["timeout", str(CHECK_SECONDS), "bash", script]
+        try:
+            done = subprocess.run(
+                command,
+                env={**os.environ, "RESULTS_TO": str(file)},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=CHECK_SECONDS + 30,
+            ).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"service-console: the checks: {type(e).__name__}", file=sys.stderr)
+        text = file.read_text(errors="replace") if file.exists() else ""
+    passed, found = 0, []
+    for line in text.splitlines():
+        outcome, said, todo = (line.split("\t") + ["", ""])[:3]
+        if outcome == "pass":
+            passed += 1
+        else:
+            one = {"outcome": outcome, "text": said[:300], "todo": todo[:400]}
+            found.append(one)
+    # Those that failed first, in case that there are very many.
+    found.sort(key=lambda f: {"fail": 0, "unknown": 1}.get(f["outcome"], 2))
+    # 0 and 1 are its own answers. Without one line it couldn't even begin.
+    complete = done in (0, 1) and bool(text)
+    return {
+        "at": began,
+        "complete": complete,
+        "passed": passed,
+        "found": found[:CHECKS_SHOWN],
+    }
+
+
+def _due(checks):
+    """Whether it is time for them again, also when nobody asked."""
+    try:
+        made = dt.datetime.fromisoformat(checks["at"])
+        # A clock that was put back doesn't stop them.
+        age = dt.datetime.now(dt.timezone.utc) - made
+        return not dt.timedelta(0) <= age < CHECK_EVERY
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+# -----------------------------------------------------------------------------
 # The visit
 # -----------------------------------------------------------------------------
-def report(result=None):
-    return {"services": services(), "result": result}
+def report(result=None, checks=None):
+    return {"services": services(), "result": result, "checks": checks}
 
 
 def ask(said):
@@ -214,18 +278,30 @@ def _kept(file):
         return None
 
 
+def _keep(file, what):
+    new = file.with_suffix(".new")
+    new.write_text(json.dumps(what))
+    new.replace(file)
+
+
 def visit():
-    """Brings the report, and does what the Coordinator orders."""
+    """Brings the report, and does what the Coordinator orders. True when there
+    is something new to bring."""
     # What the last order did, if the Coordinator was away at its end: it may be
     # the one that was restarted. Without this it would give the order again.
-    file = STATE / "result.json"
-    order = ask(report(_kept(file))).get("order")
+    file, checks = STATE / "result.json", STATE / "checks.json"
+    there = _kept(checks)
+    answer = ask(report(_kept(file), there))
     file.unlink(missing_ok=True)
-    if not order:
+    if answer.get("order"):
+        _keep(file, do(answer["order"]))
+        return True  # the checks wait for the next minute
+    if not (answer.get("check") or _due(there)):
         return False
-    new = file.with_suffix(".new")
-    new.write_text(json.dumps(do(order)))
-    new.replace(file)
+    # Meanwhile much is switched off on purpose, and nothing of it is a fault.
+    if _taken(ROOT / "scripts" / "nettrades-setup.sh"):
+        return False
+    _keep(checks, check())
     return True
 
 

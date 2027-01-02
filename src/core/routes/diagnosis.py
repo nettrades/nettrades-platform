@@ -51,7 +51,8 @@ async def read_diagnosis(
 async def check_again(
     request: Request, caller: identity_access.Caller = Depends(_admin)
 ):
-    """Test the connected systems now. "checking" is true until it is done."""
+    """Test the connected systems and the installation on the server now.
+    "checking" is true until both are done, ten minutes at most for the server."""
     await diagnosis.check_again(infra_pool(request))
     return await _said(request, caller)
 

@@ -135,8 +135,10 @@ def test_status_never_prints_secrets():
         assert word not in text, word
 
 
-def _verify(tmp_path, doctor):
+def _verify(tmp_path, doctor, results=None):
     env, root = _fakes(tmp_path, healthy=False)
+    if results:
+        env["RESULTS_TO"] = str(results)
     if doctor:
         env["DOCTOR"] = "1"
     r = subprocess.run(
@@ -168,6 +170,25 @@ def test_doctor_prints_a_fix_under_failures_and_keeps_every_check(tmp_path):
         assert "✗" in lines[i - 1], (lines[i - 1], lines[i])
         assert lines[i].split("Fix:", 1)[1].strip(), lines[i]
     assert plain.returncode == doc.returncode == 1
+
+
+def test_a_program_gets_every_result_and_nothing_else_changes(tmp_path):
+    """RESULTS_TO, which service-console.py reads for the page Diagnosis (#891)."""
+    file = tmp_path / "results"
+    plain = _verify(tmp_path / "plain", doctor=False)
+    also = _verify(tmp_path / "also", doctor=False, results=file)
+    here = str(tmp_path / "plain"), str(tmp_path / "also")
+    assert plain.stdout == also.stdout.replace(here[1], here[0])
+    assert plain.returncode == also.returncode == 1
+    lines = [line.split("\t") for line in file.read_text().splitlines()]
+    assert {len(line) for line in lines} == {3}
+    for mark, outcome in (("✓", "pass"), ("✗", "fail"), ("⚠", "warn")):
+        said = re.findall(rf"^\s+{mark} (.*)$", plain.stdout, re.M)
+        assert [x[1] for x in lines if x[0] == outcome] == said, outcome
+    unsure = re.findall(r"^\s+\? not known: (.*)$", plain.stdout, re.M)
+    assert [x[1] for x in lines if x[0] == "unknown"] == unsure
+    # Each failure has its fix, without DOCTOR=1 too.
+    assert all(bool(x[2]) == (x[0] == "fail") for x in lines)
 
 
 def test_doctor_sh_runs_verify_deployment_with_doctor_on():

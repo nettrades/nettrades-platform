@@ -47,10 +47,14 @@ GOOD = [
 ]
 
 
-def server_comes(dsn, services=GOOD, made=None, next_at="2100-01-01T02:00:00+00:00"):
+def server_comes(
+    dsn, services=GOOD, made=None, next_at="2100-01-01T02:00:00+00:00", checks=None
+):
     """The three programs of the server bring their reports."""
     now = dt.datetime.now(dt.timezone.utc)
-    report = service_desk.read_report(json.dumps({"services": services}).encode())
+    report = service_desk.read_report(
+        json.dumps({"services": services, "checks": checks}).encode()
+    )
     run(dsn, lambda p: service_desk.exchange(p, report))
     made = [now - 60 * MINUTE] if made is None else made
     backups = {
@@ -291,6 +295,39 @@ def test_nodes_that_are_switched_off_are_no_fault(infra):
         infra, "UPDATE nettrades_rpc_node SET last_heartbeat = now() - interval '1 d'"
     )
     assert found(infra)["nodes"]["outcome"] == "limited"
+
+
+def test_the_installation(infra):
+    def checks(*found, **more):
+        said = {"at": "2027-01-01T00:00:00+00:00", "complete": True, "passed": 40}
+        outcomes = [dict(zip(("outcome", "text", "todo"), f)) for f in found]
+        server_comes(infra, checks=said | {"found": outcomes} | more)
+        return found_here()
+
+    def found_here():
+        return found(infra)["server.installation"]
+
+    server_comes(infra)  # by a program that is older, or hasn't looked yet
+    assert found_here()["outcome"] == "not_known"
+    good = checks(("warn", "a file is made later", ""))
+    assert (good["outcome"], good["text"]) == ("works", "40 checks passed.")
+    assert (good["items"], good["at"]) == ([], "2027-01-01T00:00:00+00:00")
+    # A service that is away is named once, under Services.
+    bad = checks(
+        ("fail", "grafana container is not running", "start it"),
+        ("fail", "OpenBao is sealed (or unreachable)", "scripts/init-openbao.sh"),
+        ("unknown", "whether a container runs", ""),
+    )
+    assert (bad["outcome"], bad["text"]) == ("fails", "1 check failed, and 40 passed.")
+    assert [(i["text"], i["todo"]) for i in bad["items"]] == [
+        (
+            "OpenBao is sealed (or unreachable)",
+            "On the server: scripts/init-openbao.sh",
+        ),
+        ("Not known: whether a container runs", ""),
+    ]
+    assert checks(("unknown", "x", ""))["outcome"] == "not_known"
+    assert checks(complete=False, passed=3)["outcome"] == "not_known"
 
 
 def test_a_connected_system_says_what_to_do(infra, world):
