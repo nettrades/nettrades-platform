@@ -155,15 +155,25 @@ func Backends(host string, procs []Proc) []string {
 }
 
 // ReportedVRAM is the GPU memory each rpc-server offers the Coordinator, in
-// the order of its ports: the card's total less the host safety reserve (more
-// when the card drives a display, or when that is unknown), never below zero.
-func ReportedVRAM(procs []Proc) []int64 {
+// the order of its ports: the card's total less the host safety reserve, never
+// below zero. The reserve is larger for a card that drives a display.
+//
+// NVIDIA's driver says that of each card. The drivers of AMD and Intel don't,
+// so for their cards it depends on the whole computer: display is whether a
+// monitor is connected anywhere, or whether that is unknown
+// (hostsafety.DisplayDriven). A rig without a monitor offers all its cards
+// with the small reserve.
+func ReportedVRAM(procs []Proc, display bool) []int64 {
 	out := make([]int64, 0, len(procs))
 	for _, p := range procs {
 		if p.GPU == nil {
 			continue
 		}
-		out = append(out, max(p.GPU.VRAMTotalMiB-int64(hostsafety.ReserveMiB(p.GPU.Display != gpu.DisplayOff)), 0))
+		drives := display
+		if p.GPU.Display != "" {
+			drives = p.GPU.Display == gpu.DisplayOn
+		}
+		out = append(out, max(p.GPU.VRAMTotalMiB-int64(hostsafety.ReserveMiB(drives)), 0))
 	}
 	return out
 }

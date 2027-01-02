@@ -366,6 +366,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// nothing is chosen.
 	chosen := &modelset.Store{}
 	offload, reserve := engineMemoryArgs(llamaArgs)
+	var cardUnused atomic.Pointer[string] // why the graphics card isn't used (card_used.go)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
 		setting: func() string {
@@ -551,6 +552,9 @@ func runDaemon(ctx context.Context, o options) error {
 	// started if the address is wrong or, as root, the account is missing.
 	var workers *worker.Workers
 	var fwGuard *firewallGuard
+	// Whether this computer has a monitor: the cards of a GPU worker that drive
+	// one keep more of their memory back (internal/worker).
+	monitor := hostsafety.NewMonitor(func() []gpu.Info { return gpus.Get(runCtx).GPUs })
 	if o.Role == "worker" {
 		// rpc-server and its firewall check have their own context, which
 		// ends after the drain (drain.go), not when the stop is asked for:
@@ -591,7 +595,7 @@ func runDaemon(ctx context.Context, o options) error {
 		link.Body = func(ctx context.Context) coordlink.Beat {
 			g := gpus.Get(ctx)
 			b := coordlink.BeatFromGPUs(g)
-			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs, monitor.Seen())
 			b.VRAMTotalMB = 0
 			for _, v := range b.PerGPUVRAMMB {
 				b.VRAMTotalMB += v
@@ -800,6 +804,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
+			if why := cardUnused.Load(); why != nil {
+				m["card_not_used"] = *why // for people (#934)
+			}
 			if why := back.Why(); why != "" {
 				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
 			}
@@ -850,7 +857,25 @@ func runDaemon(ctx context.Context, o options) error {
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
 	// stops at once, with nothing left running.
-	background.Go(func() { eng.Preflight(runCtx) })
+	background.Go(func() {
+		if !eng.Preflight(runCtx).OK {
+			return
+		}
+		// Is the graphics card used (#934)? When the engine doesn't say, neither
+		// does the NODE: a guess would send people to look for a driver.
+		usable, err := eng.Cards(runCtx)
+		if err != nil {
+			if runCtx.Err() == nil {
+				logf("%v", err)
+			}
+			return
+		}
+		release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+		if why := cardNotUsed(gpus.Get(runCtx).GPUs, usable, offload, runtime.GOOS, runtime.GOARCH, hostsafety.IsWSL(string(release))); why != "" {
+			logf("WARNING: %s", why)
+			cardUnused.Store(&why)
+		}
+	})
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,

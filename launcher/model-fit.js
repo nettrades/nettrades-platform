@@ -80,7 +80,7 @@ function capacity(gpuResult, totalRamBytes, freeRamBytes) {
     if (now.kind === 'cpu') {
         const budgetMiB = Math.floor(ramMiB * CPU_RAM_FRACTION);
         const free = Number(freeRamBytes);
-        const why = gpuResult.gpus.some(Boolean) ? 'The graphics card in this computer has no memory of its own' : 'No graphics card was found';
+        const why = gpuResult.unused ? 'The graphics card in this computer can\'t be used now' : gpuResult.gpus.some(Boolean) ? 'The graphics card in this computer has no memory of its own' : 'No graphics card was found';
         return { kind: 'cpu', budgetMiB, freeMiB: Number.isFinite(free) && free > 0 ? Math.floor(free / MIB) : -1,
             has: `${why}, so it runs on the processor, in up to ${gb(budgetMiB)} GB of this computer's ${gb(ramMiB)} GB of memory.` };
     }

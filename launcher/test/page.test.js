@@ -109,6 +109,7 @@ test('a version: a release gets a v, a build from the source stays as it is', ()
 });
 
 test('Home says how things are, the most urgent first', () => {
+    assert.ok(pageSource().includes('node.data.card_not_used'), 'a graphics card that isn\'t used is said (#934)');
     const home = (...args) => { const s = page('homeState')(...args); return [s.kind, s.title, s.does]; };
     const up = { success: true, data: { engine_check: { done: true, ok: true } } };
     const one = { models: [{ id: 'a.gguf', name: 'Model A' }], loaded: '', starting: '' };

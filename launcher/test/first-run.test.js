@@ -163,6 +163,10 @@ test('the hardware summary names the GPUs and memory in GB', () => {
     assert.match(s.gpu, /RTX/);
     assert.match(s.gpu, /24\.0 GB/);
     assert.strictEqual(s.ram, '64.0 GB');
+    // One that is there and can't be used (#934) is said so, and the model is the one for the processor.
+    const unused = { gpus: [], unused: true, errors: {} };
+    assert.match(hardwareSummary({ gpuResult: unused, totalRamBytes: 8 * GiB }).gpu, /^it can't be used now, so models run on the processor$/);
+    assert.strictEqual(pick({ gpuResult: unused, totalRamBytes: 32 * GiB }).entry.id, pick({ gpuResult: cpu, totalRamBytes: 32 * GiB }).entry.id);
     assert.match(hardwareSummary({ gpuResult: { gpus: [], errors: {} }, totalRamBytes: 8 * GiB }).gpu, /^none found, so models run on the processor$/);
     assert.match(hardwareSummary({ gpuError: 'x', totalRamBytes: 8 * GiB }).gpu, /could not be read/);
 });
