@@ -29,6 +29,7 @@ NETTRADES doesn't open the pages. It reads the lines that the search service wro
 | Brave Search API | A provider, with a key and a contract. Read in the contract how long it keeps the questions |
 
 - It works in every [operational mode](getting-started.md#switching-the-operational-mode), also in 100% Sovereign AI, because these chats hold nothing of your organisation. What people type does leave. If nothing at all may leave, keep it off.
+- Results for adults are filtered out at the strictest level, because children may use NETTRADES too. The search service does the filtering. **With SearXNG, a search engine that has no such filter ignores it**, so switch on only engines that have one. No filter finds everything: where children use NETTRADES, stay with them or keep the web search off for their workspace.
 - To end it at once, set it back to No. To end it for one workspace, change the connection.
 - **Operational mode** lists how often the service was asked. The record says who asked and when, and never the words. The chats themselves are kept as [your rules for conversations](../developer/conversation-rules.md) say.
 - If several services are connected for a workspace, only one is asked: the first by name that answered its last test.
