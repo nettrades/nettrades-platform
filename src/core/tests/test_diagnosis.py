@@ -152,6 +152,7 @@ def test_services(infra):
     asr = found(infra)["server.services"]
     assert (asr["outcome"], asr["text"]) == ("limited", "1 of 5 need you.")
     assert [i["title"] for i in asr["items"]] == ["asr"]
+    assert "button" not in asr["items"][0]  # the server offers nothing for it
     # Without the sign-in nobody can work. What fails is named first.
     server_comes(
         infra,
@@ -166,6 +167,23 @@ def test_services(infra):
         ("keycloak", "It ended with an error (code 137)."),
         ("asr", "It isn't started."),
     ]
+    # What the server offers has a button, but nobody is led to stop anything.
+    server_comes(
+        infra,
+        [
+            service("asr", state="exited", code=137, may=["start"]),
+            service("grafana", health="unhealthy", may=["stop", "restart"]),
+            service("keycloak", health="starting", may=["restart"]),
+        ],
+    )
+    buttons = {
+        i["title"]: i.get("button") for i in found(infra)["server.services"]["items"]
+    }
+    assert buttons == {
+        "asr": {"do": "start", "name": "asr"},
+        "grafana": {"do": "restart", "name": "grafana"},
+        "keycloak": None,
+    }
     # One that starts is no fault of the core.
     server_comes(infra, [service("keycloak", health="starting")])
     assert found(infra)["server.services"]["outcome"] == "limited"
@@ -290,6 +308,7 @@ def test_a_connected_system_says_what_to_do(infra, world):
     assert said["outcome"] == "fails"
     assert item["text"] == "The connection is refused on this port."
     assert "Check the port" in item["todo"]
+    assert item["button"]["do"] == "test"
     assert SAYS_IT not in json.dumps(said)
     # One that is switched off is nobody's fault.
     execute(infra, "UPDATE nettrades_connection SET enabled = false")
@@ -306,7 +325,11 @@ def test_jobs(infra):
     said = found(infra)["coordinator.jobs"]
     assert said["outcome"] == "limited"
     assert said["items"] == [
-        {"title": "Tests the connected business systems", "text": "connections.check"}
+        {
+            "title": "Tests the connected business systems",
+            "text": "connections.check",
+            "button": {"do": "run", "name": "connections.check"},
+        }
     ]
     execute(infra, "UPDATE nettrades_job SET next_run_at = now() - interval '1 h'")
     assert found(infra)["coordinator.jobs"]["outcome"] == "fails"

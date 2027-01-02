@@ -101,6 +101,12 @@
         return r.status === 404 && detail === 'Not Found' ? 'This Coordinator is too old for this. Update it first.' : detail;
     }
 
+    /** What people notice when a service is stopped or started again. */
+    function notice(what, service) {
+        if (what === 'stop') return 'What needs it stops working until it is started again. Nothing is deleted.';
+        return CARRY.includes(service) ? 'This page and the chat are away for a moment. Nothing is deleted.' : 'What needs it waits for a moment. Nothing is deleted.';
+    }
+
     const button = (text, click, look = 'secondary', more = {}) => h('button', { type: 'button', class: `btn btn-${look}`, click, ...more }, text);
 
     function panel({ call }) {
@@ -137,8 +143,7 @@
 
         /** Asks before something stops, also when it comes back at once. */
         function question({ what, service }) {
-            const text = what === 'stop' ? 'What needs it stops working until it is started again. Nothing is deleted.'
-                : CARRY.includes(service) ? 'This page and the chat are away for a moment. Nothing is deleted.' : 'What needs it waits for a moment. Nothing is deleted.';
+            const text = notice(what, service);
             const [verb, look] = what === 'stop' ? ['Stop', 'danger'] : ['Restart', 'primary'];
             return h('li', { class: 'connections-row' }, h('span', {}, h('strong', {}, `${verb} ${nameOf(service)}?`), h('small', {}, text)),
                 h('span', { class: 'connections-buttons' }, button('Leave it', () => { asking = null; show(); }), button(`${verb} it`, () => order(what, service), look)));
@@ -214,7 +219,7 @@
         return box;
     }
 
-    const api = { SERVICES, WHY, nameOf, panel, said, serviceState, since, stateHere, wordsOf };
+    const api = { SERVICES, WHY, nameOf, notice, panel, said, serviceState, since, stateHere, wordsOf };
     root.ServicesAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -66,5 +66,5 @@ To see what the server reports, run `./scripts/service-console.py --show`.
 | Route | What it does | Role (signed in) |
 |---|---|---|
 | `GET /service-desk` | How each service is, what can be asked for it (`may`), and what the last order did | admin, operator or auditor |
-| `POST /service-desk/orders` | An order for the server's next visit: `{"what": "restart", "service": "grafana"}`, or `start`, `stop`. `202`; `409` with the reason when it can't be done now | admin |
+| `POST /service-desk/orders` | An order for the server's next visit: `{"what": "restart", "service": "grafana"}`, or `start`, `stop`. `check` can name the check of the [diagnosis](diagnosis.md) that it is for; it is only kept in the record of changes, with how the order went. `202`; `409` with the reason when it can't be done now | admin |
 | `DELETE /service-desk/orders` | Take back an order that the server hasn't come for | admin |

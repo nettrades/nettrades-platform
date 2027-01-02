@@ -12,6 +12,11 @@
 //   The Coordinator decides what is a fault and writes the sentences. This page
 //   only puts them in order, so a new check needs no change here.
 //
+//   Beside something that an administrator can repair from here is a button
+//   (#892). It asks for the same operation as the page Services, Connections or
+//   Background jobs does, never for anything of its own. Before people notice
+//   anything it asks. It says "works" only when that operation said so.
+//
 //   It asks the Coordinator through call(method, path, body), as
 //   settings-list.js does, and looks as the connections do
 //   (connections-admin.css). The image of the web pages holds a copy of this
@@ -24,7 +29,7 @@
 (function (root) {
     'use strict';
 
-    const LOOK_AGAIN = 3000; // ms, while connected systems are tested
+    const LOOK_AGAIN = 3000; // ms, while something is waited for
     // A page that nobody uses stops asking, so the person is signed out in time.
     const LOOK_FOR = 15 * 60 * 1000;
     const DOCTOR = './scripts/nettrades doctor';
@@ -81,12 +86,29 @@
         return `The Coordinator doesn't answer, so this page can't say why. Is it just starting? Otherwise run this on its server: ${DOCTOR}`;
     }
 
-    const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
+    // The buttons beside a result: what stands on them.
+    const DO = { start: 'Start', restart: 'Restart', test: 'Test again', run: 'Run now' };
+    /** Whether the Coordinator refused, so that surely nothing happened. */
+    const refused = (r) => r.status >= 400 && r.status < 500;
+    const UNSURE = 'The Coordinator didn\'t answer, so nobody knows whether this was asked for. Look at the results again before you press it once more.';
+
+    /**
+     * How the last run of a job ended: [text, whether it failed], or null while
+     * it waits or goes on. before: when the run before it was started.
+     */
+    function ranAs(job, before) {
+        if (!job || ['queued', 'running'].includes(job.last_state) || job.last_started_at === before) return null;
+        return job.last_state === 'done' ? [`“${job.about}” ran without an error.`, false] : [`“${job.about}” failed again. More is under Background jobs.`, true];
+    }
+
+    const button = (text, click, look = 'secondary', more = {}) => h('button', { type: 'button', class: `btn btn-${look}`, click, ...more }, text);
 
     function panel({ call }) {
         let has = null;
         let waiting = null; // the timer, while connected systems are tested
         let until = 0; // when the waiting ends
+        let asking = null; // the item that somebody is asked about
+        let doing = null; // what is done at the moment, as a sentence
         const buttons = h('div', { class: 'connections-buttons' });
         const inside = h('div', {});
         const status = h('p', { class: 'connections-status', role: 'status' });
@@ -95,11 +117,92 @@
             status.textContent = text;
         };
 
+        // The server names its services as Docker does.
+        const titleOf = (check, i) => (check.id === 'server.services' && root.ServicesAdmin ? root.ServicesAdmin.nameOf(i.title) : i.title);
+        const keyOf = (i) => (i.button ? `${i.button.do} ${i.button.name}` : '');
+
         /** One of the things that a check names, such as a connected system. */
         function item(check, i) {
-            // The server names its services as Docker does.
-            const title = check.id === 'server.services' && root.ServicesAdmin ? root.ServicesAdmin.nameOf(i.title) : i.title;
-            return h('li', {}, h('strong', {}, title), `: ${i.text}`, i.todo && ` ${i.todo}`, i.at && h('small', {}, `Checked ${ago(i.at)}`));
+            const title = titleOf(check, i);
+            const may = has.may_change && !doing && i.button && Object.hasOwn(DO, i.button.do);
+            const asked = may && asking === keyOf(i);
+            const press = () => {
+                if (i.button.do !== 'restart') return act(check, i, title);
+                asking = keyOf(i);
+                show();
+                return [...inside.querySelectorAll('button')].find((b) => b.textContent === 'Leave it').focus();
+            };
+            return h('li', {}, h('strong', {}, title), `: ${i.text}`, i.todo && ` ${i.todo}`, i.at && h('small', {}, `Checked ${ago(i.at)}`),
+                may && !asked && h('span', { class: 'connections-buttons' }, button(DO[i.button.do], press, 'secondary', { 'aria-label': `${DO[i.button.do]}: ${title}` })),
+                asked && h('span', { class: 'connections-buttons' }, h('span', {}, `Restart ${title}? ${root.ServicesAdmin.notice('restart', i.button.name)}`),
+                    button('Leave it', () => { asking = null; show(); }), button('Restart it', () => act(check, i, title), 'primary')));
+        }
+
+        const pause = () => new Promise((done) => { setTimeout(done, LOOK_AGAIN); });
+
+        /**
+         * Looks until found(data) says how something went. null: nobody knows,
+         * because the time is over or the page was left.
+         */
+        async function wait(path, found) {
+            const end = Date.now() + LOOK_FOR;
+            while (Date.now() < end && box.isConnected) {
+                await pause();
+                // An answer that doesn't come is no result: it may be the
+                // Coordinator itself that starts again.
+                const r = await call('GET', path);
+                if (refused(r)) return null;
+                const went = r.ok ? found(r.data) : null;
+                if (went) return went;
+            }
+            return null;
+        }
+
+        // Each asks once, never again by itself. Then [text, whether it failed],
+        // null when nobody knows how it went, or the answer that refused it.
+        const ACTS = {
+            async test({ name }, title) {
+                const r = await call('POST', `/connections/${name}/test`);
+                if (!r.ok) return r;
+                const { problem, status: how } = r.data;
+                if (how === 'ok') return [`${title} answers.`, false];
+                return [`${title}: ${problem ? `${problem.wrong} ${problem.todo}` : 'It still doesn\'t answer.'}`, true];
+            },
+            async run({ name }) {
+                const jobOf = (jobs) => jobs.find((j) => j.name === name);
+                const then = await call('GET', '/jobs');
+                if (!then.ok) return then;
+                const before = (jobOf(then.data) || {}).last_started_at;
+                const r = await call('POST', `/jobs/${name}/run`);
+                return r.ok ? wait('/jobs', (jobs) => ranAs(jobOf(jobs), before)) : r;
+            },
+            async service({ do: what, name }, title, check) {
+                const r = await call('POST', '/service-desk/orders', { what, service: name, check });
+                if (!r.ok) return r;
+                // The result of an earlier order isn't the one of this.
+                const old = r.data.result ? r.data.result.id : null;
+                return wait('/service-desk', (d) => {
+                    if (d.result && d.result.id !== old && d.result.service === name) return root.ServicesAdmin.said(d.result);
+                    return d.asked ? null : [`${title}: this was taken back, or the server didn't come for it.`, true];
+                });
+            },
+        };
+
+        /** What a button does. Only one at a time. */
+        async function act(check, i, title) {
+            if (doing) return;
+            asking = null;
+            const b = i.button;
+            const service = b.do === 'start' || b.do === 'restart';
+            doing = service ? `${DO[b.do]}: ${title}. The server comes for it within a minute.` : `${DO[b.do]}: ${title}.`;
+            say(`⏳ ${doing}`);
+            show();
+            const went = await (service ? ACTS.service : ACTS[b.do])(b, title, check.id);
+            doing = null;
+            await load();
+            if (Array.isArray(went)) say(...went);
+            else if (!went) say(`${title}: nobody knows yet how it went. Look at the results again in a minute.`, true);
+            else say(refused(went) ? `Not done: ${failure(went)}` : UNSURE, true);
         }
 
         function row(c) {
@@ -167,7 +270,8 @@
 
         async function refresh() {
             until = Date.now() + LOOK_FOR;
-            say('');
+            asking = null;
+            if (!doing) say('');
             await load();
         }
 
@@ -179,7 +283,7 @@
         return box;
     }
 
-    const api = { OUTCOMES, ago, failure, inOrder, panel, summary };
+    const api = { DO, OUTCOMES, ago, failure, inOrder, panel, ranAs, summary };
     root.DiagnosisAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

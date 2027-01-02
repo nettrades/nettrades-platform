@@ -3,7 +3,7 @@
 // PURPOSE:
 //   The Diagnosis page (#891, diagnosis-admin.js) in a real window of the
 //   console: what doesn't work stands first with what to do, the connected
-//   systems are tested again, more detail is switched on, an auditor only
+//   systems are tested again, the buttons beside a result (#892), more detail is switched on, an auditor only
 //   reads, and the Coordinator is away.
 //
 //   Run: npm run test:web-diagnosis   (needs a display). test/screens.test.js
@@ -23,6 +23,7 @@ let away = false;
 function answer({ method, pathname, body, json }) {
     if (pathname.startsWith('/ui/notifications')) return json({ notifications: [], unread: 0, again_in: 60 });
     const at = pathname.replace('/admin/api/coordinator', '');
+    if (/^\/(connections\/|jobs|service-desk)/.test(at)) return json(...stand.operate(method, at, body));
     if (!at.startsWith('/diagnosis')) return false;
     return away ? json({ detail: 'Asking the Coordinator failed' }, 502) : json(...stand.answer(method, at, body));
 }
@@ -43,9 +44,9 @@ app.whenReady().then(async () => {
         fs.writeFileSync(path.join(process.env.SHOTS, name), (await p.win.webContents.capturePage()).toPNG());
     };
 
-    await p.until('the checks', says('2 don\'t work, and 1 works with a limit.'));
+    await p.until('the checks', says('2 don\'t work, and 2 work with a limit.'));
     const order = await p.js(`[...${box}.querySelectorAll('[data-check]')].map((li) => li.dataset.check)`);
-    checks.whatFailsIsFirst = order.join() === 'server.programs,connections,server.services,coordinator.database,models,mail';
+    checks.whatFailsIsFirst = order.join() === 'server.programs,connections,server.services,coordinator.jobs,coordinator.database,models,mail';
     checks.oneCauseIsOneLine = await p.js(`!${row('server.backups')} && ${row('server.programs')}.textContent.includes('nobody can say how these are: Backups.')`);
     checks.saysWhatToDo = await p.js(`${row('server.programs')}.textContent.includes('What to do: On the server, run: systemctl') && ${row('connections')}.textContent.includes('Give it a new key under Connections.')`);
     checks.saysWhatItMeans = await p.js(`${row('connections')}.textContent.includes('What it means: Without Connected systems')`);
@@ -72,9 +73,38 @@ app.whenReady().then(async () => {
     await p.until('that it looks', says('The connected systems are tested…'));
     checks.onceAtATime = await p.js(`!${button('Check now')}`);
     stand.done();
-    await p.until('the new result', `${says('1 doesn\'t work, and 1 works with a limit.')} && !!${button('Check now')}`);
+    await p.until('the new result', `${says('1 doesn\'t work, and 2 work with a limit.')} && !!${button('Check now')}`);
     checks.asked = JSON.stringify(stand.asked) === JSON.stringify([
         ['PUT', '/diagnosis/details', { on: true }], ['PUT', '/diagnosis/details', { on: false }], ['POST', '/diagnosis/checks', null],
+    ]);
+
+    // The buttons beside a result. A restart asks first.
+    stand.now.works = false;
+    stand.asked.length = 0;
+    await p.js(`${box}.refresh(); 0;`);
+    const near = (id, text) => `[...(${row(id)}?.querySelectorAll('button') || [])].find((b) => b.textContent === ${JSON.stringify(text)})`;
+    await p.until('the buttons', `!!${near('connections', 'Test again')}`);
+    await press(near('server.services', 'Restart'));
+    checks.restartAsksFirst = stand.asked.length === 0 && await p.js(`${says('Restart Speech to text? What needs it waits for a moment. Nothing is deleted.')} && document.activeElement === ${near('server.services', 'Leave it')}`);
+    await picture('diagnosis-question.png');
+    await press(near('server.services', 'Leave it'));
+    checks.leftAlone = stand.asked.length === 0 && await p.js(`!${near('server.services', 'Leave it')}`);
+    await press(near('server.services', 'Restart'));
+    await press(near('server.services', 'Restart it'));
+    await p.until('that it waits', says('The server comes for it within a minute.'));
+    checks.oneOperationAtATime = await p.js(`!${near('connections', 'Test again')}`);
+    await p.until('the restart', says('Speech to text was started again.'));
+    await press(near('connections', 'Test again'));
+    await p.until('the test', says('The password isn\'t accepted. Enter it again.'));
+    await press(near('coordinator.jobs', 'Run now'));
+    await p.until('the run', says('ran without an error.'));
+    stand.now.away = true;
+    await press(near('connections', 'Test again'));
+    await p.until('that nobody knows', says('nobody knows whether this was asked for'));
+    stand.now.away = false;
+    checks.operations = JSON.stringify(stand.asked) === JSON.stringify([
+        ['POST', '/service-desk/orders', { what: 'restart', service: 'asr', check: 'server.services' }],
+        ['POST', '/connections/erp/test', null], ['POST', '/jobs/files.scan/run', null], ['POST', '/connections/erp/test', null],
     ]);
     checks.isText = await p.js(`document.title !== 'owned' && !${box}.querySelector('img')`);
 

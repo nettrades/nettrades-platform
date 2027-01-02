@@ -33,6 +33,9 @@ SERVICES = [
 ]
 
 
+RESULT = {"what": "restart", "service": "grafana"}
+
+
 def come(dsn, **changed):
     said = {"services": SERVICES, "result": None} | changed
     raw = service_desk.read_report(json.dumps(said).encode())
@@ -161,6 +164,35 @@ def test_who_may_see_who_may_change_and_what_is_recorded(console):
         ("restart", "grafana"),
         ("take_back", "grafana"),
     ]
+
+
+def test_the_record_says_for_which_check_and_how_it_went(console):
+    """An order from the page Diagnosis (#892)."""
+    client, dsn, admin = console
+    body = {"what": "restart", "service": "grafana", "check": "server.services"}
+    r = client.post("/service-desk/orders", headers=admin, json=body)
+    assert r.status_code == 202, r.text
+    given = come(dsn)
+    come(dsn, result={"id": given["id"], "ok": False, "code": "docker"} | RESULT)
+    # The same answer once more changes nothing.
+    come(dsn, result={"id": given["id"], "ok": False, "code": "docker"} | RESULT)
+    said = rows(
+        dsn,
+        "SELECT action, target, detail, changed_by FROM nettrades_service_desk_change"
+        " ORDER BY id",
+    )
+    why = {"check": "server.services"}
+    went = why | {"what": "restart", "why": "docker"}
+    assert [tuple(r)[:3] for r in said] == [
+        ("restart", "grafana", why),
+        ("not_done", "grafana", went),
+    ]
+    assert said[0][3] == said[1][3]
+    for wrong in ("Server", "a b", "x" * 61, "<img>", 1):
+        r = client.post(
+            "/service-desk/orders", headers=admin, json=body | {"check": wrong}
+        )
+        assert r.status_code == 422, wrong
 
 
 @pytest.mark.parametrize(

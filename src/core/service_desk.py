@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import secrets
-from typing import Any
+from typing import Any, Optional
 
 from psycopg.rows import dict_row
 
@@ -58,8 +58,11 @@ async def overview(pool) -> dict:
     }
 
 
-async def ask(pool, what: Any, *, service: Any, changed_by: str) -> None:
-    """The order for the server's next visit."""
+async def ask(
+    pool, what: Any, *, service: Any, changed_by: str, check: Optional[str] = None
+) -> None:
+    """The order for the server's next visit. check: for which result on the
+    page Diagnosis somebody gave it (diagnosis.py)."""
     if what not in ORDERS:
         raise Invalid("what must be one of: " + ", ".join(ORDERS))
     async with pool.connection() as conn, conn.transaction():
@@ -82,8 +85,9 @@ async def ask(pool, what: Any, *, service: Any, changed_by: str) -> None:
                 else f"this service can't be asked to {what} now"
             )
         order = {"id": secrets.token_hex(8), "what": what, "service": service}
-        await _desk.ask(cur, order, changed_by)
-        await _desk.record(cur, what, service, {}, changed_by)
+        why = {"check": check} if check else {}
+        await _desk.ask(cur, order | why, changed_by)
+        await _desk.record(cur, what, service, why, changed_by)
 
 
 async def take_back(pool, *, changed_by: str) -> None:
@@ -106,6 +110,13 @@ async def exchange(pool, report: dict) -> dict:
         cur = conn.cursor(row_factory=dict_row)
         row = await _desk.came(cur, report)
         if result and row["asked"] and row["asked"]["id"] == result.get("id"):
+            order = row["asked"]
             await _desk.result(cur, result)
+            # How it went, under the name of who asked for it.
+            went = {k: order[k] for k in ("what", "check") if k in order}
+            if not result["ok"]:
+                went["why"] = str(result.get("code"))[:40]
+            action = "done" if result["ok"] else "not_done"
+            await _desk.record(cur, action, order["service"], went, row["asked_by"])
             await _desk.done(cur)
         return {"order": await _desk.order(cur)}

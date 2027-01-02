@@ -14,6 +14,11 @@ console, and in the Launcher under **Organisation**.
   was looked at.
 - **Check now** tests the connected systems again. The rest is as of this moment
   each time the page opens.
+- **A button beside a result** does what helps most often, without a way to another
+  page: **Start** or **Restart** a service, **Test again** for a connected system,
+  **Run now** for a background job. A restart asks first and says who notices it.
+  Afterwards the page says how it went. When nobody knows that, it says so, and
+  does nothing a second time by itself.
 - **More detail** is for developers: how long each check took, the versions, and
   the technical answers. It ends by itself after an hour, and who switched it on is
   in the [record of changes](changes-and-audit.md). It changes no right and no
@@ -21,7 +26,7 @@ console, and in the Launcher under **Organisation**.
 
 | Who | What they can do |
 |---|---|
-| Owners and administrators | read, **Check now**, **More detail** |
+| Owners and administrators | read, **Check now**, **More detail**, the buttons beside a result |
 | Operators and auditors | read |
 | Everybody else | nothing here. When a system doesn't answer a question, they read that, and that their administrator can find out why |
 
@@ -66,6 +71,13 @@ for both the admin console and the Launcher.
   no connected system and no NODE, and nothing leaves the installation.
 - **Time:** three seconds for a check, eight for all of them. After that a check
   isn't known, and the page still opens.
+- **The buttons are no operations of their own.** An item has `button`:
+  `{"do": "restart", "name": "grafana"}`, and the page asks for it where the pages
+  Services, Connections and Background jobs do, with the same rights. `do` is
+  `start`, `restart`, `test` or `run`, and never something that stops or deletes.
+  For a service there is only what the server offers. An order for a service says
+  for which check it was, and the [record of changes](changes-and-audit.md) has that
+  and how it went.
 - **Any number of replicas.** **Check now** puts one run into the queue of the
   background jobs, however often it is pressed.
 - **Nothing that another system wrote** is on the page, and no password or key. The
