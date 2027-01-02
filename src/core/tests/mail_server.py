@@ -19,7 +19,7 @@ from cryptography.x509.oid import NameOID
 USER, PASSWORD = "nettrades", "the-mail-password"
 
 
-def _certificates(folder):
+def _certificates(folder, address):
     """The authority as PEM, and a file with the server's certificate and key."""
     now = dt.datetime.now(dt.timezone.utc)
 
@@ -52,7 +52,7 @@ def _certificates(folder):
         (ski, False),
         (usage, True),
     )
-    names = [x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+    names = [x509.IPAddress(ipaddress.ip_address(address))]
     own = made(
         "mail",
         "Test authority",
@@ -78,8 +78,8 @@ def _certificates(folder):
 
 
 class MailServer:
-    def __init__(self, folder, *, tls=False, starttls=True):
-        self.ca, path = _certificates(folder)
+    def __init__(self, folder, *, tls=False, starttls=True, address="127.0.0.1"):
+        self.ca, path = _certificates(folder, address)
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._context.load_cert_chain(path)
         self._tls, self._starttls = tls, starttls
@@ -90,7 +90,7 @@ class MailServer:
         self.sender = "250 ok"
         self.taken = "250 taken"  # after the text; None: the connection breaks
         self.data = "354 go on"
-        self._socket = socket.create_server(("127.0.0.1", 0))
+        self._socket = socket.create_server((address, 0))
         self.port = self._socket.getsockname()[1]
         threading.Thread(target=self._listen, daemon=True).start()
 
@@ -150,7 +150,8 @@ class MailServer:
                 lines, encrypted = connection.makefile("rb"), True
             elif verb == "AUTH":
                 given = base64.b64decode(text.split(" ")[2]).decode()
-                right = given == f"\0{USER}\0{PASSWORD}"
+                # Keycloak also names whom it acts for: itself (RFC 4616).
+                right = given.removeprefix(USER) == f"\0{USER}\0{PASSWORD}"
                 say("235 welcome" if right else f"535 no {given[1:]}")
             elif verb == "MAIL":
                 say(self.sender)

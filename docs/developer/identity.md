@@ -154,9 +154,13 @@ After a failure it tries again in ten minutes. Once a day it hands the settings 
 
 Keycloak sends the same person another mail only after a pause. What it sends isn't in the [record of what leaves](one-way-out.md), which is the Coordinator's own.
 
-**Not yet:** a mail server whose certificate comes from the organisation's own authority. Then Keycloak gets no mail server, and the page of the administrator says so.
+**A mail server with a certificate of the organisation's own authority** ([#901](https://github.com/nettrades/nettrades-platform/issues/901)). Keycloak reads the folder `deploy/docker/keycloak/truststores` only when it starts, so the program puts the certificate of the authority there, starts Keycloak again and waits until it is ready. Nobody can sign in for about a minute; whoever is signed in stays so.
 
-**Tests** with a real Keycloak: `test_keycloak_forgot_password.py`.
+- It does this only when the certificate has changed, and when it goes: another password, or the settings once a day, start nothing.
+- When Keycloak doesn't start with the certificate, the program takes it away and starts Keycloak without it. Keycloak then gets no mail server, and the page of the administrator says so. The program tries again the next day, or when somebody enters the mail server again.
+- Keycloak then trusts this authority for everything that it connects to, also for the organisation's own sign-in provider. It is the administrator's choice whom to trust, so enter only an authority of your own.
+
+**Tests** with a real Keycloak: `test_keycloak_forgot_password.py` and `test_keycloak_own_authority.py`.
 
 ## The organisation's own sign-in
 

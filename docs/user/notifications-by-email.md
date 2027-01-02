@@ -47,7 +47,7 @@ With a mail server, people who forgot their password help themselves:
 - Whoever signs in with the account of your organisation has no password in NETTRADES, and gets none this way. They change it where they have their account.
 - The page says the same for every address, whether somebody has an account or not.
 
-A line under your mail server says how this is. After a change it takes a minute or two. To turn it off and keep the notifications, open **Settings**, **People who forgot their password can get a link by e-mail**.
+A line under your mail server says how this is. After a change it takes a minute or two. When you enter a mail server with a certificate of your own authority, or remove it, the sign-in page starts again once: nobody can sign in for about a minute, and whoever is signed in can go on working. To turn it off and keep the notifications, open **Settings**, **People who forgot their password can get a link by e-mail**.
 
 ## When it doesn't work
 
@@ -60,7 +60,7 @@ Under the mail server you see how far the connection came, from its name to the 
 | No encrypted connection to the mail server | Try another port |
 | The mail server offers no encrypted connection | Switch on STARTTLS or TLS there. NETTRADES sends nothing without encryption |
 | The mail server refuses the address of the sender | The account may not send from that address. Press **Change the sender** |
-| "Forgot password?" couldn't be changed: a certificate of your own authority | The sign-in page can't use such a mail server yet. Notifications work |
+| "Forgot password?" couldn't be changed: the sign-in service didn't start with the certificate of your own authority | Check that it is the certificate of the authority, not the one of the mail server, and enter the mail server again. Notifications work meanwhile |
 | The program on the server doesn't answer | On the server: `systemctl status nettrades-keycloak-mail-console.timer` |
 | The mail server can't be reached | Check the name and the port, and whether a firewall is in between |
 

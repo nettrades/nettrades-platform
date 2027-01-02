@@ -189,6 +189,9 @@ with open(folder / "ran", "a") as ran:
     print(json.dumps([args, given, env]), file=ran)
 name = "-".join(args[1:3]) if args[0] == "init-openbao.sh" else args[1]
 answer = folder / name
+trusted = folder.joinpath("nettrades", *{trusted!r})
+if name == "up" and trusted.exists() and (folder / "picky").exists():
+    sys.exit("it doesn't start with this certificate")
 if not answer.exists():
     sys.exit("something with {password} in it")
 print(answer.read_text(), end="")
@@ -200,8 +203,17 @@ class Server:
         self.dsn, self.folder, self.results, self.away = dsn, folder, [], False
         scripts = folder / "nettrades" / "scripts"
         scripts.mkdir(parents=True)
+        path = REPO / "scripts" / "keycloak-mail-console.py"
+        spec = importlib.util.spec_from_file_location("keycloak_mail_script", path)
+        m = self.program = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        m.ROOT = folder / "nettrades"
+        m.STATE = folder / "state"
+        self.really_ask, m.ask = m.ask, self.ask
+        self.trusted = m.ROOT.joinpath(*m.TRUSTED)
+        self.trusted.parent.mkdir(parents=True)
         stand_in = folder / "stand-in.py"
-        text = STAND_IN.format(folder=str(folder), password=PASSWORD)
+        text = STAND_IN.format(folder=str(folder), password=PASSWORD, trusted=m.TRUSTED)
         stand_in.write_text(text)
         for name in ("compose.sh", "init-openbao.sh"):
             (scripts / name).write_text(
@@ -210,13 +222,8 @@ class Server:
         self.keep()
         (folder / "admin-get-KEYCLOAK_BREAK_GLASS_PASSWORD").write_text(GLASS)
         (folder / "run").write_text("[keycloak] sends mails\n")
-        path = REPO / "scripts" / "keycloak-mail-console.py"
-        spec = importlib.util.spec_from_file_location("keycloak_mail_script", path)
-        m = self.program = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        m.ROOT = folder / "nettrades"
-        m.STATE = folder / "state"
-        self.really_ask, m.ask = m.ask, self.ask
+        for name in ("restart", "up"):
+            (folder / name).write_text("")
 
     def keep(self, **change):
         """What the vault has of the mail server, as mail.py writes it."""
@@ -245,6 +252,11 @@ class Server:
     def given(self):
         """What Keycloak was given, each time."""
         return [json.loads(r[1]) for r in self.ran if r[0][:2] == ["compose.sh", "run"]]
+
+    @property
+    def starts(self):
+        """How often Keycloak was started again."""
+        return [r[0][:2] for r in self.ran].count(["compose.sh", "restart"])
 
 
 @pytest.fixture
@@ -300,14 +312,89 @@ def test_a_password_goes_to_no_other_server_than_its_own(server, has):
     assert state(server.dsn) == ("failed", keycloak_mail.WHY["changing"])
 
 
-def test_with_a_certificate_of_their_own_keycloak_sends_nothing(server):
+# The organisation's own authority (#901)
+CA, OTHER_CA = ("-----BEGIN CERTIFICATE-----" + x for x in "ab")
+
+
+def test_keycloak_starts_again_once_for_a_certificate_of_their_own(server):
     enter(server.dsn)
     server.program.main()
+    assert server.starts == 0 and not server.trusted.exists()
+
     enter(server.dsn)
-    server.keep(ca="-----BEGIN CERTIFICATE-----")
+    server.keep(ca=CA)
     server.program.main()
+    assert server.trusted.read_text() == CA
+    assert server.trusted.stat().st_mode & 0o777 == 0o644
+    assert server.starts == 1 and state(server.dsn) == ("on", "")
+    assert [p.name for p in server.trusted.parent.iterdir()] == ["mail-server.pem"]
+    # First the certificate, then the settings, and it waits until it is ready.
+    did = [r[0][1] for r in server.ran if r[0][0] == "compose.sh"][-3:]
+    assert did == ["restart", "up", "run"] and "--wait" in server.ran[-2][0]
+
+    # Another password, and the settings once a day: nobody waits for that.
+    enter(server.dsn)
+    server.program.main()
+    earlier(server.dsn, "applied_at", "25 hours")
+    server.program.main()
+    assert server.starts == 1 and len(server.given) == 4
+
+    enter(server.dsn)
+    server.keep(ca=OTHER_CA)
+    server.program.main()
+    assert server.starts == 2 and server.trusted.read_text() == OTHER_CA
+
+    # Without the mail server, the authority isn't trusted any more.
+    execute(server.dsn, "DELETE FROM nettrades_mail_server")
+    server.program.main()
+    assert server.starts == 3 and not server.trusted.exists()
+    assert server.given[-1] == {} and state(server.dsn) == ("off", "")
+
+
+def test_people_can_sign_in_when_keycloak_does_not_start_with_it(server, monkeypatch):
+    enter(server.dsn)
+    server.program.main()
+    (server.folder / "picky").touch()
+    enter(server.dsn)
+    server.keep(ca=CA)
+    server.program.main()
+    # Once with it, once without it. No mail goes to a server it can't check.
+    assert server.starts == 2 and not server.trusted.exists()
     assert server.given[1:] == [{}]
-    assert state(server.dsn) == ("failed", keycloak_mail.WHY["own_ca"])
+    assert state(server.dsn) == ("failed", keycloak_mail.WHY["certificate"])
+
+    # Every ten minutes would be too often for a sign-in page that is away.
+    earlier(server.dsn, "tried_at", "11 minutes")
+    server.program.main()
+    assert server.starts == 2 and state(server.dsn)[0] == "failed"
+
+    # When it is entered again, and on the next day.
+    enter(server.dsn)
+    server.program.main()
+    assert server.starts == 4
+    (server.folder / "picky").unlink()
+    (server.program.STATE / "refused").write_text("an attempt of yesterday")
+    earlier(server.dsn, "tried_at", "11 minutes")
+    server.program.main()
+    assert server.starts == 5 and state(server.dsn) == ("on", "")
+
+
+def test_after_a_power_cut_it_starts_once_more(server):
+    enter(server.dsn)
+    server.keep(ca=CA)
+    server.trusted.write_text(CA)  # and nobody knows whether Keycloak read it
+    server.program.main()
+    server.program.main()
+    assert server.starts == 1 and state(server.dsn) == ("on", "")
+
+
+def test_without_the_vault_nothing_is_started_again(server):
+    enter(server.dsn)
+    server.keep(ca=CA)
+    (server.folder / "admin-get-KEYCLOAK_BREAK_GLASS_PASSWORD").unlink()
+    server.program.main()
+    assert server.starts == 0 and not server.trusted.exists()
+    assert state(server.dsn) == ("failed", keycloak_mail.WHY["vault"])
 
 
 @pytest.mark.parametrize(

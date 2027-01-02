@@ -1,0 +1,4 @@
+# The certificate of the organisation's own authority for its mail server
+# (scripts/keycloak-mail-console.py, #901). It belongs to the installation.
+*
+!.gitignore
