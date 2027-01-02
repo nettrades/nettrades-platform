@@ -494,7 +494,7 @@ flowchart LR
   models. Pooling across organisations is opt-in.
 - **Models never change in place** (ADR-007): every fine-tune is a new named
   version.
-- **What exists today:** stage A. A person asks a colleague who knows the subject, answers can be rated and found again ([Questions to experts](expert-review.md)). The other stages aren't built.
+- **What exists today:** stage A: a person asks a colleague who knows the subject, answers can be rated and found again ([Questions to experts](expert-review.md)). Of stage B the training itself: on the server, a model learns from a file of examples that the organisation wrote ([Train a model](../user/train-a-model.md)). The other stages aren't built.
 
 ## 11. Diagram 9 — Future federation (post-demo roadmap)
 

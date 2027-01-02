@@ -103,6 +103,7 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `scripts/download-model.sh` | Downloads a model from Hugging Face or ModelScope, and checks its SHA-256 |
 | `scripts/backup.sh` | Backup |
 | `scripts/restore.sh` | Restore |
+| `scripts/train.py`, `deploy/training/` | The command `nettrades train`, and what runs in its container: [Train a model](docs/user/train-a-model.md) |
 | `scripts/wireguard-console.py` | The server's side of the page "Private network" (#626) |
 | `scripts/wireguard-manager.sh` | WireGuard peers of its own on the host, for the command line |
 | `scripts/install-node.sh` | Installs a GPU worker ([gpu-worker.md](docs/developer/gpu-worker.md)) |
