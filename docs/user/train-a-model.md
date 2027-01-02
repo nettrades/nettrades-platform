@@ -84,4 +84,4 @@ Whether you may train with questions and answers of your staff or customers is a
 
 ## What was tried
 
-Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took RESULT. Training on a graphics card was not tried with this version yet.
+Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took about two minutes with Unsloth and four with Axolotl. Training on a graphics card was not tried with this version yet.
