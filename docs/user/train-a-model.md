@@ -104,4 +104,15 @@ Then put the file into the folder of the models, `deploy/docker/dynamo-data/mode
 
 Whether you may train with questions and answers of your staff or customers is a legal question, and their agreement alone may not be enough. Look at the legal basis and tell people before you begin. Delete an example, and the models that learned from it have to go too: make a new one without it.
 
-@TRIED@
+## What was tried
+
+On one computer with an RTX 5070 Ti (16 GB), on 2 January 2027, with the examples of `scripts/testing/training_use_cases.py`. Each model was asked questions that weren't among its examples, and some about other things that it knew before.
+
+| Model | What it learned | Right, on one computer | The same, split over two workers | Lost of what it knew | Graphics memory at most |
+|---|---|---|---|---|---|
+| Qwen3 0.6B | Words of an organisation, from 13 examples | 12 of 12 | 12 of 12 | 0 of 5 | |
+| Qwen3 4B | Turning a message into the same fixed fields | 12 of 12 | 12 of 12 | 0 of 5 | 9.3 GB |
+| Qwen3 8B | Sorting requests by the organisation's own codes | 16 of 16 | 16 of 16 | 0 of 6 | 7.6 GB, learned in 4 bits |
+@14B@
+
+The folder for a data centre was loaded and asked the same for the 0.6B and the 4B model: 12 of 12 each. Not tried yet: NVIDIA Dynamo itself, several graphics cards, and cards of AMD and Intel.
