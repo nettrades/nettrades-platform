@@ -50,6 +50,9 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 
 const validRepoId = (id) => typeof id === 'string' && REPO_RE.test(id);
 
+/** A model's file for pictures: known by its name, and never offered as a model. */
+const isPicturePart = (name) => typeof name === 'string' && NODE_MODEL_RE.test(name) && /mmproj/i.test(name);
+
 function isOfferedFile(name) {
     return typeof name === 'string' && NODE_MODEL_RE.test(name) && !SPLIT_RE.test(name) && !/mmproj/i.test(name);
 }
@@ -85,7 +88,7 @@ async function search(words, { fetchJson }) {
         .map((m) => ({ id: m.id, downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, licence: licenceOf(m) }));
 }
 
-async function files(repo, { fetchJson }) {
+async function files(repo, { fetchJson, offered = isOfferedFile }) {
     if (!validRepoId(repo)) throw new Error('invalid repository name');
     const meta = await fetchJson(`https://${HOST}/api/models/${repo}`);
     if (!meta || meta.private === true) throw new Error('the repository is private');
@@ -93,7 +96,7 @@ async function files(repo, { fetchJson }) {
     if (typeof meta.sha !== 'string' || !COMMIT_RE.test(meta.sha)) throw new Error('the repository has no commit to pin the download to');
     const tree = await fetchJson(`https://${HOST}/api/models/${repo}/tree/${meta.sha}`);
     const out = (Array.isArray(tree) ? tree : [])
-        .filter((f) => f && f.type === 'file' && isOfferedFile(f.path) && f.lfs
+        .filter((f) => f && f.type === 'file' && offered(f.path) && f.lfs
             && typeof f.lfs.oid === 'string' && SHA256_RE.test(f.lfs.oid)
             && Number.isSafeInteger(f.lfs.size) && f.lfs.size > 0)
         .map((f) => ({
@@ -107,12 +110,12 @@ async function files(repo, { fetchJson }) {
     return { repo, revision: meta.sha, licence: licenceOf(meta), files: out };
 }
 
-async function pick(repo, filename, { fetchJson }) {
+async function pick(repo, filename, { fetchJson, offered }) {
     if (typeof filename !== 'string' || !filename) throw new Error('invalid file name');
-    const listing = await files(repo, { fetchJson });
+    const listing = await files(repo, { fetchJson, offered });
     const f = listing.files.find((x) => x.filename === filename);
     if (!f) throw new Error(`${filename} is not offered from ${repo}`);
     return { ...f, repo, licence: listing.licence };
 }
 
-module.exports = { search, files, pick, makeFetchJson, validRepoId, isOfferedFile, quantOf, MAX_ANSWER_BYTES, SHA256_RE, COMMIT_RE };
+module.exports = { search, files, pick, makeFetchJson, validRepoId, isOfferedFile, isPicturePart, quantOf, MAX_ANSWER_BYTES, SHA256_RE, COMMIT_RE };

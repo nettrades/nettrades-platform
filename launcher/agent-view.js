@@ -36,8 +36,11 @@
     function requestOf({ messages: all, ...rest }, { files, documents, code, programs = [] }) {
         const told = all.length > 0 && all[0].role === 'system';
         const messages = told ? all.slice(1) : all;
-        return { ...rest, ...(told && { instructions: all[0].content }), input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [CODE] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
+        return { ...rest, ...(told && { instructions: all[0].content }), input: messages.map(asInput), tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [CODE] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
     }
+
+    /** A message with pictures, in the words that this API has for them. */
+    const asInput = (m) => (!Array.isArray(m.content) ? m : { ...m, content: m.content.map((p) => (p.type === 'image_url' ? { type: 'input_image', image_url: p.image_url.url } : { type: 'input_text', text: p.text })) });
 
     /** The passages that a search gave the model: where they are, and not what they say. */
     function sourcesOf(item) {

@@ -136,7 +136,9 @@
             const done = ended.filter((j) => j.state === 'done').map((j) => j.filename);
             for (const f of done) attempts.delete(f);
             if (done.length) {
-                state.ready = [...state.ready.filter((f) => !done.includes(f)), ...done];
+                // A file for pictures (#933) is nothing to chat with: its model says now that it can see.
+                const arrived = done.filter((f) => !isPart(f));
+                state.ready = [...state.ready.filter((f) => !done.includes(f)), ...arrived];
                 await Promise.all([refreshModels(), refreshCatalogue()]);
             }
             for (const j of ended.filter((x) => x.state === 'failed')) await failed(j.filename, j.error || 'unknown error');
@@ -309,13 +311,16 @@
         };
     }
 
+    /** A model's second file, with which it looks at pictures (engine.PicturePart in the NODE). */
+    const isPart = (filename) => /^mmproj-/i.test(filename);
+
     /** An entry of our catalogue as download() takes it. */
     const itemOf = (entry) => ({ filename: entry.filename, name: entry.name, entry: entry.id, repo: null, sites: entry.sources.map((s) => s.id) });
 
     /** A version found by the search on Hugging Face as download() takes it. */
     const itemOfVersion = (repo, file) => ({ filename: file.filename, name: file.name, entry: null, repo, sites: Object.keys(DownloadSites.SITES) });
 
-    const api = { createStore, itemOf, itemOfVersion };
+    const api = { createStore, itemOf, itemOfVersion, isPart };
     root.ModelsStore = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

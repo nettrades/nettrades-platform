@@ -19,7 +19,8 @@ test('a message is the same after it was saved', () => {
     const wrong = { role: 'assistant', content: '❌ no', reasoning: '', at, time: timeText(at), isError: true };
     const question = { role: 'user', content: 'How long?', at, time: timeText(at) };
     const withFiles = { role: 'user', content: '', at, time: timeText(at), files: [{ name: 'lease.pdf', text: 'Three months.' }], note: 'With: lease.pdf' };
-    for (const m of [answer, wrong, question, withFiles]) assert.deepStrictEqual(fromSaved(JSON.parse(JSON.stringify(toSave(m)))), m);
+    const withPicture = { ...withFiles, files: [{ name: 'photo.png', dataUrl: 'data:image/png;base64,AA==' }] };
+    for (const m of [answer, wrong, question, withFiles, withPicture]) assert.deepStrictEqual(fromSaved(JSON.parse(JSON.stringify(toSave(m)))), m);
     assert.ok(!('time' in toSave(question)), 'the time as text is for the screen only');
 });
 
