@@ -20,6 +20,13 @@
 #   changing them at this moment, and the program waits for the next time. So a
 #   password is never given to another server than the one it belongs to.
 #
+#   THE ORGANISATION'S OWN AUTHORITY (#901). When the certificate of the mail
+#   server comes from one, Keycloak has to know that authority, and it reads
+#   the folder TRUSTED only when it starts. So this program puts the
+#   certificate there and starts Keycloak again, which sign-ins wait for, and
+#   only when the certificate has changed. When Keycloak doesn't start with it,
+#   it is taken away again, so that people can always sign in.
+#
 # USAGE:   scripts/keycloak-mail-console.py
 #
 # Python 3.9 or later.
@@ -27,7 +34,9 @@
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
+import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +50,9 @@ ADMINISTRATOR = "nettrades-break-glass"  # as in scripts/init-keycloak.sh
 SCHEMES = {"starttls": "smtp", "tls": "smtps"}  # as SECURITY in src/core/mail.py
 ASK_SECONDS = 60
 DO_SECONDS = 300
+# Mounted in Keycloak as conf/truststores (docker-compose.yaml).
+TRUSTED = ("deploy", "docker", "keycloak", "truststores", "mail-server.pem")
+START_SECONDS = 180  # it is ready after about 30
 
 
 class Failed(Exception):
@@ -75,7 +87,8 @@ def _from_the_vault(*what):
 
 
 def _with_password(wanted):
-    """The settings with the password that belongs to them."""
+    """The settings with the password that belongs to them, and the certificate
+    of the organisation's own authority, or ""."""
     try:
         access = json.loads(_from_the_vault("connection-get", CONNECTION))
         there = (access["endpoint"], access["user"])
@@ -86,14 +99,69 @@ def _with_password(wanted):
     here = f"{scheme}://{wanted['host']}:{wanted['port']}", wanted["username"]
     if there != here:
         raise Failed("changing")
+    return {**wanted, "password": password}, ca
+
+
+def _kept(name, text=None):
+    """A short note in STATE, for the next time; text: the new one."""
+    file = STATE / name
+    if text is not None:
+        file.write_text(text, encoding="utf-8")
+    return file.read_text(encoding="utf-8") if file.exists() else ""
+
+
+def _start_with(ca):
+    """Keycloak starts again and trusts this authority ("": none of ours).
+    False: it isn't ready after START_SECONDS."""
+    file = ROOT.joinpath(*TRUSTED)
     if ca:
-        raise Failed("own_ca")
-    return {**wanted, "password": password}
+        new = file.with_name(".new")
+        new.write_text(ca, encoding="utf-8")
+        new.chmod(0o644)  # Keycloak's own account reads it
+        new.replace(file)
+    elif file.exists():
+        file.unlink()
+    ready = ("--wait", "--wait-timeout", str(START_SECONDS))
+    try:
+        _run("compose.sh", "restart", "keycloak", seconds=DO_SECONDS)
+        _run(
+            "compose.sh",
+            *("up", "-d", "--no-deps", "--no-recreate", *ready, "keycloak"),
+            seconds=DO_SECONDS,
+        )
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+    return True
 
 
-def _give(settings):
+def _trust(ca, key):
+    """Keycloak trusts this authority and no other one of ours. It starts again
+    only when that is new. key: the order."""
+    file = ROOT.joinpath(*TRUSTED)
+    there = file.read_text(encoding="utf-8") if file.exists() else ""
+    # "started" is written when Keycloak is ready, so after a power cut in
+    # between it starts once more.
+    wanted = hashlib.sha256(ca.encode()).hexdigest() if ca else ""
+    if there == ca and _kept("started") == wanted:
+        return
+    # What didn't work is tried again the next day, or when the administrator
+    # enters the mail server again: each try is a while without sign-ins.
+    attempt = f"{key} {dt.date.today()}"
+    if ca and _kept("refused") == attempt:
+        raise Failed("certificate")
+    if _start_with(ca):
+        _kept("started", wanted)
+        return
+    if not ca:
+        raise Failed("keycloak")
+    _kept("refused", attempt)
+    if _start_with(""):
+        _kept("started", "")
+    raise Failed("certificate")
+
+
+def _give(settings, password):
     """Keycloak has these settings from now on; {}: it sends nothing."""
-    password = _from_the_vault("admin-get", "KEYCLOAK_BREAK_GLASS_PASSWORD")
     try:
         _run(
             "compose.sh",
@@ -114,15 +182,18 @@ def _give(settings):
 def do(order):
     """Does it, and says how it went."""
     try:
+        settings, ca = _with_password(order["mail"]) if order["mail"] else ({}, "")
+        # Before Keycloak starts again: without it, that would be for nothing.
+        password = _from_the_vault("admin-get", "KEYCLOAK_BREAK_GLASS_PASSWORD")
         try:
-            settings = _with_password(order["mail"]) if order["mail"] else {}
+            _trust(ca, order["key"])
         except Failed as e:
-            # Keycloak must not go on with a server that it can't check, or
-            # that isn't in use any more.
-            if e.code == "own_ca":
-                _give({})
+            # It must not go on with a server that it can't check, or that
+            # isn't in use any more.
+            if e.code == "certificate":
+                _give({}, password)
             raise
-        _give(settings)
+        _give(settings, password)
     except Failed as e:
         return {"key": order["key"], "ok": False, "code": e.code}
     return {"key": order["key"], "ok": True}

@@ -96,7 +96,7 @@ class Keycloak:
 @pytest.fixture
 def keycloak(monkeypatch):
     k = Keycloak()
-    monkeypatch.setattr(accounts, "_keycloak", lambda: k)
+    monkeypatch.setattr(accounts, "_keycloak", lambda *_: k)
     monkeypatch.setattr(providers, "_keycloak", lambda: k)
     monkeypatch.setenv("NETTRADES_WEB_URL", "https://ai.example.org")
     return k

@@ -325,3 +325,10 @@ accepted:
       an administrator can set up a database now (#764), so it is offered.
       test_without_rules_no_view_is_open checks that nothing in it can be asked
       before a view is opened, and test_open_views.py checks the setup
+  - test: src/core/tests/test_keycloak_mail.py::test_with_a_certificate_of_their_own_keycloak_sends_nothing
+    reason: >-
+      Keycloak can use such a mail server now (#901).
+      test_keycloak_starts_again_once_for_a_certificate_of_their_own checks that,
+      test_people_can_sign_in_when_keycloak_does_not_start_with_it that it still
+      sends nothing when it can't check the server, and
+      test_keycloak_own_authority.py that a real Keycloak refuses an unknown one

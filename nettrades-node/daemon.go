@@ -49,8 +49,10 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
@@ -353,6 +355,9 @@ func runDaemon(ctx context.Context, o options) error {
 		}
 		return policy.AnyModel()
 	}}
+	// Its database is opened below, before the first question. Without one
+	// nothing is chosen.
+	chosen := &modelset.Store{}
 	offload, reserve := engineMemoryArgs(llamaArgs)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
@@ -367,6 +372,7 @@ func runDaemon(ctx context.Context, o options) error {
 		available: hostsafety.AvailableRAM,
 		capBytes:  hostsafety.MemoryCapBytes(totalRAM),
 		info:      gguf.ReadFile,
+		chosen:    chosen.Get,
 		logf:      logf,
 	}
 	// The engine runs with reduced rights (#190): this program starts
@@ -424,6 +430,11 @@ func runDaemon(ctx context.Context, o options) error {
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
 		RunDir: filepath.Join(o.DataDir, "run"),
 		Admit:  memCheck.admit,
+		// What the person chose for each model (#296).
+		Chosen: func(ctx context.Context, model string) ([]string, error) {
+			set, err := chosen.Get(ctx, model)
+			return set.Args(), err
+		},
 		// Which models the organisation allows (#616).
 		Allowed: own.allowed,
 	})
@@ -439,6 +450,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// token still works.
 	var keys api.Keys
 	var conversations api.Conversations
+	var presets api.Presets
 	var chats *history.Store
 	var tools *agent.Runner
 	// What counts for the saved conversations (#644). Both are set below,
@@ -450,6 +462,7 @@ func runDaemon(ctx context.Context, o options) error {
 		logf("WARNING: conversations aren't saved and application keys are switched off: %v", err)
 	} else {
 		defer saved.Close()
+		chosen.DB = saved
 		if ks, err := appkeys.Open(ctx, saved, filepath.Join(o.DataDir, "keys.json")); err != nil {
 			logf("WARNING: application keys are switched off: %v", err)
 		} else {
@@ -470,6 +483,7 @@ func runDaemon(ctx context.Context, o options) error {
 			return r
 		})
 		conversations = chats
+		presets = preset.New(saved, chats)
 		// The assistant's tools (#645). They are off until the person has
 		// chosen a folder.
 		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
@@ -707,6 +721,7 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			return own.isAllowed(path)
 		},
+		ModelSettings: chosen, Presets: presets,
 		SettingsChanged: func() {
 			select {
 			case tidy <- struct{}{}:

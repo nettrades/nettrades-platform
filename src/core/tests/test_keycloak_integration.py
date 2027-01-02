@@ -498,6 +498,14 @@ class _Browser:
         raise AssertionError(f"too many pages: {seen}")
 
 
+def _said(page):
+    """What one of Keycloak's pages tells the person: for the message of a test."""
+    alerts = re.findall(r"(?:alert__title|error-text|input-error)[^>]*>([^<]*)", page)
+    title = re.search(r'id="kc-page-title"[^>]*>([^<]*)', page)
+    said = [" ".join(html.unescape(a).split()) for a in alerts]
+    return f"{title and title[1].strip()!r} says {[s for s in said if s] or 'nothing'}"
+
+
 @docker_required
 def test_the_first_administrator_signs_in_to_the_web_interface(
     configured, monkeypatch, pg_database, tmp_path
@@ -1037,6 +1045,70 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(configured, coordi
     assert r.json()["account"] == "ready", r.text
     signed_in, _ = _session(configured, email, r.json()["first_password"], own)
     assert me(signed_in).json()["principal_id"] != mia
+
+
+@docker_required
+def test_the_only_owner_gets_in_again(configured, coordinator, monkeypatch, capsys):
+    """ "nettrades new-password" (#905), started as in the container."""
+    import app as app_module
+    import new_password
+    from identity import principals
+
+    email, old = "alone@example.org", secrets.token_urlsafe(18) + "aA1!"
+    secret = secrets.token_hex(10)
+    kind = {"subType": "totp", "period": 30, "digits": 6, "algorithm": "HmacSHA1"}
+    a = _admin(configured, *configured["glass"])
+    a._call(
+        "POST",
+        "/realms/nettrades/users",
+        json={
+            "username": email,
+            "email": email,
+            "emailVerified": True,
+            "enabled": True,
+            "credentials": [
+                {"type": "password", "value": old, "temporary": False},
+                {
+                    "type": "otp",
+                    "secretData": json.dumps({"value": secret}),
+                    "credentialData": json.dumps(kind),
+                },
+            ],
+        },
+    )
+    there = a.person_by_email(email)["id"]
+    path = f"/realms/nettrades/users/{there}/credentials"
+
+    def has():
+        """What this person signs in with. Keycloak also lists each password
+        that is over, so that it isn't chosen again."""
+        kinds = [c["type"] for c in a._call("GET", path).json()]
+        return sorted(k for k in kinds if k != "password-history")
+
+    issuer = f"{configured['base']}/realms/nettrades"
+
+    async def becomes_the_owner():
+        pool = app_module.app.state.db.infra
+        await principals.create_invitation(pool, email, "owner", invited_by="test")
+        claims = {"sub": there, "email": email, "email_verified": True}
+        await principals.principal_for_claims(pool, issuer, claims)
+
+    coordinator.portal.call(becomes_the_owner)
+    monkeypatch.setenv("NETTRADES_OIDC_ISSUER", issuer)
+    assert new_password.main(["--yes"]) == 0
+    first = re.search(r"Password:\s+(\S+)", capsys.readouterr().out)[1]
+    assert has() == ["otp", "password"]
+    for _ in range(2):  # so quickly that Keycloak makes them wait
+        assert _session(configured, email, old)[0] is None
+    assert new_password.main(["--yes", "--second-factor", email.upper()]) == 0
+    second = re.search(r"Password:\s+(\S+)", capsys.readouterr().out)[1]
+    assert has() == ["password"]
+    # It works at once, and has to be changed.
+    own = secrets.token_urlsafe(18) + "aA1!"
+    signed_in, forms = _session(configured, email, second, own)
+    assert ["password-confirm", "password-new"] in forms and signed_in
+    assert _session(configured, email, first)[0] is None
+    a.close()
 
 
 @docker_required

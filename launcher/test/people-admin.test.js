@@ -13,7 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ROLES, allowed, erasing, message, query } = require('../people-admin');
+const { ROLES, allowed, erasing, mailedText, message, query } = require('../people-admin');
 
 test('the list is asked for with what was chosen, and nothing else', () => {
     assert.equal(query({ q: '', role: '', closed: false }), '/identity/people');
@@ -65,4 +65,9 @@ test('every role of the Coordinator is there, with what it is for', () => {
     const known = tenancy.match(/^TENANT_ROLES = \(([^)]*)\)/m)[1].match(/\w+/g);
     assert.deepEqual(ROLES.map(([r]) => r).sort(), known.sort());
     assert.ok(ROLES.every(([, name, about]) => name && about.endsWith('.')));
+});
+
+test('an invitation by e-mail says that nobody has to pass a password on', () => {
+    const said = mailedText('mia@example.org');
+    assert.ok(said.includes('mia@example.org') && said.includes('three days') && said.includes('Nobody has to give them a password'));
 });

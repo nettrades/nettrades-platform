@@ -76,6 +76,7 @@ const ANSWERS = {
     nodeAdmissionSettingsGet: yes({ allowOversizedModels: false }), hfSearchSettingsGet: yes({ enabled: true }), downloadSitesGet: yes({ preferred: 'huggingface', autoFallback: false }),
     nodeConversations: yes({ data: { conversations: full ? [['1', 'A letter to our landlord about the heating', 3], ['2', 'Plan a garden', 200]].map(([n, title, hours]) => (
         { id: `00000000-0000-4000-8000-00000000000${n}`, title, own: true, created_at: ago(hours), changed_at: ago(hours) })) : [] } }),
+    nodePresets: yes({ data: { presets: full ? [{ id: '00000000-0000-4000-8000-00000000000a', name: 'Letters to customers, polite and with our address at the end', text: 'Be polite.', changed_at: ago(5) }] : [] } }),
     nodeKeysList: yes({ data: { keys: full ? [{ id: '0000000000000001', name: 'Notes', scopes: ['chat'], last4: 'Zx9Q', last_used: ago(2), expires_at: null }] : [] } }),
     nodePolicyGet: yes({ data: policy }), nodeSellingEligibility: yes({ data: { can_sell: false, supported: true, reasons: [{ code: 'gvisor', message: 'gVisor is not installed.' }] } }),
     nodeWireGuardStatus: { success: false, error: 'the NODE does not manage it on this system' },

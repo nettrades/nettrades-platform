@@ -10,6 +10,12 @@ Open **👥 People** in the administration (`https://<your address>/admin`), or 
 2. You see where they sign in and their **first password**. Give it to them in person, or by a way you trust. It is shown only now, and NETTRADES keeps it nowhere.
 3. When they sign in, they choose their own password. The first one stops working then.
 
+**By e-mail:** when your organisation has [a mail server](notifications-by-email.md#set-up-the-mail-server), **Send the invitation by e-mail** is ticked. The person then gets a link and chooses their password themselves, so you have none to pass on.
+
+- The link works once, and for three days at most. They choose a password and enter their name. **Send again** in the list makes a new one.
+- If your mail server doesn't take the mail, you see a first password instead, and go on as above.
+- The line isn't there without a mail server, or when **People who forgot their password can get a link by e-mail** is off in **Settings**: both use the same way.
+
 The invitation lasts 7 days. Until it is used, it is in the list **Invited, not signed in yet**. There you can make a new first password, or withdraw the invitation. Without an invitation the account opens nothing.
 
 If your organisation has [its own sign-in connected](own-sign-in.md) (Microsoft Entra ID, Google Workspace, a directory), tick **They use my organisation's own sign-in**. Instead of a password you then get a **personal link**:
@@ -104,6 +110,14 @@ NETTRADES tells you what it keeps and why. Whether that is right in your country
 With a [mail server](notifications-by-email.md#forgot-password-on-the-sign-in-page) they press **Forgot password?** on the sign-in page and do it themselves. Whoever has lost their second factor can't, and neither can anybody when there is no mail server.
 
 Then press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
+
+**You are the only owner, and nobody can press that for you?** Then run this on the computer where the Coordinator is installed:
+
+```bash
+./scripts/nettrades new-password
+```
+
+It asks first, and shows a new password once. You choose your own at the next sign-in. It needs no mail server and no second person. For somebody else, add their address. Is your phone with the codes lost too? Add `--second-factor`.
 
 ## What you are told
 

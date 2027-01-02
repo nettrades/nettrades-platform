@@ -84,9 +84,17 @@
 .message .message-sources ul { margin: 2px 0 0; padding: 0; list-style: none; }
 .message .message-sources .btn-plain { padding: 2px 0; font-size: 13px; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .passage-text { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-files { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.chat-files, .chat-instructions { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .chat-files .btn-plain { max-width: 220px; padding: 0 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-files[hidden] { display: none; }
+.chat-files[hidden], .chat-instructions[hidden] { display: none; }
+
+/* The instructions for a model (page/presets.js): the menu, and its dialog. */
+.chat-instructions .btn-plain { padding: 0 4px; font-size: 13px; }
+#chat-instructions { max-width: 200px; }
+.instructions-form { display: grid; gap: 6px; }
+.instructions-form label { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.instructions-form input, .instructions-form textarea { width: 100%; }
+.instructions-form textarea { resize: vertical; }
 
 .welcome-message { max-width: 500px; margin: auto; padding: 24px; text-align: center; color: var(--muted); }
 .welcome-message h3 { margin-bottom: 8px; font-size: 22px; color: var(--text); }

@@ -23,6 +23,13 @@
 //     GET  /v1/models/fit?model=   the memory check for a model, without
 //                                  loading it (#102); a load it refuses
 //                                  answers 409 with the same figures
+//     GET  /v1/model-settings/{name}  what the person chose for a model, and
+//                                  between which values (model_settings.go,
+//                                  #296)
+//     PUT  /v1/model-settings/{name}  choose it; it counts from the next
+//                                  question on
+//     GET, PUT, DELETE /v1/presets[/{id}]  instructions that the person saved
+//                                  for conversations (presets.go, #296)
 //     POST /v1/chat/completions    OpenAI Chat Completions, forwarded to llama-server
 //     POST /v1/responses           OpenAI Responses, forwarded (#184)
 //     POST /v1/messages            Anthropic Messages, forwarded (#184)
@@ -224,6 +231,12 @@ type Deps struct {
 	// false for known while its file is still being read (#616). nil: every
 	// model is allowed.
 	ModelAllowed func(name string) (allowed, known bool)
+	// ModelSettings keeps what the person chose for each model (#296). nil:
+	// nothing can be chosen.
+	ModelSettings ModelSettings
+	// Presets are the instructions that the person saved (#296). nil: none
+	// can be saved.
+	Presets Presets
 	// SettingsChanged, if set, is called after a person changed the local
 	// settings.
 	SettingsChanged func()
@@ -262,6 +275,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("DELETE /v1/models/{name}", s.deleteModel)
 	mux.HandleFunc("POST /v1/models/unload", s.unload)
 	mux.HandleFunc("GET /v1/models/fit", s.fit)
+	mux.HandleFunc("GET /v1/model-settings/{name}", s.getModelSettings)
+	mux.HandleFunc("PUT /v1/model-settings/{name}", s.putModelSettings)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 	mux.HandleFunc("POST /v1/responses", s.chat)
 	mux.HandleFunc("POST /v1/messages", s.chat)
@@ -280,6 +295,9 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
 	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
+	mux.HandleFunc("GET /v1/presets", s.listPresets)
+	mux.HandleFunc("PUT /v1/presets/{id}", s.putPreset)
+	mux.HandleFunc("DELETE /v1/presets/{id}", s.deletePreset)
 	mux.HandleFunc("GET /v1/documents", s.listDocuments)
 	mux.HandleFunc("POST /v1/documents", s.addDocument)
 	mux.HandleFunc("POST /v1/documents/meaning", s.getMeaning)
@@ -539,7 +557,7 @@ func (s *Server) checkSelling(parent context.Context) selling.Decision {
 	}
 }
 
-func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	ms, err := s.d.Engine.Models()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -553,7 +571,7 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 			"capabilities": map[string]bool{"tool_calling": m.ToolCalls, "vision": m.Vision},
 		}
 		if m.ContextLength > 0 {
-			item["context_length"] = m.ContextLength
+			item["context_length"] = s.contextInForce(r.Context(), m)
 		}
 		if m.Thinking != "" {
 			item["thinking"] = m.Thinking // what it does when a request doesn't say
@@ -704,6 +722,7 @@ func (s *Server) deleteModel(w http.ResponseWriter, r *http.Request) {
 	freed, err := s.d.Engine.Delete(r.Context(), name)
 	switch {
 	case err == nil:
+		s.forgetModelSettings(r.Context(), name)
 		writeJSON(w, http.StatusOK, map[string]any{"deleted": name, "freed_bytes": freed})
 	case errors.Is(err, engine.ErrBadModelName), errors.Is(err, engine.ErrNoSuchModel):
 		writeErr(w, http.StatusNotFound, "no such model")

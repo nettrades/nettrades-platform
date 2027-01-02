@@ -16,10 +16,11 @@ ADR-034).
                                            The account has to be closed (admin)
 
   GET    /identity/invitations?after=inv_...  open ones (admin, auditor)
-  POST   /identity/invitations             {email, role, days?, account?} -> 201
+  POST   /identity/invitations             {email, role, days?, account?, mail?} -> 201
                                            (admin). Replaces an open one for the
                                            same address
   POST   /identity/invitations/{id}/password  a new first password (admin)
+  POST   /identity/invitations/{id}/mail   the mail again, with a new link (admin)
   POST   /identity/invitations/{id}/link   a new link; the one before stops (admin)
   POST   /identity/invitations/accept      {link}: whoever is signed in uses it
   DELETE /identity/invitations/{id}        revoke an open one -> 204 (admin)
@@ -32,6 +33,12 @@ password, which is in this answer only and has to be changed at the first
 sign-in. "account" in the answer says what became of it (identity/accounts.py).
 The person's first request with that verified address uses the invitation
 (identity/principals.py). There is no automatic sign-up.
+
+With {"mail": true} Keycloak mails the person a link where they choose their
+password (#624), and nobody else gets one. "mailed" says whether the mail server
+took it. When it didn't, the answer has the first password after all, so that
+the administrator can go on. GET /identity/invitations says in "can_mail" whether
+Keycloak has a mail server.
 
 With {"account": false}, or when Keycloak knows the person from the
 organisation's own provider, no password is made (#638). The answer then holds
@@ -47,6 +54,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
+import keycloak_mail
 import tenancy
 from identity import access as identity_access
 from identity import accounts, erasure, people, principals
@@ -75,6 +83,7 @@ class _Invitation(_Strict):
         default=principals.INVITATION_DAYS, ge=1, le=principals.MAX_INVITATION_DAYS
     )
     account: bool = True
+    mail: bool = False
 
 
 class _Accept(_Strict):
@@ -141,16 +150,33 @@ def _new_link() -> str:
     return principals.new_link()
 
 
-def _made(made: accounts.Made, response: Response, link: str = "") -> dict:
+def _made(
+    made: accounts.Made,
+    response: Response,
+    link: str = "",
+    mailed: Optional[bool] = None,
+) -> dict:
     response.headers["Cache-Control"] = "no-store"
     web = _web()
     return {
         "account": made.state,
-        "first_password": made.password,
+        # Whoever got a mail chooses their own: nobody has to pass one on.
+        "first_password": None if mailed else made.password,
+        "mailed": mailed,
         "sign_in_at": f"{web}/chat" if web else "",
         # Behind the #, so that it is in no log of a server on the way.
         "invitation_link": f"{web}/auth/invited#{link}" if link else None,
     }
+
+
+async def _mailed(made: accounts.Made, invited: dict) -> Optional[bool]:
+    """Send the invitation by e-mail. None: this person has no password here,
+    so there is none to choose."""
+    if made.state != "ready":
+        return None
+    sent = await accounts.mail_invitation(invited["email"], invited["expires_at"])
+    logger.info("invitation %s by e-mail: %s", invited["invitation_id"], sent)
+    return sent
 
 
 async def _shown(pool, rows: list[dict]) -> list[dict]:
@@ -368,6 +394,8 @@ async def list_invitations(request: Request, after: Optional[str] = None):
             for r in page
         ],
         "next": page[-1]["invitation_id"] if len(rows) > INVITATIONS_PAGE else None,
+        # Whether an invitation can go by e-mail.
+        "can_mail": (await keycloak_mail.state(pool))["state"] == "on",
     }
 
 
@@ -401,8 +429,9 @@ async def create_invitation(
         )
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
+    mailed = await _mailed(made, row) if req.mail else None
     logger.info("invitation %s created by %s", row["invitation_id"], caller.changed_by)
-    return {**_plain(row), **_made(made, response, link)}
+    return {**_plain(row), **_made(made, response, link, mailed)}
 
 
 @router.post("/invitations/{invitation_id}/password")
@@ -413,6 +442,26 @@ async def new_password_for_invitation(
     caller: identity_access.Caller = Depends(_admin),
 ):
     """A new first password for somebody who has not signed in yet."""
+    _, made = await _password_again(invitation_id, request, caller)
+    return _made(made, response)
+
+
+@router.post("/invitations/{invitation_id}/mail")
+async def mail_invitation_again(
+    invitation_id: str,
+    request: Request,
+    response: Response,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """The invitation by e-mail again. A first password from before stops."""
+    invited, made = await _password_again(invitation_id, request, caller)
+    return _made(made, response, mailed=await _mailed(made, invited))
+
+
+async def _password_again(
+    invitation_id: str, request: Request, caller: identity_access.Caller
+) -> tuple[dict, accounts.Made]:
+    """The open invitation, and its account with a new first password."""
     pool = infra_pool(request)
     try:
         invited = await principals.open_invitation(pool, invitation_id)
@@ -425,7 +474,7 @@ async def new_password_for_invitation(
         made = await accounts.first_password(pool, _issuer(request), invited["email"])
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
-    return _made(made, response)
+    return invited, made
 
 
 @router.post("/invitations/{invitation_id}/link")

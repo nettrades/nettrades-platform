@@ -110,7 +110,7 @@
                 field('Where it runs', where, 'In the mode 100% Sovereign AI only a server on your own computers is used.'),
                 from.fields,
                 h('details', {}, h('summary', {}, 'More, when the server needs it'),
-                    field('Certificate', ca, 'When its certificate comes from your organisation, the certificate of that authority (PEM).')),
+                    field('Certificate', ca, 'When its certificate comes from your organisation, the certificate of that authority (PEM). The sign-in page starts again for it once, so nobody can sign in for about a minute.')),
             ], s ? 'Use this server' : 'Try it and switch on', async () => {
                 const body = { host: host.value.trim(), port: Number(port.value), security: securityOf(port.value), place: where.value, enabled: true, ...from.read() };
                 for (const [name, value] of [['username', user.value.trim()], ['password', password.value], ['ca', ca.value.trim()]]) if (value) body[name] = value;

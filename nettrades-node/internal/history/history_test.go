@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
@@ -352,5 +355,79 @@ func TestAnAnswerKeepsItsSources(t *testing.T) {
 	}
 	if s.inFiles([]byte("lease.docx")) {
 		t.Error("the name of the document can be read in the database")
+	}
+}
+
+// #296: a conversation keeps a copy of the instructions that it began with.
+func TestAConversationKeepsItsInstructions(t *testing.T) {
+	s := start(t)
+	told := func(n int) string {
+		t.Helper()
+		c, _, err := s.Get(ctx, id(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Instructions == nil {
+			return ""
+		}
+		return c.Instructions.Name + ": " + c.Instructions.Text
+	}
+	with := func(from int, m []Message, i *preset.Instructions) error {
+		_, err := s.SaveWith(ctx, id(1), "", from, m, i)
+		return err
+	}
+	if err := with(0, said("Hello"), &preset.Instructions{Name: "Short", Text: "Answer in Ottilie's words."}); err != nil {
+		t.Fatal(err)
+	}
+	s.save(1, "", 1, said("x", "y")[1:]) // without naming them
+	s.restart()
+	if got := told(1); got != "Short: Answer in Ottilie's words." {
+		t.Fatal(got)
+	}
+	for _, f := range []string{"node.db", "node.db-wal"} {
+		if b, _ := os.ReadFile(filepath.Join(s.dir, f)); bytes.Contains(b, []byte("Ottilie")) {
+			t.Fatal("they are readable in " + f)
+		}
+	}
+	if err := with(2, said("More"), &preset.Instructions{Name: "no text"}); !errors.Is(err, preset.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if err := with(2, said("More"), &preset.Instructions{}); err != nil || told(1) != "" {
+		t.Fatalf("empty takes them away: %v %q", err, told(1))
+	}
+	s.save(2, "", 0, said("Another"))
+	if told(2) != "" {
+		t.Fatal("another conversation has none")
+	}
+}
+
+func TestWhatTheOrganisationKeepsHasTheInstructionsOfThen(t *testing.T) {
+	s := start(t)
+	s.what = Rules{Organisation: "ca-x", Rule: policy.ChatRule{PeopleDelete: "no"}}
+	old, now := &preset.Instructions{Name: "a", Text: "the old ones"}, &preset.Instructions{Name: "b", Text: "the new ones"}
+	if _, err := s.SaveWith(ctx, id(1), "", 0, said("First"), old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveWith(ctx, id(1), "", 0, said("Changed"), now); err != nil {
+		t.Fatal(err)
+	}
+	var kept string
+	if err := s.db.QueryRow("SELECT id FROM conversation WHERE hidden_at IS NOT NULL").Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	seal, err := s.unlocked(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var there [2]*preset.Instructions
+	if err := s.db.Do(ctx, func(tx *sql.Tx) (err error) {
+		for i, which := range []string{kept, id(1)} {
+			if there[i], err = toldIn(ctx, tx, seal, which); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil || there[0] == nil || *there[0] != *old || *there[1] != *now {
+		t.Fatalf("%v %v %v", there[0], there[1], err)
 	}
 }

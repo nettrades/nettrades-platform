@@ -8,7 +8,7 @@
 //       screen; what a person opened or has the focus on stays;
 //     - pause, continue, cancel (which asks first), and a failure that can go
 //       on from the other site;
-//     - when it is here: chat, stop, and delete (which asks first);
+//     - when it is here: its settings, chat, stop, and delete (which asks first);
 //     - typing filters our own list and sends nothing; the search on Hugging
 //       Face shows the version for this computer first;
 //     - a small computer: what is too large for it is folded away;
@@ -140,10 +140,39 @@ async function aModel() {
     await show('downloads');
     checks.nothingIsLeftToSay = await js("!document.querySelector('.downloads-bar').checkVisibility() && document.querySelector('#downloads-page').textContent.includes('Nothing is on its way')");
 
-    // Stop it, and delete it.
+    // Its settings: everything is automatic until a person chooses.
     const row = '#node-models-body .model-here';
+    const form = `${row} .model-settings`;
     await show('models');
     await shows(`${row} .model-tag`, 'Running');
+    await press(row, 'Details');
+    await press(row, 'Settings');
+    await until('the settings', `buttonIn('${form}', 'Save')`);
+    const lists = `[...document.querySelectorAll('${form} select')]`;
+    checks.settingsStartAutomatic = await js(`${lists}.length === 3 && ${lists}.every((s) => s.value === '' && s.selectedOptions[0].textContent.startsWith('Automatic')) && document.activeElement === ${lists}[0]`);
+    checks.everyListHasItsName = await js(`${lists}.map((s) => s.labels[0].textContent).join() === 'Context length,Graphics card,Temperature'`);
+    await js(`{ const [length, , warmth] = ${lists}; length.value = '8192'; warmth.value = '0'; } 0;`);
+    if (process.env.SHOTS) { win.showInactive(); await js(`document.querySelector('${form}').scrollIntoView({ block: 'center' }); 0;`); await wait(500); require('node:fs').writeFileSync(`${process.env.SHOTS}/model-settings.png`, (await win.webContents.capturePage()).toPNG()); }
+    await press(form, 'Save');
+    await shows(form, 'Saved. The model starts again with this at the next question.');
+    checks.settingsSaved = same(await calls('nodeModelSettingsSave'), [[GEMMA, { context_length: 8192, graphics_card: '', temperature: 0 }]]);
+    await node("set({ settingsError: 'the disk is full <img src=x>' })");
+    await press(form, 'Save');
+    await shows(form, 'Not saved: the disk is full <img src=x>');
+    await press(form, 'Close');
+    await press(row, 'Settings');
+    await shows(form, "The settings can't be read: the disk is full <img src=x>");
+    checks.aSettingsReasonIsText = await js("!document.querySelector('.models img')");
+    await node("set({ settingsError: '' })");
+    await press(form, 'Close');
+    await press(row, 'Settings');
+    await until('the settings again', `buttonIn('${form}', 'Save')`);
+    checks.settingsAreKept = await js(`${lists}.map((s) => s.value).join() === '8192,,0'`);
+    await press(form, 'Close');
+    checks.settingsClose = await js(`!document.querySelector('${form}').checkVisibility() && document.activeElement.textContent === 'Details'`);
+    await press(row, 'Details'); // closes them
+
+    // Stop it, and delete it.
     await press(row, 'Stop');
     await until('that it was stopped', `window.__node.calls('nodeUnloadModel').length === 1 && !buttonIn('${row}', 'Stop')`);
     await press(row, 'Details');

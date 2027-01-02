@@ -26,12 +26,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 )
 
 // llamaDefaultFitTarget is llama.cpp's --fit-target default, in MiB.
@@ -79,13 +81,17 @@ type memoryCheck struct {
 	available func() uint64 // free system memory now, 0 when unknown
 	capBytes  uint64        // the engine's system-memory allowance
 	info      func(path string) (gguf.Info, error)
-	logf      func(string, ...any)
+	// chosen gives what the person chose for a model (#296); nil: nothing.
+	chosen func(ctx context.Context, model string) (modelset.Settings, error)
+	logf   func(string, ...any)
 }
 
 // modelMemory is a model file's size and its KV cache at the minimum and
-// at its own context. 0 for what can't be read: a file whose metadata
-// can't be read still counts its size, without a KV cache.
-func (c *memoryCheck) modelMemory(path string) (size, kvMin, kvFull uint64) {
+// at its own context. With a context that the person chose (0: none), both
+// are for that one: the engine doesn't shorten it. 0 for what can't be read:
+// a file whose metadata can't be read still counts its size, without a KV
+// cache.
+func (c *memoryCheck) modelMemory(path string, chosen int) (size, kvMin, kvFull uint64) {
 	st, err := os.Stat(path)
 	if err != nil || st.Size() <= 0 {
 		return 0, 0, 0
@@ -99,20 +105,39 @@ func (c *memoryCheck) modelMemory(path string) (size, kvMin, kvFull uint64) {
 	if info.ContextLength > 0 && info.ContextLength < ctx {
 		ctx = info.ContextLength
 	}
+	if chosen > 0 {
+		kv := info.KVBytes(uint64(chosen))
+		return size, kv, kv
+	}
 	return size, info.KVBytes(ctx), info.KVBytes(0)
 }
 
 // result is the check for loading path, replacing releasing ("" if none).
 func (c *memoryCheck) result(ctx context.Context, path, releasing string) admission.Result {
+	var set modelset.Settings
+	if c.chosen != nil {
+		var err error
+		// The engine reads them too, before it asks for this check, and
+		// refuses to start a model whose settings can't be read.
+		if set, err = c.chosen(ctx, filepath.Base(path)); err != nil && c.logf != nil {
+			c.logf("memory check: %v", err)
+		}
+	}
 	in := admission.Input{
 		Setting:        c.setting(),
-		Offload:        c.offload,
+		Offload:        c.offload && set.GraphicsCard != modelset.CardOff,
 		ReserveMiB:     c.reserve,
 		SystemCapBytes: c.capBytes,
 	}
-	in.ModelBytes, in.KVMinBytes, in.KVFullBytes = c.modelMemory(path)
+	context := 0
+	if set.ContextLength != nil {
+		context = *set.ContextLength
+	}
+	in.ModelBytes, in.KVMinBytes, in.KVFullBytes = c.modelMemory(path, context)
 	if releasing != "" {
-		size, kv, _ := c.modelMemory(releasing)
+		// At the minimum context, whatever it was started with: rather too
+		// little than too much.
+		size, kv, _ := c.modelMemory(releasing, 0)
 		in.ReleasingBytes = size + kv
 	}
 	if admission.Known(in.Setting) == admission.Off {

@@ -35,6 +35,8 @@ class Keycloak:
 
     def __init__(self):
         self.users, self.away = {}, False
+        # The mails: (address, seconds). no_mail: the mail server takes none.
+        self.mails, self.no_mail = [], False
 
     def _there(self):
         if self.away:
@@ -68,6 +70,15 @@ class Keycloak:
     def set_first_password(self, sub, password):
         self.users[sub].update(password=password, sessions=0)
 
+    def mail_invitation(self, sub, seconds):
+        if self.no_mail:
+            raise KeycloakError("PUT execute-actions-email answered 500")
+        self.mails.append((self.users[sub]["email"], seconds))
+
+    def remove_second_factors(self, sub):
+        self._there()
+        self.users[sub].pop("codes", None)
+
     def set_enabled(self, sub, enabled):
         self._there()
         self.users[sub].update(enabled=enabled, sessions=0)
@@ -80,7 +91,7 @@ class Keycloak:
 def org(coordinator, monkeypatch):
     client, dsn = coordinator
     keycloak = Keycloak()
-    monkeypatch.setattr(accounts, "_keycloak", lambda: keycloak)
+    monkeypatch.setattr(accounts, "_keycloak", lambda *_: keycloak)
     monkeypatch.setenv("NETTRADES_WEB_URL", "https://ai.example.org")
     client.keycloak, client.dsn = keycloak, dsn
     return client
@@ -148,6 +159,72 @@ def test_an_invitation_makes_the_account_with_a_first_password(org, caplog):
     assert org.keycloak.users["mia"]["password"] == other
 
 
+def test_an_invitation_by_mail_gives_nobody_a_password(org, caplog):
+    ada, _ = person(org, "ada", "admin")
+    r = invite(org, ada, "Mia@example.org", mail=True)
+    made = r.json()
+    assert r.status_code == 201 and made["account"] == "ready"
+    assert made["mailed"] is True and made["first_password"] is None
+    ((to, seconds),) = org.keycloak.mails
+    assert to == "mia@example.org" and 3 * 86400 - 60 < seconds <= 3 * 86400
+    assert org.keycloak.users["mia"]["password"]  # one that nobody has seen
+    assert "mia@example.org" not in caplog.text
+
+    # Again, with a new link, and the password from before is gone.
+    before = org.keycloak.users["mia"]["password"]
+    again = f"/identity/invitations/{made['invitation_id']}/mail"
+    r = org.post(again, headers=ada)
+    assert r.json()["mailed"] is True and r.json()["first_password"] is None
+    assert len(org.keycloak.mails) == 2
+    assert org.keycloak.users["mia"]["password"] != before
+    assert recorded(org, made["invitation_id"]) == [
+        "create_invitation",
+        "first_password",
+    ]
+
+    # No longer than the invitation.
+    invite(org, ada, "day@example.org", mail=True, days=1)
+    assert org.keycloak.mails[-1][1] <= 86400
+    # Withdrawn: nothing is sent any more.
+    org.delete(f"/identity/invitations/{made['invitation_id']}", headers=ada)
+    assert org.post(again, headers=ada).status_code == 404
+    assert len(org.keycloak.mails) == 3
+
+
+def test_without_a_mail_the_administrator_has_the_password(org):
+    ada, _ = person(org, "ada", "admin")
+    org.keycloak.no_mail = True
+    made = invite(org, ada, "mia@example.org", mail=True).json()
+    assert made["mailed"] is False
+    assert made["first_password"] == org.keycloak.users["mia"]["password"]
+    again = f"/identity/invitations/{made['invitation_id']}/mail"
+    r = org.post(again, headers=ada)
+    assert r.headers["Cache-Control"] == "no-store" and r.json()["mailed"] is False
+    assert r.json()["first_password"] == org.keycloak.users["mia"]["password"]
+
+    # Nobody asked for a mail, or there is no password to choose here.
+    org.keycloak.no_mail = False
+    assert invite(org, ada, "bob@example.org").json()["mailed"] is None
+    r = invite(org, ada, "eve@example.org", mail=True, account=False).json()
+    assert r["mailed"] is None and r["invitation_link"]
+    assert org.keycloak.mails == []
+
+
+def test_the_screen_knows_whether_a_mail_can_go(org, monkeypatch):
+    import keycloak_mail
+
+    ada, _ = person(org, "ada", "admin")
+    listed = org.get("/identity/invitations", headers=ada).json()
+    assert listed["can_mail"] is False  # no mail server
+
+    async def is_on(pool):
+        return {"state": "on", "why": ""}
+
+    monkeypatch.setattr(keycloak_mail, "state", is_on)
+    listed = org.get("/identity/invitations", headers=ada).json()
+    assert listed["can_mail"] is True
+
+
 def test_somebody_with_access_is_not_invited_again(org):
     ada, _ = person(org, "ada", "admin")
     _, mia_id = person(org, "mia", "member")
@@ -178,7 +255,7 @@ def test_without_an_account_the_invitation_counts_too(org, monkeypatch):
     org.keycloak.away = False
     again = f"/identity/invitations/{r.json()['invitation_id']}/password"
     assert org.post(again, headers=ada).json()["account"] == "ready"
-    monkeypatch.setattr(accounts, "_keycloak", lambda: None)
+    monkeypatch.setattr(accounts, "_keycloak", lambda *_: None)
     assert invite(org, ada, "eve@example.org").json()["account"] == "not_set_up"
 
 
@@ -341,6 +418,7 @@ def test_only_an_owner_touches_an_owner(org):
         ("POST", "/identity/invitations", {"email": "x@example.org", "role": "owner"}),
         ("POST", f"/identity/invitations/{invited}/password", None),
         ("POST", f"/identity/invitations/{invited}/link", None),
+        ("POST", f"/identity/invitations/{invited}/mail", None),
         ("PUT", f"/identity/people/{ada_id}/roles", {"roles": ["owner"]}),
         ("PUT", f"/identity/people/{olga_id}/roles", {"roles": ["member"]}),
         ("POST", f"/identity/people/{olga_id}/disable", None),
@@ -539,6 +617,7 @@ def test_an_auditor_reads_and_changes_nothing(org):
             ("POST", "/invitations", {"email": "x@example.org", "role": "member"}),
             ("POST", f"/invitations/{inv}/password", None),
             ("POST", f"/invitations/{inv}/link", None),
+            ("POST", f"/invitations/{inv}/mail", None),
             ("DELETE", f"/invitations/{inv}", None),
             ("PUT", f"/people/{mia_id}/roles", {"roles": ["admin"]}),
             ("POST", f"/people/{mia_id}/disable", None),
