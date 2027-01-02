@@ -49,6 +49,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migrations 0015 and 0052), and what the server's program brings and gets. |
 | `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
+| `training.py`, `training_examples.py`, `routes/training.py` | Trainings on the server: the examples, the orders and how far they are (migration 0084). |
 | `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
@@ -103,6 +104,8 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `scripts/download-model.sh` | Downloads a model from Hugging Face or ModelScope, and checks its SHA-256 |
 | `scripts/backup.sh` | Backup |
 | `scripts/restore.sh` | Restore |
+| `scripts/training-console.py` | The server's side of the page "Train a model" |
+| `scripts/train.py`, `deploy/training/` | The command `nettrades train`, and what runs in its container: [Train a model](docs/user/train-a-model.md) |
 | `scripts/wireguard-console.py` | The server's side of the page "Private network" (#626) |
 | `scripts/wireguard-manager.sh` | WireGuard peers of its own on the host, for the command line |
 | `scripts/install-node.sh` | Installs a GPU worker ([gpu-worker.md](docs/developer/gpu-worker.md)) |
