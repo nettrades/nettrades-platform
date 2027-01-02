@@ -27,11 +27,11 @@ Any of the following:
 | Trigger | Examples |
 |---|---|
 | API surface change | New FastAPI route, new field on `/invoke`, new public function |
-| Schema change | `deploy/docker/init-infra.sql`, any migration file |
-| Auth / secrets / network | `src/core/odoo_proxy/auth.py`, OpenBao policy, WireGuard config |
+| Schema change | `deploy/docker/migrations/**`, `deploy/docker/init-infra.sql` |
+| Auth / secrets / network | `src/core/identity/**`, `src/core/middleware/auth.py`, OpenBao policy, WireGuard config |
 | CI change | `.github/workflows/**` |
 | Dependency major bump | `requirements/*.in`, `launcher/package.json` major version |
-| Connector contract | `src/core/odoo_proxy/**`, `src/mcp/**` |
+| Connector contract | `nettrades-connectors/**` |
 | **Node daemon change** | **`nettrades-node/**`** (Go daemon ships to millions of users) |
 | Updater change | `nettrades-updater/**` (installs releases on the Coordinator's host) |
 
