@@ -51,9 +51,9 @@ def console(coordinator):
     return client, dsn, sign_in(client, dsn, "ada", "admin")[0]
 
 
-def add(console, lines=GOOD, name="help desk"):
+def add(console, lines=GOOD, name="help desk", workspace_id=None):
     client, _, admin = console
-    body = {"name": name, "text": "\n".join(lines)}
+    body = {"name": name, "text": "\n".join(lines), "workspace_id": workspace_id}
     return client.post("/training/examples", headers=admin, json=body)
 
 

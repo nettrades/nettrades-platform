@@ -38,7 +38,8 @@
 #   ONE WORKSPACE. A model can repeat what it learned, to everybody who uses it. So
 #   a set is of one workspace, the administrator confirms that its people may know
 #   these answers (agreed), and the Coordinator lets nobody else ask the model
-#   (model_rules.py, which knows it by its name).
+#   (model_rules.py, which knows it by its name). A file that an administrator adds
+#   says the same: for one workspace, or for everybody (training.add_examples).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -184,6 +185,17 @@ async def fill(cur, examples_id: str, workspace_id: str) -> Found:
     return found
 
 
+async def belongs(cur, examples_id: str, training: str) -> None:
+    """The model of this training is only for the workspace of its examples.
+    model_rules.py checks that whenever somebody asks a model."""
+    await cur.execute(
+        "INSERT INTO nettrades_learned_model (name, workspace_id, experts)"
+        " SELECT %s, workspace_id, content = '' FROM nettrades_training_examples WHERE id = %s"
+        " ON CONFLICT (name) DO NOTHING",  # the server asks for an order again
+        (training, examples_id),
+    )
+
+
 async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     """The examples of a set as they are now, one in each line, and a note of what
     this training learns from. None when it was turned off, or too many were taken
@@ -202,12 +214,7 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     lines = [_line(i) for i in items if i["learned"]]
     if len(lines) < training_examples.FEWEST:
         return None
-    await cur.execute(
-        "INSERT INTO nettrades_learned_model (name, workspace_id)"
-        " SELECT %s, workspace_id FROM nettrades_training_examples WHERE id = %s"
-        " ON CONFLICT (name) DO NOTHING",  # the server asks for an order again
-        (training, examples_id),
-    )
+    await belongs(cur, examples_id, training)
     await cur.execute("DELETE FROM nettrades_learned_item WHERE name = %s", (training,))
     await cur.executemany(
         "INSERT INTO nettrades_learned_item (name, item_id, learned)"
@@ -215,6 +222,12 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
         [(training, i["item_id"], i["learned"]) for i in items],
     )
     return "\n".join(lines)
+
+
+async def taken(cur, name: str) -> bool:
+    """Whether a model with this name belongs to a workspace, or did once."""
+    await cur.execute("SELECT 1 FROM nettrades_learned_model WHERE name = %s", (name,))
+    return await cur.fetchone() is not None
 
 
 async def learned(cur) -> dict[str, int]:
@@ -226,6 +239,6 @@ async def learned(cur) -> dict[str, int]:
         " LEFT JOIN nettrades_learned_item l"
         " ON l.name = m.name AND l.learned"
         " LEFT JOIN nettrades_review_item i ON i.item_id = l.item_id"
-        f" AND ({ALLOWED}) IS NOT TRUE GROUP BY m.name"
+        f" AND ({ALLOWED}) IS NOT TRUE WHERE m.experts GROUP BY m.name"
     )
     return {row["name"]: row["back"] for row in await cur.fetchall()}

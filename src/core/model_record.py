@@ -104,16 +104,16 @@ async def _read(pool, name: str) -> Optional[dict]:
         if not steps:
             return None
         await cur.execute(
-            "SELECT w.name AS workspace,"
+            "SELECT w.name AS workspace, m.experts,"
             " count(*) FILTER (WHERE l.learned) AS learned,"
             " count(*) FILTER (WHERE NOT l.learned) AS kept_back"
             " FROM nettrades_learned_model m"
             " JOIN nettrades_workspace w USING (workspace_id)"
             " LEFT JOIN nettrades_learned_item l ON l.name = m.name"
-            " WHERE m.name = %s GROUP BY w.name",
+            " WHERE m.name = %s GROUP BY w.name, m.experts",
             (name,),
         )
-        experts = await cur.fetchone()
+        belongs = await cur.fetchone()
         back = (await learning.learned(cur)).get(name, 0)
         compared = (await comparison.all_of(cur)).get(name)
         await cur.execute("SELECT report FROM nettrades_training")
@@ -125,7 +125,7 @@ async def _read(pool, name: str) -> Optional[dict]:
         step["by"] = names.get(by) or itself
     return {
         "steps": steps,
-        "experts": experts and {**experts, "back": back},
+        "belongs": belongs and {**belongs, "back": back},
         "compared": compared,
         "report": report,
     }
@@ -180,20 +180,25 @@ async def page(pool, name: str) -> Optional[str]:
     found = await _read(pool, name)
     if found is None:
         return None
-    experts, out = found["experts"], KEPT_OUT
+    belongs, out = found["belongs"], KEPT_OUT
+    experts = belongs if belongs and belongs["experts"] else None
     parts = [f"# Record of the model {_cell(name)}"]
     parts.append(
         "Put together by NETTRADES from what was recorded while it happened. It has no"
         " texts of people. It is no legal advice."
     )
     parts += ["## What it was made from", _made_from(name, found)]
+    if belongs:
+        parts.append(
+            f"Only people of the workspace {_cell(belongs['workspace'])} can ask it,"
+            " because a model can repeat what it learned from."
+        )
     if experts:
         out += "\n" + KEPT_OUT_EXPERTS.format(most=learning.MOST_OF_ONE)
         parts.append(
             f"It learned from {experts['learned']} answers of the experts of the"
             f" workspace {_cell(experts['workspace'])}. {experts['kept_back']} were kept"
-            " back to ask it what it had never seen. Only people of this workspace can"
-            " ask the model."
+            " back to ask it what it had never seen."
         )
         if experts["back"]:
             parts.append(

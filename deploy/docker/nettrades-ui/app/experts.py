@@ -33,7 +33,7 @@ PASSED_ON = [
     ("GET", r"reviews/me"),
     ("PUT", r"reviews/me"),
     ("GET", r"reviews/comparisons"),  # which of two answers is better
-    ("POST", rf"reviews/comparisons/[a-z0-9][a-z0-9-]{{0,39}}/{_REVIEW}"),
+    ("POST", rf"reviews/comparisons/[a-z0-9][a-z0-9._-]{{0,62}}/{_REVIEW}"),
     ("GET", _ITEM),
     ("DELETE", _ITEM),
     ("POST", rf"{_ITEM}/(claim|answer|pass|withdraw)"),

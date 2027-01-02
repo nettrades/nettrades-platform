@@ -41,6 +41,16 @@ def test_a_model_from_a_file(console):
     ):
         assert said in text, text
     assert "experts of the workspace" not in text and "Question" not in text
+    assert "can ask it" not in text  # everybody may
+
+
+def test_a_model_from_a_file_of_one_workspace(loop):
+    console = (loop.client, loop.dsn, loop.admin)
+    assert screen.add(console, name="ours", workspace_id=loop.workspace).is_success
+    loop.start("ours")
+    text = read(loop.client, loop.admin, "ours")
+    assert "Only people of the workspace" in text and "can ask it" in text
+    assert "answers of the experts" not in text
 
 
 def test_a_model_from_experts(circle):

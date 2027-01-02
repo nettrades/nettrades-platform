@@ -50,13 +50,16 @@ class NewExamples(BaseModel):
 
     name: str = Field(max_length=400)
     text: str = Field(max_length=training.MAX_TEXT)
+    # Has to be said, also when it is null: nobody gets a model by an oversight.
+    workspace_id: Optional[str] = Field(max_length=40)
 
 
 async def _said(request: Request, caller: identity_access.Caller) -> dict:
     allowed = caller.kind != "principal" or identity_access.has_role(
         caller.roles, ("admin",)
     )
-    return {**await training.overview(infra_pool(request)), "may_change": allowed}
+    shown = await training.overview(infra_pool(request), allowed)
+    return {**shown, "may_change": allowed}
 
 
 async def _done(work):
@@ -114,10 +117,14 @@ async def add_examples(
     """A file of examples, one in each line: {"messages": [{"role": "user",
     "content": "..."}, {"role": "assistant", "content": "..."}]}. Lines that seem
     to hold a key, a password, an e-mail address or a number of a person aren't
-    stored. Names of people aren't found: read the file first."""
+    stored. Names of people aren't found: read the file first. workspace_id: whose
+    people may use a model that learns from it, as it can repeat the examples; null:
+    everybody in the organisation."""
     pool = infra_pool(request)
     added = await _done(
-        training.add_examples(pool, body.name, body.text, added_by=caller.changed_by)
+        training.add_examples(
+            pool, body.name, body.text, body.workspace_id, added_by=caller.changed_by
+        )
     )
     return {**await _said(request, caller), "added": added}
 
