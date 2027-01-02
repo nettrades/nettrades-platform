@@ -42,6 +42,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `feedback.ask_days` | How often a person is asked [how a session went](expert-review.md#how-a-session-went), in days; 0 is never | 14 | 0–365 |
 | `feedback.examples` | Whether people who rate an answer can let administrators [read it with its question](expert-review.md#examples). Off: nobody is offered it, and earlier ones can't be read | 1 (yes) | 0–1 |
 | `learning.experts` | Whether a model of your own [can learn from the answers of your experts](good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts). Only what is asked after it was turned on | 0 (no) | 0–1 |
+| `learning.wait_days` | How many days after an expert's answer a model [may learn from it](good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts) | 7 | 0–365 |
 | `learning.enough` | After how many new answers of experts administrators [hear that a model can learn](good-answer-fine-tuning-loop.md#by-itself); 0 is never | 100 | 0–5000 |
 | `learning.by_itself` | Whether the server then [trains the next model and has it compared](good-answer-fine-tuning-loop.md#by-itself), outside the working hours | 0 (no) | 0–1 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |

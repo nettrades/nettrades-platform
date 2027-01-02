@@ -20,6 +20,9 @@
 #     - neither they nor the expert objects;
 #     - it isn't marked as sensitive personal data, and nothing in it looks like a
 #       key, a password or a number of a person (training_examples.py).
+#     - it was answered some days ago (learning.wait_days). Until then both have time
+#       to think again, as the European data protection board recommends (opinion
+#       28/2024, paragraph 102).
 #   At most MOST_OF_ONE questions of one person are in a set, so that nobody can
 #   steer a model by asking a lot.
 #
@@ -60,6 +63,14 @@ LONGEST = 20_000  # characters of a question and its answer: no model reads more
 ALLOWED = (
     "i.state = 'answered' AND i.training_consent AND i.objected_at IS NULL"
     " AND i.expert_objected_at IS NULL AND NOT i.special_category"
+)
+
+
+# And for a new set: asked after the setting was turned on, and not too fresh. The
+# two values are those of since() and wait_days().
+READY = (
+    f"{ALLOWED} AND i.created_at >= %s"
+    " AND i.answered_at <= now() - make_interval(days => %s)"
 )
 
 
@@ -118,16 +129,19 @@ async def since(cur) -> Optional[object]:
     return (await cur.fetchone())["at"]
 
 
+async def wait_days(cur) -> int:
+    return await settings.value_on(cur.connection, "learning.wait_days")
+
+
 async def _usable(cur, workspace_id: str) -> Found:
     began = await since(cur)
     if began is None:
         raise Conflict("learning from the answers of experts is turned off")
     await cur.execute(
         "SELECT i.item_id, i.asked_by, i.question, i.ai_answer, i.answer, i.verdict"
-        f" FROM nettrades_review_item i WHERE {ALLOWED}"
-        " AND i.workspace_id = %s AND i.created_at >= %s"
+        f" FROM nettrades_review_item i WHERE {READY} AND i.workspace_id = %s"
         " ORDER BY i.answered_at DESC LIMIT %s",
-        (workspace_id, began, MOST),
+        (began, await wait_days(cur), workspace_id, MOST),
     )
     return choose(await cur.fetchall())
 
@@ -143,10 +157,10 @@ async def workspaces(pool) -> dict:
         await cur.execute(
             "SELECT w.workspace_id, w.name, count(*) AS answers"
             " FROM nettrades_review_item i JOIN nettrades_workspace w"
-            f" USING (workspace_id) WHERE {ALLOWED} AND i.created_at >= %s"
+            f" USING (workspace_id) WHERE {READY}"
             " AND w.archived_at IS NULL GROUP BY w.workspace_id, w.name"
             " ORDER BY answers DESC, lower(w.name) LIMIT 200",
-            (began,),
+            (began, await wait_days(cur)),
         )
         return {"on": True, "workspaces": await cur.fetchall()}
 

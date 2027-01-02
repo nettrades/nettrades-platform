@@ -69,11 +69,11 @@ async def due(pool, enough: int) -> list[dict]:
             " LEFT JOIN nettrades_learning_round r USING (workspace_id)"
             " LEFT JOIN (SELECT workspace_id, max(learned_at) AS at"
             "  FROM nettrades_learned_model GROUP BY workspace_id) m"
-            f" USING (workspace_id) WHERE {learning.ALLOWED}"
-            " AND i.created_at >= %s AND w.archived_at IS NULL"
+            f" USING (workspace_id) WHERE {learning.READY}"
+            " AND w.archived_at IS NULL"
             " GROUP BY w.workspace_id, w.name, m.at, r.told_at) found"
             " WHERE new >= %s AND answers >= %s ORDER BY new DESC, workspace_id",
-            (since, enough, FEWEST),
+            (since, await learning.wait_days(cur), enough, FEWEST),
         )
         return await cur.fetchall()
 

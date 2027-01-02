@@ -31,16 +31,20 @@ class Loop(Setup):
     def __init__(self, client, dsn):
         super().__init__(client, dsn)
         self.rita, self.rita_id = self.reviewer("rita")
+        self.set("learning.wait_days", 0)  # the answers here are new
         screen.come(dsn)
         ((self.workspace,),) = rows(
             dsn, "SELECT workspace_id FROM nettrades_workspace WHERE is_default"
         )
 
-    def turn(self, on):
+    def set(self, key, value):
         r = self.client.put(
-            "/settings/learning.experts", headers=self.admin, json={"value": int(on)}
+            f"/settings/{key}", headers=self.admin, json={"value": value}
         )
         assert r.status_code == 200, r.text
+
+    def turn(self, on):
+        self.set("learning.experts", int(on))
 
     def answers(self, number=150, *, say="Question {}?", **column):
         """Answered questions of two people, all allowed, as the database has them."""
@@ -142,6 +146,20 @@ def test_from_the_question_to_the_training(loop):
     assert len(pairs) == got["good"]
     assert pairs[question] == "Within 30 days."  # the expert's, not the AI's
     assert all(map(learns, pairs))  # what is kept back to ask isn't learned
+
+
+def test_people_have_time_to_think_again(loop):
+    loop.answers()
+    loop.set("learning.wait_days", 7)
+    assert loop.found() == []
+    assert loop.add().status_code == 409
+    execute(
+        loop.dsn,
+        "UPDATE nettrades_review_item SET answered_at = now() - interval '8 days'"
+        " WHERE right(item_id, 1) <> '0'",
+    )
+    ((_, _, number),) = loop.found()
+    assert number == 135 and loop.add().status_code == 201
 
 
 def test_an_approved_answer_is_learned_with_what_the_expert_adds(loop):

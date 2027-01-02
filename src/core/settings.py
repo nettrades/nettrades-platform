@@ -298,6 +298,17 @@ SETTINGS = {
             " again: a new one is made without it.",
         ),
         Setting(
+            "learning.wait_days",
+            _FEEDBACK,
+            "How long after an expert's answer a model may learn from it",
+            "days",
+            default=7,
+            low=0,
+            high=365,
+            hint="Time for who asked and for the expert to change their mind. What a"
+            " model has learned can't be taken out of it again.",
+        ),
+        Setting(
             "learning.enough",
             _FEEDBACK,
             "Tell administrators when the experts of a workspace have written so many"

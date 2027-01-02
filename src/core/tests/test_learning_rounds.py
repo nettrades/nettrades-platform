@@ -38,13 +38,7 @@ class Rounds:
 
         self.real_free = learning_rounds._free
         monkeypatch.setattr(learning_rounds, "_free", free)
-        self.set("learning.by_itself", 1)
-
-    def set(self, key, value):
-        r = self.client.put(
-            f"/settings/{key}", headers=self.loop.admin, json={"value": value}
-        )
-        assert r.status_code == 200, r.text
+        loop.set("learning.by_itself", 1)
 
     def step(self):
         async def go(pool):
@@ -123,13 +117,13 @@ def test_the_administrators_hear_once_that_there_is_enough(rounds):
 )
 def test_nobody_wants_to_hear_it(rounds, key, value):
     rounds.loop.answers()
-    rounds.set(key, value)
+    rounds.loop.set(key, value)
     rounds.step()
     assert rounds.told() == []
 
 
 def test_only_what_is_new_counts(rounds):
-    rounds.set("learning.by_itself", 0)
+    rounds.loop.set("learning.by_itself", 0)
     rounds.first()
     rounds.loop.answers(99)
     rounds.step()
@@ -217,7 +211,7 @@ def test_somebody_turns_it_off_meanwhile(rounds):
     rounds.loop.answers(120)
     rounds.step()
     rounds.does()
-    rounds.set("learning.by_itself", 0)
+    rounds.loop.set("learning.by_itself", 0)
     rounds.free = MORNING
     rounds.step()
     assert rounds.does()["what"] == "stop"  # the model has to come back all the same

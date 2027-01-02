@@ -54,6 +54,9 @@ has to be true:
 
 - Who asked said yes to it for this question, and neither they nor the expert objects.
 - It was asked after the setting was turned on.
+- It was answered at least 7 days ago. So both have time to think again, as the
+  [European data protection board](https://www.edpb.europa.eu/system/files/2024-12/edpb_opinion_202428_ai-models_en.pdf)
+  recommends (paragraph 102). The number of days is a setting.
 - It isn't marked as sensitive personal data.
 - Nothing in it looks like a key, a password, an e-mail address or a number of a
   person. Names aren't found by this check.
