@@ -16,6 +16,8 @@
 #                 --epochs, --rate, --rank, --length, --batch
 #                 --on-processor            without a graphics card, to try it out
 #                 --download-only           get what is needed, then stop
+#       train.py folder NAME             a complete training once more, as the folder
+#                                        that NVIDIA Dynamo, vLLM and SGLang load
 #
 #   HOW A TRAINING GOES
 #     1. Everything that can be refused is refused first: the examples, the
@@ -47,7 +49,8 @@
 #
 #   FOLDER: deploy/docker/training-data (only its owner can open it)
 #       models/ID/     base models            llama.cpp/   sources and programs
-#       NAME/          one training: examples/, out/NAME.gguf, log.txt
+#       NAME/          one training: examples/, out/NAME.gguf, log.txt,
+#                      and out/NAME/ after `folder`
 #
 # ENVIRONMENT:
 #   NETTRADES_TRAINING_DIR   another folder than deploy/docker/training-data
@@ -400,6 +403,9 @@ def container(name, home, mounts, command, use, log):
         "HOME=/tmp",
         "HF_HOME=/tmp/hf",
         "HF_HUB_OFFLINE=1",
+        # Transformers would fetch ready-made code for a graphics card from the
+        # internet, and not start without it. What trains is in the image only.
+        "USE_HUB_KERNELS=NO",
         "TOKENIZERS_PARALLELISM=false",
     ):
         args.append(f"--env={setting}")
@@ -469,8 +475,47 @@ def prepare(args, examples, model, n_cards):
     return home
 
 
+def is_name(name):
+    return NAME.fullmatch(name) and name not in ("models", "llama.cpp")
+
+
+def finish(name, home, base, mounts, *only):
+    """What people use, made from the model and what was learned (finish.py)."""
+    result = home / "out" / (name if only else f"{name}.gguf")
+    mounts = {"/base": base, "/program": PROGRAMS} | mounts
+    command, log = ["python", "/program/finish.py", name, *only], home / "log.txt"
+    code = container(name, home, mounts, command, [], log)
+    if code or not result.exists():
+        raise Refused(
+            f"The model file couldn't be made ({code}). See the end of {log}."
+        )
+    return result
+
+
+def make_folder(name):
+    """A complete training as the folder that vLLM, SGLang and Dynamo load."""
+    home = folder() / name
+    if not is_name(name) or not (home / "out" / f"{name}.gguf").exists():
+        raise Refused(f"There is no complete training {name!r}.")
+    result = home / "out" / name
+    if not result.exists():
+        if not installed():
+            raise Refused(
+                "What trains models isn't installed, or an update has changed it:"
+                " nettrades train install"
+            )
+        base = Path((home / "trained").read_text())
+        if not base.is_dir():
+            raise Refused(f"The model that was trained isn't in {base} any more.")
+        size = sum(f.stat().st_size for f in base.glob("*.safetensors")) / GB
+        needs_disk(folder(), size + 2, "The folder, with the whole model,")
+        say("Making the folder ...")
+        finish(name, home, base, {}, "folder")
+    say(f"Complete: {result}")
+
+
 def run(args):
-    if not NAME.fullmatch(args.name) or args.name in ("models", "llama.cpp"):
+    if not is_name(args.name):
         raise Refused("The name may have small letters, digits, dots, - and _ only.")
     examples = check(args.examples)
     if not installed():
@@ -504,16 +549,9 @@ def run(args):
             raise Refused(
                 f"The training ended with an error ({code}). The end of {log} says why."
             )
-        complete.touch()
+        complete.write_text(str(base))  # finish.py adds what was learned to it
     say("Making the model file ...")
-    mounts = {"/base": base, "/program": PROGRAMS}
-    mounts |= {"/llama.cpp": source, "/engine": programs}
-    command = ["python", "/program/finish.py", args.name]
-    code = container(args.name, home, mounts, command, [], log)
-    if code or not result.exists():
-        raise Refused(
-            f"The model file couldn't be made ({code}). See the end of {log}."
-        )
+    finish(args.name, home, base, {"/llama.cpp": source, "/engine": programs})
     say()
     say(f"Complete: {result}")
     say("Compare it with the model in use before people get it:")
@@ -618,6 +656,8 @@ def main(argv=None):
     r.add_argument("--batch", type=int, default=2, help="examples at once")
     r.add_argument("--on-processor", action="store_true")
     r.add_argument("--download-only", action="store_true")
+    f = commands.add_parser("folder", help="for NVIDIA Dynamo, vLLM and SGLang")
+    f.add_argument("name", help="a complete training")
     args = parser.parse_args(argv)
     try:
         if args.command == "list":
@@ -631,6 +671,8 @@ def main(argv=None):
             with alone():
                 if args.command == "run":
                     run(args)
+                elif args.command == "folder":
+                    make_folder(args.name)
                 else:
                     {"install": install, "remove": remove}[args.command]()
     except Refused as e:

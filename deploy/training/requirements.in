@@ -1,7 +1,8 @@
 # What a training needs (#945). requirements.txt is made from this file: every
 # package that they need in turn, with its version and checksums. How to renew it:
 #   uv pip compile requirements.in --universal --python-version 3.12 \
-#      --no-build --generate-hashes --no-header -o requirements.txt
+#      --no-build --generate-hashes --no-header --override overrides.txt \
+#      -o requirements.txt
 # Then `nettrades train install`: licences.py reads the licence of each package
 # and each file, and the image isn't made when one isn't on its list.
 accelerate
