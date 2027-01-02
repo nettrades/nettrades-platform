@@ -76,6 +76,8 @@ import operational_mode
 
 _logger = logging.getLogger(__name__)
 
+CHECK_JOB = "connections.check"
+TESTS_AT_ONCE = 5
 ASKS_AS = ("one", "each")  # with one credential for all, or that of each person
 PLACES = ("own", "cloud")  # the organisation's own computers, or a provider's
 # The gateway gives an answer or a reason within its own limits (20 seconds for
@@ -960,18 +962,46 @@ async def _tell_of_ending_keys(pool) -> None:
 
 
 @jobs.job(
-    "connections.check",
-    "Tests the connected business systems, and tells when a credential ends",
+    "connections.ending_keys",
+    "Tells when the credential of a connected business system ends",
     every=24 * 3600,
 )
+async def _ending_keys(work: jobs.Work) -> None:
+    await _tell_of_ending_keys(work.pool)
+
+
+# Apart from the one above, because an administrator can start it at any time
+# (diagnosis.py), and nobody should hear of the same key twice a day.
+@jobs.job(
+    CHECK_JOB,
+    "Tests the connected business systems",
+    every=24 * 3600,
+    timeout=3600,
+)
 async def _check_all(work: jobs.Work) -> None:
-    if work.attempt == 1:  # said once, also when the rest is tried again
-        await _tell_of_ending_keys(work.pool)
+    """Several at a time, so that some that are away don't hold up the rest.
+    The one that was tested longest ago comes first: a run that is broken off
+    goes on where it was."""
     if _gateway is None:
         return
-    for c in await listed(work.pool):
-        if c["enabled"]:
+    async with work.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT name FROM nettrades_connection WHERE enabled"
+            " ORDER BY last_test_at NULLS FIRST, name"
+        )
+        names = [name for name, in await cur.fetchall()]
+    free = asyncio.Semaphore(TESTS_AT_ONCE)
+
+    async def one(name: str) -> None:
+        async with free:
             try:
-                await test(work.pool, c["name"])
+                await test(work.pool, name)
             except (Refused, NotFound):
-                continue  # not in this mode, or removed meanwhile
+                pass  # not in this mode, or removed meanwhile
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for name in names:
+                group.create_task(one(name))
+    except* Unavailable as away:  # the part that asks: no system is at fault
+        raise jobs.JobFailed(str(away.exceptions[0])) from None

@@ -32,10 +32,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-import engine_kinds
-import inference_providers
 import model_rules
-import node_work
 import operational_mode
 import placement
 import router_policy
@@ -139,92 +136,7 @@ async def put_router_policy(
 @router.get("/inference/engines", dependencies=[Depends(_reader)])
 async def get_engines():
     """The engines: state, load and measurements."""
-    stats, queue = placement.stats(), placement.queue()
-    registry = inference_providers.registry()
-    refusal = placement.nodes_refusal(operational_mode.cached_mode())
-    engines = [
-        {
-            "engine": placement.NODES,
-            "kind": "local",
-            # None: it isn't known yet which models they serve.
-            "models": sorted(placement.local_models()) or None,
-            "usable": refusal is None,
-            "why_not": refusal,
-            "queue": {"in_flight": queue.in_flight, "target": queue.target},
-            **_measured(stats.describe(placement.NODES)),
-        }
-    ]
-    cluster, unknown = None, ""
-    try:
-        cluster = placement.cluster()
-    except placement.NoPlacement as e:
-        unknown = e.message
-    if cluster is not None:
-        why = placement.cluster_away(cluster)
-        engines.append(
-            {
-                "engine": placement.CLUSTER,
-                "kind": "cluster",
-                "name": cluster.name,
-                "models": [cluster.model],
-                "usable": not why,
-                "why_not": why or None,
-                "places": cluster.places,
-                "context_tokens": cluster.context_tokens,
-                "images": cluster.images,
-                **_measured(stats.describe(placement.CLUSTER)),
-            }
-        )
-    computers = node_work.computers.places()
-    if computers:
-        places = sum(computers.values())
-        engines.append(
-            {
-                "engine": placement.COMPUTERS,
-                "kind": "computers",
-                "models": sorted(computers),
-                "usable": places > 0,
-                "why_not": None if places else "none of them is there",
-                "places": places,
-                **_measured(stats.describe(placement.COMPUTERS)),
-            }
-        )
-    for p in registry.providers:
-        why = None
-        if not registry.known():
-            why = "the provider registry is not available"
-        elif not p["enabled"]:
-            why = "it is disabled"
-        elif p["status"] != "ok":
-            why = "it failed its last test"
-        engines.append(
-            {
-                "engine": p["name"],
-                "kind": p["kind"],
-                "models": [m["name"] for m in p["models"]],
-                "usable": why is None,
-                "why_not": why,
-                "data_class_ceiling": p["data_class_ceiling"],
-                "jurisdiction": p["jurisdiction"],
-                **_measured(stats.describe(p["name"])),
-            }
-        )
-    return {
-        "engines": engines,
-        # Said while the Coordinator has just started; else "".
-        "unknown": unknown,
-        "kinds": engine_kinds.public(),
-    }
-
-
-def _measured(described: dict) -> dict:
-    """The measurements, with their list under a name of its own: "models"
-    is what the engine serves."""
-    return {
-        "in_flight": described["in_flight"],
-        "resting_seconds": described["resting_seconds"],
-        "measured": described["models"],
-    }
+    return placement.engines()
 
 
 # -----------------------------------------------------------------------------

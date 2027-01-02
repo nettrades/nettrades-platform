@@ -64,6 +64,7 @@ api:
   /connections: "untested: unit tests"
   /conversation-access: "untested: unit tests"
   /conversation-rules: [use.keeping-rules]
+  /diagnosis: [host.services]
   /documents: [person.documents]
   /egress: [outside.nothing-left]
   /files: [person.documents]

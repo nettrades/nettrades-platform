@@ -159,6 +159,7 @@ from routes import (
     conversation_access_router,
     conversation_rules_router,
     conversations_router,
+    diagnosis_router,
     documents_router,
     egress_router,
     fairness_router,
@@ -750,6 +751,7 @@ app.include_router(audit_router)
 app.include_router(backups_router)
 app.include_router(model_store_router)
 app.include_router(service_desk_router)
+app.include_router(diagnosis_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)

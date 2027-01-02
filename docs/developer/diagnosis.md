@@ -1,0 +1,86 @@
+# Diagnosis
+
+An administrator sees what doesn't work, why, and what to do about it, without
+a terminal and without the internet: on the page **🩺 Diagnosis** of the admin
+console, and in the Launcher under **Organisation**.
+
+## On the screen
+
+- **What needs you is first,** each with what it means for people and what to do.
+  What works and what isn't used here are folded away below it.
+- **One cause, one line.** When the database is away, the page says that, and not
+  every part that needs it.
+- **Not known** is neither good nor bad: nobody could look. Each line says when it
+  was looked at.
+- **Check now** tests the connected systems again. The rest is as of this moment
+  each time the page opens.
+- **More detail** is for developers: how long each check took, the versions, and
+  the technical answers. It ends by itself after an hour, and who switched it on is
+  in the [record of changes](changes-and-audit.md). It changes no right and no
+  protection.
+
+| Who | What they can do |
+|---|---|
+| Owners and administrators | read, **Check now**, **More detail** |
+| Operators and auditors | read |
+| Everybody else | nothing here. When a system doesn't answer a question, they read that, and that their administrator can find out why |
+
+Is the Coordinator itself away, so that this page doesn't open? Then run
+`./scripts/nettrades doctor` on the server ([Troubleshooting](troubleshooting.md)).
+
+## The checks
+
+The IDs never change. Other programs name a check by them.
+
+| ID | What it looks at | Where that comes from |
+|---|---|---|
+| `coordinator.database` | The Coordinator's database answers within two seconds | asked at that moment |
+| `coordinator.conversations` | So does the one of the conversations | asked at that moment |
+| `models` | At least one engine can answer | the [AI Router](ai-router.md); this computer's own engine is asked at that moment |
+| `server.programs` | The programs of the server come once a minute | their last visit |
+| `server.services` | Every [service](services-on-the-server.md) runs | the server's last report |
+| `server.backups` | There is a [backup](backup-and-restore.md) of the last 36 hours, and a timer for the next one | the server's last report |
+| `server.updates` | The [updater](coordinator-updates.md) comes, and the last update worked | its last report |
+| `coordinator.jobs` | The [background jobs](background-jobs.md) start in time and work | their last runs |
+| `nodes` | How many [NODEs](node-agent.md) answer. One that is switched off isn't a fault | their signs of life |
+| `connections` | The [connected systems](connector-architecture.md) answer, and where a connection ends | the job `connections.check`, once a day and with **Check now** |
+| `mail` | The [mail server](notifications.md#by-e-mail) takes mails | the last mail |
+| `mail.forgot_password` | People can get a link for a new password | the last hand-over to Keycloak |
+| `monitoring.alerts` | The [monitoring](monitoring.md) has found something | the alerts that people were told of |
+
+| Outcome | In the API |
+|---|---|
+| Works | `works` |
+| Works, with a limit | `limited` |
+| Doesn't work | `fails` |
+| Not known | `not_known`. `because` names the check that is the cause, if there is one |
+| Not used here | `not_used` |
+
+## How it works
+
+`src/core/diagnosis.py` holds the list, and `launcher/diagnosis-admin.js` the page
+for both the admin console and the Launcher.
+
+- **Fixed checks, never a model.** The page is needed most when no model runs.
+- **It only reads,** from where each thing is kept already. So opening the page asks
+  no connected system and no NODE, and nothing leaves the installation.
+- **Time:** three seconds for a check, eight for all of them. After that a check
+  isn't known, and the page still opens.
+- **Any number of replicas.** **Check now** puts one run into the queue of the
+  background jobs, however often it is pressed.
+- **Nothing that another system wrote** is on the page, and no password or key. The
+  texts are ours.
+
+| Call | Who |
+|---|---|
+| `GET /diagnosis` | administrators, operators, auditors, the service key |
+| `POST /diagnosis/checks` | administrators, the service key |
+| `PUT /diagnosis/details` with `{"on": true}` | administrators, the service key |
+
+**A new check:** write its function in `diagnosis.py`, add it to `CHECKS` with what
+it needs, and add a line to the table above. `test_diagnosis.py` compares the two.
+Read what is stored. Something that has to be asked elsewhere belongs into a
+background job.
+
+**Measured** with 1,000 connected systems and 1,000 NODEs (`test_diagnosis.py`):
+the page takes 19 ms in the middle and 30 ms at most, and its answer has 6.5 KB.

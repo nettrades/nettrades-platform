@@ -34,6 +34,7 @@ DOMAINS = (
     "backup",
     "connection",
     "conversation",
+    "diagnosis",
     "fairness",
     "file",
     "first_page",

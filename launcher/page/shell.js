@@ -49,6 +49,7 @@ const SCREENS = [
         { id: 'org-usage', name: 'Usage and fairness', about: 'statistics bias tokens' },
         { id: 'org-backups', name: 'Backups', about: 'coordinator backup restore restic s3 second place recovery' },
         { id: 'org-updates', name: 'Updates', about: 'coordinator version major patch upgrade approve hours' },
+        { id: 'org-diagnosis', name: 'Diagnosis', about: 'problem error broken not working check health status troubleshooting why' },
         { id: 'org-settings', name: 'Settings', about: 'first page coordinator settings' },
     ] },
     { ...one('downloads', 'Downloads', 'download', 'progress updates installation'), end: true },

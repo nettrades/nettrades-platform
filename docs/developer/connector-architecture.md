@@ -262,5 +262,5 @@ Nothing in `src/core/` changes, unless the system has no web address: then its s
 ## Keep it running
 
 - `scripts/init-openbao.sh ensure` makes the gateway's token and key, also in an existing installation. The `openbao-unseal` service renews the token every day. `scripts/init-openbao.sh rotate-gateway-token` makes a new one.
-- The job `connections.check` tests every connection once a day and tells administrators when one stops answering.
+- The job `connections.check` tests every connection once a day, five at a time, and tells administrators when one stops answering. **Check now** on the page [Diagnosis](diagnosis.md) starts it too.
 - A system that is away makes its own answers fail and nothing else. No start and no health check of the Coordinator waits for it.

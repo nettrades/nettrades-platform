@@ -59,6 +59,23 @@ def test_the_server_reports_its_services(target):
 
 
 @pytest.mark.scenario("host.services")
+def test_the_diagnosis_finds_no_fault(target):
+    """What an administrator reads on the page Diagnosis, on a server where the
+    tests above have found nothing wrong either."""
+    for _ in range(50):
+        page = target.service_api("GET", "/diagnosis").json()
+        found = {c["id"]: c for c in page["checks"]}
+        if found["server.programs"]["outcome"] == "works":
+            break
+        time.sleep(3)
+    for name in ("coordinator.database", "coordinator.conversations"):
+        assert found[name]["outcome"] == "works", found[name]
+    for name in ("server.programs", "server.services"):
+        assert found[name]["outcome"] == "works", found[name]
+    assert page["details"] is None and "technical" not in found["nodes"]
+
+
+@pytest.mark.scenario("host.services")
 @pytest.mark.changes_data
 def test_a_service_is_started_again_from_the_console(target):
     """From the order to the result, through the program on the server."""

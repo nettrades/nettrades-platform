@@ -51,6 +51,7 @@
     <script defer src="/static/models-admin.js"></script>
     <script defer src="/static/speech-admin.js"></script>
     <script defer src="/static/services-admin.js"></script>
+    <script defer src="/static/diagnosis-admin.js"></script>
     <script defer src="/static/wireguard-admin.js"></script>
     <script defer src="/static/backups-admin.js"></script>
     <script defer src="/static/conversations-admin.js"></script>
@@ -85,6 +86,7 @@
         <button class="nav-item" data-tab="experts">🙋 Experts</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
         {% endif %}
+        <button class="nav-item" data-tab="diagnosis">🩺 Diagnosis</button>
         <button class="nav-item" data-tab="services">🧩 Services</button>
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
         <button class="nav-item" data-tab="cluster">🕸️ Cluster</button>
@@ -146,6 +148,9 @@
         <div class="tab-content" id="tab-backup">
             <div id="backups"></div>
         </div>
+
+        <!-- ── What works and what doesn't (diagnosis-admin.js) ── -->
+        <div class="tab-content" id="tab-diagnosis"></div>
 
         <!-- ── Services of the server (services-admin.js) ── -->
         <div class="tab-content" id="tab-services"></div>
