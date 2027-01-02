@@ -18,11 +18,13 @@
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026-2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
+import importlib
 import json
 import os
 
-# Before everything else: Unsloth changes the other libraries when it is loaded.
-import unsloth  # isort: skip
+# Before the other libraries: Unsloth changes them when it is loaded.
+importlib.import_module("unsloth")
+
 import torch
 from datasets import load_dataset
 from trl import SFTConfig, SFTTrainer

@@ -2,8 +2,8 @@
 # FILE: deploy/training/axolotl.yaml
 # PURPOSE:
 #   How Axolotl trains a model (#945): QLoRA on one graphics card, or on
-#   several in one computer. scripts/train.py fills in what stands as ${NAME},
-#   and starts Axolotl's own container with it, without a network.
+#   several in one computer. scripts/train.py fills in the words with a dollar
+#   sign, and starts Axolotl's own container with it, without a network.
 #
 #   Blocks that don't fit the computer are left out:
 #     "# several cards" ... "# end"   the model is split across the cards

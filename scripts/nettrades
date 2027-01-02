@@ -23,6 +23,7 @@
 #   nettrades backup [backup.sh options]   # Back up now (backup.sh)
 #   nettrades modules                      # The optional parts, and which are on
 #   nettrades modules add|remove NAME...   # Turn them on or off; the data stays
+#   nettrades train                        # Train a model with your own examples
 #   nettrades version                      # The installed version
 #   nettrades phases                       # Which install phases have completed
 #   nettrades reset [--auto]               # Delete all the data and reinstall
@@ -101,6 +102,11 @@ case "${1:-}" in
         shift
         exec python3 "$SCRIPT_DIR/modules.py" "$@"
         ;;
+    train)
+        shift
+        # An optional part: docs/user/train-a-model.md
+        exec python3 "$SCRIPT_DIR/train.py" "$@"
+        ;;
     version)
         # A release tarball carries a VERSION file; a git checkout has tags.
         if [[ -f "$PROJECT_ROOT/VERSION" ]]; then
@@ -148,7 +154,7 @@ case "${1:-}" in
         echo "✅ Destroy complete."
         ;;
     *)
-        echo "Usage: nettrades {deploy|upgrade|rollback|updates|first-sign-in|new-password|status|start|doctor|support-file|backup|modules|version|phases|reset|destroy} [options]"
+        echo "Usage: nettrades {deploy|upgrade|rollback|updates|first-sign-in|new-password|status|start|doctor|support-file|backup|modules|train|version|phases|reset|destroy} [options]"
         exit 1
         ;;
 esac
