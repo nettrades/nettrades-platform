@@ -434,7 +434,9 @@ def test_the_daily_check_tells_administrators_once(infra, world):
     use(infra)
 
     def work():
-        run(infra, lambda p: connections._check_all(jobs.Work(p, 1, 1)), max_size=5)
+        """Both jobs of a day."""
+        for job in (connections._check_all, connections._ending_keys):
+            run(infra, lambda p: job(jobs.Work(p, 1, 1)), max_size=5)
 
     def told():
         return rows(
