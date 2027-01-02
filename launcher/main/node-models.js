@@ -19,7 +19,7 @@ const modelCatalog = require('../model-catalog');
 const modelSource = require('../model-source');
 const coordinatorModels = require('../coordinator-models');
 const { getWindow, registerSafe, logInfo, logError } = require('./context');
-const { changeConfig } = require('./config');
+const { readConfig, changeConfig } = require('./config');
 const { daemonRunning, startNodeDaemon, nodeCall, withNodeError, nodeErrorMessage, trackNodeDownload } = require('./node');
 const { coordinatorOffers, modelSourceGate, modelSearchEnabled, SEARCH_OFF, thisComputer, freeDisk, nodeAdmissionOverride } = require('./node-rules');
 
@@ -163,11 +163,20 @@ registerSafe('node-model-admission', async () => {
                 maker: entry ? entry.maker : null, licence: entry ? entry.licence : null, about: entry ? entry.about : null,
                 suit: modelFit.suit(entry ? { ...entry, approx_size_bytes: m.size_bytes } : modelFit.asEntry({ filename: m.id, size_bytes: m.size_bytes }), computer) };
         });
-        return { success: r.ok, error: r.error, models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override };
+        // Where a new chat begins (new-chat.js). A card that can't be read isn't none.
+        const processorOnly = !computer.gpuError && !!computer.gpuResult && vramAdmission.memoryBudget(computer.gpuResult).kind === 'cpu';
+        return { success: r.ok, error: r.error, models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override, processorOnly, newChatsHere: processorOnly && staysHere() };
     } catch (e) {
         return { success: false, error: e.message, models: [] };
     }
 });
+
+// On a computer without a graphics card the person chose a model here (true) or
+// one of the organisation (false).
+registerSafe('new-chats-here', (_, here) => { changeConfig({ newChatsHere: here === true }); return { success: true }; });
+function staysHere() {
+    try { return readConfig().newChatsHere === true; } catch (_) { return true; } // unknown: nothing goes elsewhere by itself
+}
 
 // "Start" on a model card: check, then load it with a 1-token chat (the
 // daemon loads a model on the first chat that names it).

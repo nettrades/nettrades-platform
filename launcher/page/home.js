@@ -21,6 +21,8 @@ function homeState(node, models, coming) {
     if (engine && engine.done && !engine.ok) return { kind: 'bad', title: 'This computer can’t run a model yet', text: engine.error };
     const pause = PolicyView.pauseText(node.data && node.data.paused_until);
     if (pause) return { kind: 'warn', title: `Paused ${pause}`, text: 'The memory of the graphics card is free for other programs. Programs that use NETTRADES get no answers now. You can still ask in the chat: the model starts for it, and stops a minute after the answer.', does: 'goOn' };
+    const heat = PolicyView.heatText(node.data);
+    if (heat) return { kind: 'warn', title: 'The graphics card is too hot', text: heat };
     const list = models.models || [];
     const nameOf = (file) => { const m = list.find((x) => x.id === file); return (m && m.name) || String(file).replace(/\.gguf$/i, ''); };
     if (models.starting) return { kind: 'warn', title: `Starting ${nameOf(models.starting)}…`, text: 'This can take a minute. You can write your question already.', does: 'chat' };
@@ -93,6 +95,7 @@ views.home = function () {
             }));
         }
         if (modelStore.state.gpuError) row('The graphics card could not be read', modelStore.state.gpuError);
+        if (node && node.data && node.data.card_not_used) row('The graphics card isn\'t used', node.data.card_not_used); // the NODE's words (#934)
         attention.hidden = !rows.length;
         fill(attention, h('div', { class: 'rows' }, rows));
     }

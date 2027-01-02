@@ -3,6 +3,10 @@ name: flake-guard
 on:
   pull_request:
 
+# GitHub's token may only read the code.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-24.04

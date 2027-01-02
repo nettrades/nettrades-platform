@@ -218,6 +218,12 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	if o.DataDir == "" {
 		o.DataDir = defaultDataDir()
 	}
+	// The engine and other programs are started in folders of their own.
+	folder, err := filepath.Abs(o.DataDir)
+	if err != nil {
+		return o, nil, fmt.Errorf("--data-dir: %w", err)
+	}
+	o.DataDir = folder
 	if o.ServerBin == "" {
 		o.ServerBin = defaultServerBin()
 	}
@@ -366,6 +372,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// nothing is chosen.
 	chosen := &modelset.Store{}
 	offload, reserve := engineMemoryArgs(llamaArgs)
+	var cardUnused atomic.Pointer[string] // why the graphics card isn't used (card_used.go)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
 		setting: func() string {
@@ -551,6 +558,9 @@ func runDaemon(ctx context.Context, o options) error {
 	// started if the address is wrong or, as root, the account is missing.
 	var workers *worker.Workers
 	var fwGuard *firewallGuard
+	// Whether this computer has a monitor: the cards of a GPU worker that drive
+	// one keep more of their memory back (internal/worker).
+	monitor := hostsafety.NewMonitor(func() []gpu.Info { return gpus.Get(runCtx).GPUs })
 	if o.Role == "worker" {
 		// rpc-server and its firewall check have their own context, which
 		// ends after the drain (drain.go), not when the stop is asked for:
@@ -591,7 +601,7 @@ func runDaemon(ctx context.Context, o options) error {
 		link.Body = func(ctx context.Context) coordlink.Beat {
 			g := gpus.Get(ctx)
 			b := coordlink.BeatFromGPUs(g)
-			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs, monitor.Seen())
 			b.VRAMTotalMB = 0
 			for _, v := range b.PerGPUVRAMMB {
 				b.VRAMTotalMB += v
@@ -684,6 +694,17 @@ func runDaemon(ctx context.Context, o options) error {
 	if !manual && workers == nil {
 		back.GPUs = gpus.Get
 	}
+	// How hot the graphics card may get. On a GPU worker the work of the
+	// cluster doesn't come through here, so refusing would cool nothing.
+	if workers == nil {
+		back.Heat = gpus.Get
+		back.Limit = func() int {
+			if pol == nil {
+				return policy.DefaultTemperature
+			}
+			return pol.Effective(time.Now()).TemperatureLimit
+		}
+	}
 	background.Go(func() { back.Run(runCtx) })
 	// The computer doesn't go to sleep in the middle of an answer or of the
 	// download of a model (#173). On a GPU worker the work isn't seen here.
@@ -707,7 +728,7 @@ func runDaemon(ctx context.Context, o options) error {
 				Coordinator: work,
 				Asked:       func() bool { return link.Status().Answers },
 				Wanted:      func() bool { return pol.Effective(time.Now()).AnswerOthers },
-				Free:        func(ours int) bool { return !paused() && back.Running() <= ours },
+				Free:        func(ours int) bool { return !paused() && back.TooHot() == nil && back.Running() <= ours },
 				// Several at once (#944): a connection for each, only on a graphics
 				// card, and only while nobody is at the computer.
 				More: func() (answering.Coordinator, error) {
@@ -800,8 +821,14 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
+			if why := cardUnused.Load(); why != nil {
+				m["card_not_used"] = *why // for people (#934)
+			}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
+				m["model_stopped"] = why // not_used, memory_needed, paused, after_sleep or too_hot
+			}
+			if hot := back.TooHot(); hot != nil {
+				m["too_hot"] = hot // {"degrees", "limit"}
 			}
 			if pol != nil {
 				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
@@ -850,7 +877,25 @@ func runDaemon(ctx context.Context, o options) error {
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
 	// stops at once, with nothing left running.
-	background.Go(func() { eng.Preflight(runCtx) })
+	background.Go(func() {
+		if !eng.Preflight(runCtx).OK {
+			return
+		}
+		// Is the graphics card used (#934)? When the engine doesn't say, neither
+		// does the NODE: a guess would send people to look for a driver.
+		usable, err := eng.Cards(runCtx)
+		if err != nil {
+			if runCtx.Err() == nil {
+				logf("%v", err)
+			}
+			return
+		}
+		release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+		if why := cardNotUsed(gpus.Get(runCtx).GPUs, usable, offload, runtime.GOOS, runtime.GOARCH, hostsafety.IsWSL(string(release))); why != "" {
+			logf("WARNING: %s", why)
+			cardUnused.Store(&why)
+		}
+	})
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,

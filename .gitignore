@@ -123,6 +123,7 @@ deploy/docker/grafana-data/
 deploy/docker/backups/
 deploy/docker/odoo-modules/
 deploy/docker/dynamo-data
+deploy/docker/training-data/
 
 # -----------------------------------------------------------------------------
 # Odoo

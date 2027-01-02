@@ -51,6 +51,7 @@ const REQUESTS = {
     nodeDownloadResume: 'node-download-resume',
     nodeDownloadRemove: 'node-download-remove',
     nodeModelAdmission: 'node-model-admission',
+    newChatsHere: 'new-chats-here',
     nodeModelDelete: 'node-model-delete',
     nodeModelSettings: 'node-model-settings',
     nodeModelSettingsSave: 'node-model-settings-save',

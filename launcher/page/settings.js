@@ -170,7 +170,7 @@ views['model-settings'] = page('Models', 'Where models come from, which may star
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
             toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
-        unloadLine(policy), awakeLine(policy), othersLine(policy, node))];
+        unloadLine(policy), heatLine(policy), awakeLine(policy), othersLine(policy, node))];
 });
 
 /** How long a model stays loaded without a question (#173). */
@@ -180,6 +180,15 @@ function unloadLine(r) {
     if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
     return setting(name, 'So long after the last question. The computer has its memory back then, and your next question starts the model again. When a game or another program needs the memory of the graphics card, the model stops within about ten seconds.',
         choice(name, v.times, v.minutes, async (minutes) => wrongOf(await ask('nodePolicySet', { unload_after_minutes: minutes }))));
+}
+
+/** How hot the graphics card may get (#173). */
+function heatLine(r) {
+    const v = PolicyView.heatView(r);
+    const name = 'Highest temperature of the graphics card';
+    if (!v.ok) return setting(name, `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    return setting(name, 'When the card is hotter, new questions wait until it is 10 °C cooler. An answer that is being written has about two minutes to end. A lower limit makes the computer quieter and cooler, and answers pause more often.',
+        choice(name, v.limits, v.limit, async (degrees) => wrongOf(await ask('nodePolicySet', { temperature_limit: degrees }))));
 }
 
 /** Whether the computer stays awake while the NODE works (#173). */

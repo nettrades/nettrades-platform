@@ -257,6 +257,7 @@ func (t *terminal) status(ctx context.Context) error {
 	var h struct {
 		Version string `json:"version"`
 		Model   string `json:"model"`
+		NotUsed string `json:"card_not_used"`
 	}
 	if err := t.read(ctx, http.MethodGet, "/health", nil, &h); err != nil {
 		return err
@@ -279,6 +280,9 @@ func (t *terminal) status(ctx context.Context) error {
 	}
 	for tool, e := range g.Errors {
 		fmt.Fprintf(t.out, "Graphics card not read (%s): %s\n", tool, e)
+	}
+	if h.NotUsed != "" {
+		fmt.Fprintln(t.out, h.NotUsed)
 	}
 	if h.Model == "" {
 		h.Model = "none"
@@ -332,6 +336,14 @@ func (t *terminal) recommend(ctx context.Context, known []catalog.Model) (catalo
 	var g gpu.Result
 	if err := t.read(ctx, http.MethodGet, "/v1/gpus", nil, &g); err != nil {
 		g.Errors = map[string]string{"daemon": err.Error()}
+	}
+	// A card that the engine can't use counts for nothing (#934): a model that was
+	// chosen for it would be far too slow on the processor.
+	var h struct {
+		NotUsed string `json:"card_not_used"`
+	}
+	if err := t.read(ctx, http.MethodGet, "/health", nil, &h); err == nil && h.NotUsed != "" {
+		g.GPUs = nil
 	}
 	free := struct {
 		Bytes int64 `json:"free_bytes"`

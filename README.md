@@ -772,7 +772,7 @@ It says what it deletes and waits until you type `DELETE`. Everything else, `--f
 
 #### Fine-tuning
 
-Fine-tuning a model from your experts' corrections, with an evaluation before the new version goes live, is planned ([ADR-039](DECISIONS.md)).
+[Train a model with your own examples](docs/user/train-a-model.md) on a computer with an NVIDIA graphics card: `./scripts/nettrades train`. It uses Unsloth or Axolotl, is optional, and works without an internet connection. Learning from your experts' corrections by itself, with an evaluation before the new version goes live, is planned ([ADR-039](DECISIONS.md)).
 
 
 ### 🔑 Database Password Management
@@ -971,7 +971,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Agent Orchestration` | Multi-agent framework | LangGraph | Latest | MIT | Stateful agents |
 | `Agent State` | Checkpointing | LangGraph Checkpoint Postgres | Latest | MIT | Durable workflows |
 | `Data-centre engine` | Cluster inference | NVIDIA Dynamo | 1.3.1 | Apache-2.0 | Optional (Compose profile `dynamo`) |
-| `Fine-Tuning` | Model training | Unsloth | Latest | Apache-2.0 | LLM fine-tuning |
+| `Fine-Tuning` | Model training | Unsloth | 0.1.945 | Apache-2.0 | LLM fine-tuning |
 | `Inference` | LLM serving | llama.cpp | Latest | MIT | Built in; vLLM and SGLang servers (Apache-2.0) can be connected |
 | `Ingress` | Reverse proxy | Traefik | 3.6.13 | MIT | HTTPS and certificates |
 | `Identity` | Accounts and sign-in | Keycloak | 26.8.4 | Apache-2.0 | OpenID Connect; an organisation's own sign-in can be connected (ADR-034) |
@@ -997,7 +997,7 @@ A Coordinator runs in Docker containers on one server. Kubernetes manifests exis
 | `Load Balancing` | Bare-metal LB | MetalLB | Latest | Apache-2.0 | Load balancing |
 | `CNI` | Networking | Cilium | Latest | Apache-2.0 | eBPF networking |
 | `Distributed Computing` | Ray on K8s | KubeRay | Latest | Apache-2.0 | Distributed training |
-| `Fine-Tuning` | Model training | Axolotl | Latest | Apache-2.0 | LLM fine-tuning |
+| `Fine-Tuning` | Model training | Axolotl | 0.22.0 | Apache-2.0 | LLM fine-tuning |
 | `GPU Operator` | NVIDIA GPU management | NVIDIA GPU Operator | Latest | Apache-2.0 | GPU provisioning (currently NVIDIA drivers are installed by the NETTRADES Launcher & deployment scripts) |
 | `Storage` | Persistent volumes | Longhorn | Latest | Apache-2.0 | Distributed block storage |
 | `Certificates` | TLS management | cert-manager | Latest | Apache-2.0 | Automated certificates (currently Traefik manages certificates) |
@@ -1099,7 +1099,7 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 
 * [Unsloth](https://unsloth.ai/) – Efficient fine-tuning
 
-* [Axolotl](https://github.com/OpenAccess-AI-Collective/axolotl) – Multi-GPU fine-tuning
+* [Axolotl](https://github.com/axolotl-ai-cloud/axolotl) – Multi-GPU fine-tuning
 
 * [Prometheus](https://prometheus.io/) & [Grafana](https://grafana.com/) – Monitoring
 
