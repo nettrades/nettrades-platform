@@ -3733,6 +3733,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
@@ -4004,6 +4005,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
