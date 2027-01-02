@@ -149,7 +149,8 @@ async def begin(cur, name: str, by: str) -> None:
     """When an administrator asks for it."""
     await cur.execute(
         "SELECT c.state FROM nettrades_learned_model m"
-        " LEFT JOIN nettrades_comparison c USING (name) WHERE m.name = %s",
+        " LEFT JOIN nettrades_comparison c USING (name)"
+        " WHERE m.name = %s AND m.experts",
         (name,),
     )
     row = await cur.fetchone()
