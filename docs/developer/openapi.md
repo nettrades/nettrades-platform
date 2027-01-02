@@ -6885,7 +6885,8 @@ Validation Error
 
 Node Work Offer
 
-The next question for this NODE, which has loaded the model.
+The next question for this NODE, which has loaded the model. The header
+X-NETTRADES-Busy says how many answers it writes already.
 
 
 ### Parameters
@@ -6893,6 +6894,7 @@ The next question for this NODE, which has loaded the model.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | authorization |  | False |  |
+| x-nettrades-busy | integer | False |  |
 
 
 ### Request Body

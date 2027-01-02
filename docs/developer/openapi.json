@@ -10187,7 +10187,7 @@
     },
     "/nodes/work": {
       "post": {
-        "description": "The next question for this NODE, which has loaded the model.",
+        "description": "The next question for this NODE, which has loaded the model. The header\nX-NETTRADES-Busy says how many answers it writes already.",
         "operationId": "node_work_offer_nodes_work_post",
         "parameters": [
           {
@@ -10204,6 +10204,18 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-nettrades-busy",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "X-Nettrades-Busy",
+              "type": "integer"
             }
           }
         ],

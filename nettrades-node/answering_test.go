@@ -195,8 +195,15 @@ func TestTheDaemonAnswersSeveralAtOnce(t *testing.T) {
 		o.Logf = t.Logf
 		o.presence = func(context.Context) (bool, error) { return here.Load(), nil }
 	})
-	if code, out := ask("POST", "/v1/chat/completions", `{"model":"good.gguf"}`); code != 200 {
-		t.Fatalf("%d %s", code, out)
+	// Until the Coordinator's rules are there, no model of one's own is allowed.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		code, out := ask("POST", "/v1/chat/completions", `{"model":"good.gguf"}`)
+		if code == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d %s", code, out)
+		}
 	}
 	two := func(word string) {
 		t.Helper()
@@ -215,7 +222,8 @@ func TestTheDaemonAnswersSeveralAtOnce(t *testing.T) {
 		}
 	}
 	two("together")
-	if busiest.Load() != 1 {
+	// One more place may ask while both are being written.
+	if n := busiest.Load(); n < 1 || n > 2 {
 		t.Errorf("it asked for a question beside %d others", busiest.Load())
 	}
 	// Somebody sits down. What was seen before counts for two seconds.
