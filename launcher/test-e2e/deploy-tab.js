@@ -4,7 +4,7 @@
 //   Goes through the Deploy tab (#590) as a person does: a new computer,
 //   every setup, an installation from the first line to the last, one that
 //   fails and one that is cancelled, a computer with a Coordinator and its
-//   modules, an older version, and Windows without WSL.
+//   modules, a new password for the owner, an older version, and Windows without WSL.
 //
 //     npm run test:deploy        (SHOTS=<folder> also saves pictures)
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -126,6 +126,24 @@ app.whenReady().then(async () => {
     await until('it is cancelled', "/^Cancelled/.test(document.querySelector('.deploy-result')?.textContent)");
     await press('Close');
     checks.failingAndCancelling = true;
+
+    // ── A new password (#905) ───────────────────────────────────────────────
+    await computer(DONE + overview('running'));
+    await press('New password', '.deploy-installed');
+    await until('its step', "document.getElementById('deploy-email')");
+    await picture('new-password');
+    await js('window.api.testRefuses("There are several owners. Name one of them:\\n  ada@example.org\\n  bob@example.org\\n"); 0;');
+    await press('Give a new password');
+    await until('why not', "/bob@example.org/.test(document.querySelector('.deploy-step .deploy-refused').textContent)");
+    await js("window.api.testRefuses(''); document.querySelector('.deploy-step .deploy-tick input').click(); 0;");
+    await type('email', 'ada@example.org');
+    await press('Give a new password');
+    await until('the password', "document.querySelector('.deploy-secret')");
+    checks.aNewPasswordIsShown = (await text('.deploy-secret')).includes('Kd7-first-Pw');
+    checks.onlyWhatWasAsked = JSON.stringify(await js('window.api.testAsked()')) === JSON.stringify([['--yes'], ['ada@example.org', '--second-factor', '--yes']]);
+    await picture('new-password-shown');
+    await press('Close');
+    checks.thenItIsGone = !(await js("document.documentElement.innerHTML")).includes('Kd7-first-Pw') && !JSON.stringify(await js('window.api.deployStatus()')).includes('Kd7');
 
     // ── Other states ────────────────────────────────────────────────────────
     const main = "document.querySelector('.deploy-installed .btn-primary')?.textContent";

@@ -15,6 +15,10 @@
 //   without that: inside(words) starts a program in the folder of the platform.
 //   Services and backups use it, so they find an installation as this does.
 //
+//   newPassword() is for the only owner of a Coordinator who can't sign in any
+//   more (#905). The password goes to the page that asked and nowhere else: not
+//   into the lines of a run, which are kept, and not into the log.
+//
 //   Every word of a command is either fixed here or checked by a pattern, and
 //   quoted for the shell. An enrolment token is never a word of a command: it
 //   goes into a private file, which is deleted afterwards.
@@ -41,6 +45,9 @@ const LOOK_MS = 60_000;
 const STOP_MS = 15_000;
 const AGAIN_MS = 5_000;
 const INSIDE_MS = 15 * 60_000;
+// An address, as src/core/new_password.py looks it up. It never starts with a
+// dash, so it can't be taken for an option.
+const EMAIL = /^(?=.{3,254}$)[^\s@-][^\s@]*@[^\s@]+$/;
 const CTRL_C = '\u0003';
 
 const HOST = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
@@ -338,6 +345,23 @@ function createDeploy(deps) {
         });
     }
 
+    /**
+     * A new first password from `nettrades new-password`: { success, email,
+     * password } or { success: false, error }. Without an address it is for
+     * the only owner. Nobody is asked here: the page has asked already.
+     */
+    async function newPassword(request) {
+        const { email, secondFactor } = request || {};
+        const address = String(email || '').trim();
+        if (address && !EMAIL.test(address)) return { success: false, error: "That isn't an e-mail address." };
+        const r = await inside([CLI, 'new-password', ...(address ? [address] : []), ...(secondFactor === true ? ['--second-factor'] : []), '--yes']);
+        const said = (name) => new RegExp(`^${name}:\\s+(\\S.*)$`, 'm').exec(r.out)?.[1].trim();
+        const [who, password] = [said('E-mail'), said('Password')];
+        if (r.code === 0 && who && password) return { success: true, email: who, password };
+        if (/^Usage: nettrades/m.test(r.out)) return { success: false, error: 'This Coordinator is an older version, which cannot do that yet. Update it first.' };
+        return { success: false, error: r.err.split('\n').map(clean).join('\n').trim() || 'The Coordinator gave no password. Is it running? Then try again.' };
+    }
+
     /** What a request would do: { text, how, fits } or { refused }. */
     function plan(seen, request) {
         try {
@@ -444,7 +468,7 @@ function createDeploy(deps) {
         return true;
     }
 
-    return { look, plan, go, cancel, status, inside };
+    return { look, plan, go, cancel, status, inside, newPassword };
 }
 
 /** A choice of modules as a file, for another computer. The address isn't in it: each computer has its own. */

@@ -119,6 +119,8 @@ Then press **New password** and give them the new first password, as with an inv
 
 It asks first, and shows a new password once. You choose your own at the next sign-in. It needs no mail server and no second person. For somebody else, add their address. Is your phone with the codes lost too? Add `--second-factor`.
 
+With the Launcher on that computer you need no terminal: open **Library**, and press **New password** beside the Coordinator. Without a mail server the sign-in page says both ways.
+
 ## What you are told
 
 The bell 🔔 at the top of every page shows what is new for you: an expert has answered your question, or an API key of yours ends soon. Administrators and operators also hear when a computer goes offline or a background job fails, and administrators when somebody signs in for the first time. Press an entry to go to the page that it is about.

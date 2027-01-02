@@ -52,6 +52,9 @@
 .deploy-fits .no > span, .deploy-refused { color: var(--danger); }
 .deploy-view pre { margin: 8px 0; padding: 12px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--code); border-radius: 8px; }
 .deploy-view .deploy-lines { max-height: 320px; overflow-y: auto; }
+.deploy-view .deploy-secret { font-size: 15px; }
+.deploy-step .deploy-refused { white-space: pre-line; }
+.deploy-step .deploy-refused:empty { display: none; }
 .deploy-view summary { cursor: pointer; }
 .deploy-phases { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
 .deploy-phases li::before { content: '○ '; }

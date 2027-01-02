@@ -24,6 +24,7 @@ let computer = { platform: 'linux', answer: '' };
 let installer = null; // the "installer" that runs
 let saved = '';
 const started = [];
+const asked = []; // what was asked for a new password
 const opened = [];
 const listeners = [];
 
@@ -32,8 +33,8 @@ function spawn(program, args) {
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.stdin = new EventEmitter();
-    child.stdout.setEncoding = () => {};
-    child.stderr.setEncoding = () => {};
+    child.stdout.setEncoding = () => child.stdout;
+    child.stderr.setEncoding = () => child.stderr;
     child.exitCode = null;
     child.kill = () => {};
     child.stdin.end = () => {};
@@ -43,7 +44,11 @@ function spawn(program, args) {
     if (words.includes('--list')) answer(computer.wsl ? 0 : 1, computer.wsl || '');
     else if (words.includes('-s')) answer(0, computer.answer);
     else if (words.some((w) => w.includes('mktemp'))) answer(0, '/tmp/tmp.private');
-    else if (words.includes('script')) { started.push(words[words.indexOf('-qefc') + 1]); installer = child; } else answer(0, '');
+    else if (words.includes('new-password')) {
+        asked.push(words.slice(words.indexOf('new-password') + 1));
+        if (computer.refuses) setImmediate(() => { child.stderr.emit('data', computer.refuses); child.emit('close', 1); });
+        else answer(0, 'E-mail:    ada@example.org\nPassword:  Kd7-first-Pw\nYou choose your own password at the next sign-in. This one ends then.\n');
+    } else if (words.includes('script')) { started.push(words[words.indexOf('-qefc') + 1]); installer = child; } else answer(0, '');
     return child;
 }
 
@@ -61,6 +66,9 @@ api.deployStatus = async () => deploy.status();
 api.deploySaveChoice = async (modules) => { saved = asFile(modules); return { saved: true }; };
 api.deployLoadChoice = async () => ({ modules: fromFile(saved, CATALOGUE) });
 api.onDeployEvent = (f) => { listeners.push(f); };
+api.coordinatorNewPassword = (request) => deploy.newPassword(request);
+api.testAsked = () => asked;
+api.testRefuses = (text) => { computer.refuses = text; };
 api.openExternal = async (address) => { opened.push(address); };
 api.testComputer = (next) => { computer = next; make(); };
 api.testAnswer = (answer) => { computer.answer = answer; };

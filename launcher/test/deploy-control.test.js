@@ -272,6 +272,41 @@ test('without a Coordinator on this computer nothing is run', { skip }, async (t
     assert.deepStrictEqual(await deploy.inside(['id']), { code: -1, out: '', err: 'There is no Coordinator on this computer.' });
 });
 
+test('a new password comes from the command of the platform, and is kept nowhere', { skip }, async (t) => {
+    const { deploy, root } = platform(t, 'exit 0');
+    const say = (script) => fs.writeFileSync(path.join(root, 'scripts', 'nettrades'), `#!/bin/bash\n${script}\n`, { mode: 0o755 });
+    say('printf "%s\\n" "$@" > asked; echo "E-mail:    ada@example.org"; echo "Password:  a-First-1"; echo "You choose your own."');
+    const asked = () => fs.readFileSync(path.join(root, 'asked'), 'utf8').trim().split('\n');
+    const given = { success: true, email: 'ada@example.org', password: 'a-First-1' };
+    assert.deepStrictEqual(await deploy.newPassword(), given);
+    assert.deepStrictEqual(asked(), ['new-password', '--yes']);
+    assert.deepStrictEqual(await deploy.newPassword({ email: " o'neil+$(id)@example.org ", secondFactor: true }), given);
+    assert.deepStrictEqual(asked(), ['new-password', "o'neil+$(id)@example.org", '--second-factor', '--yes']);
+    assert.ok(!JSON.stringify(deploy.status()).includes('a-First-1'));
+
+    // Only a yes of the page takes the second factor away.
+    await deploy.newPassword({ secondFactor: 'yes' });
+    assert.deepStrictEqual(asked(), ['new-password', '--yes']);
+
+    fs.rmSync(path.join(root, 'asked'));
+    for (const email of ['--second-factor', '-a@b', 'a b@c', 'ada', 'a@b\n--yes', `${'a'.repeat(250)}@b.org`]) {
+        assert.deepStrictEqual(await deploy.newPassword({ email }), { success: false, error: "That isn't an e-mail address." }, email);
+    }
+    assert.ok(!fs.existsSync(path.join(root, 'asked')), 'something was run');
+
+    say('echo "There are several owners. Name one of them:" >&2; echo "  ada@example.org" >&2; exit 1');
+    assert.deepStrictEqual(await deploy.newPassword({}), { success: false, error: 'There are several owners. Name one of them:\n  ada@example.org' });
+    say('echo "Usage: nettrades {deploy|status} [options]"; exit 1');
+    assert.match((await deploy.newPassword({})).error, /older version/);
+    say('exit 1');
+    assert.match((await deploy.newPassword({})).error, /Is it running/);
+});
+
+test('what it reads is what src/core/new_password.py writes', () => {
+    const source = read('src', 'core', 'new_password.py');
+    for (const line of ['print(f"E-mail:    {named}")', 'print(f"Password:  {password}")']) assert.ok(source.includes(line), line);
+});
+
 // ── Windows, with a stand-in for wsl.exe ────────────────────────────────────
 function windows(answers) {
     const asked = [];

@@ -8,7 +8,8 @@
 //   and runs the commands.
 //
 //   Each step first shows what it does and its exact command. Nothing starts
-//   without the button below it.
+//   without the button below it. A new password (#905) has a step of its own,
+//   because what it shows is kept nowhere.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -79,7 +80,46 @@
             state === 'installed' && running === 'unknown' && h('p', { class: 'deploy-hint' }, seen.modules
                 ? 'Docker does not answer. After a first installation, sign out of this computer and in again.'
                 : 'This is an older version, which cannot say how it is. Update it to see and change its modules here.'),
-            h('div', { class: 'deploy-buttons' }, button(names[main], does(main), true), more.map((a) => button(names[a], does(a)))));
+            h('div', { class: 'deploy-buttons' }, button(names[main], does(main), true), more.map((a) => button(names[a], does(a))),
+                state === 'installed' && running !== 'stopped' && button('New password', () => open({ action: 'password' }))));
+    }
+
+    // For the only owner who forgot theirs, or somebody that they name. The
+    // password is on this step only; "Close" or another tab ends it.
+    function password() {
+        const email = h('input', { id: 'deploy-email', type: 'email', spellcheck: 'false', autocomplete: 'off' });
+        const phone = h('input', { type: 'checkbox' });
+        const told = h('p', { class: 'deploy-refused', role: 'alert' });
+        const close = (name) => button(name, () => { request = null; draw(); });
+        const go = button('Give a new password', async () => {
+            go.disabled = true;
+            told.textContent = '';
+            go.textContent = 'Working…';
+            let r;
+            try { r = await root.api.coordinatorNewPassword({ email: email.value, secondFactor: phone.checked }); } catch (e) { r = { error: e.message }; }
+            if (!box.isConnected) return;
+            if (!r.success) {
+                go.disabled = false;
+                go.textContent = 'Give a new password';
+                told.textContent = r.error;
+                return;
+            }
+            const secret = h('pre', { class: 'deploy-secret', tabindex: '-1' }, `E-mail:    ${r.email}\nPassword:  ${r.password}`);
+            box.replaceChildren(
+                h('h3', {}, 'The new password'), secret,
+                h('p', {}, 'It is shown only now. At the next sign-in you choose your own, and this one ends.'),
+                h('div', { class: 'deploy-buttons' }, close('Close')));
+            secret.focus();
+        }, true);
+        const box = h('section', { class: 'deploy-step', 'aria-label': 'New password' },
+            h('h3', { tabindex: '-1' }, 'New password'),
+            h('p', {}, 'For somebody who can\'t sign in any more, for example when you run this Coordinator alone. The old password stops working, and every device of this person is signed out.'),
+            h('div', { class: 'deploy-field' }, h('label', { for: 'deploy-email' }, 'E-mail address (you can leave this empty)'), email,
+                h('p', { class: 'deploy-hint' }, 'Left empty, it is for the only owner.')),
+            h('label', { class: 'deploy-tick' }, phone, h('span', {}, 'The phone with the codes is lost too', h('small', {}, 'This takes the second factor away. It can be set up again after the sign-in.'))),
+            told,
+            h('div', { class: 'deploy-buttons' }, go, close('Back')));
+        return box;
     }
 
     function modules() {
@@ -311,7 +351,7 @@
         const body = place.querySelector('.deploy-body');
         body.replaceChildren(...[
             last && running(),
-            request && step(),
+            request && (request.action === 'password' ? password() : step()),
             !request && seen.missing && elsewhere(),
             !request && seen.state !== 'none' && library(),
             !request && seen.worker && h('section', { class: 'deploy-installed' }, h('h3', {}, 'GPU worker'), h('p', {}, 'This computer lends its graphics cards to a Coordinator.')),
