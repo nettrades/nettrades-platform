@@ -35,7 +35,7 @@ def test_every_test_file_is_in_exactly_one_part():
         if p.name.startswith("test_") or p.name.endswith("_test.py")
     }
     assert {runner.CORE / f for f in files} == there and len(files) > 80
-    for parts in range(1, 9):
+    for parts in range(1, 13):
         groups = runner.split(files, parts)
         assert len(groups) == parts and all(groups)
         assert sorted(f for group in groups for f in group) == files
@@ -92,6 +92,30 @@ class TestMore:
     said = capsys.readouterr().out.splitlines()
     assert "no Docker" in " ".join(said) and "2 passed, 1 skipped" in said[-2]
     assert said[-1] == "Slowest files, in seconds: test_some.py 1"
+
+
+def test_a_time_that_is_wrong_by_now_is_named(monkeypatch):
+    """Files grow. What the list says about them has to follow, or one part gets
+    more work than it can do in its time."""
+    monkeypatch.setattr(runner, "SECONDS", {"test_a.py": 100, "test_b.py": 20})
+    took = {"test_a.py": 140, "test_b.py": 29, "test_new.py": 11}
+    assert runner.outdated(runner.Counter(took)) == ""
+    took = {"test_a.py": 30, "test_b.py": 45, "test_new.py": 25}
+    assert (
+        runner.outdated(runner.Counter(took))
+        == "test_b.py 45, test_a.py 30, test_new.py 25"
+    )
+
+
+def test_every_part_has_time_to_spare():
+    """The parts of the workflow, by the times of the list: each in two thirds
+    of its time at most, because some computers are slower than others."""
+    jobs = yaml.safe_load((REPO / ".github/workflows/tests.yml").read_text())["jobs"]
+    parts = len(jobs["python-tests"]["strategy"]["matrix"]["part"])
+    for group in runner.split(runner.test_files(), parts):
+        names = [file.rsplit("/", 1)[-1] for file in group]
+        seconds = sum(runner.SECONDS.get(name, runner.OTHER) for name in names)
+        assert seconds <= runner.LIMIT_MINUTES * 60 * 2 / 3
 
 
 def test_a_failure_is_shown(some, capsys):
