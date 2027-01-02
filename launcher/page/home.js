@@ -95,6 +95,7 @@ views.home = function () {
             }));
         }
         if (modelStore.state.gpuError) row('The graphics card could not be read', modelStore.state.gpuError);
+        if (node && node.data && node.data.card_not_used) row('The graphics card isn\'t used', node.data.card_not_used); // the NODE's words (#934)
         attention.hidden = !rows.length;
         fill(attention, h('div', { class: 'rows' }, rows));
     }
