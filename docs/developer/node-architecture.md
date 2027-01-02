@@ -371,7 +371,7 @@ not fit, see
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
 Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per NODE,
 bound to `127.0.0.1` on a random port. The model is chosen per request; a
-different model swaps the process (ending any stream from the previous one).
+different model swaps the process. It waits until answers have ended first ([turns](#several-applications-at-once-296)).
 A missing model is an error and is never substituted. With a GPU the engine
 can use, layers are placed by `--fit` with the host-safety reserve as
 `--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
@@ -407,6 +407,27 @@ address, its size, and how many bytes are certainly on the disk.
 - **An address with a query** isn't written to the disk, because the query can
   hold a token. After a restart, such a download goes on when it is started
   again.
+
+### Several applications at once (#296)
+
+The engine writes four answers beside each other and has one model at a time. It
+doesn't know who asks, so `internal/turns` decides whose turn it is:
+
+- **The person comes first.** Programs with an application key use three of the
+  four places.
+- **Programs take turns,** one request of each. One that sends a hundred doesn't
+  keep the others waiting.
+- **Another model waits** until the answers that are being written have ended.
+  Requests for the model that is there go on for 30 seconds more; then the other
+  has its turn.
+- **When the person asks another model,** no program begins any more, and after 15
+  seconds the person has it. An answer for a program that isn't ready by then ends.
+- **A program has 32 requests that wait** at most. More get 429 with `Retry-After`,
+  which the OpenAI and Anthropic libraries answer by trying again.
+
+A request with the NODE's own tools keeps its place until its answer is complete,
+also while the person is asked for a yes. Questions of the organisation (#611) have
+rules of their own. Who waits is in no log and in no answer.
 
 ### Memory check before a model loads (#102)
 

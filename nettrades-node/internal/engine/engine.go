@@ -425,7 +425,8 @@ func (m *Manager) Status() supervisor.Status {
 // Ensure makes sure `model` is loaded and ready and returns llama-server's
 // base URL. Calls are serialised: a second request for another model waits
 // for the swap rather than racing it. A swap ends any stream still being
-// served by the previous model (one model per Node at a time).
+// served by the previous model (one model per Node at a time), so the API lets
+// a request for another model wait first (internal/turns).
 func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	path, err := m.ModelPath(model)
 	if err != nil {

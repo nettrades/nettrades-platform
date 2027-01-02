@@ -109,6 +109,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -124,6 +125,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/turns"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/wgconf"
 )
 
@@ -251,7 +253,10 @@ type Deps struct {
 	Fit func(ctx context.Context, model string) (admission.Result, error)
 }
 
-type Server struct{ d Deps }
+type Server struct {
+	d     Deps
+	turns turns.Desk // who asks the model next (#296)
+}
 
 func New(d Deps) http.Handler {
 	if d.BaseCtx == nil {
@@ -916,6 +921,23 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "this model can't use tools; choose one that can")
 		return
 	}
+	// A model that isn't here needs no turn: Ensure says so and changes nothing.
+	if s.hasModel(model) {
+		who := turns.Person
+		if k, ok := program(r); ok {
+			who = k.ID
+		}
+		done, err := s.turns.Take(r.Context(), who, model)
+		if errors.Is(err, turns.ErrTooMany) {
+			w.Header().Set("Retry-After", "5")
+			writeErr(w, http.StatusTooManyRequests, err.Error())
+			return
+		}
+		if err != nil {
+			return // the caller has gone
+		}
+		defer done()
+	}
 	base, err := s.d.Engine.Ensure(r.Context(), model)
 	var refused *admission.RefusedError
 	switch {
@@ -981,6 +1003,15 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// hasModel: this computer has the model, as far as its list says.
+func (s *Server) hasModel(name string) bool {
+	if name == s.d.Engine.Current() {
+		return true
+	}
+	all, err := s.d.Engine.Models()
+	return err != nil || slices.ContainsFunc(all, func(m engine.Model) bool { return strings.EqualFold(m.Name, name) })
 }
 
 func (s *Server) shutdown(w http.ResponseWriter, _ *http.Request) {
