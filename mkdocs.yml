@@ -181,6 +181,7 @@ nav:
       - What the assistant remembers: developer/memory.md
       - Projects: developer/projects.md
       - Agent Studio: developer/agent-studio.md
+      - Workflows: developer/workflows.md
       - How long conversations are kept: developer/conversation-rules.md
       - Reading Documents: developer/documents.md
       - Modules: developer/modules.md

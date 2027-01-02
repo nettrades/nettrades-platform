@@ -256,6 +256,24 @@ The sub-agent dispatch is inside route, not a graph node. The sub-agents are sep
 
 Where the fail-loud policy lives. `ClusterRecovering` comes from the AI Router (`placement.py`): only the RPC cluster has the model of the request, and it is away. bridge_route raises it before anything was asked, once the cluster's failover settings have nothing to offer; the later nodes pass it on when the cluster breaks during an answer. `/invoke`, `/runs` and `/threads/{id}/runs` answer with HTTP 503, the reason and Retry-After: 30, as they do when no model may answer at all (`NoPlacement`). An agent that breaks off is a 500 with "the agents could not finish it"; the reason is in the log. Nothing else in the graph blocks, retries, or downgrades on failover. See [Failover hierarchy](FAILOVER-HIERARCHY.md).
 
+### 5a. Workflows that people build
+
+Agents are written in code. A [workflow](workflows.md) is built by people, and the same LangGraph runs it: no second engine, and no second place for its data.
+
+```mermaid
+flowchart LR
+    P["A person<br/>begins a run"] --> API["routes/workflows.py"]
+    API --> Q["Background job<br/>workflows.run"]
+    Q --> G["LangGraph<br/>one node for each step"]
+    G -->|ask| R["AI Router"]
+    G -->|documents| D["Search in documents"]
+    G -->|system| C["Connector Gateway<br/>only reads"]
+    G -->|what each step gave, encrypted| DB[("nettrades_infra")]
+    G -->|how far it is| CK[("checkpoints")]
+```
+
+Every step has the rights of the person who began the run.
+
 ## 6. Diagram 4 — Which model answers, and where
 
 Every question to a model goes through the [AI Router](ai-router.md) (`placement.py`): the requests of the inference API, and those of the supervisor graph and its agents. It decides in this order. The deployment shapes behind it (one computer, a cluster, a data centre) are in [Who chooses the model](model-rules.md#who-chooses-the-model).

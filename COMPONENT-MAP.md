@@ -45,6 +45,8 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `routes/invoke.py` | `/invoke` — main inference endpoint. |
 | `routes/threads.py` | `/threads`, `/threads/{id}/state`, `/threads/{id}/runs`, `/runs`. |
 | `routes/assistants.py` | `/assistants`. |
+| `assistants.py`, `routes/studio.py` | Assistants that people build without code (migration 0061): versions, sharing, checks. |
+| `workflow_format.py`, `workflow_runs.py`, `routes/workflows.py` | Workflows (migration 0091): an assistant with steps. What the steps are, and how LangGraph runs them in the background. |
 | `routes/wireguard.py` | `/api/wireguard/*`: add, list and revoke WireGuard peers, the administrator's page, and the `[Peer]` text for the interface. |
 | `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migrations 0015 and 0052), and what the server's program brings and gets. |
 | `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |

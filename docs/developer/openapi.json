@@ -254,6 +254,34 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
+      "Begun": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 20,
+            "title": "Input",
+            "type": "object"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "Begun",
+        "type": "object"
+      },
       "Check": {
         "additionalProperties": false,
         "properties": {
@@ -292,6 +320,21 @@
           "question"
         ],
         "title": "Check",
+        "type": "object"
+      },
+      "Checked": {
+        "additionalProperties": false,
+        "properties": {
+          "workflow": {
+            "additionalProperties": true,
+            "title": "Workflow",
+            "type": "object"
+          }
+        },
+        "required": [
+          "workflow"
+        ],
+        "title": "Checked",
         "type": "object"
       },
       "Choice": {
@@ -3204,6 +3247,75 @@
           }
         },
         "title": "_Settings",
+        "type": "object"
+      },
+      "routes__workflows__Changed": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow": {
+            "additionalProperties": true,
+            "title": "Workflow",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "workflow",
+          "version"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
+      "routes__workflows__New": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "About",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 320,
+            "title": "Name",
+            "type": "string"
+          },
+          "shared": {
+            "default": "private",
+            "enum": [
+              "private",
+              "workspace"
+            ],
+            "title": "Shared",
+            "type": "string"
+          },
+          "workflow": {
+            "additionalProperties": true,
+            "title": "Workflow",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "workflow"
+        ],
+        "title": "New",
         "type": "object"
       },
       "routes__working_hours___Change": {
@@ -13809,6 +13921,519 @@
           }
         },
         "summary": "Go Back To A Version",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflow-runs": {
+      "get": {
+        "operationId": "my_runs_studio_workflow_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Runs",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflow-runs/{run_id}": {
+      "get": {
+        "operationId": "one_run_studio_workflow_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Run",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflow-runs/{run_id}/stop": {
+      "post": {
+        "description": "It begins no further step.",
+        "operationId": "stop_a_run_studio_workflow_runs__run_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop A Run",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows": {
+      "get": {
+        "operationId": "my_workflows_studio_workflows_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Workflows",
+        "tags": [
+          "studio"
+        ]
+      },
+      "post": {
+        "operationId": "build_a_workflow_studio_workflows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__workflows__New"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build A Workflow",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows/check": {
+      "post": {
+        "description": "Says whether it could be kept, and if not, which step is wrong and why.\nThe editor asks while somebody builds.",
+        "operationId": "check_a_workflow_studio_workflows_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Checked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check A Workflow",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows/steps": {
+      "get": {
+        "description": "What an editor needs to draw every step: the kinds with their fields, and\nwhat can be asked of the systems that this workspace may use.",
+        "operationId": "kinds_of_steps_studio_workflows_steps_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Kinds Of Steps",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows/{assistant_id}": {
+      "get": {
+        "operationId": "one_workflow_studio_workflows__assistant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Workflow",
+        "tags": [
+          "studio"
+        ]
+      },
+      "put": {
+        "description": "A new version. It can be tried, and runs for everybody once it is\npublished.",
+        "operationId": "change_a_workflow_studio_workflows__assistant_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__workflows__Changed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change A Workflow",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows/{assistant_id}/publish": {
+      "post": {
+        "description": "This version runs from now on, also an earlier one. Runs that have begun\nkeep theirs.",
+        "operationId": "publish_a_workflow_studio_workflows__assistant_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/From"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish A Workflow",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/studio/workflows/{assistant_id}/runs": {
+      "post": {
+        "description": "It is done in the background, with the rights of the person who begins it.",
+        "operationId": "begin_a_run_studio_workflows__assistant_id__runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Begun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Begin A Run",
         "tags": [
           "studio"
         ]

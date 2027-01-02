@@ -32,6 +32,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `retention.notifications_days` | Notifications | 90 | 1–3650 |
 | `retention.job_runs_days` | Runs of the background jobs | 30 | 7–365 |
 | `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |
+| `retention.workflow_runs_days` | Runs of [workflows](workflows.md), with what each step gave. Encrypted, and only the person who began a run can read it | 30 | 1–3650 |
 | `retention.deleted_files_days` | The content of deleted files, which nobody can open any more | 7 | 0–365 |
 | `retention.review_changes_days` | Who [asked an expert](expert-review.md), who was asked and who answered. Never the texts | 365 | 30–3650 |
 | `retention.conversation_changes_days` | Who deleted, downloaded or uploaded [conversations](conversations.md), and how many. Never the texts | 365 | 30–3650 |

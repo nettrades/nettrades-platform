@@ -54,7 +54,7 @@ SCOPED_ROLE = "nettrades_workspace_scope"
 # ntf: notifications (#266); fil, fky: files and their keys (#274);
 # fld, rev: subjects and items of the expert loop (#238); cnv: conversations (#643);
 # chg: changes in business systems (#293);
-# prj: projects in a workspace (#281)
+# prj: projects in a workspace (#281); wfr: runs of workflows (#977)
 PREFIXES = (
     "tnt",
     "wsp",
@@ -77,13 +77,12 @@ PREFIXES = (
     "jrq",
     "prj",
     "grp",
+    "wfr",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs|mem|ast|grp|chg|jrq|prj)_[0-9A-HJKMNP-TV-Z]{26}$"
-)
+_ID = re.compile(rf"^({'|'.join(PREFIXES)})_[0-9A-HJKMNP-TV-Z]{{26}}$")
 
 
 # -----------------------------------------------------------------------------

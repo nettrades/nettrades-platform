@@ -45,6 +45,8 @@ import conversations
 import files
 import grounding
 import settings
+import workflow_format
+import workflow_runs
 from identity import access as identity_access
 from routes import inference
 from routes._shared import infra_pool
@@ -75,10 +77,14 @@ _REFUSALS = {
     assistants.Invalid: 422,
     agent_packages.Invalid: 422,
     agent_packages.NoKey: 503,
+    workflow_format.Invalid: 422,
+    workflow_format.Unknown: 422,
+    workflow_runs.NotFound: 404,
+    workflow_runs.Conflict: 409,
 }
 
 
-async def _done(work):
+async def done(work):
     """What the work gives, or the answer for what it raised."""
     try:
         return await work
@@ -96,7 +102,7 @@ async def _done(work):
         ) from None
 
 
-class _Body(BaseModel):
+class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
@@ -106,7 +112,7 @@ _Lines = Annotated[
 ]
 
 
-class Check(_Body):
+class Check(Body):
     question: str = Field(max_length=2 * assistant_checks.MAX_QUESTION)
     # Each line must be in the answer; "3 months | three months": one of them.
     says: _Lines = []
@@ -116,7 +122,7 @@ class Check(_Body):
     names_passage: bool = Field(False, strict=True)
 
 
-class Definition(_Body):
+class Definition(Body):
     name: str = Field(max_length=4 * assistants.MAX_NAME)
     about: str = Field("", max_length=4 * assistants.MAX_ABOUT)
     instructions: str = Field(max_length=2 * assistants.MAX_INSTRUCTIONS)
@@ -140,11 +146,11 @@ class Changed(Definition):
     version: int = Field(ge=1, strict=True)
 
 
-class Shared(_Body):
+class Shared(Body):
     shared: Sharing
 
 
-class From(_Body):
+class From(Body):
     version: int = Field(ge=1, strict=True)
 
 
@@ -159,7 +165,7 @@ async def my_assistants(
     """The person's own, the shared ones and those that are offered to everybody
     (offered: which version), the newest first. here says whether one belongs to
     this workspace. next goes into before for the next page."""
-    found, following = await _done(
+    found, following = await done(
         assistants.page(
             infra_pool(request),
             caller.principal_id,
@@ -178,7 +184,7 @@ async def build_an_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    made = await _done(
+    made = await done(
         assistants.create(
             infra_pool(request),
             caller.principal_id,
@@ -245,7 +251,7 @@ async def look_into_a_file(
             "from_here": await agent_packages.is_from_here(opened),
         }
 
-    return await _done(look())
+    return await done(look())
 
 
 @router.post("/from-file", status_code=201, openapi_extra=_A_FILE)
@@ -274,7 +280,7 @@ async def add_from_a_file(
             from_file={"sha256": opened.sha256, "key": opened.key},
         )
 
-    return {"assistant_id": await _done(add()), "version": 1}
+    return {"assistant_id": await done(add()), "version": 1}
 
 
 @router.get(
@@ -305,7 +311,7 @@ async def assistant_as_a_file(
         )
         return saved
 
-    saved = await _done(save())
+    saved = await done(save())
     return Response(
         saved.data,
         media_type="application/zip",
@@ -328,7 +334,7 @@ async def one_assistant(
     """Everything in it, as it is now or in a version. in_use is the version that
     answers, and latest the last one: it is newer while it waits for its checks.
     outcomes, for the owner only: how the last run of each check went."""
-    return await _done(
+    return await done(
         assistants.get(
             infra_pool(request),
             caller.principal_id,
@@ -349,7 +355,7 @@ async def change_an_assistant(
 ):
     """All of it, as a new version. 409 when version isn't the latest one. A
     version with checks waits for them: in_use says so."""
-    new = await _done(
+    new = await done(
         assistants.change(
             infra_pool(request),
             caller.principal_id,
@@ -372,7 +378,7 @@ async def delete_an_assistant(
 ):
     """With all its versions. Its owner does it, or, when it is shared, an
     administrator."""
-    await _done(
+    await done(
         assistants.delete(
             infra_pool(request),
             caller.principal_id,
@@ -392,7 +398,7 @@ async def share_an_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    await _done(
+    await done(
         assistants.share(
             infra_pool(request),
             caller.principal_id,
@@ -419,7 +425,7 @@ async def offer_an_assistant_to_everybody(
         raise HTTPException(
             status_code=403, detail="only an administrator can offer it to everybody"
         )
-    await _done(
+    await done(
         assistants.offer(
             infra_pool(request),
             caller.principal_id,
@@ -440,7 +446,7 @@ async def take_an_assistant_back(
 ):
     """Only its own workspace has it from now on. For its owner, and for an
     administrator in every workspace."""
-    await _done(
+    await done(
         assistants.take_back(
             infra_pool(request),
             caller.principal_id,
@@ -459,7 +465,7 @@ async def versions_of_an_assistant(
     caller: identity_access.Caller = Depends(person),
     workspace_id: str = Depends(workspace_of),
 ):
-    found = await _done(
+    found = await done(
         assistants.versions(
             infra_pool(request), caller.principal_id, workspace_id, assistant_id
         )
@@ -477,7 +483,7 @@ async def go_back_to_a_version(
     workspace_id: str = Depends(workspace_of),
 ):
     """What it was in that version, as a new one. body.version is the latest."""
-    new = await _done(
+    new = await done(
         assistants.go_back(
             infra_pool(request),
             caller.principal_id,
@@ -508,7 +514,7 @@ async def run_a_check(
     person sees how far it is. When the last one passes, the version is used."""
     pool = infra_pool(request)
     asked = pool, caller.principal_id, workspace_id
-    one, wanted = await _done(assistants.check_of(*asked, assistant_id, number, check))
+    one, wanted = await done(assistants.check_of(*asked, assistant_id, number, check))
     # workspace_of() has checked it: the person may be in more than one.
     asks = dataclasses.replace(caller, workspace_id=workspace_id)
     answer = await inference.answer_of_a_version(
@@ -519,7 +525,7 @@ async def run_a_check(
         return answer
     said = json.loads(answer.body)
     passages = (said.get(grounding.FIELD) or {}).get("sources") or []
-    return await _done(
+    return await done(
         assistants.checked_once(
             *asked,
             one,

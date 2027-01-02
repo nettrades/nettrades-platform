@@ -418,6 +418,18 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
                 "POST",
                 "/studio/assistants/{assistant_id}/versions/{number}/checks/{check}",
             ),
+            # Workflows that people build (#977).
+            ("GET", "/studio/workflows/steps"),
+            ("POST", "/studio/workflows/check"),
+            ("GET", "/studio/workflows"),
+            ("POST", "/studio/workflows"),
+            ("GET", "/studio/workflows/{assistant_id}"),
+            ("PUT", "/studio/workflows/{assistant_id}"),
+            ("POST", "/studio/workflows/{assistant_id}/publish"),
+            ("POST", "/studio/workflows/{assistant_id}/runs"),
+            ("GET", "/studio/workflow-runs"),
+            ("GET", "/studio/workflow-runs/{run_id}"),
+            ("POST", "/studio/workflow-runs/{run_id}/stop"),
             # How long conversations are kept, and holds (#622).
             ("GET", "/conversation-rules"),
             ("PUT", "/conversation-rules"),
