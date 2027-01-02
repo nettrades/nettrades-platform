@@ -285,7 +285,9 @@ def test_render_peers_lists_active_peers_without_names(infra):
     text = run(infra, wg.render_peers)
     assert f"PublicKey = {keep['public_key']}" in text
     assert "AllowedIPs = 10.10.10.2/32" in text
-    assert drop["public_key"] not in text and "Uma" not in text
+    assert drop["public_key"] not in text
+    # A key is random, and now and then it holds these three letters.
+    assert "Uma" not in text.replace(keep["public_key"], "")
     assert text.count("[Peer]") == 1 and "PrivateKey" not in text
 
 
