@@ -106,7 +106,7 @@ class HeartbeatThrottle:
     A NODE sends a heartbeat every ~10 s; saving each one would be 100
     writes/s for 1,000 NODEs and adds nothing. The health monitor still sees
     every heartbeat in memory; the database gets the first one, any change
-    (draining, cached model, backends, VRAM, GPU count), and otherwise at
+    (draining, cached model, backends, VRAM, GPU count, the model kept ready), and otherwise at
     most one per `interval` seconds per node.
     """
 
@@ -116,7 +116,7 @@ class HeartbeatThrottle:
 
     @staticmethod
     def signature(
-        vram_total_mb, gpu_count, model_cached, rpc_backends, draining
+        vram_total_mb, gpu_count, model_cached, rpc_backends, draining, standby=""
     ) -> tuple:
         return (
             int(vram_total_mb or 0),
@@ -124,6 +124,7 @@ class HeartbeatThrottle:
             bool(model_cached),
             tuple(rpc_backends) if rpc_backends is not None else None,
             bool(draining),
+            standby,
         )
 
     def due(self, node_key: str, now: float, sig: tuple) -> bool:

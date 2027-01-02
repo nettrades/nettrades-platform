@@ -7,7 +7,8 @@
 //   folders (#645), which programs with tools they may add (#646), which
 //   formats they answer in, and what happens to one that can't reach the
 //   Coordinator. And which of the computers answer questions of other people
-//   (#611, src/core/node_work.py). In the Launcher under Organisation and in the
+//   (#611, src/core/node_work.py), and which model each of those keeps ready with
+//   nobody at it (#939). In the Launcher under Organisation and in the
 //   Coordinator's admin console; the image of the web pages holds a copy of this
 //   file, nodes-admin.css and dom.js.
 //
@@ -93,10 +94,30 @@
         return `${c.places === 1 ? 'One is' : `${c.places} are`} ready or answering now, with ${c.models.join(', ')}.`;
     }
 
+    // How it stands with the model that a computer keeps ready
+    // (nettrades-node/internal/standby).
+    const STANDBY = {
+        ready: 'ready', loading: 'loading the model', downloading: 'getting the model', other: 'its person has loaded another model',
+        waiting: 'waits, because its person needs the computer or stopped a model a short time ago',
+        no_room: 'not enough free memory for the model', failed: 'the model couldn\'t be loaded; its log says why',
+    };
+
+    /** What is said below a computer's name. */
+    function stateOf(n) {
+        if (!n.is_healthy) return 'Offline';
+        return n.answers && n.keeps_model ? `Online: ${STANDBY[n.standby] || 'it hasn\'t said yet whether the model is ready'}` : 'Online';
+    }
+
+    /** The models that one computer alone keeps ready: nobody takes its place. */
+    function alone(nodes, models) {
+        const ready = nodes.filter((n) => n.is_healthy && n.answers && n.keeps_model && n.standby === 'ready');
+        return models.filter((m) => ready.filter((n) => n.keeps_model === m.sha256).length === 1).map((m) => m.name);
+    }
+
     /** The computers, each with a switch: whether it answers for other people. */
     function answering(call) {
         const list = h('ul', { class: 'nodes-models' });
-        const ready = h('p', { class: 'nodes-hint' });
+        const [ready, second] = [h('p', { class: 'nodes-hint' }), h('p', { class: 'nodes-hint' })];
         const asking = h('div', {});
         const status = h('p', { class: 'nodes-status', role: 'status' });
         const say = (text, bad = false) => { status.className = `nodes-status${bad ? ' failed' : ''}`; status.textContent = text; };
@@ -107,6 +128,7 @@
             const r = await call('PUT', `/nodes/${node.node_id}/answers`, { on });
             box.disabled = false;
             box.checked = r.ok ? on : !on;
+            if (r.ok) await refresh(); // what it keeps ready can be chosen now, or not any more
             if (!r.ok) return say(`Not changed: ${failure(r)}`, true);
             return say(on ? `${node.hostname || node.node_id} answers for other people, when nobody uses its model.` : `${node.hostname || node.node_id} doesn't answer for other people any more. An answer that it was writing has ended.`);
         }
@@ -121,24 +143,46 @@
                 h('div', { class: 'nodes-buttons' }, button('Turn it on', () => set(node, true, box), 'primary'), no)));
             return no.focus();
         }
-        function draw(nodes) {
+        /** The model that a computer keeps ready; nothing to choose while it answers nobody. */
+        function keeps(n, models) {
+            if (!n.answers) return null;
+            const named = models.some((m) => m.sha256 === n.keeps_model) || !n.keeps_model ? [] : [{ sha256: n.keeps_model, name: 'A model that is no longer offered' }];
+            const pick = h('select', { name: 'keeps', 'aria-label': `The model that ${n.hostname || n.node_id} keeps ready`, change: () => keep(n, pick) },
+                h('option', { value: '' }, 'Only what its person loads'),
+                [...models, ...named].map((m) => h('option', { value: m.sha256 }, `Keeps ready: ${m.name}`)));
+            pick.value = n.keeps_model || '';
+            return pick;
+        }
+        async function keep(n, pick) {
+            pick.disabled = true;
+            const r = await call('PUT', `/nodes/${n.node_id}/answers`, { on: true, model: pick.value || null });
+            const text = pick.selectedOptions[0].textContent;
+            await refresh();
+            if (!r.ok) return say(`Not changed: ${failure(r)}`, true);
+            return say(r.ok && pick.value ? `${n.hostname || n.node_id}: ${text}. It gets the file from this Coordinator if it has none, and loads it when nobody uses the computer's model.`
+                : `${n.hostname || n.node_id} loads no model by itself.`);
+        }
+        function draw(nodes, models) {
             const own = nodes.filter((n) => typeof n.answers === 'boolean' && /^nd-[0-9a-f]{16}$/.test(n.node_id));
             list.replaceChildren(...(own.length ? own.map((n) => {
                 const box = h('input', { type: 'checkbox', name: 'answers', value: n.node_id, checked: n.answers, change: () => wanted(n, box) });
-                return h('li', {}, h('label', { class: 'nodes-tick' }, box, h('span', {}, n.hostname || n.node_id, h('small', {}, n.is_healthy ? 'Online' : 'Offline'))));
+                return h('li', {}, h('label', { class: 'nodes-tick' }, box, h('span', {}, n.hostname || n.node_id, h('small', {}, stateOf(n)))), keeps(n, models));
             }) : [h('li', { class: 'nodes-hint' }, 'No computer has joined yet.')]));
+            const single = alone(own, models);
+            second.textContent = single.length ? `Only one computer keeps ${single.join(', ')} ready. Choose the same model for a second one, and it takes over when the first is switched off.` : '';
         }
         async function refresh() {
             say(''); asking.replaceChildren();
             const [r, e] = await Promise.all([call('GET', '/nodes'), call('GET', '/inference/engines')]);
-            if (!r.ok) { list.replaceChildren(); ready.textContent = ''; return say(failure(r), true); }
+            if (!r.ok) { list.replaceChildren(); ready.textContent = second.textContent = ''; return say(failure(r), true); }
             ready.textContent = e.ok ? readyNow(e.data.engines) : '';
-            return draw(r.data.nodes);
+            return draw(r.data.nodes, r.data.models || []);
         }
         const box = h('section', { class: 'nodes-answering' },
             h('h4', {}, 'Computers that answer for other people'),
             h('p', { class: 'nodes-hint' }, 'A computer whose model is loaded can answer questions of your whole organisation, one at a time. Its own person comes first, and can refuse. People choose the model by its name, as every other one.'),
-            ready, list, asking, status);
+            h('p', { class: 'nodes-hint' }, 'For a spare computer, choose the model that it keeps ready. It then loads that one by itself, also after a restart.'),
+            ready, second, list, asking, status);
         box.refresh = refresh;
         return box;
     }
@@ -306,7 +350,7 @@
         return box;
     }
 
-    const api = { consequences, offered, panel, readyNow, wrongWith };
+    const api = { alone, consequences, offered, panel, readyNow, stateOf, wrongWith };
     root.NodesAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

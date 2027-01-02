@@ -864,8 +864,9 @@ together are one engine, "Computers".
   nothing until the administrator has turned it on.
 
 **The person at the computer comes first.** It takes no question while they use
-the model or have paused it, and one at a time. The NODE never loads a model
-for somebody else, and never changes the one that is loaded. A question of
+the model or have paused it, and one at a time. The NODE never changes the model
+that they loaded, and loads one for others only when an administrator named it
+([below](#a-model-that-is-kept-ready-939)). A question of
 others counts as a use, so the model isn't stopped
 [for lack of use](#a-model-gives-its-memory-back-173) while it is asked. After
 it was stopped, the computer answers again when its person loads a model. For a
@@ -903,6 +904,32 @@ start, and `state`:
 | `waiting` | Ready for a question |
 | `answering` | Answering one |
 | `no_contact` | The Coordinator can't be reached |
+
+#### A model that is kept ready (#939)
+
+An administrator can name the model that such a computer keeps ready with nobody at
+it (`model`, a SHA-256, in `PUT /nodes/{node_key}/answers`). Only then can one
+computer take over when another is switched off.
+
+- **The NODE** (`internal/standby`) hears of it in the answer to its heartbeat
+  (`keeps_model`). While no model is loaded it loads that one, and gets the file
+  from the Coordinator first if it has none. It isn't stopped for lack of use.
+- **The person comes first.** A model that they loaded stays. After a model went
+  away, for example because a game needed the memory, the NODE waits ten minutes.
+  In a pause it does nothing. Refusing to answer for others ends this too.
+- **After a failure** it waits one minute, then longer, half an hour at most.
+- **Where it is seen:** each heartbeat says how it stands (`standby`), a change at
+  once; `GET /nodes` and the page *Nodes* show it, and name a model that only one
+  computer keeps ready. On the computer, `/health` has `keeps_ready`.
+
+| `standby` | |
+|---|---|
+| `ready` | The model is loaded |
+| `other` | The person has loaded another one |
+| `waiting` | For the person, or until the ten minutes are over |
+| `downloading`, `loading` | On its way |
+| `no_room` | Not enough free memory |
+| `failed` | The log of the NODE says why |
 
 **Privacy.** The connection is encrypted, and the NODE keeps neither question
 nor answer, on disk or in a log. But they are in the memory of that computer,

@@ -57,6 +57,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/standby"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
@@ -610,7 +611,16 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	enrolled.Store(link != nil || linkErr != "")
 	background.Go(func() { own.enforce(runCtx, eng, logf) })
+	// The model that this computer keeps ready for others (#939). Its state is in
+	// each heartbeat, so it is there before the first one.
+	spare := &standby.Keeper{}
 	if link != nil {
+		beat := link.Body
+		link.Body = func(ctx context.Context) coordlink.Beat {
+			b := beat(ctx)
+			b.Standby = spare.State()
+			return b
+		}
 		// Models come from the Coordinator first (#617).
 		if shelf, err := coordlink.NewModels(link.Enrolment, link.Key); err == nil {
 			dl.Coordinator = shelf
@@ -647,6 +657,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		Unload: func(ctx context.Context) error { _, err := eng.Unload(ctx); return err },
 		After: func() time.Duration {
+			if spare.State() == standby.Ready {
+				return 0 // it waits for the questions of others
+			}
 			minutes := policy.DefaultUnloadMinutes
 			if pol != nil {
 				minutes = pol.Effective(time.Now()).UnloadAfterMinutes
@@ -708,6 +721,8 @@ func runDaemon(ctx context.Context, o options) error {
 				Logf: logf,
 			}
 			background.Go(func() { others.Run(runCtx) })
+			keepReady(spare, others, link, eng, dl, own, back, logf)
+			background.Go(func() { spare.Run(runCtx) })
 		}
 	}
 	handler := api.New(api.Deps{
@@ -774,6 +789,7 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			if others != nil {
 				m["answers_others"] = others.Status()
+				m["keeps_ready"] = spare.State()
 			}
 			if link != nil {
 				m["coordinator"] = link.Status()

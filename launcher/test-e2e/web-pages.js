@@ -285,6 +285,7 @@ const keeping = conversationRulesStandIn(EVIL);
 const updating = updatesStandIn(EVIL);
 const nodeRules = nodesStandIn(EVIL);
 LISTS['/admin/api/coordinator/nodes'].nodes.push(...nodeRules.computers);
+LISTS['/admin/api/coordinator/nodes'].models = nodeRules.models;
 
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
@@ -1038,6 +1039,13 @@ app.whenReady().then(async () => {
     await press(other('1'));
     await p.until('that the other one stopped', `${oth}.querySelector('.nodes-status').textContent.includes('An answer that it was writing has ended.')`);
     checks.whoAnswersIsSaved = JSON.stringify(nodeRules.asked.slice(2)) === JSON.stringify([[`nd-${'2'.repeat(16)}`, { on: true }], [`nd-${'1'.repeat(16)}`, { on: false }]]);
+    // The model that a spare computer keeps ready (#939).
+    const keeps = `${oth}.querySelector('select[name=keeps]')`;
+    checks.onlyWhoAnswersKeepsAModel = await p.js(`${oth}.querySelectorAll('select').length === 1 && ${keeps}.getAttribute('aria-label').includes('desk-8')`);
+    await p.js(`${keeps}.value = '${'c'.repeat(64)}'; ${keeps}.dispatchEvent(new Event('change')); 0;`);
+    await p.until('that it keeps it ready', `${oth}.querySelector('.nodes-status').textContent.includes('Keeps ready: small-model')`);
+    checks.whatIsKeptReadyIsSaved = JSON.stringify(nodeRules.asked.at(-1)) === JSON.stringify([`nd-${'2'.repeat(16)}`, { on: true, model: 'c'.repeat(64) }])
+        && await p.js(`${keeps}.value === '${'c'.repeat(64)}' && !${oth}.querySelector('img')`);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");

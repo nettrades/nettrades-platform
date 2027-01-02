@@ -567,6 +567,8 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "agent_servers": [],
             "chats": chats,
             "answers": False,
+            # #939: the model that it keeps ready for others: none.
+            "keeps_model": "",
             "updates": updates,
         }
 
@@ -596,6 +598,8 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             **new,
             "chats": chats,
             "answers": False,
+            # #939: the model that it keeps ready for others: none.
+            "keeps_model": "",
             "updates": updates,
         }
 

@@ -2,7 +2,7 @@
 // The organisation's rules for its NODEs (nodes-admin.js, #616).
 const test = require('node:test');
 const assert = require('node:assert');
-const { consequences, offered, readyNow, wrongWith } = require('../nodes-admin');
+const { alone, consequences, offered, readyNow, stateOf, wrongWith } = require('../nodes-admin');
 
 const [A, B] = ['a'.repeat(64), 'b'.repeat(64)];
 const policy = (choice, models = [], formats = {}) => ({
@@ -44,4 +44,24 @@ test('how many computers are ready to answer for others (#611)', () => {
     for (const none of [undefined, [], engine(0, [])]) assert.match(readyNow(none), /^None is ready now\./);
     assert.strictEqual(readyNow(engine(1)), 'One is ready or answering now, with small.');
     assert.strictEqual(readyNow(engine(3, ['small', 'big'])), '3 are ready or answering now, with small, big.');
+});
+
+// ─── The model that a computer keeps ready (#939) ───
+const computer = (more) => ({ is_healthy: true, answers: true, keeps_model: A, standby: 'ready', ...more });
+
+test('the page says how it stands with the model that a computer keeps ready', () => {
+    assert.strictEqual(stateOf(computer()), 'Online: ready');
+    assert.match(stateOf(computer({ standby: 'no_room' })), /not enough free memory/);
+    for (const standby of [null, '', 'something new']) assert.match(stateOf(computer({ standby })), /hasn't said yet/);
+    assert.strictEqual(stateOf(computer({ answers: false })), 'Online');
+    assert.strictEqual(stateOf(computer({ keeps_model: null, standby: null })), 'Online');
+    assert.strictEqual(stateOf(computer({ is_healthy: false })), 'Offline');
+});
+
+test('a model that one computer alone keeps ready is named', () => {
+    const models = [{ sha256: A, name: 'One' }, { sha256: B, name: 'Two' }];
+    assert.deepStrictEqual(alone([computer()], models), ['One']);
+    assert.deepStrictEqual(alone([computer(), computer()], models), []);
+    assert.deepStrictEqual(alone([computer(), computer({ is_healthy: false })], models), ['One']);
+    assert.deepStrictEqual(alone([computer({ standby: 'loading' })], models), []);
 });

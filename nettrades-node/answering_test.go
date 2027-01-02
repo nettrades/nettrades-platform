@@ -98,3 +98,56 @@ func TestTheDaemonAnswersForTheOrganisation(t *testing.T) {
 		t.Errorf("no log, or a question in it: %s", log.String())
 	}
 }
+
+// #939: a computer with nobody at it gets the model that the administrator named
+// from the Coordinator, loads it, and waits for questions.
+func TestTheDaemonKeepsAModelReady(t *testing.T) {
+	dir, sum := t.TempDir(), sumOf("good")
+	offered, said := make(chan string, 100), make(chan string, 100)
+	coordinator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.URL.Path {
+		case "/nodes/enrol":
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"node_key":"nd-00000000000000aa","endpoint":"127.0.0.1","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
+		case "/nodes/heartbeat":
+			_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","answers":true,"keeps_model":"`+sum+`"}}`)
+			said <- string(body)
+		case "/nodes/models":
+			_, _ = io.WriteString(w, `{"models":[{"sha256":"`+sum+`","filename":"good.gguf","name":"Good","size_bytes":4}]}`)
+		case "/nodes/models/file":
+			_, _ = io.WriteString(w, "good")
+		case "/nodes/work":
+			offered <- string(body)
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				w.WriteHeader(204)
+			}
+		}
+	}))
+	defer coordinator.Close()
+	if _, err := enrol(context.Background(), enrolOptions{Coordinator: coordinator.URL, TokenFile: "-", DataDir: dir, Hostname: "h"}, strings.NewReader("tok")); err != nil {
+		t.Fatal(err)
+	}
+	ask, stop := runningDaemon(t, dir, &lateLog{}, func(o *options) { o.Logf = t.Logf })
+	defer stop()
+	for which, from := range map[string]chan string{sum: offered, `"standby":"ready"`: said} {
+		for late := time.After(30 * time.Second); ; {
+			select {
+			case got := <-from:
+				if strings.Contains(got, which) {
+					break
+				}
+				continue
+			case <-late:
+				_, health := ask("GET", "/health", "")
+				t.Fatalf("never %s: %s", which, health)
+			}
+			break
+		}
+	}
+	if _, health := ask("GET", "/health", ""); !strings.Contains(health, `"keeps_ready":"ready"`) {
+		t.Error(health)
+	}
+}
