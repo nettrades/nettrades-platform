@@ -359,6 +359,32 @@
         "title": "Example",
         "type": "object"
       },
+      "ExpertAnswers": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed": {
+            "default": false,
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 400,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_id": {
+            "maxLength": 40,
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "name"
+        ],
+        "title": "ExpertAnswers",
+        "type": "object"
+      },
       "FieldBody": {
         "properties": {
           "about": {
@@ -13852,6 +13878,64 @@
           }
         },
         "summary": "Delete Examples",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/training/experts": {
+      "get": {
+        "description": "The workspaces with answers of experts that a model may learn from, and how\nmany. Numbers only. on: whether the setting learning.experts is on.",
+        "operationId": "expert_answers_training_experts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Expert Answers",
+        "tags": [
+          "training"
+        ]
+      },
+      "post": {
+        "description": "A set of examples from the answers of experts in one workspace, where\neverybody concerned allows it. agreed: the administrator confirms that everybody\nwho may use the new model may know these answers. Some questions are kept back to\nask the model afterwards (kept_back). left_out says what isn't used: private (it\nlooks like a key or a number of a person), twice, long, one_person (more than 100\nquestions of one person).",
+        "operationId": "add_expert_answers_training_experts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertAnswers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Expert Answers",
         "tags": [
           "training"
         ]

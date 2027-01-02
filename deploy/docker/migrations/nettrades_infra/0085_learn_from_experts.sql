@@ -1,0 +1,54 @@
+-- =============================================================================
+-- 0085_learn_from_experts.sql - examples from the answers of experts (#239)
+-- =============================================================================
+--   nettrades_training_examples.workspace_id  set for a set of expert answers.
+--                                Its texts aren't copied: content stays empty
+--   nettrades_training_example_item  which answers a set holds, and whether each
+--                                is learned or kept back to ask the new model
+--   nettrades_training_learned   which answers a training has learned from, so
+--                                that one that is taken back stops its model
+--
+-- Who takes a permission back, objects, or deletes a question changes one row of
+-- nettrades_review_item, and every later training is without it at once
+-- (src/core/learning.py).
+--
+-- Expand only (ADR-041): one more column, two tables and an index. The index is on
+-- the few answers that may be learned from; making it stops changes of questions
+-- for as long as their table is read once.
+-- =============================================================================
+
+ALTER TABLE nettrades_training_examples ADD COLUMN IF NOT EXISTS workspace_id TEXT
+    REFERENCES nettrades_workspace (workspace_id);
+
+CREATE TABLE IF NOT EXISTS nettrades_training_example_item (
+    examples_id TEXT    NOT NULL
+                REFERENCES nettrades_training_examples (id) ON DELETE CASCADE,
+    item_id     TEXT    NOT NULL REFERENCES nettrades_review_item (item_id),
+    learned     BOOLEAN NOT NULL,
+    PRIMARY KEY (examples_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS nettrades_training_learned (
+    training TEXT NOT NULL,
+    item_id  TEXT NOT NULL REFERENCES nettrades_review_item (item_id),
+    PRIMARY KEY (training, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS nettrades_review_item_learn
+    ON nettrades_review_item (workspace_id, answered_at DESC)
+    WHERE state = 'answered' AND training_consent;
+
+DO $$
+DECLARE t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['nettrades_training_example_item',
+                             'nettrades_training_learned'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+        EXECUTE format('DROP POLICY IF EXISTS application ON %I', t);
+        EXECUTE format('CREATE POLICY application ON %I TO nettrades_app, nettrades_migrate'
+                       ' USING (true) WITH CHECK (true)', t);
+        EXECUTE format('REVOKE ALL ON %I FROM nettrades_workspace_scope', t);
+    END LOOP;
+END
+$$;

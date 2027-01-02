@@ -53,6 +53,8 @@ The model reads the question and learns to write the answer. A conversation with
 
 This says how many can be used. Examples that seem to hold a key, a password, an e-mail address or a telephone, card or account number are left out. **Names and other personal details aren't found.** A model can repeat what it has learned, also what stood only in a question. So read the examples, and take out everything about real people.
 
+**Or let your experts write them.** The [answers of your experts](../developer/good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts) can be the examples, where who asked allows it. An administrator turns that on in the settings, and makes a file of them on the page **Train a model**.
+
 ## 3. Train
 
 ```bash

@@ -21,10 +21,12 @@
 # =============================================================================
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import NamedTuple, Optional
 
+HOLDOUT = 0.2  # of all questions are kept back to ask a new model
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 # The name of a training, which is also the name of its folder and its model.
@@ -61,6 +63,18 @@ def is_name(name: object) -> bool:
         and NAME.fullmatch(name) is not None
         and name not in TAKEN_NAMES
     )
+
+
+def question(prompt: str) -> str:
+    """The question without what doesn't change it: case, spaces, punctuation."""
+    return " ".join(re.findall(r"\w+", prompt.casefold()))
+
+
+def part_of(prompt: str) -> str:
+    """'holdout' or 'training', from the question alone, so that it is the same
+    wherever and however often somebody asks it."""
+    digest = hashlib.sha256(question(prompt).encode()).digest()
+    return "holdout" if digest[0] / 256 < HOLDOUT else "training"
 
 
 def _why_not(line: str) -> Optional[str]:

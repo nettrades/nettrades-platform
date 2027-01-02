@@ -10,7 +10,7 @@ You have to be signed in.
 
 1. In the chat, press **🙋 Ask an expert** under an answer. To ask a person instead of the AI, press 🙋 on your own message.
 2. Choose the **subject**. Your question is filled in; change it as you like, and add what the expert should know.
-3. Tick the box when it has **sensitive personal data**. Decide whether **colleagues may find it later** (ticked at first), and whether the organisation may use it to **train its own AI** (not ticked). You can change both at any time.
+3. Tick the box when it has **sensitive personal data**. Decide whether **colleagues may find it later** (ticked at first), and whether the organisation may use it to **train its own AI** (not ticked). You can change both at any time. Your organisation trains with it only if an administrator has turned that on, and never with questions that have sensitive personal data.
 4. Press **Ask**.
 
 The expert gets what is on the form and nothing else of your conversation. The answer appears under the message in the chat. All your questions are also under **🙋 Questions to experts**, at the bottom of the conversations. There you can withdraw or delete them.

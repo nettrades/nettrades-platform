@@ -16,6 +16,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+import learning
 import training
 from identity import access as identity_access
 from routes._shared import infra_pool
@@ -115,6 +116,44 @@ async def add_examples(
     pool = infra_pool(request)
     added = await _done(
         training.add_examples(pool, body.name, body.text, added_by=caller.changed_by)
+    )
+    return {**await _said(request, caller), "added": added}
+
+
+class ExpertAnswers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_id: str = Field(max_length=40)
+    name: str = Field(max_length=400)
+    agreed: bool = False
+
+
+@router.get("/experts")
+async def expert_answers(
+    request: Request, caller: identity_access.Caller = Depends(_reader)
+):
+    """The workspaces with answers of experts that a model may learn from, and how
+    many. Numbers only. on: whether the setting learning.experts is on."""
+    return await _done(learning.workspaces(infra_pool(request)))
+
+
+@router.post("/experts", status_code=201)
+async def add_expert_answers(
+    request: Request,
+    body: ExpertAnswers,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """A set of examples from the answers of experts in one workspace, where
+    everybody concerned allows it. agreed: the administrator confirms that everybody
+    who may use the new model may know these answers. Some questions are kept back to
+    ask the model afterwards (kept_back). left_out says what isn't used: private (it
+    looks like a key or a number of a person), twice, long, one_person (more than 100
+    questions of one person)."""
+    pool, by = infra_pool(request), caller.changed_by
+    added = await _done(
+        training.add_set(
+            pool, body.workspace_id, body.name, agreed=body.agreed, added_by=by
+        )
     )
     return {**await _said(request, caller), "added": added}
 

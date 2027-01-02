@@ -10544,6 +10544,82 @@ Validation Error
 
 
 
+## GET /training/experts
+
+Expert Answers
+
+The workspaces with answers of experts that a model may learn from, and how
+many. Numbers only. on: whether the setting learning.experts is on.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /training/experts
+
+Add Expert Answers
+
+A set of examples from the answers of experts in one workspace, where
+everybody concerned allows it. agreed: the administrator confirms that everybody
+who may use the new model may know these answers. Some questions are kept back to
+ask the model afterwards (kept_back). left_out says what isn't used: private (it
+looks like a key or a number of a person), twice, long, one_person (more than 100
+questions of one person).
+
+
+
+
+### Request Body
+
+[ExpertAnswers](#expertanswers)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## DELETE /training/orders
 
 Take Back
@@ -11683,6 +11759,17 @@ Where the answer is in the person's own conversations.
 |-------|------|-------------|
 | conversation_id | string |  |
 | number | integer |  |
+
+
+## ExpertAnswers
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| agreed | boolean |  |
+| name | string |  |
+| workspace_id | string |  |
 
 
 ## FieldBody

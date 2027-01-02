@@ -105,6 +105,14 @@
             'Names of people aren\'t found by this check, so read the file yourself.'].filter(Boolean).join(' ');
     }
 
+    const LEFT_OUT = { private: 'seem to hold a key, a password or a number of a person', twice: 'ask the same as a newer one', long: 'are too long', one_person: 'are more than 100 of one person' };
+    /** What became of the answers of the experts. */
+    function keptExperts(added) {
+        return [`${plural(added.good, 'answer')} can be learned from.`,
+            `${plural(added.kept_back, 'question')} ${added.kept_back === 1 ? 'is' : 'are'} kept back to ask the new model.`,
+            ...Object.entries(added.left_out).map(([why, n]) => `Left out: ${n} that ${LEFT_OUT[why]}.`)].join(' ');
+    }
+
     function panel({ call }) {
         let has = null;
         let waiting = null; // the timer, while the server is waited for
@@ -169,11 +177,41 @@
 
         function fileRow(f, may) {
             const key = `file ${f.id}`;
-            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, 'Trainings that used it keep their own copy until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
+            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, f.workspace_id ? 'The answers of your experts stay.' : 'Trainings that used it keep what they learned until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
             const left = [f.private && `${f.private} left out as private`, f.twice && `${f.twice} were there twice`].filter(Boolean);
             return h('li', { class: 'connections-row' },
-                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), ...left, `added by ${f.added_by}`].join(' · '))),
+                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.workspace_id && 'from your experts', ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
                 may && button('Delete', () => ask(key)));
+        }
+
+        // ── The answers of the experts ──────────────────────────────────────
+        // src/core/learning.py. Built once, as the form below.
+        const workspace = h('select', { required: '' });
+        const setName = h('input', { type: 'text', maxlength: 100, required: '', value: 'Answers of our experts' });
+        const agreed = h('input', { type: 'checkbox', required: '' });
+        const expertsForm = h('form', { class: 'connections-form', submit: (e) => { e.preventDefault(); addExperts(); } },
+            explained('Which workspace?', 'One workspace in one file. The number is how many answers may be learned from: an expert approved or wrote them, and who asked allows it.', workspace),
+            explained('What should the file be called?', 'For you, to find it again.', setName),
+            h('label', { class: 'backups-tick' }, agreed, h('span', {}, 'Everybody who may use the new model may know these answers. ', h('small', {}, 'A model can repeat what it has learned to anybody who asks it.'))),
+            h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-secondary' }, 'Make examples of them')));
+        const expertsHint = h('p', { class: 'connections-hint' });
+        const experts = h('details', {}, h('summary', {}, 'From the answers of your experts'), expertsHint, expertsForm);
+        adder.append(experts);
+
+        async function addExperts() {
+            const body = { workspace_id: workspace.value, name: setName.value.trim(), agreed: agreed.checked };
+            if (await send('POST', '/experts', body, (data) => keptExperts(data.added))) agreed.checked = false;
+        }
+        async function loadExperts() {
+            const r = await call('GET', '/training/experts');
+            experts.hidden = !r.ok;
+            if (!r.ok) return;
+            const { on, workspaces } = r.data;
+            expertsForm.hidden = !workspaces.length;
+            expertsHint.textContent = !on ? 'This is turned off. Turn it on under Settings: “A model of your own can learn from the answers of your experts”.'
+                : workspaces.length ? 'Only answers where who asked said yes to it and nobody objects. Some questions are kept back, to ask the new model what it hasn\'t seen. What somebody takes back later is left out by itself.'
+                    : 'There are none yet. Who asks an expert can allow it there, with “The organisation may use this to train its own AI”.';
+            options(workspace, workspaces.map((w) => [w.workspace_id, `${w.name} (${plural(w.answers, 'answer')})`]));
         }
 
         // ── 2. A new training ───────────────────────────────────────────────
@@ -243,18 +281,21 @@
             if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${t.name}?`, `Its examples and its result go with it.${t.offered ? ' The copy among the models stays; delete it there.' : ''}`, 'Delete it', () => order({ what: 'delete', name: t.name })));
             const known = has.report.models.find((m) => m.id === t.model);
             const room_ = known && where(has.report, known).on === 'room';
+            const back = has.taken_back[t.name];
             const buttons = {
                 runs: [tipped('Keeps what it has learned so far. It can go on later.', button('Stop', () => order({ what: 'stop' })))],
                 complete: [!t.offered && tipped('Copies it to the other models of the server, for this server and for a cluster of several computers. Nobody gets it before you choose it there.', button('Put it among the models', () => order({ what: 'offer', name: t.name }), 'primary')),
                     !t.folder && tipped('Makes the folder that NVIDIA Dynamo, vLLM and SGLang load. It is three to four times as large. Only for a data centre that uses them.', button('For a data centre', () => order({ what: 'folder', name: t.name })))],
                 stopped: [tipped('From the last point that was saved, not from the beginning.', button('Go on', () => order({ what: 'go_on', name: t.name, ...(room_ ? { stop_model: true } : {}) }), 'primary'))],
             };
+            if (back) buttons.complete = buttons.stopped = null; // the Coordinator refuses it too
             buttons.failed = buttons.stopped;
             return h('li', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, `${MARKS[t.state]} ${t.name}`),
                     h('small', {}, [(known || { name: t.model }).name, plural(t.examples, 'example'), t.bytes > 0 && size(t.bytes)].filter(Boolean).join(' · ')),
                     t.state === 'runs' && going(t),
                     t.why && h('small', { class: 'failed' }, t.why),
+                    back && h('small', { class: 'failed' }, `${plural(back, 'answer')} that it learned from may not be used any more. Train a new one without ${back === 1 ? 'it' : 'them'}, and delete this one${t.offered ? ', also among the models' : ''}.`),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
@@ -331,7 +372,7 @@
             until = Date.now() + LOOK_FOR;
             asking = '';
             say('');
-            await load();
+            await Promise.all([load(), loadExperts()]);
         }
 
         for (const part of [files, maker, list, end]) part.hidden = true;
@@ -343,7 +384,7 @@
         return box;
     }
 
-    const api = { MAX_FILE, SETTINGS, freeName, kept, panel, said, soon, where };
+    const api = { MAX_FILE, SETTINGS, freeName, kept, keptExperts, panel, said, soon, where };
     root.TrainingAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

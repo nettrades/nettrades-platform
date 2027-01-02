@@ -520,6 +520,7 @@ def run(args):
     home = prepare(args, examples, model, len(use))
     result, log = home / "out" / f"{args.name}.gguf", home / "log.txt"
     if result.exists():
+        shutil.rmtree(home / "examples")
         say(f"This training is complete already: {result}")
         return
     complete = home / "trained"
@@ -530,6 +531,9 @@ def run(args):
         complete.write_text(str(base))  # finish.py adds what was learned to it
     say("Making the model file ...")
     finish(args.name, home, base, {"/llama.cpp": source, "/engine": programs})
+    # Nobody needs them any more, and people wrote them. A file of the
+    # administrator stays where it is; this was a copy.
+    shutil.rmtree(home / "examples")
     say()
     say(f"Complete: {result}")
     say("Compare it with the model in use before people get it:")

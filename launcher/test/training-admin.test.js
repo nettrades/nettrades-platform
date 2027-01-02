@@ -13,7 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { MAX_FILE, SETTINGS, freeName, kept, said, soon, where } = require('../training-admin');
+const { MAX_FILE, SETTINGS, freeName, kept, keptExperts, said, soon, where } = require('../training-admin');
 
 const repo = (file) => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
 const card = (total, free = total, driver = 610) => ({ name: 'Card', total, free, driver });
@@ -50,6 +50,13 @@ test('the numbers on the page are those of the programs behind it', () => {
     const limits = repo('src/core/training.py');
     for (const [key, , , , { min, max }] of SETTINGS) if (key !== 'rate') assert.ok(limits.includes(`"${key}": (${min}, ${max})`), key);
     assert.ok(limits.includes('MAX_TEXT = 8 * 1024 * 1024') && MAX_FILE === 8 * 1024 * 1024);
+});
+
+test('what became of the answers of the experts', () => {
+    assert.equal(keptExperts({ good: 40, kept_back: 1, left_out: {} }), '40 answers can be learned from. 1 question is kept back to ask the new model.');
+    const reasons = repo('src/core/learning.py').match(/left_out\["(\w+)"\]/g).map((m) => m.slice(10, -2));
+    assert.equal(reasons.length, 4);
+    for (const why of reasons) assert.doesNotMatch(keptExperts({ good: 40, kept_back: 9, left_out: { [why]: 3 } }), /undefined/, why);
 });
 
 test('names, and what the page says', () => {
