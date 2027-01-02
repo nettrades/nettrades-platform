@@ -41,8 +41,9 @@
 //   seatbelt_darwin.go): the same files, no outgoing connection, its own port
 //   only, and the graphics card.
 //
-//   Windows has its own issue (#245); there Wrap changes nothing and the level is
-//   "unavailable".
+//   On Windows the program gets a token with fewer rights (#245,
+//   restricted_windows.go): the same files, and what every user of the computer
+//   may read. The network isn't limited there, so the level is "partial".
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -96,6 +97,7 @@ type Policy struct {
 	Exec     []string // files it may execute
 	BindPort int      // the one TCP port it may bind; 0 = none
 	Graphics bool     // macOS: it may use the graphics card. On Linux that is a matter of paths
+	Env      []string // Windows: variables that it gets beside those of the NODE
 }
 
 // args renders the policy as sandbox-exec flags.
