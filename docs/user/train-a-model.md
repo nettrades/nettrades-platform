@@ -113,6 +113,6 @@ On one computer with an RTX 5070 Ti (16 GB), on 2 January 2027, with the example
 | Qwen3 0.6B | Words of an organisation, from 13 examples | 12 of 12 | 12 of 12 | 0 of 5 | |
 | Qwen3 4B | Turning a message into the same fixed fields | 12 of 12 | 12 of 12 | 0 of 5 | 9.3 GB |
 | Qwen3 8B | Sorting requests by the organisation's own codes | 16 of 16 | 16 of 16 | 0 of 6 | 7.6 GB, learned in 4 bits |
-@14B@
+| Qwen3 14B | The same | 16 of 16 | not finished | not finished | 11.5 GB, learned in 4 bits |
 
-The folder for a data centre was loaded and asked the same for the 0.6B and the 4B model: 12 of 12 each. Not tried yet: NVIDIA Dynamo itself, several graphics cards, and cards of AMD and Intel.
+The folder for a data centre was loaded and asked the same: 12 of 12 for the 0.6B and the 4B model, and 16 of 16 for the 8B model. "Not finished" means that the trial reached its time limit of 50 minutes before that part, and says nothing about how good it is. Not tried yet: NVIDIA Dynamo itself, several graphics cards, and cards of AMD and Intel.
