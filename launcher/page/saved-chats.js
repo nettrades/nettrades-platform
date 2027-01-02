@@ -36,6 +36,7 @@
 
     const toSave = (m) => ({
         role: m.role, content: m.content, at: m.at,
+        ...(m.files && { files: m.files.filter((f) => f.text).map(({ name, text }) => ({ name, text })) }),
         ...(m.reasoning && { reasoning: m.reasoning }), ...(m.by && m.by.model && { model: m.by.model }),
         ...(m.sources && m.sources.sources.length && { sources: m.sources.sources, cited: m.sources.cited }),
         ...(m.note && { note: m.note }), ...(m.isError && { error: true }),
@@ -46,13 +47,15 @@
         role: s.role, content: s.content, at: s.at, time: timeText(s.at),
         ...(s.role === 'assistant' && { reasoning: s.reasoning || '' }), ...(s.model && { by: { model: s.model } }),
         ...(s.sources && { sources: { cited: !!s.cited, sources: s.sources } }),
+        ...(s.files && { files: s.files }),
         ...(s.note && { note: s.note }), ...(s.error && { isError: true }),
         ...(s.tokens && { speed: { tokens: s.tokens, perSecond: s.per_second || 0 } }),
     });
 
-    /** The first words of a chat are its name. */
+    /** The first words of a chat are its name, or else its first file. */
     function titleOf(messages) {
-        const words = ((messages.find((m) => m.role === 'user') || {}).content || '').trim().replace(/\s+/g, ' ');
+        const { content, files: [file] = [] } = messages.find((m) => m.role === 'user') || {};
+        const words = (content || (file && file.name) || '').trim().replace(/\s+/g, ' ');
         const letters = [...words];
         return letters.length <= 60 ? words : `${letters.slice(0, 60).join('').replace(/\s\S*$/, '')}…`;
     }

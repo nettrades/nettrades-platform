@@ -8,6 +8,10 @@
 //	  GET    /v1/documents                        {"documents", "available",
 //	                                              "why", "kinds", "limits"}
 //	  POST   /v1/documents?name=lease.docx        the file is the body
+//	  POST   /v1/documents/read?name=lease.docx   {"parts": [{"page", "heading",
+//	                                              "text"}]}: what is in a file that
+//	                                              goes with one question (#296).
+//	                                              Nothing of it is kept
 //	  DELETE /v1/documents/{id}                   for good
 //	  GET    /v1/documents/{id}/passages/{number} what a source leads to
 //	  POST   /v1/documents/search                 {"query", "limit"}
@@ -101,19 +105,45 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		"limits": map[string]int{"documents": documents.MaxDocuments, "passages": documents.MaxPassages, "file_bytes": documents.MaxFile}})
 }
 
+// documentFile is the body of the request, or answers why there is none.
+func documentFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	file, err := io.ReadAll(http.MaxBytesReader(w, r.Body, documents.MaxFile))
+	if err == nil {
+		return file, true
+	}
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("a document can have %d MB at most", documents.MaxFile>>20))
+	} else {
+		writeErr(w, http.StatusBadRequest, "the file didn't arrive completely")
+	}
+	return nil, false
+}
+
+func (s *Server) readDocument(w http.ResponseWriter, r *http.Request) {
+	all := s.documents(w, true)
+	if all == nil {
+		return
+	}
+	file, ok := documentFile(w, r)
+	if !ok {
+		return
+	}
+	parts, err := all.Parts(r.Context(), r.URL.Query().Get("name"), file)
+	if err != nil {
+		writeDocumentErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"parts": parts})
+}
+
 func (s *Server) addDocument(w http.ResponseWriter, r *http.Request) {
 	all := s.documents(w, true)
 	if all == nil {
 		return
 	}
-	file, err := io.ReadAll(http.MaxBytesReader(w, r.Body, documents.MaxFile))
-	if err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("a document can have %d MB at most", documents.MaxFile>>20))
-			return
-		}
-		writeErr(w, http.StatusBadRequest, "the file didn't arrive completely")
+	file, ok := documentFile(w, r)
+	if !ok {
 		return
 	}
 	d, err := all.Add(r.Context(), r.URL.Query().Get("name"), file)

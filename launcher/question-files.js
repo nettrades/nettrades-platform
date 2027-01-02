@@ -20,6 +20,7 @@
 'use strict';
 
 const coordinatorApi = require('./coordinator-api');
+const { textOf } = require('./document-text');
 
 const MOST = 50; // files with one question, as the Coordinator takes them
 const READING_MS = 310_000; // the document reader itself gives up after five minutes
@@ -63,10 +64,7 @@ async function read(deps, name, bytes) {
     if (!r.ok) return { success: false, status: r.status, error: r.error };
     const { media_type: kind = '', parts = [], without_text: empty = [], cut } = r.data || {};
     const where = kind === 'application/pdf' ? 'Page' : kind.includes('presentation') ? 'Slide' : '';
-    const text = parts.map((p) => {
-        const above = [where && p.page ? `${where} ${p.page}` : '', p.heading].filter(Boolean).join(': ');
-        return above ? `[${above}]\n${p.text}` : p.text;
-    }).join('\n\n');
+    const text = textOf(parts, where);
     if (!text) return { success: false, error: 'there is no text in it. Is it a scan?' };
     const note = [empty.length && `no text on page ${pages(empty)}`, cut && 'it is too long: the end is missing'].filter(Boolean).join('; ');
     return { success: true, text, note };

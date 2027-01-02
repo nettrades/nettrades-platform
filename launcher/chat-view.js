@@ -19,6 +19,7 @@
 //     speed      { tokens, perSecond }, from the model on this computer
 //     note       a line under it: stopped, cut off, failed
 //   A question can have files (page/chat-attachments.js), named in its note.
+//   A model on this computer gets their text behind the question.
 //     isError    true when the content is an error message, not an answer
 //   What the organisation answers, page/organisation-chats.js asks.
 //
@@ -37,6 +38,9 @@
 
     // ─── What is sent, and what is said about an answer ──────────────────────
 
+    /** What a person said, with the text of its files behind it. */
+    const withFiles = ({ content, files = [] }) => [content, ...files.filter((f) => f.text).map((f) => `File: ${f.name}\n${f.text}`)].filter(Boolean).join('\n\n');
+
     /**
      * The conversation as a model takes it: what was said, without error
      * messages. A question that got no answer is joined with the next one,
@@ -45,10 +49,11 @@
     function toSend(messages) {
         const out = [];
         for (const m of messages) {
-            if (m.isError || !m.content || (m.role !== 'user' && m.role !== 'assistant')) continue;
+            const content = withFiles(m);
+            if (m.isError || !content || (m.role !== 'user' && m.role !== 'assistant')) continue;
             const last = out[out.length - 1];
-            if (last && last.role === m.role) last.content += `\n\n${m.content}`;
-            else out.push({ role: m.role, content: m.content });
+            if (last && last.role === m.role) last.content += `\n\n${content}`;
+            else out.push({ role: m.role, content });
         }
         return out;
     }
@@ -72,6 +77,11 @@
                 ? 'The model used all its room thinking and did not answer. Try again, or ask something shorter.'
                 : 'The model gave no answer.');
         } else if (msg.content) msg.note = `❌ The answer stopped: ${why}`;
+        else if (/exceeds the available context size/i.test(why)) {
+            // As llama-server says it, with numbers that help nobody.
+            msg.content = '❌ This is more than the model can hold at once. Ask with fewer or shorter files, or start a new chat. In Models you can also give this model more room.';
+            msg.isError = true;
+        }
         else {
             msg.content = `❌ ${who} did not answer: ${why}`;
             msg.isError = true;
@@ -198,7 +208,7 @@
         ui.stop.id = 'chat-stop';
         const box = make('div', 'chat-input-container');
         const talk = make('div', 'chat-talk');
-        ui.attached = ChatAttachments.control(() => OrganisationChats.takesFiles(), ui.input, talk);
+        ui.attached = ChatAttachments.control(() => (isLocal() ? ChatAttachments.PLACES.here : OrganisationChats.takesFiles() ? ChatAttachments.PLACES.organisation : null), ui.input, talk);
         box.append(ui.attached.pick, ui.attached.button, ui.input, ui.send, ui.stop);
 
         if (!state.talk) state.talk = SavedChats.newTalk();

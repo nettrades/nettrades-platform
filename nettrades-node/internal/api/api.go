@@ -300,6 +300,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("DELETE /v1/presets/{id}", s.deletePreset)
 	mux.HandleFunc("GET /v1/documents", s.listDocuments)
 	mux.HandleFunc("POST /v1/documents", s.addDocument)
+	mux.HandleFunc("POST /v1/documents/read", s.readDocument)
 	mux.HandleFunc("POST /v1/documents/meaning", s.getMeaning)
 	mux.HandleFunc("DELETE /v1/documents/meaning", s.removeMeaning)
 	mux.HandleFunc("DELETE /v1/documents/{id}", s.removeDocument)
