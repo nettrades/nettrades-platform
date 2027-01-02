@@ -328,9 +328,15 @@ func TestEndToEndChatThroughAPI(t *testing.T) {
 		t.Errorf("upstream must receive the engine key %q", k)
 	}
 	// llama-server must run in its own directory (backend plugin search path).
-	wantCwd, _ := json.Marshal(filepath.Dir(os.Args[0]))
-	if b := ask("a.gguf"); !strings.Contains(b, `"cwd":`+string(wantCwd)) {
-		t.Errorf("llama-server working directory must be its bundle dir %s: %s", wantCwd, b)
+	// The folders are compared and not their names: on macOS the system gives
+	// /private/var for /var.
+	var at struct{ Cwd string }
+	b := ask("a.gguf")
+	err := json.Unmarshal([]byte(b), &at)
+	is, err1 := os.Stat(at.Cwd)
+	want, err2 := os.Stat(filepath.Dir(os.Args[0]))
+	if errors.Join(err, err1, err2) != nil || !os.SameFile(is, want) {
+		t.Errorf("llama-server working directory must be its bundle dir %s: %s", filepath.Dir(os.Args[0]), b)
 	}
 	if b := ask("b.gguf"); !strings.Contains(b, `"model_file":"b.gguf"`) {
 		t.Errorf("b: %s", b)

@@ -28,7 +28,11 @@
 //
 //   LAUNCHD: ProcessType=Interactive tells macOS not to apply App Nap / CPU
 //   throttling, which would slow token generation; the agent only runs while
-//   the user is logged in.
+//   the user is logged in. AssociatedBundleIdentifiers tells macOS that the
+//   agent belongs to the Launcher. macOS asks the person before a LaunchAgent
+//   may connect to other computers in the same network, as a NODE that joined
+//   a Coordinator does. With it the question has the Launcher's name and words
+//   (launcher/package.json), and one answer counts for both.
 //
 //   The renderers are pure functions so they are unit-tested on any OS. Every
 //   argument is validated: a path or flag containing a newline, a NUL or a
@@ -53,6 +57,8 @@ const (
 	SystemdUnitName = "nettrades-node.service"
 	LaunchdLabel    = "ai.nettrades.node"
 	LaunchdFile     = "ai.nettrades.node.plist"
+	// LauncherBundle is the appId in launcher/package.json.
+	LauncherBundle = "ai.nettrades.launcher"
 )
 
 func validate(exe string, args []string) error {
@@ -154,6 +160,8 @@ func LaunchdPlist(exe string, args []string, logPath string) (string, error) {
 <dict>
 	<key>Label</key>
 	<string>` + LaunchdLabel + `</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<string>` + LauncherBundle + `</string>
 	<key>ProgramArguments</key>
 	<array>
 `)

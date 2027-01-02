@@ -591,7 +591,8 @@ the bundle to the stable location above and registers:
 
 - **Linux:** a systemd **user** unit. It stops at logout unless
   `loginctl enable-linger <user>` is set.
-- **macOS:** a LaunchAgent (runs while logged in).
+- **macOS:** a LaunchAgent (runs while logged in). It belongs to the Launcher
+  (`AssociatedBundleIdentifiers`), in whose name macOS asks for the local network.
 - **Windows:** a service (one UAC prompt).
 
 Re-running install updates in place: it stops the service, swaps the
@@ -610,6 +611,13 @@ answer also gives `ca_pin`, the authority's fingerprint. On the NODE:
 ```bash
 nettrades-node enrol --coordinator https://10.44.0.1:8443 < join-token.txt
 ```
+
+**On a Mac** (#101). In one building no WireGuard is needed. macOS asks the
+person before NETTRADES may connect to computers in the same network; the words
+are in `launcher/package.json` (`NSLocalNetworkUsageDescription`). Without a yes
+the heartbeats fail, and `last_error` says where to turn it on: System Settings,
+Privacy & Security, Local Network. `enrol` in a terminal works without it,
+because macOS never asks for programs that run there.
 
 The token is read from standard input (or `--token-file`), never from the
 command line, where other users could see it in the process list. The

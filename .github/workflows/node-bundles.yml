@@ -140,6 +140,24 @@ jobs:
           & launcher/resources/node/win-x64/nettrades-node.exe uninstall
           if (Get-Service NETTRADESNode -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
 
+  # The NODE on a Mac (#101): its tests, among them joining a Coordinator, and
+  # its service. It has no engine and is quick. No required check waits for it,
+  # because macOS runners can queue for a long time.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
+      - name: go test (macOS)
+        working-directory: nettrades-node
+        run: go test -count=1 ./...
+      - name: The service is installed, runs, and is removed
+        run: scripts/check-macos-service.sh
+
   # macOS runners queue for a long time, so the mac-arm64 smoke test does not
   # run on pull requests (this workflow's other trigger is workflow_dispatch;
   # it has no push trigger). It is a separate job because a job-level
