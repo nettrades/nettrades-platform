@@ -226,7 +226,7 @@ is correct for the current code.
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
 `GET|PUT /v1/agent`, `GET /v1/agent/calls`, `GET /v1/agent/questions`, `POST /v1/agent/questions/{id}`, `GET /v1/agent/servers`, `PUT|DELETE /v1/agent/servers/{name}`, `POST …/check`, `POST …/approve`, `PUT …/use` ([the assistant's tools](node-agent.md)),
-`GET|POST /v1/documents`, `DELETE /v1/documents/{id}`, `GET …/passages/{number}`, `POST /v1/documents/search`, `POST|DELETE /v1/documents/meaning` ([documents](node-agent.md#documents)),
+`GET|POST /v1/documents`, `POST /v1/documents/read`, `DELETE /v1/documents/{id}`, `GET …/passages/{number}`, `POST /v1/documents/search`, `POST|DELETE /v1/documents/meaning` ([documents](node-agent.md#documents)),
 `GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
@@ -303,6 +303,19 @@ DELETE /v1/conversations                      {"deleted", "kept", "refused"}: ho
 
 They need the Launcher's token; an application key gets 403. Saving to a
 conversation that was deleted is 404, so a late answer doesn't bring it back.
+
+**Files with a question** (#296). `POST /v1/documents/read` gives the text of a
+file, with its pages and headings, and keeps nothing. The same reader and limits
+as for [the documents](node-agent.md#documents) are used, and in an organisation
+the same rule says whether it is allowed. An application key gets 403.
+
+- The Launcher puts the text behind the question, as `File: <name>`, and sends
+  the whole conversation to the model each time. So it is saved with the
+  question: a message has `"files": [{"name", "text"}]`, 50 at most.
+- One question takes at most a million characters. What is more than the model
+  can hold is refused by the engine, and the chat says what to do.
+- Pictures need a model with a part for seeing (a projector), which the NODE
+  doesn't load yet.
 
 **Instructions** (`internal/preset`, #296) are what a person wants a model to be
 told before it answers. They write them once and choose them in any chat.

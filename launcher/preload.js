@@ -86,6 +86,7 @@ const REQUESTS = {
     nodeAgentChanges: 'node-agent-changes',
     nodeDocuments: 'node-documents',
     nodeDocumentsAdd: 'node-documents-add',
+    nodeFileText: 'node-file-text',
     nodeDocumentRemove: 'node-document-remove',
     nodeDocumentPassage: 'node-document-passage',
     nodeMeaningGet: 'node-meaning-get',

@@ -18,7 +18,8 @@
 //       NT_TEST_KEPT, chats as the Coordinator gives them with their
 //       messages, somebody is signed in, with two workspaces, and
 //       organisationChat… read and delete these. organisationFileText reads
-//       every document but one whose name begins with "bad";
+//       every document but one whose name begins with "bad"; nodeFileText
+//       does the same for this computer, and "long" is half of what fits;
 //     - chatInvoke answers for the Coordinator's agents;
 //     - nodeChatStream and coordinatorChatStream send 'chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
@@ -130,6 +131,7 @@ const organisation = JSON.parse(process.env.NT_TEST_ORGANISATION || '[]');
 const kept = process.env.NT_TEST_KEPT ? JSON.parse(process.env.NT_TEST_KEPT) : null;
 const WORKSPACES = [{ id: 'wsp_home', name: 'Home' }, { id: 'wsp_lab', name: 'Lab <b>1</b>' }];
 api.organisationFileText = (name, bytes) => { record('organisationFileText', [name, bytes.byteLength]); return Promise.resolve(name.startsWith('bad') ? { success: false, error: 'there is no text in it. Is it a scan?' } : { success: true, text: `[Page 1]\n${name}`, note: 'no text on page 2' }); };
+api.nodeFileText = (name, bytes) => { record('nodeFileText', [name, bytes.byteLength]); return Promise.resolve(name.startsWith('bad') ? { success: false, error: 'only PDF, office documents and text files can be read' } : { success: true, text: name.startsWith('long') ? 'x'.repeat(600000) : `in ${name}` }); };
 api.coordinatorModels = (workspace) => {
     record('coordinatorModels', [workspace]);
     if (!organisation.length) return Promise.resolve({ success: false, error: 'no Coordinator' });

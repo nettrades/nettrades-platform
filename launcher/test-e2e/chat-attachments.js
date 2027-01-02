@@ -1,11 +1,12 @@
 // =============================================================================
 // FILE: launcher/test-e2e/chat-attachments.js
 // PURPOSE:
-//   Files that go with a question to the organisation (#620), in the real
+//   Files that go with a question (#620, #296), in the real
 //   Launcher page with a stand-in for the main process
 //   (chat-stream-stub-preload.js). It checks:
-//     - only a model of the organisation takes files, and one that is chosen
-//       later sends none by accident;
+//     - a model on this computer gets text that the NODE has read, and it is
+//       saved with the chat; pictures go to the organisation only, and a model
+//       that is chosen later sends none by accident;
 //     - a picture becomes smaller, and keeps what only a PNG can have; text is
 //       taken as it is, a document is read by the Coordinator;
 //     - what can't be read is said, and the others stay;
@@ -35,7 +36,7 @@ app.whenReady().then(async () => {
     const checks = {};
     Object.assign(process.env, {
         NT_TEST_MODELS: '["known.gguf"]', NT_TEST_ORGANISATION: '["big-model"]', NT_TEST_KEPT: JSON.stringify(kept),
-        NT_TEST_STREAMS: JSON.stringify([['One.'], ['Two.'], ['Three.'], ['Here.']]),
+        NT_TEST_STREAMS: JSON.stringify([['Read.'], ['Again.'], ['One.'], ['Two.'], ['Three.'], ['Here.']]),
     });
     const p = await open('chat-stream-stub-preload.js');
     const { js, until } = p;
@@ -83,9 +84,31 @@ app.whenReady().then(async () => {
         window.sized = (address) => new Promise((done) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const on = c.getContext('2d'); on.drawImage(i, 0, 0); done([i.width, i.height, on.getImageData(0, 0, 1, 1).data[3]]); }; i.src = address; });
     })(); 0;`);
 
-    // Only the organisation's models take files.
+    // A model on this computer: the NODE reads the files, whatever they are.
     await until('the chat', "document.getElementById('chat-attach')");
-    checks.notForThisComputer = await js(`${menu}.value === 'node:known.gguf' && !document.getElementById('chat-attach').checkVisibility()`);
+    checks.alsoOnThisComputer = await js(`${menu}.value === 'node:known.gguf' && document.getElementById('chat-attach').checkVisibility()`);
+    await js(`add('wide.png', 'lease.pdf', ${JSON.stringify(EVIL)}, 'bad.bin', 'long1.txt', 'long2.txt'); 0;`);
+    await until('all were looked at', "document.body.textContent.includes(\"long2.txt can't be used\")");
+    checks.theNodeReadsAllOfThem = same((await calls('nodeFileText')).map(([name]) => name), ['lease.pdf', EVIL, 'bad.bin', 'long1.txt', 'long2.txt']) && (await calls('organisationFileText')).length === 0;
+    const toldHere = await js('document.body.textContent');
+    checks.saysWhatItCannotRead = ["wide.png can't be used: a model on this computer can't look at pictures yet", "bad.bin can't be used: only PDF", "long2.txt can't be used: with the other files it is more than a model can read at once"].every((text) => toldHere.includes(text));
+    await picture('chat-attached-here');
+    await click('.chat-attached li:last-child button');
+    await added(2);
+    await say('When can I leave?');
+    await answered('Read.');
+    const sentHere = async () => (await calls('nodeChatStream')).pop()[1].messages;
+    checks.theModelHereGetsTheirText = same(await sentHere(), [{ role: 'user', content: `When can I leave?\n\nFile: lease.pdf\nin lease.pdf\n\nFile: ${EVIL}\nin ${EVIL}` }]);
+    checks.onlyTheirNamesAreShown = await js(`document.querySelector('.message-user .message-text').textContent === 'When can I leave?' && document.querySelector('.message-user .message-note').textContent === ${JSON.stringify(`With: lease.pdf, ${EVIL}`)}`);
+    // Saved with the chat, so it can go on later.
+    await until('it is saved', 'window.__chatSaved()[0]?.messages.length === 2');
+    await click('button', 'New chat');
+    await click('.saved-open', 'When can');
+    await until('the chat again', "document.querySelectorAll('.message').length === 2");
+    await say('And in short?');
+    await answered('Again.');
+    checks.anOpenedChatStillHasThem = (await sentHere())[0].content.includes('in lease.pdf') && (await sentHere()).length === 3;
+    await click('button', 'New chat');
     await until('its models', `[...${menu}.options].some((o) => o.value === 'org:')`);
     await choose('org:');
     checks.forTheOrganisation = await js("document.getElementById('chat-attach').checkVisibility()");
@@ -104,7 +127,7 @@ app.whenReady().then(async () => {
     // Another model is chosen meanwhile: nothing goes anywhere, and it says so.
     await choose('node:known.gguf');
     await say('Look');
-    checks.neverToTheWrongPlace = (await calls('nodeChatStream')).length === 0 && await js("document.querySelector('.chat-attached .warn').checkVisibility() && !document.querySelector('.message')");
+    checks.neverToTheWrongPlace = (await calls('nodeChatStream')).length === 2 && await js("document.querySelector('.chat-attached .warn').checkVisibility() && !document.querySelector('.message')");
     await choose('org:');
     await say('Look at these');
     await answered('One.', { chat: { id: 'cnv_2', workspace: 'wsp_home', brought: 0, question: 1, answer: 2, kept: true } });

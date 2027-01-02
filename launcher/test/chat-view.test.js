@@ -30,6 +30,17 @@ test('error messages and empty answers are left out, and the two sides still tak
     assert.strictEqual(chat[0].content, 'one');
 });
 
+test('the text of files is behind the question (#296)', () => {
+    const files = [{ name: 'lease.pdf', text: '[Page 1]\nThree months.' }, { name: 'photo.png', dataUrl: 'data:image/png;base64,AA==' }, { name: 'only-a-name.pdf' }];
+    assert.deepStrictEqual(toSend([{ ...user('When?'), files }, answer('Soon'), { ...user(''), files: [{ name: 'a.txt', text: 'x' }] }]), [
+        { role: 'user', content: 'When?\n\nFile: lease.pdf\n[Page 1]\nThree months.' }, { role: 'assistant', content: 'Soon' }, { role: 'user', content: 'File: a.txt\nx' }]);
+});
+
+test('too much for the model is said in words', () => {
+    const m = finish(answer('', { writing: true }), { success: false, error: 'request (9000 tokens) exceeds the available context size (4096 tokens), try increasing it' });
+    assert.ok(m.isError && /more than the model can hold/.test(m.content) && !/tokens/.test(m.content));
+});
+
 test('a finished answer: the whole text, its speed, and no note', () => {
     const m = finish(answer('Hel', { writing: true, waiting: 'x' }), { success: true, content: 'Hello', reasoning: 'hm', finishReason: 'stop', speed: { tokens: 2, perSecond: 30 } });
     assert.deepStrictEqual({ ...m, time: 0 }, { role: 'assistant', content: 'Hello', reasoning: 'hm', time: 0, writing: false, waiting: '', speed: { tokens: 2, perSecond: 30 } });

@@ -49,6 +49,8 @@ const (
 	MaxTitle = 200
 	// MaxMessages is how many messages one conversation can have.
 	MaxMessages = 10_000
+	// MaxFiles is how many files can go with one question.
+	MaxFiles = 50
 	// MaxPage is how many conversations List gives at most.
 	MaxPage = 200
 
@@ -81,11 +83,19 @@ type Message struct {
 	Model     string    `json:"model,omitempty"` // who wrote an answer
 	Note      string    `json:"note,omitempty"`  // such as "Stopped"
 	Error     bool      `json:"error,omitempty"` // content says what went wrong
+	Files     []File    `json:"files,omitempty"` // that went with a question
 	Sources   []Source  `json:"sources,omitempty"`
 	Cited     bool      `json:"cited,omitempty"` // content has the numbers of the sources
 	Tokens    int       `json:"tokens,omitempty"`
 	PerSecond float64   `json:"per_second,omitempty"`
 	At        time.Time `json:"at"`
+}
+
+// File is the text of a file that went with a question (#296). It is kept with
+// the question, because the model is sent the whole conversation each time.
+type File struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
 // Source is a passage of a document that an answer comes from (#647): where it
@@ -167,6 +177,9 @@ func (s *Store) SaveWith(ctx context.Context, id, title string, from int, messag
 	for _, m := range messages {
 		if m.Role != "user" && m.Role != "assistant" {
 			return Conversation{}, InvalidError("the role of a message is user or assistant")
+		}
+		if len(m.Files) > 0 && m.Role != "user" || len(m.Files) > MaxFiles {
+			return Conversation{}, InvalidError(fmt.Sprintf("files go with a question, %d at most", MaxFiles))
 		}
 	}
 	if told != nil && *told != (preset.Instructions{}) {

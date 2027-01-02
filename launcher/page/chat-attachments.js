@@ -1,16 +1,18 @@
 // =============================================================================
 // FILE: launcher/page/chat-attachments.js
 // PURPOSE:
-//   Files and pictures that go with a question to the organisation (#620):
-//   chosen with a button, dropped on the chat, or pasted. chat-view.js puts
+//   Files and pictures that go with a question (#620, #296): chosen with a button, dropped on the chat, or pasted. chat-view.js puts
 //   the parts on the screen; ../question-files.js says how they are sent.
 //
 //   WHAT IS READ WHERE. Only what the person adds is read, when they add it.
 //     - A picture is drawn again here, at most 2048 points wide and high. That
 //       is as much as a model looks at, and what a camera writes beside the
 //       picture, such as the place, isn't in it any more.
-//     - Text is taken as it is.
-//     - Other documents are opened by the Coordinator's document reader.
+//     - For the organisation, text is taken as it is, and other documents are
+//       opened by the Coordinator's document reader.
+//     - For a model on this computer, the NODE reads all of them, so nothing
+//       leaves it. In an organisation the NODE knows whether that is allowed.
+//       Its models can't look at pictures yet.
 //   Nothing is kept until the question is sent.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -24,6 +26,13 @@ const ChatAttachments = (() => {
     const LARGE_PNG = 6 * 1024 * 1024; // letters of its address; a photo that was saved as PNG
     const LARGEST = 100 * 1024 * 1024; // the Coordinator's own limit is usually lower, and it says so
     const DOCUMENT = /\.(pdf|docx|xlsx|pptx|odt|ods|odp)$/i;
+
+    // Where files can go: what reads them, whether pictures are taken, and how
+    // many letters go with one question. No model on a computer holds more.
+    const PLACES = Object.freeze({
+        here: { read: 'nodeFileText', all: true, pictures: false, letters: 1000000 },
+        organisation: { read: 'organisationFileText', all: false, pictures: true, letters: Infinity },
+    });
 
     let files = [];    // what goes with the next question
     let reading = 0;   // how many are being read
@@ -48,12 +57,16 @@ const ChatAttachments = (() => {
     /** One file as a question takes it. Throws, with the reason in words, when a model couldn't read it. */
     async function read(file) {
         const { name } = file;
+        const place = ui.place();
+        if (!place) throw new Error('what you chose above takes no files');
         if (file.size > LARGEST) throw new Error('it is larger than 100 MB');
+        if (file.type.startsWith('image/') && !place.pictures) throw new Error('a model on this computer can\'t look at pictures yet');
         if (file.type.startsWith('image/')) return { name, dataUrl: await picture(file) };
         const bytes = await file.arrayBuffer();
-        if (DOCUMENT.test(name)) {
-            const r = await ask('organisationFileText', name, bytes);
+        if (place.all || DOCUMENT.test(name)) {
+            const r = await ask(place.read, name, bytes);
             if (!r.success) throw new Error(reason(r));
+            if (letters() + r.text.length > place.letters) throw new Error(`${files.length ? 'with the other files ' : ''}it is more than a model can read at once`);
             return { name, text: r.text, note: r.note };
         }
         let text = '';
@@ -61,6 +74,17 @@ const ChatAttachments = (() => {
         if (text.includes('\0') || (!text && bytes.byteLength)) throw new Error('only pictures, PDF, office documents and text files can be read');
         if (!text.trim()) throw new Error('it is empty');
         return { name, text };
+    }
+
+    const letters = () => files.reduce((sum, f) => sum + (f.text || '').length, 0);
+
+    /** Why what was added can't go to what is chosen now, or ''. */
+    function wrong() {
+        const place = ui.place();
+        if (!files.length) return '';
+        if (!place) return 'What you chose above takes no files. Choose a model, or remove them.';
+        if (!place.pictures && files.some((f) => f.dataUrl)) return 'A model on this computer can\'t look at pictures yet. Choose a model of your organisation, or remove them.';
+        return letters() > place.letters ? 'This is more than a model on this computer can read at once. Remove some.' : '';
     }
 
     async function add(chosen) {
@@ -87,30 +111,31 @@ const ChatAttachments = (() => {
 
     function draw() {
         if (!ui) return;
-        ui.button.hidden = !ui.can();
+        ui.button.hidden = !ui.place();
+        const why = wrong();
         fill(ui.chips, files.map(chip), reading > 0 && h('li', { role: 'status' }, 'Reading…'),
-            files.length > 0 && !ui.can() && h('li', { class: 'warn' }, 'Files go with questions to your organisation only. Choose one of its models, or remove them.'));
+            why && h('li', { class: 'warn' }, why));
         ui.chips.hidden = !files.length && !reading;
     }
 
     /**
-     * The button, and the list of what was added. can(): whether the chosen
-     * model takes files here. input: the message box, whose pasted pictures are
-     * taken; place: where files can be dropped.
+     * The button, and the list of what was added. place(): one of PLACES for
+     * the chosen model, or null when it takes no files. input: the message box,
+     * whose pasted pictures are taken; area: where files can be dropped.
      */
-    function control(can, input, place) {
+    function control(place, input, area) {
         const pick = h('input', { type: 'file', multiple: true, hidden: true, id: 'chat-attach-files', change: () => { const chosen = [...pick.files]; pick.value = ''; add(chosen); } });
         const button = h('button', { type: 'button', id: 'chat-attach', title: 'Add files or pictures. You can also drop them on the chat, or paste a picture', 'aria-label': 'Add files or pictures', click: () => pick.click() }, '📎');
         const chips = h('ul', { class: 'chat-attached', 'aria-label': 'Files that go with this message' });
-        ui = { can, input, button, chips };
+        ui = { place, input, button, chips };
         const dropped = (e) => [...((e.dataTransfer && e.dataTransfer.files) || [])];
-        const brings = (e) => can() && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-        place.addEventListener('dragover', (e) => { if (brings(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
-        place.addEventListener('drop', (e) => { if (brings(e)) { e.preventDefault(); add(dropped(e)); } });
+        const brings = (e) => place() && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+        area.addEventListener('dragover', (e) => { if (brings(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+        area.addEventListener('drop', (e) => { if (brings(e)) { e.preventDefault(); add(dropped(e)); } });
         input.addEventListener('paste', (e) => {
             // A text program puts a picture of the text beside it: the text counts then.
             const pasted = [...e.clipboardData.files];
-            if (!can() || !pasted.length || e.clipboardData.types.includes('text/plain')) return;
+            if (!place() || !pasted.length || e.clipboardData.types.includes('text/plain')) return;
             e.preventDefault();
             add(pasted);
         });
@@ -118,7 +143,7 @@ const ChatAttachments = (() => {
         return {
             button, chips, pick, draw,
             /** What goes with the question now, or null when it can't be sent yet. */
-            ready: () => (reading || (files.length && !can()) ? null : files),
+            ready: () => (reading || wrong() ? null : files),
             set: (given) => { files = [...given]; draw(); },
         };
     }
@@ -126,5 +151,5 @@ const ChatAttachments = (() => {
     /** The line under a question that has files. */
     const line = (added) => `With: ${added.map((f) => f.name).join(', ')}`;
 
-    return { control, line };
+    return { control, line, PLACES };
 })();
