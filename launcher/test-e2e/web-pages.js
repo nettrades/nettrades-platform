@@ -100,6 +100,8 @@ const LINK = `nti_${'k'.repeat(43)}`;
 const somebody = (id, name, roles) => ({ principal_id: id, name, email: `${name.split(' ')[0].toLowerCase()}@example.org`, roles, created_at: '2026-12-20T10:00:00Z', last_signin_at: '2026-12-24T10:00:00Z', disabled_at: null, disabled_by: null, disabled_by_name: '', disabled_reason: null });
 const everybody = [somebody(ADA, 'Ada', ['admin']), somebody(MIA, `Mia ${EVIL}`, ['member']), somebody(OLGA, 'Olga', ['owner'])];
 let invitations = [];
+let canMail = false; // the sign-in service has a mail server
+let mailTakes = true; // and that server takes the mail
 const peopleAsked = [];
 
 function people(method, url, body) {
@@ -108,13 +110,15 @@ function people(method, url, body) {
     const sent = body ? JSON.parse(body) : null;
     peopleAsked.push([method, u.pathname.slice(PEOPLE.length) + u.search, sent]);
     if (what === 'invitations') {
-        if (method === 'GET') return [{ invitations, next: null }];
+        if (method === 'GET') return [{ invitations, next: null, can_mail: canMail }];
         if (method === 'DELETE') { invitations = []; return [{}]; }
         if (action === 'link') return [{ account: 'elsewhere', first_password: null, invitation_link: `https://ai.example.org/auth/invited#${LINK.toUpperCase()}` }];
+        if (action === 'mail') return [{ account: 'ready', mailed: mailTakes, first_password: mailTakes ? null : PASSWORD, sign_in_at: '' }];
         if (action) return [{ account: 'ready', first_password: PASSWORD.toUpperCase(), sign_in_at: '' }];
         if (sent.email === 'mia@example.org') return [{ detail: `already here ${EVIL}` }, 409];
         invitations = [{ invitation_id: NEW, email: sent.email, role: sent.role, expires_at: '2027-01-02T10:00:00Z', invited_by_name: EVIL, by_link: !sent.account }];
         if (!sent.account) return [{ ...invitations[0], account: 'elsewhere', first_password: null, invitation_link: `https://ai.example.org/auth/invited#${LINK}` }, 201];
+        if (sent.mail) return [{ ...invitations[0], account: 'ready', mailed: true, first_password: null, sign_in_at: 'https://ai.example.org/chat' }, 201];
         return [{ ...invitations[0], account: 'ready', first_password: PASSWORD, sign_in_at: 'https://ai.example.org/chat' }, 201];
     }
     const who = everybody.find((p) => p.principal_id === id);
@@ -674,6 +678,25 @@ app.whenReady().then(async () => {
     await press(button('Hide'));
     await press(button('Withdraw'));
     await p.until('that it is withdrawn too', `${peopleSay} === 'The invitation of own@example.org is withdrawn.'`);
+
+    // By e-mail (#624): only where there is a mail server, and nobody gets a password to pass on.
+    const mailLine = `[...${panel}.querySelectorAll('.people-invite label')].find((l) => l.textContent.includes('by e-mail'))`;
+    checks.noMailWithoutAServer = await p.js(`!${mailLine}.checkVisibility()`);
+    canMail = true;
+    await press(inPeople('.people-invite [type=checkbox]')); // a password of NETTRADES again
+    await inviteThem('pw@example.org');
+    await p.until('the offer', `${mailLine}.checkVisibility() && ${mailLine}.querySelector('input').checked && !!${button('Send again')}`);
+    checks.notAskedForBefore = !lastChange().includes('"mail"');
+    await inviteThem('post@example.org');
+    await p.until('that it is on its way', `${peopleSay}.startsWith('The invitation is on its way to post@example.org.')`);
+    checks.invitesByMail = lastChange() === '["POST","/invitations",{"email":"post@example.org","role":"operator","account":true,"mail":true}]' && await p.js(`!${panel}.textContent.includes('${PASSWORD}') && !${inPeople('.people-secret')}.textContent`);
+    if (process.env.SHOTS) { await p.js(`${panel}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`); p.win.webContents.invalidate(); await p.win.webContents.capturePage(); await p.js('new Promise((r) => setTimeout(r, 300))'); require('node:fs').writeFileSync(`${process.env.SHOTS}/people-mail.png`, (await p.win.webContents.capturePage()).toPNG()); }
+    mailTakes = false;
+    await press(button('Send again'));
+    await p.until('the password instead', `${inPeople('.people-secret')}.textContent.startsWith('The e-mail wasn\\'t sent') && ${inPeople('.people-secret')}.textContent.includes('${PASSWORD}')`);
+    await press(button('Hide'));
+    await press(button('Withdraw'));
+    await p.until('that this one is withdrawn', `${peopleSay} === 'The invitation of post@example.org is withdrawn.'`);
 
     await press(inRowOf('Mia', 'Roles'));
     await press(`${rowOf('Mia')}.querySelector('[value=auditor]')`);

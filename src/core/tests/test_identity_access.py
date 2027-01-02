@@ -318,6 +318,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("POST", "/identity/invitations/{invitation_id}/password"),
             ("POST", "/identity/invitations/{invitation_id}/link"),
+            ("POST", "/identity/invitations/{invitation_id}/mail"),
             # somebody who is not known here yet, with the link they were given
             ("POST", "/identity/invitations/accept"),
             ("PUT", "/identity/people/{principal_id}/roles"),
@@ -676,4 +677,5 @@ def test_me_and_invitations_api(coordinator):
     assert client.get("/identity/invitations", headers=admin).json() == {
         "invitations": [],
         "next": None,
+        "can_mail": False,
     }
