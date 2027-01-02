@@ -3657,6 +3657,8 @@ so nothing needs migrating. The full plan, with the code survey, is
 > **The rule in one line:** A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways.
 >
 > **Change accepted (2026-12-26, #640):** Membership decides who sees a workspace's content, everywhere. An administrator of the organisation manages members, limits, keys and rules, and sees numbers and names, not what is in conversations, files and questions to experts. To read it for an audit, one named person is given an access for a reason and a limited time; administrators and auditors are told, and each look is recorded (#622). This replaces "tenant admins see all of it" in decision 3.
+>
+> **Change accepted (2027-01-02, #283):** Web browsing isn't part of the operational mode any more. This replaces "for example web search, counts like an external API: Cloud only" in decision 4, for the web search and the page reader of the platform itself. Any other external MCP server or tool stays Cloud only. The administrator chooses for the organisation, and stricter for a workspace: (a) **Off**, the default. (b) **Protected**: *separate*, where a web conversation holds no internal data, or *together*, where the search words are written without the internal data and then checked. (c) **Free**, without a check except for keys and passwords. 100% Sovereign AI allows Off and Protected *separate*; Hybrid Mode and Cloud allow all. An administrator can lock the web off for the whole installation. An update never turns it on, and nothing but an administrator makes it freer.
 
 ### Context
 
@@ -3866,6 +3868,8 @@ ADR-022).
 **Implementation (2026-12-26):** Built: registered data-centre engines with their keys in the vault (#180), placement by data class and mode, with overflow when the own computers are busy (#250), the stored operational mode (#185), and the administrator's choice of the model (#445). To come: a NODE as an engine for others (#611), scaling by itself (#632), the record of what leaves (#623), and priority classes, time windows, a mode for each workspace and outside AI services with a budget (#591).
 
 > **The rule in one line:** Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider.
+>
+> **Change accepted (2027-01-02, #283):** The operational mode decides where the AI works. What may be looked up on the web is a setting of its own (ADR-044). While web browsing is off, which is the default, nothing changes: in 100% Sovereign AI nothing leaves except to registered business systems. When an administrator turns it on, checked search words and the addresses of public pages go to the chosen service, and nothing else. Wherever the mode is shown, it says so, and each search is in the egress audit.
 
 ### Context
 
