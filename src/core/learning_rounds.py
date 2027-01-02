@@ -68,7 +68,7 @@ async def due(pool, enough: int) -> list[dict]:
             " JOIN nettrades_workspace w USING (workspace_id)"
             " LEFT JOIN nettrades_learning_round r USING (workspace_id)"
             " LEFT JOIN (SELECT workspace_id, max(learned_at) AS at"
-            "  FROM nettrades_learned_model GROUP BY workspace_id) m"
+            "  FROM nettrades_learned_model WHERE experts GROUP BY workspace_id) m"
             f" USING (workspace_id) WHERE {learning.READY}"
             " AND w.archived_at IS NULL"
             " GROUP BY w.workspace_id, w.name, m.at, r.told_at) found"
@@ -125,7 +125,8 @@ async def _before(cur, workspace_id: str) -> Optional[dict]:
     await cur.execute(
         "SELECT c.target AS name, c.detail FROM nettrades_training_change c"
         " JOIN nettrades_learned_model m ON m.name = c.target"
-        " WHERE m.workspace_id = %s AND c.action = 'start' AND c.changed_by <> %s"
+        " WHERE m.workspace_id = %s AND m.experts"
+        " AND c.action = 'start' AND c.changed_by <> %s"
         " ORDER BY c.changed_at DESC, c.id DESC LIMIT 1",
         (workspace_id, BY),
     )

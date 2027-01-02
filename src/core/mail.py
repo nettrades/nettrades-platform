@@ -87,6 +87,7 @@ KINDS = {
         "More conversations will be deleted", ("admin", "auditor")
     ),
     "join_asked": Kind("Somebody asks to join", _ADMINS),
+    "training": Kind("The training of a model ended", _ADMINS),
     "invitation_accepted": Kind(
         "Somebody signed in for the first time", _ADMINS, False
     ),

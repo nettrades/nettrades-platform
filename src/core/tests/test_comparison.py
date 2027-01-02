@@ -319,8 +319,14 @@ def test_too_few_questions_are_left(circle):
 
 
 def test_a_model_trained_with_a_file_is_not_compared_here(circle):
+    """Nobody rated what it learned from, also when it is only for one workspace."""
     circle.complete = [*circle.complete, screen.one("file")]
     circle.comes()
+    execute(
+        circle.dsn,
+        "INSERT INTO nettrades_learned_model (name, workspace_id, experts)"
+        " SELECT 'file', workspace_id, false FROM nettrades_workspace LIMIT 1",
+    )
     why = screen.refused(circle.console, "ask", 422, name="file")
     assert "learned from your experts" in why
     assert screen.order(circle.console, "offer", name="file").status_code == 202

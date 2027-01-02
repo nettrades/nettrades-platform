@@ -43,7 +43,7 @@
     const PHASES = { prepares: 'Downloads the model if it isn\'t here, and prepares it', trains: 'Trains', finishes: 'Makes the model file, some minutes' };
     // What can be set, with what is right most of the time (scripts/train.py).
     const SETTINGS = [
-        ['epochs', 'How often it reads all examples', 3, 'With some hundreds of examples, 3 is enough. With fewer, take more, for example 10. Too often, and it repeats the examples instead of learning from them. Twice as often takes twice as long. (Epochs)', { min: 1, max: 100 }],
+        ['epochs', 'How often it reads all examples', '', 'Leave it empty: it ends by itself when it no longer gets better. Some of the examples are kept aside for that, and never learned. Too often, and it repeats the examples instead of learning from them. (Epochs)', { min: 1, max: 100, placeholder: 'Automatic' }],
         ['batch', 'Examples at the same time', '', 'Leave it empty: it takes as many as the graphics memory has room for, which is the fastest. The result is the same with any number. (Batch size)', { min: 1, max: 32, placeholder: 'Automatic' }],
         ['rank', 'How much it can learn in all', 16, 'The size of the part that learns. 16 is enough for a tone or a form. More helps only with thousands of examples, and needs more memory. (LoRA rank)', { min: 4, max: 128 }],
         ['length', 'Longest example, in tokens', 2048, 'A word is one or two tokens. What is longer is cut off at the end. Longer examples need more graphics memory.', { min: 128, max: 32768 }],
@@ -177,7 +177,12 @@
         const pick = h('input', { type: 'file', accept: '.jsonl,.json,.txt', 'aria-label': 'A file of examples', change: () => pick.files[0] && addFile(pick.files[0]) });
         const pasted = h('textarea', { rows: 5, 'aria-label': 'Examples, one in each line', placeholder: EXAMPLE });
         const pastedName = h('input', { type: 'text', maxlength: 100, 'aria-label': 'A name for these examples', placeholder: 'For example: Answers of the help desk' });
+        // Asked first, and nothing is chosen: a model can repeat its examples.
+        const EVERYBODY = '*';
+        const whose = h('select', { required: '', change: () => { pick.disabled = !whose.value; } });
+        pick.disabled = true;
         const adder = h('div', {},
+            explained('Who may use a model that learns from it?', 'A model can repeat what it has learned, to everybody who uses it. So choose people who may all know everything in this file. The Coordinator lets nobody else ask the model. It can\'t be changed afterwards.', whose),
             h('label', { class: 'connections-field' }, h('span', {}, 'Add a file'), pick),
             h('details', {}, h('summary', {}, 'What a file looks like, or write some here'),
                 h('p', { class: 'connections-hint' }, 'One example in each line, question and answer together:'), h('code', {}, EXAMPLE),
@@ -185,22 +190,30 @@
                     h('label', { class: 'connections-field' }, h('span', {}, 'Name'), pastedName), h('label', { class: 'connections-field' }, h('span', {}, 'Examples'), pasted),
                     h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-secondary' }, 'Add these')))));
 
-        const add = (name, text) => send('POST', '/examples', { name, text }, (data) => kept(data.added));
+        const add = (name, text) => send('POST', '/examples', { name, text, workspace_id: whose.value === EVERYBODY ? null : whose.value }, (data) => kept(data.added));
         async function addFile(file) {
             if (file.size > MAX_FILE) say(`Not done: a file can have ${MAX_FILE / 1024 / 1024} MB at most. Divide it.`, true);
             else await add(file.name.slice(0, 100), await file.text());
             pick.value = ''; // so that the same file can be chosen again
         }
         async function addText() {
+            if (!whose.reportValidity()) return;
             if (await add(pastedName.value.trim(), pasted.value)) pasted.value = pastedName.value = '';
+        }
+
+        /** Who may use what learns from a file. */
+        function whoseIs(id) {
+            if (!id) return 'for everybody';
+            const found = has.workspaces.find((w) => w.workspace_id === id);
+            return found ? `only for ${found.name}` : 'only for one workspace';
         }
 
         function fileRow(f, may) {
             const key = `file ${f.id}`;
-            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, f.workspace_id ? 'The answers of your experts stay.' : 'Trainings that used it keep what they learned until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
+            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, f.experts ? 'The answers of your experts stay.' : 'Trainings that used it keep what they learned until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
             const left = [f.private && `${f.private} left out as private`, f.twice && `${f.twice} were there twice`].filter(Boolean);
             return h('li', { class: 'connections-row' },
-                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.workspace_id && 'from your experts', ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
+                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.experts && 'from your experts', whoseIs(f.workspace_id), ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
                 may && button('Delete', () => ask(key)));
         }
 
@@ -292,7 +305,7 @@
             const p = t.phase === 'trains' && t.progress;
             const part = p ? Math.floor((100 * p.step) / p.steps) : null;
             return [h('progress', { max: 100, value: part, 'aria-label': part === null ? t.name : `${t.name}: ${part} %` }),
-                h('small', {}, p ? [`Step ${p.step} of ${p.steps}`, soon(p.seconds_left)].filter(Boolean).join(' · ') : PHASES[t.phase])];
+                h('small', {}, p ? [`Step ${p.step} of at most ${p.steps}`, soon(p.seconds_left)].filter(Boolean).join(' · ') : PHASES[t.phase])];
         }
 
         const MARKS = { runs: '⏳', complete: '✅', stopped: '⏸️ Stopped:', failed: '⚠️ Not complete:' };
@@ -361,6 +374,7 @@
                 adder);
             adder.hidden = !has.may_change;
             maker.hidden = !has.may_change;
+            options(whose, [['', 'Choose …'], ...has.workspaces.map((w) => [w.workspace_id, `Only people in ${w.name}`]), [EVERYBODY, 'Everybody in the organisation']]);
             options(file, has.examples.map((f) => [f.id, `${f.name} (${plural(f.good, 'example')})`]));
             options(model, report.models.map((m) => [m.id, `${m.name} (${m.licence})`]));
             if (!name.dataset.own) name.value = freeName(report.trainings, has.learned);
