@@ -50,6 +50,8 @@
     <script defer src="/static/cluster-admin.js"></script>
     <script defer src="/static/models-admin.js"></script>
     <script defer src="/static/speech-admin.js"></script>
+    <script defer src="/static/explain.js"></script>
+    <script defer src="/static/training-admin.js"></script>
     <script defer src="/static/services-admin.js"></script>
     <script defer src="/static/support-file-admin.js"></script>
     <script defer src="/static/diagnosis-admin.js"></script>
@@ -74,6 +76,7 @@
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
         <button class="nav-item" data-tab="store">📦 Models on the server</button>
+        <button class="nav-item" data-tab="training">🎓 Train a model</button>
         <button class="nav-item" data-tab="network">🔐 Private network</button>
         <button class="nav-item" data-tab="connections">🔌 Connections</button>
         <button class="nav-item" data-tab="usage">📈 Usage</button>
@@ -185,6 +188,9 @@
 
         <!-- ── Models on the server (models-admin.js) ── -->
         <div class="tab-content" id="tab-store"></div>
+
+        <!-- ── Train a model (training-admin.js) ── -->
+        <div class="tab-content" id="tab-training"></div>
 
         <!-- ── Private network (wireguard-admin.js) ── -->
         <div class="tab-content" id="tab-network"></div>

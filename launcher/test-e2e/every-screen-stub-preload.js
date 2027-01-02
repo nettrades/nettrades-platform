@@ -22,6 +22,7 @@ const nodesStandIn = require('./nodes-stand-in');
 const backupsStandIn = require('./backups-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
+const trainingStandIn = require('./training-stand-in');
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
 const catalog = require('../model-catalog');
@@ -133,6 +134,7 @@ if (WORLD !== 'down') {
         if (address === '/recovery-kit') return { ok: true, status: 200, data: backupsStandIn().kit() };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
+        if (address.startsWith('/training')) return { ok: true, status: 200, data: trainingStandIn('', true).answer(method, address.slice('/training'.length), body && JSON.stringify(body))[0] };
         if (address.startsWith('/egress')) return { ok: true, status: 200, data: egressStandIn() };
         if (address.startsWith('/api/wireguard')) return { ok: true, status: 200, data: wireguardStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address === '/nodes') return { ok: true, status: 200, data: { nodes: [...clusterStandIn().answer(method, address)[0].nodes, ...nodesStandIn().computers], models: nodesStandIn().models } };

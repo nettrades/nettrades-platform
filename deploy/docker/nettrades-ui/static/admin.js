@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, DiagnosisAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, SignInAgain, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, DiagnosisAdmin, EgressView, ExpertsAdmin, FairnessAdmin, FirstPage, GroupsAdmin, HoursAdmin, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, ModelsAdmin, NodesAdmin, PeopleAdmin, ProvidersAdmin, ServicesAdmin, SettingsList, SpeechAdmin, TrainingAdmin, UpdatesAdmin, UsageView, WireGuardAdmin, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -139,6 +139,8 @@ if (document.querySelector('[data-tab=conversations]')) {
 }
 const storePanel = ModelsAdmin.panel({ call: askCoordinator }); // (#617)
 byId('tab-store').append(storePanel);
+const trainingPanel = TrainingAdmin.panel({ call: askCoordinator }); // (#945)
+byId('tab-training').append(trainingPanel);
 const speechPanel = byId('speech-models') && SpeechAdmin.panel({ call: askCoordinator }); // (#779)
 if (speechPanel) byId('speech-models').replaceWith(speechPanel);
 const servicesPanel = ServicesAdmin.panel({ call: askCoordinator }); // (#778)
@@ -421,6 +423,7 @@ const LISTS = {
     mode: () => { leftPanel.refresh(); return modePanel.refresh(); },
     models: () => { modelPanel.refresh(); loadSessions(); return loadRatings(); },
     store: storePanel.refresh,
+    training: trainingPanel.refresh,
     voice: () => speechPanel && speechPanel.refresh(),
     network: networkPanel.refresh,
     people: () => { workspacesPanel.refresh(); groupsPanel.refresh(); providersPanel.refresh(); return peoplePanel.refresh(); },

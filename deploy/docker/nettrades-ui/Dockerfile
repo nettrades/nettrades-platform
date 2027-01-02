@@ -59,6 +59,8 @@ COPY launcher/providers-admin.js ./static/
 COPY launcher/cluster-admin.js ./static/
 COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/
+COPY launcher/explain.js ./static/
+COPY launcher/training-admin.js ./static/
 COPY launcher/services-admin.js ./static/
 COPY launcher/diagnosis-admin.js ./static/
 COPY launcher/support-file-admin.js ./static/
