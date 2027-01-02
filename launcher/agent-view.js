@@ -122,7 +122,7 @@
     /** Why a run ended before its answer was complete, or ''. */
     const endText = (why) => ({
         max_tool_calls: 'It stopped here: it had looked at as many things as one question may. Ask for one part of it.',
-        max_time: 'It stopped here: ten minutes is the longest that one question may take. Ask for one part of it.',
+        max_time: 'It stopped here: ten minutes, or half an hour on a slow computer, is the longest that one question may take. Ask for one part of it.',
         max_context: 'It stopped here: what it read is more than this model can hold. Ask about fewer files, or start a new chat.',
     }[why] || '');
 
