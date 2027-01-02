@@ -91,7 +91,9 @@ KEPT_GB, DISK_GB = 11, 21  # what stays, and what the build needs (measured)
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
-STEP = 8  # the examples that one step learns from
+# The examples that one step learns from: with more of them the computer is faster.
+# With few examples there would be too few steps then, and a part isn't learned.
+STEPS_OF, FEWEST_STEPS = (8, 4, 2), 200
 TOO_MANY = 42  # what train_adapter.py says when the graphics memory is too small
 SLOW_SECONDS = 120  # a download that stands still so long has failed
 
@@ -437,17 +439,24 @@ def container(name, home, mounts, command, use, log):
     return code
 
 
+def a_step_of(readings):
+    """How many examples one step learns from, when so many are read in all."""
+    enough = (n for n in STEPS_OF if readings / n >= FEWEST_STEPS)
+    return next(enough, STEPS_OF[-1])
+
+
 def learn(args, home, base, model, use, log):
     """Trains. How many examples are read at once changes the time and the memory,
-    and not the result: the step that learns sees 8 of them either way. So it starts
+    and not the result: the step that learns sees equally many either way. So it starts
     with many, and when the graphics card has no room for that, it goes on with half."""
     mounts = {"/base": base, "/examples": home / "examples", "/program": PROGRAMS}
     mounts["/settings.json"] = home / "now.json"
     settings = json.loads((home / "settings.json").read_text())
-    batch = args.batch or STEP
+    step = settings["step_of"]
+    batch = args.batch or step
     while True:
         resume = any((home / "out" / "checkpoints").glob("checkpoint-*"))
-        now = {"batch": batch, "accumulate": max(STEP // batch, 1), "resume": resume}
+        now = {"batch": batch, "accumulate": max(step // batch, 1), "resume": resume}
         mounts["/settings.json"].write_text(json.dumps(settings | now, indent=1) + "\n")
         command = ["python", "/program/train_adapter.py"]
         code = container(args.name, home, mounts, command, use, log)
@@ -475,6 +484,7 @@ def prepare(args, examples, model, n_cards):
         "length": args.length,
         "rank": args.rank,
         "batch": args.batch,
+        "step_of": a_step_of(len(examples) * args.epochs),
         "epochs": args.epochs,
         "steps": 0,
         "rate": args.rate,

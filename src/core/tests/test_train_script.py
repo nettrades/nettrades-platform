@@ -515,7 +515,7 @@ def tried(computer):
 def test_as_many_at_once_as_the_card_has_room_for(computer):
     computer("install")
     (computer.place / "fits").write_text("2")
-    code, said = computer.train()
+    code, said = computer.train("--epochs", "200")
     assert code == 0 and "goes on with 2" in said
     # Each step learns from 8 all the time, so the checkpoint counts.
     assert tried(computer) == [(8, 1, False), (4, 2, True), (2, 4, True)]
@@ -524,7 +524,7 @@ def test_as_many_at_once_as_the_card_has_room_for(computer):
 def test_not_even_one_has_room(computer):
     computer("install")
     (computer.place / "fits").write_text("0")
-    code, said = computer.train()
+    code, said = computer.train("--epochs", "200")
     assert code == 1 and "Take a smaller model or a smaller --length" in said
     assert len(tried(computer)) == 4
 
@@ -532,8 +532,22 @@ def test_not_even_one_has_room(computer):
 def test_who_says_a_number_gets_it(computer):
     computer("install")
     (computer.place / "fits").write_text("2")
-    assert computer.train("--batch", "4")[0] == 1
+    assert computer.train("--batch", "4", "--epochs", "200")[0] == 1
     assert tried(computer) == [(4, 2, False)]
+
+
+@pytest.mark.parametrize(
+    "examples, epochs, step_of",
+    [(13, 40, 2), (200, 3, 2), (300, 3, 4), (534, 3, 8), (5000, 3, 8), (10, 1, 2)],
+)
+def test_few_examples_get_enough_steps(examples, epochs, step_of):
+    assert train.a_step_of(examples * epochs) == step_of
+
+
+def test_a_small_set_starts_with_small_steps(computer):
+    computer("install")
+    computer.train()
+    assert tried(computer) == [(2, 1, False)]
 
 
 def test_a_complete_training_for_a_data_centre(computer):

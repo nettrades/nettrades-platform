@@ -72,7 +72,7 @@ Stopped, or a power cut? The same command goes on from the last checkpoint. To c
 | `--rate` | 0.0002 | How much is learned from each one. Too much, and the model only repeats them |
 | `--rank` | 16 | How much can be learned in all |
 | `--length` | 2048 | The longest example, in tokens (a word is one or two) |
-| `--batch` | as many as fit | How many at the same time. It begins with 8, and goes on with fewer by itself when the graphics memory is too small. The result is the same |
+| `--batch` | as many as fit | How many at the same time. It begins with 8, or with fewer when there are few examples, and goes on with fewer by itself when the graphics memory is too small. The result is the same |
 | `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
 | `--on-processor` | | Without a graphics card, to try it out with the smallest model |
 
