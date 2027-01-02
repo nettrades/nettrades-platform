@@ -16,7 +16,9 @@ Welcome to the NETTRADES.AI documentation!
 
 ## What is NETTRADES.AI?
 
-NETTRADES.AI is a **source-available, autonomous enterprise platform** ([licence](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt)) that builds **Sovereign AI Infrastructure** using spare GPU capacity. It acts as a **Sovereign AI Router** that lets organisations securely control their AI infrastructure from a single dashboard.
+NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people approve every change.
+
+It is [source-available](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt). Its **AI Router** lets an organisation control its AI infrastructure from a single dashboard.
 
 Organisations can decide to keep everything local or decide which types of requests are processed locally and which types of requests are routed to remote providers or a GPU marketplace, at peak time, based on administrative settings.
 
@@ -139,7 +141,7 @@ The NETTRADES platform uses a three-tier architecture:
 - **Coordinator**: Per-network governance and control plane, managed by company administrators
 - **NODE**: The per-computer agent and inference engine; works standalone or enrolled with one Coordinator
 
-All communication is secured via WireGuard VPN, ensuring data never leaves the trusted network.
+Computers of different networks are connected through an encrypted WireGuard VPN. Whether a request may leave the organisation is decided by the [operational mode](https://github.com/nettrades/nettrades-platform#-operational-modes) that the administrator chooses. 100% Sovereign AI is the default: every AI request is answered on the organisation's own computers.
 
 ---
 
