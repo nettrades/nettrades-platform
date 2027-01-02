@@ -27,9 +27,12 @@
 #     E  the end
 #   A frame has at most FRAME_MAX bytes.
 #
-#   WHICH NODE. The one that writes the fewest answers now, and of those the one
-#   that waits longest. So everybody has a computer for themselves as long as
-#   there are enough. A NODE that nobody sits at can write several answers beside
+#   WHICH NODE. The one that writes the fewest answers now. So everybody has a
+#   computer for themselves as long as there are enough. Of those, the one that
+#   wrote the last answer of this conversation (#954): its engine still has the
+#   conversation in its memory and needn't read it again. Otherwise the one that
+#   waits longest. A NODE that went in the middle of an answer comes last for
+#   SHAKY_SECONDS, whatever it says itself. A NODE that nobody sits at can write several answers beside
 #   each other (#944). It has one offer open at a time, and the header
 #   X-NETTRADES-Busy says how many it writes already, also for other replicas.
 #
@@ -52,7 +55,8 @@
 #
 #   A job's ID is a secret that only its NODE gets, over the connection that it
 #   has pinned; it is good for one answer. Questions and answers are in the
-#   memory only and in no log.
+#   memory only and in no log. A conversation is known here by a number made from
+#   its beginning, for KEPT_SECONDS.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -72,6 +76,7 @@ import httpx
 import egress
 import engine_errors
 import going_on
+import same_engine
 
 _logger = logging.getLogger(__name__)
 
@@ -90,6 +95,8 @@ GO_ON = 2  # how often one answer goes on at another NODE
 SOON_SECONDS = 2.0  # a NODE that waits is away this long at most, between two requests
 FRAME_MAX = 1 << 16
 HELD = 64  # pieces that wait for a slow reader
+SHAKY_SECONDS = 60.0  # so long a NODE that went is asked last
+KEPT_SECONDS = 3600.0  # so long it counts who answered a conversation
 BUSIEST = 8  # with more answers than this, a NODE counts as this busy
 
 
@@ -103,6 +110,10 @@ class BadFrames(ValueError):
 
 class _Gone(Exception):
     """This NODE doesn't answer, and another one may."""
+
+
+class _No(_Gone):
+    """It says itself that it doesn't: its person needs the model, for example."""
 
 
 class _NoPlace(Exception):
@@ -127,6 +138,11 @@ class Computers:
         # model -> how many answers a NODE writes -> those that can take one
         # more, the one that waits longest first
         self._free: dict[str, dict[int, OrderedDict[asyncio.Future, str]]] = {}
+        # (model, NODE) -> how many it writes, and its place in _free
+        self._offers: dict[tuple[str, str], tuple[int, asyncio.Future]] = {}
+        # Which NODE answered a conversation last, and when a NODE went.
+        self._answered = same_engine.Conversations(keep_seconds=KEPT_SECONDS)
+        self._went: dict[str, float] = {}
         self._wanted: dict[str, deque[asyncio.Future]] = {}
         self._jobs: dict[str, Job] = {}
         self._works: Counter[str] = Counter()  # by model
@@ -182,6 +198,7 @@ class Computers:
             level = max(0, min(busy, BUSIEST))
             levels = self._free.setdefault(model, {})
             levels.setdefault(level, OrderedDict())[place] = node_key
+            self._offers[model, node_key] = (level, place)
         left = asyncio.ensure_future(gone())
         try:
             await asyncio.wait(
@@ -197,7 +214,7 @@ class Computers:
         finally:
             left.cancel()
             place.cancel()  # who chose this NODE sees it, and takes another one
-            self._not_free(model, place)
+            self._not_free(model, place, node_key)
             self._known[model] = time.monotonic()
 
     async def take(self, job_id: str, pieces: AsyncIterator[bytes]) -> None:
@@ -252,7 +269,9 @@ class Computers:
             put.cancel()
             raise NobodyWaits
 
-    def _not_free(self, model: str, place: asyncio.Future) -> None:
+    def _not_free(self, model: str, place: asyncio.Future, node_key: str) -> None:
+        if self._offers.get((model, node_key), (0, None))[1] is place:
+            del self._offers[model, node_key]
         levels = self._free.get(model, {})
         for level in list(levels):
             levels[level].pop(place, None)
@@ -277,14 +296,35 @@ class Computers:
                     job.left.set()
 
     # --- a question --------------------------------------------------------------
+    def _pick(
+        self, model: str, conversation: int
+    ) -> Optional[tuple[asyncio.Future, str]]:
+        """The NODE for a question, of those that wait (see WHICH NODE). Looks at
+        one NODE, and at those before it that went lately."""
+        levels = sorted(self._free.get(model, {}).items())
+        before = self._answered.engine(conversation)
+        for shaky in (False, True):
+            for level, free in levels:
+                found = None
+                at, place = self._offers.get((model, before), (-1, None))
+                if at == level and place in free and not place.done():
+                    if shaky or not self._shaky(before):
+                        found = place
+                if found is None:
+                    for place, node_key in free.items():
+                        if not place.done() and (shaky or not self._shaky(node_key)):
+                            found = place
+                            break
+                if found is not None:
+                    return found, free.pop(found)
+        return None
+
     async def _place(
-        self, model: str, seconds: float = 0.0
+        self, model: str, conversation: int, seconds: float = 0.0
     ) -> tuple[asyncio.Future, str]:
-        for _, free in sorted(self._free.get(model, {}).items()):
-            while free:
-                place, node_key = free.popitem(last=False)
-                if not place.done():
-                    return place, node_key
+        found = self._pick(model, conversation)
+        if found is not None:
+            return found
         mine = asyncio.get_running_loop().create_future()
         queue = self._wanted.setdefault(model, deque())
         queue.append(mine)
@@ -310,10 +350,14 @@ class Computers:
         come. Raises _NoPlace, or _Gone when TRIES of them went away.
         ``goes_on``: somebody is reading the beginning, so a free NODE is waited
         for only when there is another one at all."""
+        messages = request.get("messages")
+        conversation = self._answered.key(
+            model, None, messages if isinstance(messages, list) else []
+        )
         for _ in range(TRIES):
             another = self._free.get(model) or self._works[model]
             seconds = SOON_SECONDS if goes_on and not another else PLACE_SECONDS
-            place, node_key = await self._place(model, seconds)
+            place, node_key = await self._place(model, conversation, seconds)
             if place.done():
                 continue
             job = Job(node_key, model, request)
@@ -323,14 +367,27 @@ class Computers:
             place.set_result(job)
             try:
                 await answer.begin()
+                self._answered.served(conversation, node_key)
                 return answer
-            except _Gone:
+            except _Gone as e:
+                if not isinstance(e, _No):
+                    self.went(node_key)
                 _logger.info("NODE %s didn't answer; another one is asked", node_key)
                 await answer.aclose()
             except BaseException:
                 await answer.aclose()
                 raise
         raise _Gone
+
+    def went(self, node_key: str) -> None:
+        """This NODE didn't answer, or not to the end."""
+        now = time.monotonic()
+        self._went = {k: at for k, at in self._went.items() if now - at < SHAKY_SECONDS}
+        self._went[node_key] = now
+
+    def _shaky(self, node_key: str) -> bool:
+        at = self._went.get(node_key)
+        return at is not None and time.monotonic() - at < SHAKY_SECONDS
 
     def ended(self, job: Job) -> None:
         if self._jobs.pop(job.id, None) is not None:
@@ -370,7 +427,7 @@ class Answer(httpx.AsyncByteStream):
         except (ValueError, KeyError, TypeError):
             raise _Gone from None
         if not 200 <= self.status <= 599:
-            raise _Gone
+            raise _No
         self._first = await self._next()
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
@@ -380,6 +437,7 @@ class Answer(httpx.AsyncByteStream):
             try:
                 kind, content = await self._next()
             except _Gone:
+                self._computers.went(self._job.node_key)
                 raise engine_errors.ComputerGone(
                     "the computer that was answering has gone"
                 ) from None

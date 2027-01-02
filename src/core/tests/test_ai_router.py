@@ -30,6 +30,7 @@ import model_rules
 import operational_mode
 import placement
 import router_policy
+import same_engine
 import schema_migrate as sm
 from identity import access
 
@@ -369,7 +370,7 @@ def test_auto_does_not_count_on_models_the_nodes_may_not_have():
 # -----------------------------------------------------------------------------
 def test_a_conversation_is_known_by_its_beginning():
     clock = [0.0]
-    c = placement.Conversations(lambda: clock[0])
+    c = same_engine.Conversations(lambda: clock[0])
     system = {"role": "system", "content": "Be brief."}
     first = {"role": "user", "content": "What is a NODE?"}
     later = [
@@ -400,8 +401,8 @@ def test_a_conversation_is_known_by_its_beginning():
 
 
 def test_the_memory_of_conversations_is_limited(monkeypatch):
-    monkeypatch.setattr(placement.Conversations, "MOST", 10)
-    c = placement.Conversations()
+    monkeypatch.setattr(same_engine.Conversations, "MOST", 10)
+    c = same_engine.Conversations()
     for n in range(100):
         c.served(n, "alpha")
     assert c.engine(89) is None and c.engine(90) == "alpha"

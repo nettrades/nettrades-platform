@@ -317,3 +317,127 @@ def test_an_application_gets_one_whole_answer(office):  # noqa: F811
         "SELECT status, prompt_tokens, completion_tokens"
         " FROM nettrades_inference_request"
     ) == [("ok", 11, 4)]
+
+
+# =============================================================================
+# Part 4: which computer gets a question (#954)
+# =============================================================================
+def waits(c: node_work.Computers, node: str, busy=0) -> asyncio.Task:
+    return asyncio.create_task(c.offer(node, M, never, busy=busy))
+
+
+async def asked(c: node_work.Computers, request: dict, answers=True) -> str:
+    """Asks, and says which computer got it."""
+    asks = asyncio.create_task(c.ask(M, request))
+    await asyncio.sleep(0)
+    ((ident, job),) = c._jobs.items()
+
+    async def parts():
+        yield ends() if answers else LEAVES
+
+    try:
+        await c.take(ident, parts())
+    except node_work.BadFrames:
+        assert not answers
+    answer = await asks
+    try:
+        async for _ in answer:
+            pass
+    except engine_errors.ComputerGone:
+        assert not answers
+    await answer.aclose()
+    return job.node_key
+
+
+def turn(first: str, *more: str) -> dict:
+    texts = [first, *more]
+    roles = ("user", "assistant") * len(texts)
+    return question(messages=[{"role": r, "content": t} for r, t in zip(roles, texts)])
+
+
+def test_a_conversation_goes_back_to_its_computer():
+    async def go():
+        c = node_work.Computers()
+        offers = [waits(c, n) for n in ("nd-1", "nd-2", "nd-3")]
+        await asyncio.sleep(0)
+        assert await asked(c, turn("rivers")) == "nd-1"
+        offers.append(waits(c, "nd-1"))  # now the last in the row
+        await asyncio.sleep(0)
+        assert await asked(c, turn("lakes")) == "nd-2"
+        assert await asked(c, turn("rivers", "The Nile", "And then?")) == "nd-1"
+        # It is busy: whoever has more room goes first.
+        offers += [waits(c, "nd-1", busy=1), waits(c, "nd-2")]
+        await asyncio.sleep(0)
+        assert await asked(c, turn("rivers", "The Nile", "And then?")) == "nd-3"
+        # It is not there: another one, and no waiting.
+        assert await asked(c, turn("lakes", "Baikal", "And then?")) == "nd-2"
+        assert await asked(c, turn("lakes", "Baikal", "Then?")) == "nd-1"
+        await asyncio.gather(*offers)
+        assert not c._offers and not c._free
+
+    run(go())
+
+
+def test_one_that_went_is_asked_last(monkeypatch):
+    async def go():
+        c = node_work.Computers()
+        offers = [waits(c, "nd-1"), waits(c, "nd-2")]
+        await asyncio.sleep(0)
+        assert await asked(c, turn("rivers"), answers=False) == "nd-1"
+        offers += [waits(c, "nd-1"), waits(c, "nd-3", busy=2)]
+        await asyncio.sleep(0)
+        # Neither its conversation nor its free time brings it forward.
+        assert await asked(c, turn("rivers")) == "nd-2"
+        assert await asked(c, turn("rivers")) == "nd-3"
+        # But it is better than nobody.
+        assert await asked(c, turn("rivers")) == "nd-1"
+        # After a while it counts like the others.
+        monkeypatch.setattr(node_work, "SHAKY_SECONDS", 0.0)
+        offers += [waits(c, "nd-1"), waits(c, "nd-3", busy=2)]
+        await asyncio.sleep(0)
+        assert await asked(c, turn("lakes")) == "nd-1"
+        offers[-1].cancel()
+        await asyncio.gather(*offers, return_exceptions=True)
+
+    run(go())
+
+
+def test_a_computer_that_says_no_has_not_gone():
+    """Its person needs the model just now."""
+
+    async def go():
+        c = node_work.Computers()
+        one = asyncio.create_task(works(c, head(0) + frame(b"E"), node="nd-1"))
+        await asyncio.sleep(0)
+        two = asyncio.create_task(works(c, ends(), node="nd-2"))
+        answer = await c.ask(M, turn("rivers"))
+        await answer.aclose()
+        assert not c._went
+        await asyncio.gather(one, two, return_exceptions=True)
+
+    run(go())
+
+
+def test_choosing_takes_no_longer_with_many():
+    """Counted, not timed: how many computers are looked at."""
+
+    class Counted(dict):
+        looked = 0
+
+        def get(self, key, default=None):
+            Counted.looked += 1
+            return super().get(key, default)
+
+    async def go():
+        c = node_work.Computers()
+        offers = [waits(c, f"nd-{n}") for n in range(2000)]
+        await asyncio.sleep(0)
+        c._went = Counted()
+        for n in range(50):
+            assert await asked(c, turn(f"question {n}")) == f"nd-{n}"
+        assert Counted.looked <= 2 * 50
+        for offer in offers:
+            offer.cancel()
+        await asyncio.gather(*offers, return_exceptions=True)
+
+    run(go())
