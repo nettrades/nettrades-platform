@@ -70,6 +70,7 @@ would sooner or later do so.
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
 | Tests of the tests | Would they notice a mistake? | `scripts/testing/` | every pull request, and weekly (`test-health.yml`) |
 | Parts of the images | Does an image have a part with a known serious problem? | `scripts/testing/image_problems.py` | a pull request that changes an image, and weekly (`image-parts.yml`) |
+| A real training | Does a model learn from examples, go on after a stop, and answer on one computer, on several together and as a folder for a data centre? | `scripts/testing/train-for-real.py` | a pull request that changes the training, and weekly (`training.yml`) with the smallest model on the processor; by hand with `--on-card` on a graphics card |
 | Private network | Do devices come, go and return after a restart, with real tunnels? | `scripts/testing/wireguard-tunnels.sh` | by hand, before a change of `wireguard-console.py` |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh fresh` | the `staging` workflow, on a new computer |
