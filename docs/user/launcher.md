@@ -49,8 +49,8 @@ Sign in to your organisation under **Settings, General**. Its models and agents 
 - **What you delete there** is gone in the browser too. Your organisation may keep it for a time; the Launcher says so before.
 - **Going on with a chat at the other place:** choose another model and write on. When a chat that is only on this computer would go to your organisation, the Launcher asks first. The other way round, it goes on here, and a copy stays with your organisation.
 - **Several workspaces?** Choose one beside the model. A chat stays in the workspace that it was begun in.
-
 - **Formulas** in an answer are drawn as in a book. One that the model wrote wrongly is shown as it wrote it.
+
 - **Files and pictures:** press 📎, drop them on the chat, or paste a picture. PDF, Word, Excel, PowerPoint, OpenDocument and text files work, up to 50 with one question. They go to your organisation with the question and are kept with it. A picture is made smaller first, and what a camera writes in it, such as the place, isn't sent. Whether a model can look at pictures depends on the model.
 
 Answers from the documents of a workspace are only in the browser for now, as are your saved assistants.
