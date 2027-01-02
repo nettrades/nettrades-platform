@@ -1,0 +1,116 @@
+/* =============================================================================
+   FILE: launcher/workflow-canvas.css
+   PURPOSE:
+     How the picture of a workflow looks (workflow-canvas.js, #977), light and
+     dark, in the Launcher and on the Coordinator's web pages. Each kind of step
+     has a colour of its own, and also an icon and its words: nothing is said by
+     the colour alone. The other colours are those of the page.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.workflow-view {
+    --workflow-line: color-mix(in srgb, var(--muted, #8a9bb5) 62%, var(--bg, #14141f));
+    --workflow-card: var(--panel, #1c2333);
+    --workflow-shade: 0 1px 2px rgb(0 0 0 / 14%), 0 6px 18px rgb(0 0 0 / 12%);
+    position: relative; overflow: hidden; height: 100%; touch-action: none; cursor: grab; user-select: none;
+    background: var(--bg, #14141f) radial-gradient(circle, color-mix(in srgb, var(--muted, #8a9bb5) 34%, transparent) 1px, transparent 1.4px);
+}
+.workflow-view.moving { cursor: grabbing; }
+.workflow-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+.workflow-steps, .workflow-steps li { margin: 0; padding: 0; list-style: none; }
+
+/* The colour of each kind */
+.workflow-view [data-kind], .workflow-ghost, .workflow-kinds [data-kind] { --kind: #7d8796; }
+.workflow-view [data-kind="ask"], .workflow-ghost[data-kind="ask"], .workflow-kinds [data-kind="ask"] { --kind: #8b5cf6; }
+.workflow-view [data-kind="documents"], .workflow-ghost[data-kind="documents"], .workflow-kinds [data-kind="documents"] { --kind: #0d9f95; }
+.workflow-view [data-kind="system"], .workflow-ghost[data-kind="system"], .workflow-kinds [data-kind="system"] { --kind: #2f7df0; }
+.workflow-view [data-kind="if"], .workflow-ghost[data-kind="if"], .workflow-kinds [data-kind="if"] { --kind: #d9820b; }
+.workflow-view [data-kind="for_each"], .workflow-ghost[data-kind="for_each"], .workflow-kinds [data-kind="for_each"] { --kind: #d6457f; }
+.workflow-view [data-kind="start"] { --kind: #1f9d57; }
+
+.workflow-icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Lines */
+.workflow-lines { position: absolute; z-index: 1; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.workflow-lines path { fill: none; stroke: var(--workflow-line); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A step */
+.workflow-card {
+    position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 14px 0 12px;
+    font: inherit; color: var(--text, #e8e8e8); text-align: start; cursor: pointer;
+    background: var(--workflow-card); border: 1px solid var(--border, #30363d); border-radius: 14px; box-shadow: var(--workflow-shade);
+    transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+.workflow-card:hover { border-color: color-mix(in srgb, var(--kind) 65%, var(--border, #30363d)); transform: translateY(-1px); }
+.workflow-card:focus-visible, .workflow-add:focus-visible, .workflow-end:focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 3px; }
+.workflow-card.chosen { border-color: var(--kind); box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind) 28%, transparent), var(--workflow-shade); }
+.workflow-mark {
+    flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; color: #fff;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--kind) 82%, #fff), var(--kind) 60%);
+}
+.workflow-words { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.workflow-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-words strong { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.workflow-words span { font-size: 12px; line-height: 1.35; color: var(--muted, #8a9bb5); }
+.workflow-words span:empty { display: none; }
+
+/* "For each" is a frame around its steps */
+.workflow-frame {
+    position: absolute; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--kind) 42%, transparent); border-radius: 18px;
+    background: color-mix(in srgb, var(--kind) 6%, transparent);
+}
+.workflow-card.frame { padding: 0 14px 0 8px; gap: 10px; background: none; border-color: transparent; box-shadow: none; border-radius: 18px; }
+.workflow-card.frame:hover { transform: none; background: color-mix(in srgb, var(--kind) 8%, transparent); }
+.workflow-card.frame.chosen { box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind) 28%, transparent); }
+.workflow-card.frame .workflow-mark { width: 30px; height: 30px; border-radius: 9px; }
+.workflow-card.frame .workflow-icon { width: 16px; height: 16px; }
+.workflow-card.frame .workflow-words { display: flex; align-items: baseline; gap: 8px; }
+.workflow-card.frame .workflow-words strong { flex: none; max-width: 60%; }
+
+/* Both ends */
+.workflow-end {
+    position: absolute; z-index: 2; box-sizing: border-box; display: grid; place-items: center; width: 52px; height: 52px; margin: 0; padding: 0;
+    color: var(--kind); background: var(--workflow-card); border: 2px solid var(--kind); border-radius: 50%; box-shadow: var(--workflow-shade);
+}
+button.workflow-end { cursor: pointer; }
+button.workflow-end:hover { background: color-mix(in srgb, var(--kind) 14%, var(--workflow-card)); }
+.workflow-end.chosen { box-shadow: 0 0 0 4px color-mix(in srgb, var(--kind) 28%, transparent); }
+.workflow-end[data-kind="end"] { color: var(--muted, #8a9bb5); border-color: var(--workflow-line); }
+
+/* + and the two ways of an "if" */
+.workflow-add {
+    position: absolute; z-index: 3; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0 0 1px; translate: -50% -50%;
+    font: 500 16px/1 system-ui, sans-serif; color: var(--muted, #8a9bb5); cursor: pointer;
+    background: var(--workflow-card); border: 1.5px solid var(--workflow-line); border-radius: 50%; transition: scale 0.12s, color 0.12s, background 0.12s;
+}
+.workflow-add:hover, .workflow-add.open { scale: 1.2; color: #fff; background: var(--primary, #1f6feb); border-color: var(--primary, #1f6feb); }
+.dragging .workflow-add { color: var(--blue, #4a8aff); border-color: var(--blue, #4a8aff); border-style: dashed; scale: 1.15; }
+.dragging .workflow-add.near { scale: 1.7; color: #fff; background: var(--primary, #1f6feb); border-style: solid; }
+.workflow-word {
+    position: absolute; z-index: 3; translate: -50% -50%; padding: 2px 9px; font-size: 11px; font-weight: 600; line-height: 1.5; color: var(--muted, #8a9bb5);
+    background: var(--workflow-card); border: 1px solid var(--border, #30363d); border-radius: 99px;
+}
+
+/* A step that is dragged */
+.workflow-card.left { opacity: 0.35; }
+.workflow-ghost { position: fixed; z-index: 1000; height: 72px; pointer-events: none; rotate: -2deg; opacity: 0.94; box-shadow: 0 16px 40px rgb(0 0 0 / 35%); transition: none; }
+.workflow-ghost.frame { background: var(--panel, #1c2333); border-color: var(--kind); height: 46px; max-width: 260px; }
+
+/* While it runs */
+.workflow-state {
+    position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    font-size: 12px; font-weight: 700; line-height: 1; color: #fff; background: var(--workflow-line); border: 2px solid var(--bg, #14141f); box-sizing: content-box;
+}
+.workflow-why { position: absolute; right: 12px; bottom: -9px; padding: 0 7px; font-size: 11px; line-height: 17px; color: var(--muted, #8a9bb5); background: var(--workflow-card); border: 1px solid var(--border, #30363d); border-radius: 99px; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-card.is-done .workflow-state { background: #1f9d57; }
+.workflow-card:is(.is-failed, .wrong) { border-color: var(--danger, #da3633); }
+.workflow-card:is(.is-failed, .wrong) .workflow-state { background: var(--danger, #da3633); }
+.workflow-card.is-running { border-color: var(--blue, #4a8aff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue, #4a8aff) 25%, transparent), var(--workflow-shade); }
+.workflow-card.is-running .workflow-state { background: none; border: 3px solid color-mix(in srgb, var(--blue, #4a8aff) 30%, var(--bg, #14141f)); border-top-color: var(--blue, #4a8aff); width: 16px; height: 16px; animation: workflow-turns 0.9s linear infinite; }
+.workflow-card.is-waiting, .workflow-view.locked .workflow-card:not([class*="is-"]) { opacity: 0.55; }
+@keyframes workflow-turns { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) {
+    .workflow-card, .workflow-add { transition: none; }
+    .workflow-card.is-running .workflow-state { animation-duration: 4s; }
+}
+@media (forced-colors: active) { .workflow-mark { border: 1px solid; } .workflow-card.chosen { outline: 3px solid Highlight; } }
