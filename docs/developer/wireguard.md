@@ -42,7 +42,7 @@ Password sign-in over SSH works only from this network and from the server's own
 network. On a cloud server that local network may be shared with others: set
 `NETTRADES_SSH_LAN_PASSWORDS=off` when you run Phase 0 to allow passwords only here.
 
-## A NODE on Linux
+## A NODE on Linux or a Mac
 
 The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg` isn't needed.
 
@@ -62,6 +62,8 @@ The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg
     ```
 
 3. On the NODE: `chmod 600 nettrades.conf`, then `sudo nettrades-node wireguard install --config-file nettrades.conf`.
+
+On a Mac the program is in `~/Library/Application Support/NETTRADES/node/bin` once the NODE is installed as a service. Write its whole path, in quotation marks, instead of `nettrades-node`.
 
 A NODE refuses a file that sends all its traffic through the connection.
 

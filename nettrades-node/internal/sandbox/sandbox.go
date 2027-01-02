@@ -37,8 +37,12 @@
 //   kernel without Landlock the engine starts as before, and /health says
 //   so.
 //
-//   Windows and macOS have their own issues; on those systems Wrap changes
-//   nothing and the level is "unavailable".
+//   On macOS the same is done with the sandbox of macOS (#246,
+//   seatbelt_darwin.go): the same files, no outgoing connection, its own port
+//   only, and the graphics card.
+//
+//   Windows has its own issue (#245); there Wrap changes nothing and the level is
+//   "unavailable".
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -63,7 +67,7 @@ type Level string
 const (
 	LevelFull        Level = "full"        // files and network
 	LevelPartial     Level = "partial"     // files only
-	LevelUnavailable Level = "unavailable" // the kernel has no Landlock
+	LevelUnavailable Level = "unavailable" // the system has nothing for it
 	LevelOff         Level = "off"         // switched off with --engine-sandbox off
 )
 
@@ -91,6 +95,7 @@ type Policy struct {
 	Write    []string // files and folders it may read and write
 	Exec     []string // files it may execute
 	BindPort int      // the one TCP port it may bind; 0 = none
+	Graphics bool     // macOS: it may use the graphics card. On Linux that is a matter of paths
 }
 
 // args renders the policy as sandbox-exec flags.
@@ -104,6 +109,9 @@ func (p Policy) args() []string {
 	}
 	for _, x := range p.Exec {
 		a = append(a, "--exec", x)
+	}
+	if p.Graphics {
+		a = append(a, "--graphics")
 	}
 	if p.BindPort > 0 {
 		a = append(a, "--bind-port", strconv.Itoa(p.BindPort))
@@ -128,6 +136,10 @@ func ParseArgs(args []string) (Policy, []string, error) {
 			}
 			p.Exec = append(p.Exec, argv[0])
 			return p, argv, nil
+		}
+		if flag == "--graphics" {
+			p.Graphics = true
+			continue
 		}
 		if i+1 >= len(args) {
 			return p, nil, fmt.Errorf("sandbox-exec: %s needs a value", flag)

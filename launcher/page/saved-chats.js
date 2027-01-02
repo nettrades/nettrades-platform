@@ -36,7 +36,7 @@
 
     const toSave = (m) => ({
         role: m.role, content: m.content, at: m.at,
-        ...(m.files && { files: m.files.filter((f) => f.text).map(({ name, text }) => ({ name, text })) }),
+        ...(m.files && { files: m.files.filter((f) => f.text || f.dataUrl).map(({ name, text, dataUrl }) => (dataUrl ? { name, picture: dataUrl } : { name, text })) }),
         ...(m.reasoning && { reasoning: m.reasoning }), ...(m.by && m.by.model && { model: m.by.model }),
         ...(m.sources && m.sources.sources.length && { sources: m.sources.sources, cited: m.sources.cited }),
         ...(m.note && { note: m.note }), ...(m.isError && { error: true }),
@@ -47,7 +47,7 @@
         role: s.role, content: s.content, at: s.at, time: timeText(s.at),
         ...(s.role === 'assistant' && { reasoning: s.reasoning || '' }), ...(s.model && { by: { model: s.model } }),
         ...(s.sources && { sources: { cited: !!s.cited, sources: s.sources } }),
-        ...(s.files && { files: s.files }),
+        ...(s.files && { files: s.files.map(({ name, text, picture }) => (picture ? { name, dataUrl: picture } : { name, text })) }),
         ...(s.note && { note: s.note }), ...(s.error && { isError: true }),
         ...(s.tokens && { speed: { tokens: s.tokens, perSecond: s.per_second || 0 } }),
     });

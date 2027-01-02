@@ -34,7 +34,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
@@ -86,6 +88,47 @@ func Plan(c Config) ([]Proc, error) {
 		procs = append(procs, Proc{Args: append(listen(i), "-d", d.ID), Port: c.BasePort + i, Device: d.ID + " " + d.Name, GPU: &g})
 	}
 	return procs, nil
+}
+
+// What one rpc-server takes of the computer's own memory before it has any
+// work: the libraries and the card's driver. A compiled one (CUDA, ROCm, SYCL)
+// takes about 1 GB: six of them on a computer with less than 8 GB free were
+// ended by Linux again and again. The ready-made one (Vulkan) has far smaller
+// libraries; half of that is a careful guess.
+const (
+	compiledBytes  = 1 << 30
+	readyMadeBytes = 1 << 29
+)
+
+// FitMemory chooses the cards that get an rpc-server, for a computer with ram
+// bytes of memory: all of them, unless they would take more than the engine
+// may have (hostsafety.MemoryCapBytes, which the service's MemoryMax follows).
+// Then the cards with the least memory are left, the last of them first. One
+// card is always used. ram 0 means unknown, and leaves none.
+func FitMemory(devs []Device, ram uint64) (use, left []Device) {
+	room := hostsafety.MemoryCapBytes(ram)
+	needs := func(devs []Device) (sum uint64) {
+		for _, d := range devs {
+			if strings.HasPrefix(d.ID, "Vulkan") {
+				sum += readyMadeBytes
+			} else {
+				sum += compiledBytes
+			}
+		}
+		return sum
+	}
+	use = slices.Clone(devs)
+	for room > 0 && len(use) > 1 && needs(use) > room {
+		least := 0
+		for i, d := range use {
+			if d.TotalMiB <= use[least].TotalMiB {
+				least = i
+			}
+		}
+		left = append(left, use[least])
+		use = slices.Delete(use, least, least+1)
+	}
+	return use, left
 }
 
 // checkHost accepts one specific IP address: never every interface, never

@@ -503,13 +503,13 @@ async def enrol(
 
 
 async def active_credential(pool, node_key: str) -> Optional[dict[str, Any]]:
-    """{node_key, public_key, endpoint, answers} of an enrolled, unrevoked
-    NODE, or None."""
+    """{node_key, public_key, endpoint, answers, keeps_model} of an enrolled,
+    unrevoked NODE, or None."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
             """
-            SELECT node_key, public_key, endpoint, answers
+            SELECT node_key, public_key, endpoint, answers, keeps_model
               FROM nettrades_node_credential
              WHERE node_key = %s AND revoked_at IS NULL
             """,
@@ -518,38 +518,57 @@ async def active_credential(pool, node_key: str) -> Optional[dict[str, Any]]:
         return await cur.fetchone()
 
 
-async def set_answers(pool, node_key: str, on: bool, *, changed_by: str) -> bool:
-    """Whether this NODE answers questions of other people (node_work.py).
+# How it stands with the model that a NODE keeps ready (#939): the words of its
+# heartbeat (nettrades-node/internal/standby).
+STANDBY = frozenset("ready other waiting downloading loading no_room failed".split())
+AS_IT_IS = object()
+
+
+async def set_answers(
+    pool, node_key: str, on: bool, *, model=AS_IT_IS, changed_by: str
+) -> bool:
+    """Whether this NODE answers questions of other people (node_work.py), and
+    the SHA-256 of the model that it keeps ready for them, None for none.
     False if there is no such NODE. Setting what is set already changes and
     records nothing."""
     async with pool.connection() as conn:
         async with conn.transaction():
             cur = await conn.execute(
-                "SELECT answers FROM nettrades_node_credential"
+                "SELECT answers, keeps_model FROM nettrades_node_credential"
                 " WHERE node_key = %s AND revoked_at IS NULL FOR UPDATE",
                 (node_key,),
             )
             row = await cur.fetchone()
             if row is None:
                 return False
-            if row[0] != on:
+            keeps = row[1] if model is AS_IT_IS else model
+            if row != (on, keeps):
                 await conn.execute(
-                    "UPDATE nettrades_node_credential SET answers = %s"
-                    " WHERE node_key = %s",
-                    (on, node_key),
+                    "UPDATE nettrades_node_credential"
+                    " SET answers = %s, keeps_model = %s WHERE node_key = %s",
+                    (on, keeps, node_key),
                 )
-                await _record(conn, "answers", node_key, {"on": on}, changed_by)
+                detail = {"on": on}
+                if keeps != row[1]:
+                    detail["model"] = keeps
+                await _record(conn, "answers", node_key, detail, changed_by)
     return True
 
 
-async def answering(pool) -> set[str]:
-    """The NODEs that an administrator lets answer for other people."""
+async def answering(pool) -> dict[str, dict]:
+    """The NODEs that an administrator lets answer for other people, each with
+    the model that it keeps ready and how it stands with that."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT node_key FROM nettrades_node_credential"
-            " WHERE answers AND revoked_at IS NULL"
+            "SELECT c.node_key, c.keeps_model, n.last_metrics->>'standby'"
+            " FROM nettrades_node_credential c"
+            " LEFT JOIN nettrades_rpc_node n USING (node_key)"
+            " WHERE c.answers AND c.revoked_at IS NULL"
         )
-        return {row[0] for row in await cur.fetchall()}
+        return {
+            key: {"keeps_model": model, "standby": state if model else None}
+            for key, model, state in await cur.fetchall()
+        }
 
 
 async def revoke(pool, node_key: str, *, revoked_by: str) -> bool:

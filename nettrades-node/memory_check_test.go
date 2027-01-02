@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
@@ -82,6 +83,11 @@ func TestTheDaemonsCheckUsesTheRealFigures(t *testing.T) {
 	r = c.result(context.Background(), big, small)
 	if r.ReleasingBytes != 1<<30+512<<20 || r.Verdict == admission.Refused {
 		t.Fatalf("swap: %+v", r)
+	}
+	// Its file for pictures counts too (#933).
+	writeModel(t, dir, engine.PicturePart("small.gguf"), 1<<29)
+	if r = c.result(context.Background(), small, ""); r.NeededBytes != 1<<30+512<<20+1<<29 {
+		t.Fatalf("with pictures: %+v", r)
 	}
 	setting = admission.Off
 	if err := c.admit(context.Background(), big, ""); err != nil {
