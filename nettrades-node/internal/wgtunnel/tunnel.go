@@ -1,8 +1,12 @@
+//go:build linux || darwin
+
 // =============================================================================
-// FILE: nettrades-node/internal/wgtunnel/tunnel_linux.go
+// FILE: nettrades-node/internal/wgtunnel/tunnel.go
 // PURPOSE:
-//   The encrypted connection from a NODE to its Coordinator on Linux, with
-//   the WireGuard that is in the kernel (ADR-009, #101).
+//   The encrypted connection from a NODE to its Coordinator on Linux and macOS
+//   (ADR-009, #101). What the two do differently is behind carrier: Linux has
+//   WireGuard in its kernel (kernel_linux.go); macOS hasn't, so there it runs
+//   in this program (userspace.go, utun_darwin.go).
 //
 //   Run() makes the network interface, connects it, and stays: it reports how
 //   the connection is, and looks the Coordinator's name up again when no
@@ -10,7 +14,7 @@
 //   the interface goes away.
 //
 //   It fails rather than work without protection. There is no other way to
-//   connect here, and a kernel without WireGuard is an error with its reason.
+//   connect here, and a computer that can't do it is an error with its reason.
 //   The tunnel carries only the Coordinator's private network. A
 //   configuration for all of the computer's traffic is refused.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -30,7 +34,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/wgconf"
@@ -49,14 +52,32 @@ const (
 	silence = 3 * time.Minute
 )
 
+// carrier is a WireGuard interface of this computer, connected and with its
+// addresses and routes. Each system makes its own, with open().
+type carrier interface {
+	// name is that of the interface.
+	name() string
+	configure(wgtypes.Config) error
+	device() (*wgtypes.Device, error)
+	// close removes the interface, and its addresses and routes with it.
+	close() error
+}
+
+// wanted is what open() makes.
+type wanted struct {
+	name      string // where the system lets it have one
+	wireguard wgtypes.Config
+	mtu       int
+	addresses []netip.Addr   // for the interface alone
+	networks  []netip.Prefix // what goes through it
+}
+
 // Tunnel is a configured interface.
 type Tunnel struct {
-	name     string
-	index    int
+	on       carrier
 	conf     wgconf.Config
 	peer     wgtypes.Key
 	endpoint *net.UDPAddr
-	wg       *wgctrl.Client
 	// lookup is net.DefaultResolver's; tests have their own.
 	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
@@ -80,7 +101,7 @@ func Check(c wgconf.Config) error {
 		all = all || (err == nil && p.Bits() == 0)
 	}
 	if all {
-		return errors.New("on Linux the tunnel carries only the Coordinator's network, not all of the computer's traffic: AllowedIPs must name that network")
+		return errors.New("the tunnel carries only the Coordinator's network, not all of the computer's traffic: AllowedIPs must name that network")
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -150,7 +171,7 @@ func up(ctx context.Context, c wgconf.Config, name string, lookup func(context.C
 	if err := Check(c); err != nil {
 		return nil, err
 	}
-	t := &Tunnel{name: name, conf: c, lookup: lookup}
+	t := &Tunnel{conf: c, lookup: lookup}
 	if t.endpoint, err = t.resolve(ctx); err != nil {
 		return nil, err
 	}
@@ -182,89 +203,35 @@ func up(ctx context.Context, c wgconf.Config, name string, lookup func(context.C
 		peer.AllowedIPs = append(peer.AllowedIPs, net.IPNet{IP: p.Addr().AsSlice(), Mask: net.CIDRMask(p.Bits(), p.Addr().BitLen())})
 	}
 
-	if t.wg, err = wgctrl.New(); err != nil {
-		return nil, err
-	}
-	r, err := openRoutes()
-	if err != nil {
-		_ = t.wg.Close()
-		return nil, err
-	}
-	defer r.Close()
-	if err := t.clearOld(r); err != nil {
-		_ = t.wg.Close()
-		return nil, err
-	}
-	if t.index, err = r.create(name); err != nil {
-		_ = t.wg.Close()
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			_ = r.remove(t.index)
-			_ = t.wg.Close()
-		}
-	}()
-	err = t.wg.ConfigureDevice(name, wgtypes.Config{PrivateKey: &private, ReplacePeers: true, Peers: []wgtypes.PeerConfig{peer}})
-	if err != nil {
-		return nil, fmt.Errorf("the tunnel can't be configured: %w", err)
-	}
-	mtu := c.MTU
-	if mtu == 0 {
-		mtu = defaultMTU
+	w := wanted{name: name, mtu: c.MTU, networks: networks,
+		wireguard: wgtypes.Config{PrivateKey: &private, ReplacePeers: true, Peers: []wgtypes.PeerConfig{peer}}}
+	if w.mtu == 0 {
+		w.mtu = defaultMTU
 	}
 	for _, s := range split(c.Address) {
-		if err = r.address(t.index, netip.MustParsePrefix(s).Addr().Unmap()); err != nil {
-			return nil, fmt.Errorf("the address %s can't be set: %w", s, err)
-		}
+		w.addresses = append(w.addresses, netip.MustParsePrefix(s).Addr().Unmap())
 	}
-	if err = r.up(t.index, mtu); err != nil {
-		return nil, fmt.Errorf("the interface %s can't be started: %w", name, err)
-	}
-	for _, p := range networks {
-		if err = r.route(t.index, p); err != nil {
-			return nil, err
-		}
+	if t.on, err = open(w); err != nil {
+		return nil, err
 	}
 	return t, nil
 }
 
-// clearOld removes an interface of this name that an earlier run left behind.
-// Anything that isn't WireGuard belongs to somebody else and stays.
-func (t *Tunnel) clearOld(r routes) error {
-	i, err := net.InterfaceByName(t.name)
-	if err != nil {
-		return nil // there is none
-	}
-	if _, err := t.wg.Device(t.name); err != nil {
-		return fmt.Errorf("this computer has a network interface %s that isn't a WireGuard tunnel", t.name)
-	}
-	return r.remove(i.Index)
-}
-
 // Close removes the interface, and its addresses and routes with it.
-func (t *Tunnel) Close() error {
-	defer t.wg.Close()
-	r, err := openRoutes()
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	return r.remove(t.index)
-}
+func (t *Tunnel) Close() error { return t.on.close() }
 
-// Status asks the kernel how the connection is.
+// Status says how the connection is.
 func (t *Tunnel) Status(now time.Time) (Status, error) {
 	s := Status{
 		Installed: true, Running: true, State: "running",
 		Address: t.conf.Address, Endpoint: t.endpoint.String(), Network: t.conf.AllowedIPs, UpdatedAt: now.UTC(),
 	}
 	if t.conf.DNS != "" {
-		s.Note = "The configuration names a DNS server. It isn't used on Linux: names are looked up as before."
+		s.Note = "The configuration names a DNS server. It isn't used: names are looked up as before."
 	}
-	d, err := t.wg.Device(t.name)
+	d, err := t.on.device()
 	if err != nil {
-		return s, fmt.Errorf("the interface %s is gone: %w", t.name, err)
+		return s, fmt.Errorf("the interface %s is gone: %w", t.on.name(), err)
 	}
 	s.PublicKey = d.PublicKey.String()
 	for _, p := range d.Peers {
@@ -281,14 +248,14 @@ func (t *Tunnel) Status(now time.Time) (Status, error) {
 	return s, nil
 }
 
-// followName looks the Coordinator's name up again and tells the kernel when
-// it has another address now. It returns that address, or "".
+// followName looks the Coordinator's name up again and tells WireGuard
+// when it has another address now. It returns that address, or "".
 func (t *Tunnel) followName(ctx context.Context) (string, error) {
 	a, err := t.resolve(ctx)
 	if err != nil || (a.IP.Equal(t.endpoint.IP) && a.Port == t.endpoint.Port) {
 		return "", err
 	}
-	err = t.wg.ConfigureDevice(t.name, wgtypes.Config{Peers: []wgtypes.PeerConfig{{PublicKey: t.peer, UpdateOnly: true, Endpoint: a}}})
+	err = t.on.configure(wgtypes.Config{Peers: []wgtypes.PeerConfig{{PublicKey: t.peer, UpdateOnly: true, Endpoint: a}}})
 	if err != nil {
 		return "", err
 	}
@@ -313,7 +280,7 @@ func (t *Tunnel) keep(ctx context.Context, statusFile string, every time.Duratio
 			err = e
 		}
 	}()
-	logf("the tunnel %s is up: %s through %s", t.name, t.conf.AllowedIPs, t.endpoint)
+	logf("the tunnel %s is up: %s through %s", t.on.name(), t.conf.AllowedIPs, t.endpoint)
 	connected, asked := false, time.Now()
 	tick := time.NewTicker(every)
 	defer tick.Stop()

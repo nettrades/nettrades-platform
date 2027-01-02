@@ -314,8 +314,17 @@ the same rule says whether it is allowed. An application key gets 403.
   question: a message has `"files": [{"name", "text"}]`, 50 at most.
 - One question takes at most a million characters. What is more than the model
   can hold is refused by the engine, and the chat says what to do.
-- Pictures need a model with a part for seeing (a projector), which the NODE
-  doesn't load yet.
+- **Pictures** (#933) go as `image_url` parts, at most 1,280 points wide and high,
+  and are saved as `{"name", "picture": "data:image/…"}`. An address of a website
+  is refused. A model that can't see gets their names.
+
+**What a model needs to look at pictures** is a second file of its publisher, the
+projector (`mmproj`). `launcher/model-catalog.json` names it for each model, pinned
+like the model. It is downloaded when a person says so, and lies beside the model
+as `mmproj-<file of the model>`. From the next request on the engine starts with it
+(`--mmproj`), and `GET /v1/models` says `"vision": true`. It counts in the memory
+check, is never listed or started as a model, and is deleted with it. Where an
+organisation allows only chosen models, it has to be among them.
 
 **Instructions** (`internal/preset`, #296) are what a person wants a model to be
 told before it answers. They write them once and choose them in any chat.
@@ -371,7 +380,7 @@ not fit, see
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
 Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per NODE,
 bound to `127.0.0.1` on a random port. The model is chosen per request; a
-different model swaps the process (ending any stream from the previous one).
+different model swaps the process. It waits until answers have ended first ([turns](#several-applications-at-once-296)).
 A missing model is an error and is never substituted. With a GPU the engine
 can use, layers are placed by `--fit` with the host-safety reserve as
 `--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
@@ -407,6 +416,27 @@ address, its size, and how many bytes are certainly on the disk.
 - **An address with a query** isn't written to the disk, because the query can
   hold a token. After a restart, such a download goes on when it is started
   again.
+
+### Several applications at once (#296)
+
+The engine writes four answers beside each other and has one model at a time. It
+doesn't know who asks, so `internal/turns` decides whose turn it is:
+
+- **The person comes first.** Programs with an application key use three of the
+  four places.
+- **Programs take turns,** one request of each. One that sends a hundred doesn't
+  keep the others waiting.
+- **Another model waits** until the answers that are being written have ended.
+  Requests for the model that is there go on for 30 seconds more; then the other
+  has its turn.
+- **When the person asks another model,** no program begins any more, and after 15
+  seconds the person has it. An answer for a program that isn't ready by then ends.
+- **A program has 32 requests that wait** at most. More get 429 with `Retry-After`,
+  which the OpenAI and Anthropic libraries answer by trying again.
+
+A request with the NODE's own tools keeps its place until its answer is complete,
+also while the person is asked for a yes. Questions of the organisation (#611) have
+rules of their own. Who waits is in no log and in no answer.
 
 ### Memory check before a model loads (#102)
 
@@ -503,7 +533,7 @@ screen, and lets go as soon as the work ends or the daemon stops, however it
 stops. `/health` says `keeps_awake`. Why it is done this way on each system is
 in [Keeping the computer usable](node-host-safety.md#8-sleep).
 
-#### Reduced rights (#190, Linux)
+#### Reduced rights (#190, #246: Linux and macOS)
 
 On Linux the daemon starts the engine with reduced rights, using Landlock,
 which needs no privileges. The daemon starts itself again as the hidden
@@ -522,13 +552,21 @@ keeps the process ID that the supervisor and the host safety limits know
 Everything else is refused, including the person's home folder. Device
 ioctls are not restricted, so the GPU drivers keep working.
 
+**On macOS** the sandbox of macOS does the same (`seatbelt.go` has the rules).
+The engine reads the same three folders and the system's libraries, binds its
+own port on this computer, and makes no connection. Of the graphics card's
+drivers and services it reaches those that Chromium allows its own graphics
+process. `scripts/check-macos-engine.sh` checks on a Mac that the engine finds the
+same graphics card as without the sandbox: if a rule were missing, it would only
+be slow. Documents and the code that a model writes are confined the same way.
+
 `/health` reports the level as `engine_sandbox`:
 
 | Level | Kernel |
 |---|---|
-| `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter: files and network |
+| `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter; macOS: files and network |
 | `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only |
-| `unavailable` | no Landlock; also Windows and macOS, which have their own issues |
+| `unavailable` | no Landlock; also Windows, which has its own issue (#245) |
 | `off` | `--engine-sandbox off` |
 
 The daemon starts at every level. On a kernel with Landlock, a policy that
@@ -546,17 +584,17 @@ failure.
 
 ### WireGuard
 
-The daemon connects a NODE to its Coordinator over the internet on **Windows and
-Linux**. On macOS the API answers 501.
+The daemon connects a NODE to its Coordinator over the internet on **Windows,
+Linux and macOS**.
 
-| | Windows | Linux |
-|---|---|---|
-| WireGuard | `wireguard.dll` and `tunnel.dll` in the package | in the kernel, version 5.6 or later |
-| Runs as | a service of its own | `nettrades-wireguard.service`, whose only right is `CAP_NET_ADMIN` |
-| Set up through | the API, when the daemon runs as the service | `nettrades-node wireguard`, or the API when the daemon is root |
-| Private key | given with the configuration | made on the NODE; a configuration that has one is accepted too |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| WireGuard | `wireguard.dll` and `tunnel.dll` in the package | in the kernel, version 5.6 or later | in the program (`wireguard-go`), on a `utun` interface |
+| Runs as | a service of its own | `nettrades-wireguard.service`, whose only right is `CAP_NET_ADMIN` | the LaunchDaemon `ai.nettrades.wireguard`. It makes the interface as root, and goes on as `nobody` |
+| Set up through | the API, when the daemon runs as the service | `nettrades-node wireguard`, or the API when the daemon is root | as on Linux |
+| Private key | given with the configuration | made on the NODE; a configuration that has one is accepted too | as on Linux |
 
-On Linux:
+On Linux and macOS:
 
 ```bash
 sudo nettrades-node wireguard key                          # the public key, for the administrator
@@ -574,12 +612,14 @@ sudo nettrades-node wireguard uninstall                    # remove it, and the 
   network this computer already has a route to. A `DNS` line isn't used.
 - **When there is no answer**, the Coordinator's name is looked up again every
   30 seconds, so it may move to another address.
-- **There is no replacement.** On a kernel without WireGuard the installation
+- **There is no replacement.** On a Linux kernel without WireGuard the installation
   stops and says so. Nothing connects without encryption.
 - **Files:** the key and the configuration are in `/etc/nettrades/wireguard`,
   for root only. The service runs its own copy of the program in
   `/opt/nettrades/wireguard`, because a person's NODE is in a folder that the
-  person can change.
+  person can change. On macOS the
+  key and the configuration are in `/Library/Application Support/NETTRADES/wireguard`,
+  and the program in `/Library/PrivilegedHelperTools/ai.nettrades.wireguard`.
 - **A NODE that isn't root** (the usual one) shows the status. To change the
   connection, its API answers 403 with the command to run.
 
@@ -1121,7 +1161,6 @@ The following are not implemented:
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
 - The Coordinator's NODE-policy setting for the memory check.
-- WireGuard on macOS.
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.

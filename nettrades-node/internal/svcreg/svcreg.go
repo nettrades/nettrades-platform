@@ -59,6 +59,8 @@ const (
 	LaunchdFile     = "ai.nettrades.node.plist"
 	// LauncherBundle is the appId in launcher/package.json.
 	LauncherBundle = "ai.nettrades.launcher"
+	// TunnelLabel is the LaunchDaemon of the tunnel (wireguard_darwin.go).
+	TunnelLabel = "ai.nettrades.wireguard"
 )
 
 func validate(exe string, args []string) error {
@@ -147,6 +149,20 @@ WantedBy=default.target
 // LaunchdPlist renders a LaunchAgent that runs `exe args...` at login and
 // keeps it alive. logPath receives stdout and stderr.
 func LaunchdPlist(exe string, args []string, logPath string) (string, error) {
+	return launchd(LaunchdLabel, `	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>ExitTimeOut</key>
+	<integer>90</integer>
+`, exe, args, logPath)
+}
+
+// TunnelPlist renders the LaunchDaemon of the encrypted connection to the
+// Coordinator. It starts with the computer, before anybody signs in.
+func TunnelPlist(exe string, args []string, logPath string) (string, error) {
+	return launchd(TunnelLabel, "", exe, args, logPath)
+}
+
+func launchd(label, more, exe string, args []string, logPath string) (string, error) {
 	if err := validate(exe, args); err != nil {
 		return "", err
 	}
@@ -159,7 +175,7 @@ func LaunchdPlist(exe string, args []string, logPath string) (string, error) {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>` + LaunchdLabel + `</string>
+	<string>` + label + `</string>
 	<key>AssociatedBundleIdentifiers</key>
 	<string>` + LauncherBundle + `</string>
 	<key>ProgramArguments</key>
@@ -173,11 +189,7 @@ func LaunchdPlist(exe string, args []string, logPath string) (string, error) {
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
-	<key>ProcessType</key>
-	<string>Interactive</string>
-	<key>ExitTimeOut</key>
-	<integer>90</integer>
-	<key>StandardOutPath</key>
+` + more + `	<key>StandardOutPath</key>
 	<string>` + html.EscapeString(logPath) + `</string>
 	<key>StandardErrorPath</key>
 	<string>` + html.EscapeString(logPath) + `</string>

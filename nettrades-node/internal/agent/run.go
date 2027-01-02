@@ -10,6 +10,8 @@
 //	  the answer says which: status "incomplete" with the reason
 //	  max_tool_calls, max_output_tokens or max_time. The reason max_context
 //	  says that what was read has no room any more.
+//	- A slow computer has 30 minutes instead of 10 (#934): the same model answers
+//	  as well there, and later.
 //	- It ends at once when the caller has gone. When the tools are turned off
 //	  while it runs, the next call isn't made.
 //	- Each call is written down before it runs (record.go).
@@ -38,6 +40,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/documents"
@@ -92,6 +95,7 @@ type run struct {
 	ended   bool
 	refused bool // the person said no to a change, or didn't answer
 	clock   *clock
+	pace    pace
 	cited   map[string][]Source // by call
 }
 
@@ -125,7 +129,13 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 	n := &run{Runner: r, Request: req, id: hex.EncodeToString(id), caller: caller, started: time.Now(), out: events{w: w, on: req.Stream}}
 	limited, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	n.clock = &clock{left: time.Duration(req.limits.Seconds) * time.Second, end: func() { stop(errTime) }}
+	n.clock = &clock{left: time.Duration(req.limits.Seconds) * time.Second}
+	n.clock.end = func() {
+		if more := time.Duration(req.limits.More) * time.Second; more > 0 && n.pace.slow() && n.clock.add(more) {
+			return
+		}
+		stop(errTime)
+	}
 	n.clock.run()
 	defer n.clock.pause()
 	lists := n.servers(limited)
@@ -144,7 +154,9 @@ func (r *Runner) Run(ctx context.Context, w http.ResponseWriter, req *Request, e
 			n.fail(err.Error())
 			return
 		}
+		n.pace.begin()
 		got, err := n.ask(limited, engine, n.step(folders, req.limits.Tokens-n.usage.Output, step > 0), lists)
+		n.pace.end(got)
 		lists = nil
 		var refused *refusal
 		switch {
@@ -239,17 +251,83 @@ var errTime = errors.New("the time of the run is over")
 
 // clock is the time of a run. It stands still while the person is asked.
 type clock struct {
+	mu    sync.Mutex // the timer ends it from another goroutine
 	left  time.Duration
 	since time.Time
 	timer *time.Timer
+	runs  bool // false while the person is asked
+	added bool
 	end   func()
 }
 
-func (c *clock) run() { c.since, c.timer = time.Now(), time.AfterFunc(c.left, c.end) }
+func (c *clock) run() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.runs, c.since, c.timer = true, time.Now(), time.AfterFunc(c.left, c.end)
+}
 
 func (c *clock) pause() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.timer.Stop()
+	c.runs = false
 	c.left = max(c.left-time.Since(c.since), 0)
+}
+
+// add gives more time, once. false: it had that already.
+func (c *clock) add(more time.Duration) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.added {
+		return false
+	}
+	c.added, c.left = true, c.left+more
+	if c.runs { // else run starts it with what is left
+		c.timer = time.AfterFunc(max(c.left-time.Since(c.since), 0), c.end)
+	}
+	return true
+}
+
+// slowBelow is how many tokens a second a computer writes at least that isn't
+// slow. A person reads about five words in a second.
+const slowBelow = 10
+
+// pace is how quickly the model works here. Reading counts too: it takes most of
+// the time when documents are long, and is about twenty times as quick as writing.
+type pace struct {
+	mu      sync.Mutex
+	at      time.Time // the step that is on its way
+	took    time.Duration
+	written float64
+	steps   int
+}
+
+func (p *pace) begin() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.at = time.Now()
+}
+
+func (p *pace) end(got *answer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if got != nil {
+		p.took += time.Since(p.at)
+		p.written += float64(got.Usage.Output) + float64(max(got.Usage.Input-got.Usage.Details.Cached, 0))/20
+		p.steps++
+	}
+	p.at = time.Time{}
+}
+
+// slow: what the model has done so far took long. So did a first step that hasn't
+// ended when the time is over.
+func (p *pace) slow() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.steps == 0 {
+		return !p.at.IsZero()
+	}
+	return p.written/max(p.took.Seconds(), 0.001) < slowBelow
 }
 
 // again takes the answer of a step, makes the calls that the model asked for,
@@ -528,6 +606,12 @@ func (n *run) ask(ctx context.Context, engine Engine, body []byte, lists []json.
 	lines.Buffer(make([]byte, 64<<10), maxEvent)
 	mine := map[int]bool{} // which items of this step are calls of the built-in tools
 	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), ":") {
+			// The engine is still reading. The caller hears it too, or it would take
+			// the silence for the end.
+			n.out.sign("the model is reading")
+			continue
+		}
 		data, ok := strings.CutPrefix(lines.Text(), "data:")
 		if !ok {
 			continue
@@ -641,12 +725,14 @@ type events struct {
 	n     int
 }
 
-// still is a line that means nothing, so the caller sees that the run goes on.
-func (e *events) still() {
+func (e *events) still() { e.sign("waiting for the person") }
+
+// sign is a line that means nothing, so the caller sees that the run goes on.
+func (e *events) sign(why string) {
 	if !e.begun {
 		return
 	}
-	fmt.Fprint(e.w, ": waiting for the person\n\n")
+	fmt.Fprintf(e.w, ": %s\n\n", why)
 	if f, ok := e.w.(http.Flusher); ok {
 		f.Flush()
 	}

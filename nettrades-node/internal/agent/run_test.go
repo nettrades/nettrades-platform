@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
@@ -233,6 +234,107 @@ func TestTheLimits(t *testing.T) {
 	}
 	if req := parsed(t, question+`,"max_tool_calls":1000,"max_output_tokens":1000000}`); req.limits != DefaultLimits {
 		t.Errorf("a request made a limit larger: %+v", req.limits)
+	}
+}
+
+// A slow computer has more time, once. One that is quick doesn't, and the time in
+// which a tool works or the person is asked says nothing about the computer.
+func TestASlowComputerHasMoreTime(t *testing.T) {
+	wrote := func(tokens, read, cached int) *answer {
+		a := &answer{}
+		a.Usage.Output, a.Usage.Input, a.Usage.Details.Cached = tokens, read, cached
+		return a
+	}
+	for name, c := range map[string]struct {
+		steps []*answer // each takes 100 seconds
+		on    bool      // and one more is on its way
+		slow  bool
+	}{
+		"nothing yet":              {nil, true, true},
+		"the model wasn't asked":   {nil, false, false},
+		"slow":                     {[]*answer{wrote(500, 0, 0)}, true, true},
+		"quick":                    {[]*answer{wrote(3000, 0, 0)}, true, false},
+		"quick at reading":         {[]*answer{wrote(100, 40_000, 0)}, false, false},
+		"what it had read already": {[]*answer{wrote(100, 40_000, 39_000)}, false, true},
+		"a step that failed":       {[]*answer{wrote(3000, 0, 0), nil}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var p pace
+				for _, a := range c.steps {
+					p.begin()
+					time.Sleep(100 * time.Second)
+					p.end(a)
+					time.Sleep(time.Hour) // a tool, or the person
+				}
+				if c.on {
+					p.begin()
+					time.Sleep(time.Hour)
+				}
+				if p.slow() != c.slow {
+					t.Errorf("slow: %v", p.slow())
+				}
+			})
+		})
+	}
+}
+
+func TestTheClockGivesMoreTimeOnce(t *testing.T) {
+	for name, asked := range map[string]bool{"at work": false, "while the person is asked": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				begun, ended := time.Now(), time.Duration(0)
+				c := &clock{left: 10 * time.Minute}
+				c.end = func() {
+					if !c.add(20 * time.Minute) {
+						ended = time.Since(begun)
+					}
+				}
+				c.run()
+				want := 30 * time.Minute
+				if asked {
+					time.Sleep(9 * time.Minute)
+					c.pause()
+					c.end() // the time was over in the moment in which the question came
+					time.Sleep(time.Hour)
+					synctest.Wait()
+					if ended != 0 {
+						t.Fatal("it ended while the person was asked")
+					}
+					c.run()
+					want += time.Hour
+				}
+				time.Sleep(3 * time.Hour)
+				synctest.Wait()
+				if ended != want {
+					t.Errorf("ended after %s, not %s", ended, want)
+				}
+			})
+		})
+	}
+}
+
+// The same through a whole run: a first step that takes longer than the time.
+func TestASlowRunGoesOn(t *testing.T) {
+	for more, reason := range map[int]string{0: ReasonTime, 30: ""} {
+		e := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, ":\n\n") // the engine reads, and says that it is there
+			w.(http.Flusher).Flush()
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[%s],\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n", says("Yes."))
+		}))
+		t.Cleanup(e.Close)
+		r, req := aRunner(t, nil), parsed(t, question+`,"stream":true}`)
+		req.limits.Seconds, req.limits.More = 1, more
+		w := httptest.NewRecorder()
+		r.Run(context.Background(), w, req, Engine{e.URL, "engine-key"}, "launcher")
+		if got := strings.Contains(w.Body.String(), ReasonTime); got != (reason != "") || !strings.Contains(w.Body.String(), ": the model is reading\n\n") {
+			t.Errorf("with %d more seconds: %s", more, w.Body)
+		}
 	}
 }
 

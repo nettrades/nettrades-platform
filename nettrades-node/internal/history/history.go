@@ -91,12 +91,18 @@ type Message struct {
 	At        time.Time `json:"at"`
 }
 
-// File is the text of a file that went with a question (#296). It is kept with
-// the question, because the model is sent the whole conversation each time.
+// File is what went with a question (#296): the text of a file, or a picture
+// (#933) as a data: address. It is kept with the question, because the model is
+// sent the whole conversation each time.
 type File struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name    string `json:"name"`
+	Text    string `json:"text,omitempty"`
+	Picture string `json:"picture,omitempty"`
 }
+
+// A picture is one that is in the text itself, and never the address of one
+// somewhere else.
+var pictureRE = regexp.MustCompile(`^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+=*$`)
 
 // Source is a passage of a document that an answer comes from (#647): where it
 // is, and not what it says.
@@ -180,6 +186,11 @@ func (s *Store) SaveWith(ctx context.Context, id, title string, from int, messag
 		}
 		if len(m.Files) > 0 && m.Role != "user" || len(m.Files) > MaxFiles {
 			return Conversation{}, InvalidError(fmt.Sprintf("files go with a question, %d at most", MaxFiles))
+		}
+		for _, f := range m.Files {
+			if f.Picture != "" && !pictureRE.MatchString(f.Picture) {
+				return Conversation{}, InvalidError("a picture is a PNG or a JPEG, in the message itself")
+			}
 		}
 	}
 	if told != nil && *told != (preset.Instructions{}) {

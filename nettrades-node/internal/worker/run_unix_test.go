@@ -33,7 +33,7 @@ func TestStartRunsEachPlannedProcessForItsCard(t *testing.T) {
 		{Args: []string{"-H", "127.0.0.1", "-p", "50053", "-d", "CUDA1"}, Port: 50053, Device: "CUDA1"},
 	}
 	var out syncBuf
-	w, err := Start(context.Background(), bin, "127.0.0.1", procs, nil, &out, t.Logf)
+	w, err := Start(context.Background(), bin, "127.0.0.1", procs, nil, nil, &out, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,5 +75,72 @@ func TestDevicesAsksRPCServer(t *testing.T) {
 	}
 	if _, err := Devices(context.Background(), filepath.Join(dir, "missing"), nil); err == nil {
 		t.Fatal("a missing program is an error")
+	}
+}
+
+// rpc-server keeps parts (-c) only when all that is there was checked; else it
+// starts all the same, without them.
+func TestPartsAreKeptOnlyAfterTheCheck(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "rpc-server")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"args=$* end\"\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	procs := []Proc{{Args: []string{"-p", "50052"}, Port: 50052, Device: "cpu"}}
+	s := newShelf(t)
+	s.write("00000000000000aa", "half a pa", 0)
+	started := func(c *Cache, want string) {
+		t.Helper()
+		var out syncBuf
+		w, err := Start(context.Background(), bin, "127.0.0.1", procs, nil, c, &out, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Stop()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(out.String(), "end"); time.Sleep(10 * time.Millisecond) {
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%q, want %q", out.String(), want)
+		}
+	}
+	good := s.open(1000)
+	started(good, "args=-p 50052 -c end")
+	s.has()
+	// The list of what is whole can't be written.
+	bad := s.open(1000)
+	bad.list = filepath.Join(s.mine, "gone", "list.json")
+	s.put("a whole part", time.Hour)
+	started(bad, "args=-p 50052 end")
+}
+
+// The daemon may be root. What isn't a file of rpc-server stays, and a link
+// leads nowhere.
+func TestOnlyPartsAreTouched(t *testing.T) {
+	s := newShelf(t)
+	other := filepath.Join(t.TempDir(), "00000000000000bb")
+	if err := os.WriteFile(other, []byte("somebody's file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.write("notes.txt", "x", 2*Unused)
+	if err := os.Symlink(other, filepath.Join(s.home, "rpc", "00000000000000bb")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.open(1000).Settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.has("notes.txt", "00000000000000bb")
+
+	// The whole folder is a link to somewhere else.
+	away := newShelf(t)
+	if err := os.Remove(filepath.Join(away.home, "rpc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(other), filepath.Join(away.home, "rpc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenCache(away.home, away.mine, 1000, func(string) (int64, error) { return plenty, nil }, t.Logf); err == nil {
+		t.Error("it followed the link")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("somebody's file is gone")
 	}
 }
