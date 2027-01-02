@@ -39,7 +39,7 @@ There are two ways to learn, and both begin with the same answer of an expert:
 | Training | There: [Training on the server](training-on-the-server.md) |
 | Compare the new model with the one in use | There: [below](#compared-before-people-get-it). For models that learned from a file of your own: [Testing strategy](testing-strategy.md) |
 | Look whether a model repeats private texts that it learned | [#239](https://github.com/nettrades/nettrades-platform/issues/239) |
-| Tell the administrators that there is enough to learn from | [#239](https://github.com/nettrades/nettrades-platform/issues/239) |
+| Tell the administrators that there is enough to learn from, or train and compare by itself | There: [below](#by-itself) |
 
 ## Examples from the answers of experts
 
@@ -113,6 +113,31 @@ until it ends well learns nothing. Train a new one, with more answers.
 Nobody reads a question for this who hasn't read it before. The administrator sees
 numbers only. The two new answers are deleted as soon as the expert has judged them.
 
+## By itself
+
+The Coordinator looks every five minutes whether the experts of a workspace have
+written enough new answers: 100 since a model last learned from them, or the number in
+**Tell administrators when the experts of a workspace have written so many new
+answers** in the settings. Then the administrators get a notification.
+
+If **the server trains the next model and has it compared by itself** is turned on, the
+platform goes round the circle as far as it can without a person:
+
+1. It makes a set of the answers and starts a training, with the model and the settings
+   that an administrator used for this workspace the last time. It never does the first
+   training of a workspace: only a person can say that its people may know these
+   answers.
+2. It works only outside the [working hours](settings-and-retention.md#working-hours), and not at all while
+   none are set. 20 minutes before they begin it stops, so that the model that answers
+   people is back. In the next free time of two hours or more it goes on from its last
+   checkpoint, for 14 days at most.
+3. The new model is asked what was kept back, and the experts get the pairs of answers.
+
+There it ends. Experts say whether the new model is better, and an administrator puts
+it among the models. Who stops such a training is right: it isn't begun again until
+there are enough new answers once more. Everything that was done by itself is in the
+[record of changes](changes-and-audit.md), as done by `system`.
+
 **Who sees what.** Administrators see numbers, not questions. Who made a set of which
 workspace is in the [record of changes](changes-and-audit.md).
 
@@ -126,6 +151,8 @@ what people wrote](../user/train-a-model.md#before-you-use-what-people-wrote).
 | `src/core/model_rules.py` | Who may ask a model that learned from experts |
 | `src/core/comparison.py` | The comparison, and the rule for "better" |
 | `deploy/training/ask.py` | Asks the new model |
+| `src/core/learning_rounds.py` | The next step when it is time: tell, train, stop before people come, go on, compare |
 | `src/core/training_examples.py` | What looks private, and which questions are kept back |
 | `src/core/tests/test_learning.py` | The way from the question to the training, and everything that must not get there |
 | `src/core/tests/test_comparison.py` | The whole circle, from the question to the new model that people can ask; and how often chance wins |
+| `src/core/tests/test_learning_rounds.py` | A round by itself over two nights, and everything that stops it |

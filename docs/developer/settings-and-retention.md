@@ -41,6 +41,9 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `notifications.check_seconds` | How often an open web page looks for new [notifications](notifications.md), in seconds | 60 | 15–3600 |
 | `feedback.ask_days` | How often a person is asked [how a session went](expert-review.md#how-a-session-went), in days; 0 is never | 14 | 0–365 |
 | `feedback.examples` | Whether people who rate an answer can let administrators [read it with its question](expert-review.md#examples). Off: nobody is offered it, and earlier ones can't be read | 1 (yes) | 0–1 |
+| `learning.experts` | Whether a model of your own [can learn from the answers of your experts](good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts). Only what is asked after it was turned on | 0 (no) | 0–1 |
+| `learning.enough` | After how many new answers of experts administrators [hear that a model can learn](good-answer-fine-tuning-loop.md#by-itself); 0 is never | 100 | 0–5000 |
+| `learning.by_itself` | Whether the server then [trains the next model and has it compared](good-answer-fine-tuning-loop.md#by-itself), outside the working hours | 0 (no) | 0–1 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
 | `mcp.enabled` | Whether people can connect [other AI programs](mcp-server.md) to this Coordinator | 0 (no) | 0–1 |
 | `mcp.connected_systems` | Whether these programs may also ask [the connected business systems](mcp-server.md#the-connected-business-systems), for the person who signed in | 0 (no) | 0–1 |
@@ -119,6 +122,7 @@ On the screen it is **Settings → Working hours**, in the Launcher and in the a
 - `holidays` may be left out. With it, the public holidays of the country, or of that part of it, are free days in every year. `GET /working-hours/holidays` lists the countries and their parts, `GET /working-hours/holidays/GB?part=ENG` the holidays of the next twelve months. They come from the package [holidays](https://pypi.org/project/holidays/), which is in the image and asks nothing on the internet. A government can still announce another day at short notice: add it as a closure.
 - The times are local, also after the clocks change in spring and autumn.
 - **What waits:** background jobs that are marked `quiet` ([Background jobs](background-jobs.md)), such as the daily check of the record of changes. They start when the hours are over, and after a day at the latest, because some organisations work day and night. An administrator can start one at any time.
+- **What stops in time:** a training that the platform began [by itself](good-answer-fine-tuning-loop.md#by-itself), 20 minutes before the hours begin. Without working hours it doesn't begin one.
 - Nothing is set at first, and then nothing waits. `{"hours": null}` takes the hours away again.
 - This is about the organisation. Who works when is asked and kept nowhere.
 

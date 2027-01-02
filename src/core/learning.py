@@ -107,7 +107,7 @@ def choose(items: Iterable[dict]) -> Found:
     return Found(learn, keep_back, dict(left_out))
 
 
-async def _since(cur) -> Optional[object]:
+async def since(cur) -> Optional[object]:
     """When the setting was turned on, or None when it is off."""
     if not await settings.value_on(cur.connection, "learning.experts"):
         return None
@@ -119,15 +119,15 @@ async def _since(cur) -> Optional[object]:
 
 
 async def _usable(cur, workspace_id: str) -> Found:
-    since = await _since(cur)
-    if since is None:
+    began = await since(cur)
+    if began is None:
         raise Conflict("learning from the answers of experts is turned off")
     await cur.execute(
         "SELECT i.item_id, i.asked_by, i.question, i.ai_answer, i.answer, i.verdict"
         f" FROM nettrades_review_item i WHERE {ALLOWED}"
         " AND i.workspace_id = %s AND i.created_at >= %s"
         " ORDER BY i.answered_at DESC LIMIT %s",
-        (workspace_id, since, MOST),
+        (workspace_id, began, MOST),
     )
     return choose(await cur.fetchall())
 
@@ -137,8 +137,8 @@ async def workspaces(pool) -> dict:
     or looks private is still among them: fill() leaves it out."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
-        since = await _since(cur)
-        if since is None:
+        began = await since(cur)
+        if began is None:
             return {"on": False, "workspaces": []}
         await cur.execute(
             "SELECT w.workspace_id, w.name, count(*) AS answers"
@@ -146,7 +146,7 @@ async def workspaces(pool) -> dict:
             f" USING (workspace_id) WHERE {ALLOWED} AND i.created_at >= %s"
             " AND w.archived_at IS NULL GROUP BY w.workspace_id, w.name"
             " ORDER BY answers DESC, lower(w.name) LIMIT 200",
-            (since,),
+            (began,),
         )
         return {"on": True, "workspaces": await cur.fetchall()}
 
@@ -174,7 +174,7 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     """The examples of a set as they are now, one in each line, and a note of what
     this training learns from. None when it was turned off, or too many were taken
     back."""
-    if await _since(cur) is None:
+    if await since(cur) is None:
         return None
     await cur.execute(
         "SELECT i.item_id, i.question, i.ai_answer, i.answer, i.verdict, e.learned"

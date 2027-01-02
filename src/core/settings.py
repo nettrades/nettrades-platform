@@ -298,6 +298,34 @@ SETTINGS = {
             " again: a new one is made without it.",
         ),
         Setting(
+            "learning.enough",
+            _FEEDBACK,
+            "Tell administrators when the experts of a workspace have written so many"
+            " new answers that a model can learn from. 0 means never.",
+            "answers",
+            default=100,
+            low=0,
+            high=5000,
+            hint="Counted from the last model that learned from them. The first one"
+            " needs about 100 in any case. Only if your own models can learn from"
+            " your experts.",
+        ),
+        Setting(
+            "learning.by_itself",
+            _FEEDBACK,
+            "With that many new answers, the server trains the next model and has"
+            " it compared by itself",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="For workspaces whose first model an administrator has trained: the"
+            " same again, with the newer answers. Only outside your working hours,"
+            " so set them first. The model that answers people stops meanwhile, and"
+            " is back before they begin. Your experts still judge the new model, and"
+            " an administrator still decides whether people get it.",
+        ),
+        Setting(
             "computers.update_by_themselves",
             _COMPUTERS,
             "NETTRADES on the computers of this organisation gets its updates by"
