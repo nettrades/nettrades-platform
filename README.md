@@ -69,7 +69,7 @@ PURPOSE:
 
 ## NETTRADES - THE FUTURE OF WORK
 
-**NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people approve every change.**
+**NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people stay in control of every change.**
 
 **Your data, your computers, your AI.**
 

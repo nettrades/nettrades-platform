@@ -16,7 +16,7 @@ Welcome to the NETTRADES.AI documentation!
 
 ## What is NETTRADES.AI?
 
-NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people approve every change.
+NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people stay in control of every change.
 
 It is [source-available](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt). Its **AI Router** lets an organisation control its AI infrastructure from a single dashboard.
 
