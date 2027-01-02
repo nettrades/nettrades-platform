@@ -1,0 +1,87 @@
+# Train a model with your own examples
+
+A model can learn how your organisation answers: its tone, its form, its usual wording. This is an optional part of NETTRADES. Nothing of it is downloaded before you ask for it, and everything happens on your own computer.
+
+**Is it what you need?** For facts, use [documents and answers of experts](ask-someone.md) instead. The model looks them up, you can change them at any time, and the answer can say where it is from. Models learn new facts poorly, and then invent others. Train when the facts are right and the way of answering isn't.
+
+## What you need
+
+- Linux, and Docker, which the Coordinator has already.
+- An NVIDIA graphics card. The model that is trained needs room on it beside everything else that uses the card:
+
+| Model | Free graphics memory, about | Download |
+|---|---|---|
+| `smollm2-135m`, to try it out | 2 GB | 0.3 GB |
+| `qwen3-0.6b` | 4 GB | 1.4 GB |
+| `qwen3-4b` | 10 GB | 7.5 GB |
+
+- Disk space: 36 GB for a tool, and about three times the size of the model.
+- Examples. Some hundreds of good ones are better than thousands that nobody read.
+
+NETTRADES never stops the model that answers people to make room. If the card is full, the training says so and doesn't start. Use another computer, or a time when nobody needs the model.
+
+## 1. Install a tool
+
+```bash
+./scripts/nettrades train install unsloth
+```
+
+| Tool | For | Driver |
+|---|---|---|
+| `unsloth` | One graphics card. The faster one | NVIDIA 570 or newer |
+| `axolotl` | Several cards in one computer, when the model is too big for one | NVIDIA 580 or newer, not on ARM |
+
+Each is 9 GB to download. `./scripts/nettrades train remove unsloth` gives the space back.
+
+## 2. Write the examples
+
+One example in each line, question and answer together:
+
+```json
+{"messages": [{"role": "user", "content": "Can I return it after 20 days?"}, {"role": "assistant", "content": "Yes. You have 30 days. Bring the receipt."}]}
+```
+
+The model reads the question and learns to write the answer. A conversation with several questions and answers can be one example, and a first message with the role `system` is allowed.
+
+```bash
+./scripts/nettrades train check examples.jsonl
+```
+
+This says how many can be used. Examples that seem to hold a key, a password, an e-mail address or a telephone, card or account number are left out. **Names and other personal details aren't found.** A model can repeat what it has learned, also what stood only in a question. So read the examples, and take out everything about real people.
+
+## 3. Train
+
+```bash
+./scripts/nettrades train run our-answers examples.jsonl --model qwen3-4b
+```
+
+`our-answers` is the name of the new model. The first time, the model is downloaded. After that the training needs no internet connection, and its container has none.
+
+Stopped, or a power cut? The same command goes on from the last checkpoint. To change a setting, give the training another name.
+
+| Option | At first | |
+|---|---|---|
+| `--epochs` | 3 | How often all examples are read. More with few examples |
+| `--rate` | 0.0002 | How much is learned from each one. Too much, and the model only repeats them |
+| `--rank` | 16 | How much can be learned in all |
+| `--length` | 2048 | The longest example, in tokens (a word is one or two) |
+| `--batch` | 2 | How many at the same time. Use 1 when the graphics memory is too small |
+| `--tool` | the one that is installed | |
+| `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
+| `--on-processor` | | Without a graphics card, to try it out with the smallest model |
+
+At the end there is one model file, `deploy/docker/training-data/our-answers/out/our-answers.gguf`, for llama.cpp.
+
+## 4. Compare before people get it
+
+A model that learned something can have lost something else. Ask both models questions that were **not** among the examples, and compare. Developers find a program for that in the [testing strategy](../developer/testing-strategy.md). Keep the model that is in use now, so that you can go back.
+
+Then put the file into the folder of the models, as with [any other one](../developer/model-rules.md).
+
+## Before you use what people wrote
+
+Whether you may train with questions and answers of your staff or customers is a legal question, and their agreement alone may not be enough. Look at the legal basis and tell people before you begin. Delete an example, and the models that learned from it have to go too: make a new one without it.
+
+## What was tried
+
+Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took about two minutes with Unsloth and four with Axolotl. Training on a graphics card was not tried with this version yet.

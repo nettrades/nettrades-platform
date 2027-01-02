@@ -24,12 +24,12 @@ These two files are the only place with an image's name. The setup scripts and t
 
 Dependabot looks once a week and opens a pull request with the new version and its digest: small updates together, each major version on its own. The checks and a complete installation on a fresh computer run on that pull request, and a maintainer merges it.
 
-Two images are chosen by hand, because their projects publish a build almost every day:
+These images are chosen by hand, because their projects publish a build almost every day, or because a trial belongs to it:
 
 | Image | How to choose a new one |
 |---|---|
 | `ghcr.io/ggml-org/llama.cpp` | The same build for `server-b…` (CPU) and `server-cuda-b…` (graphics card), in both files. Test it with a model on both. |
-| `unsloth/unsloth` | A `v…` version, never a `nightly`. Only the `finetune` profile uses it. |
+| `unsloth/unsloth`, `axolotlai/axolotl` | In `deploy/training/catalogue.json`, by digest. A release, never a `nightly`. Train the smallest model with it before the change ([how](../user/train-a-model.md)). |
 
 **The Coordinator and the NODE have different builds of llama.cpp.** The Coordinator takes the image of the project. The NODE and the RPC cluster take the programs of an earlier build (`launcher/node-runtime.lock.json`), because one of them, for Linux on ARM, is built by us, and because every computer of a cluster must run the same build as the others. A new build for them needs a trial on Windows, macOS and Linux and with a cluster, and one for the image doesn't. They talk to each other over the API only, never with the cluster's own protocol, so they need not match.
 

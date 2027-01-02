@@ -120,6 +120,7 @@ nav:
       - The Launcher: user/launcher.md
       - Job Matching: user/job-matching.md
       - Ask Someone: user/ask-someone.md
+      - Train a model: user/train-a-model.md
       - Answers from your documents: user/documents.md
       - Projects with others: user/projects.md
       - Assistants that you build: user/assistants.md
