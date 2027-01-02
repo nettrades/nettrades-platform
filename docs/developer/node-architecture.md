@@ -375,6 +375,18 @@ that moment. The daemon makes the final decision: it refuses a model that will
 not fit, see
 [Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
+**A card that isn't used (#934).** The engine falls back to the processor by
+itself. So the NODE asks it once after the start which cards it can use
+(`llama-server --list-devices`, with the rights that it has for a model). When
+this computer has a card of its own and the engine finds none, `/health` has
+`card_not_used`: a sentence for the person with what to do. The Launcher shows it
+on Home, and `nettrades-node status` and the log have it too. In WSL this is the
+usual case: NVIDIA's tools are there, and Vulkan for the card isn't.
+
+The same model gives answers of the same quality on the processor, and much later.
+So the NODE never changes the model by itself. What it recommends and what it says
+about the speed of a model count such a card as none.
+
 ### Engine
 
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,

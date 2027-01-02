@@ -48,8 +48,11 @@ let computerKnown = { at: 0, value: null };
 
 async function thisComputer() {
     if (computerKnown.value && Date.now() - computerKnown.at < 60_000) return computerKnown.value;
-    const r = withNodeError(await nodeCall((c) => c.gpus()));
-    const value = { gpuResult: r.success ? r.data : null, gpuError: r.success ? '' : r.error, totalRamBytes: os.totalmem() };
+    const [r, health] = [withNodeError(await nodeCall((c) => c.gpus())), await nodeCall((c) => c.health())];
+    // A card that the engine can't use (#934) counts for nothing: a model that was
+    // chosen for it would be far too slow on the processor.
+    const unused = health.success && !!(health.data && health.data.card_not_used);
+    const value = { gpuResult: r.success ? { ...r.data, ...(unused && { gpus: [], unused }) } : null, gpuError: r.success ? '' : r.error, totalRamBytes: os.totalmem() };
     if (modelFit.unreadable(value.gpuResult, value.gpuError) === null) computerKnown = { at: Date.now(), value };
     return value;
 }

@@ -279,6 +279,44 @@ func (m *Manager) Preflight(ctx context.Context) Check {
 	return c
 }
 
+// Cards are the graphics cards that the engine can use, by the names that it
+// gives them (llama-server --list-devices). It is asked as it is started for a
+// model, with the same rights, so what hides a card from a model hides it here.
+func (m *Manager) Cards(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, m.cfg.ServerBin, "--list-devices")
+	cmd.Dir = filepath.Dir(m.cfg.ServerBin)
+	if m.cfg.Super.Env != nil {
+		cmd.Env = m.cfg.Super.Env
+	}
+	if m.cfg.Super.Prepare != nil {
+		m.cfg.Super.Prepare(cmd)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("the engine doesn't say which graphics cards it can use: %w", err)
+	}
+	return cardsIn(string(out))
+}
+
+// A line of the list: "  Vulkan0: NVIDIA GeForce RTX 5070 Ti (16303 MiB, 15000 MiB free)".
+var cardRE = regexp.MustCompile(`^\s+[A-Za-z]+\d+: (.+?) \(\d+ MiB, \d+ MiB free\)\s*$`)
+
+func cardsIn(said string) ([]string, error) {
+	_, list, ok := strings.Cut(said, "Available devices:")
+	if !ok {
+		return nil, errors.New("the engine doesn't say which graphics cards it can use")
+	}
+	cards := []string{}
+	for l := range strings.Lines(list) {
+		if m := cardRE.FindStringSubmatch(strings.TrimRight(l, "\r\n")); m != nil {
+			cards = append(cards, m[1])
+		}
+	}
+	return cards, nil
+}
+
 // Check returns the preflight result (Done=false until Preflight has run).
 func (m *Manager) Check() Check {
 	m.mu.Lock()
