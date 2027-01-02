@@ -23,6 +23,7 @@
 
     const DownloadSites = root.DownloadSites || require('./download-sites');
     const ModelsStore = root.ModelsStore || require('./models-store');
+    const ModelSettings = root.ModelSettings || require('./model-settings');
 
     const KB = 1024;
     const MB = 1024 * KB;
@@ -281,20 +282,31 @@
         li.dataset.file = first.id;
         let m = first;
         const question = el('div', 'model-question');
+        const settings = el('div', 'model-settings');
         show(question, false);
+        show(settings, false);
         const more = details(li, first.name, () => [
             table([['Version', version(m)], ['Memory', m.suit && m.suit.memory], ['Right now', runs() ? '' : m.message], ...madeBy(m), ['File', m.id]]),
             el('div', 'model-actions',
                 runs() || m.allowed === false ? null : button('Start without a chat', 'btn-secondary', start, 'For programs that use this computer\'s models'),
+                m.allowed === false ? null : button('Settings', 'btn-secondary', change),
                 button('Delete from this computer', 'btn-secondary', () => ask(true))),
         ]);
-        parts.below.append(question);
+        parts.below.append(question, settings);
         const runs = () => store.state.loaded === m.id;
 
         async function start() {
             put(parts.problem, '');
             const r = await store.start(m.id);
             if (!r.success) put(parts.problem, `It did not start: ${sentence(r.error)}`);
+        }
+        function change() {
+            show(settings, true);
+            return ModelSettings.open({
+                box: settings, file: m.id, name: m.name, call: store.call,
+                saved: async () => { await store.refreshModels(); return m; },
+                close: () => { show(settings, false); more.toggle.focus(); },
+            });
         }
         /** Asks whether to delete it, or ends the question. */
         function ask(yes) {

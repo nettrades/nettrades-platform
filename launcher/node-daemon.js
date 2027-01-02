@@ -278,6 +278,9 @@ class NodeClient {
     // Deletes a model, and stops it first when it is loaded: 409 while it is
     // answering. The time-out leaves room for the engine to end.
     deleteModel(name) { return this._r('DELETE', '/v1/models/' + encodeURIComponent(name), undefined, 30000); }
+    // What the person chose for one model (#296): { model, settings, context, loaded }.
+    modelSettings(name) { return this._r('GET', '/v1/model-settings/' + encodeURIComponent(name)); }
+    modelSettingsSave(name, settings) { return this._r('PUT', '/v1/model-settings/' + encodeURIComponent(name), settings); }
     // Non-streaming chat; long timeout because the first call may load the model.
     chat(body) { return this._r('POST', '/v1/chat/completions', { ...body, stream: false }, this.chatTimeoutMs); }
     // Streamed chat (#347); see chatStream. The wait for the first answer is
