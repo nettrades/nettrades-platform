@@ -932,10 +932,18 @@ A computer with a graphics card that nobody sits at answers up to four questions
 beside each other, at most as many as its engine has places.
 
 - **Is somebody there?** (`internal/presence`) Signed in at the computer's own
-  screen, and not locked: logind on Linux, the console session on Windows. What
+  screen, and not locked: logind on Linux, the console session on Windows. Who
+  touched neither keyboard nor mouse for `away_after_minutes` (`PUT /v1/policy`: 5
+  to 120, 15 at first) counts as gone, unless a program keeps the screen on. What
   can't be read counts as somebody, and so do macOS and WSL. It is asked every two
   seconds at most while answers are being written, is used for that one decision,
   and is in no log, no file and no message.
+- **The time without keyboard and mouse:** on Linux the desktop tells logind. One
+  that doesn't looks used. Windows shows it only to a program at that screen, so the
+  Launcher reports it (`PUT /v1/idle`, `launcher/main/idle.js`): after a minute
+  without a touch, every ten seconds, and once when the person is back. The NODE
+  takes it only from a program in the session at the computer's own screen, keeps the
+  last one in memory for 25 seconds, and shows it nowhere.
 - **Somebody comes back:** what is being written goes on to its end. After that it
   is one at a time.
 - **The person, or a program on this computer, asks the model:** nothing of others

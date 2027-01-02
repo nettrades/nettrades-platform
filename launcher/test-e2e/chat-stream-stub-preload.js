@@ -57,7 +57,7 @@ let eyes = '';
 api.nodeDownloads = () => Promise.resolve({ success: true, freeBytes: -1, downloads: eyes ? [{ id: '0000000000000001', filename: 'mmproj-known.gguf', name: 'Known 4B, for pictures', state: eyes, downloaded_bytes: 250, total_bytes: 1000, site: 'huggingface' }] : [] });
 api.nodeCatalogDownload = (id, site) => { record('nodeCatalogDownload', [id, site]); eyes = 'running'; return Promise.resolve({ success: true, data: { id: '0000000000000001', filename: 'mmproj-known.gguf', downloaded_bytes: 0, total_bytes: 1000 } }); };
 api.isPlatformSetup = () => Promise.resolve(false);
-const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, temperature_limit: 85, stay_awake: true, answer_others: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, temperature_limit: 85, away_after_minutes: 15, stay_awake: true, answer_others: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 // The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
 const toChoose = JSON.parse(process.env.NT_TEST_FOLDERS || '[]');
 const agent = { available: true, why: '', changes: { available: true, why: '' }, code: { available: true, why: '' }, folders: [] };

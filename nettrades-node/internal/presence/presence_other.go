@@ -13,4 +13,7 @@ package presence
 
 import "context"
 
-func atThisComputer(context.Context) (bool, error) { return true, nil }
+func atThisComputer(context.Context) (State, error) { return State{Somebody: true}, nil }
+
+// AtTheScreen: the system says itself how long nobody touched anything.
+func AtTheScreen(int) bool { return false }

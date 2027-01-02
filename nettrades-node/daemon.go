@@ -78,7 +78,7 @@ type options struct {
 	Service   bool
 	// presence says whether somebody is at the computer; nil asks the system.
 	// Tests have their own.
-	presence func(context.Context) (bool, error)
+	presence func(context.Context) (presence.State, error)
 	// ExitWithParent: stop when stdin closes (the spawning Launcher has gone).
 	ExitWithParent bool
 	// ReadyWithin bounds a model load (default 120s). Tests shorten it.
@@ -709,7 +709,12 @@ func runDaemon(ctx context.Context, o options) error {
 	// Questions of other people in the organisation (#611). Not on a GPU worker,
 	// whose memory belongs to the cluster.
 	var others *answering.Worker
-	people := &presence.Watch{Look: o.presence}
+	people := &presence.Watch{Look: o.presence, Away: func() time.Duration {
+		if pol == nil {
+			return presence.DefaultAway
+		}
+		return time.Duration(pol.Effective(time.Now()).AwayAfterMinutes) * time.Minute
+	}}
 	if link != nil && workers == nil && pol != nil {
 		if work, err := coordlink.NewWork(link.Enrolment, link.Key); err != nil {
 			logf("WARNING: this computer can't answer for the organisation: %v", err)
@@ -783,6 +788,12 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 		},
 		GPUs: gpus.Get,
+		// Only from the Launcher at the computer's own screen (#173).
+		Idle: func(idle time.Duration, pid int) {
+			if presence.AtTheScreen(pid) {
+				people.Report(idle)
+			}
+		},
 		// The memory check without loading (GET /v1/models/fit, #102): for
 		// the model asked, replacing the one running now, if any.
 		Fit: func(ctx context.Context, model string) (admission.Result, error) {
