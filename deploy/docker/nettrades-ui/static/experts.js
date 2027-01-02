@@ -3,7 +3,10 @@
 // PURPOSE:
 //   The page /experts (templates/experts.html): what a person asked the
 //   experts, and, for an expert, what they have to answer, what waits for
-//   somebody, what they answered, and how much they take at a time.
+//   somebody, what they answered, and how much they take at a time. And, when a
+//   model has learned from the experts, which of two answers is better: one is the
+//   new model's and one is that of the model in use, and nothing says which
+//   (src/core/comparison.py).
 //
 //   Lists are read when they open and after each change. What a person or a
 //   model wrote is shown by Markdown.show or as text, never read as HTML.
@@ -151,11 +154,42 @@ async function availability() {
         h('ul', { class: 'expert-facts' }, me.fields.map((f) => h('li', {}, rated(f)))));
 }
 
+/** Two answers to a question that this expert answered. Which one is better? */
+function pair(p) {
+    const judged = (better) => async () => {
+        try {
+            await Experts.call('POST', `/reviews/comparisons/${encodeURIComponent(p.name)}/${p.item_id}`, { better });
+            await open('compare');
+            say('Saved. Thank you.');
+        } catch (e) { say(`Not done: ${e.message}.`, true); }
+    };
+    const answer = (letter, text) => h('section', { class: 'expert-answer', 'aria-label': `Answer ${letter}` }, h('h3', {}, `Answer ${letter}`), written(text));
+    return h('article', { class: 'expert-card' },
+        h('div', { class: 'expert-text' }, p.question),
+        h('details', {}, h('summary', {}, 'The right answer, from you'), written(p.right)),
+        h('div', { class: 'expert-pair' }, answer('A', p.a), answer('B', p.b)),
+        h('div', { class: 'expert-buttons' }, button('A is better', judged('a'), 'expert-primary'), button('B is better', judged('b'), 'expert-primary'), button('Both are equally good', judged('both')), button('Both are wrong', judged('neither'))));
+}
+
+/** The next pair, one at a time. */
+async function comparing() {
+    const { left, pairs } = await Experts.call('GET', '/reviews/comparisons');
+    if (!left) return [h('p', {}, 'You have nothing to compare now.')];
+    return [h('p', { class: 'expert-facts' }, `${left} left. A model has learned from you and your colleagues. One of the two answers is from it, and one from the model that answers now. Judge what is right, not which one sounds nicer. Only if the new one is better does anybody get it.`), pair(pairs[0])];
+}
+
 /** Opens a list. */
 async function open(name) {
     shown = name;
     for (const b of tabs.children) b.setAttribute('aria-current', String(b.dataset.list === name));
     say('');
+    if (name === 'compare') {
+        try {
+            const found = await comparing();
+            if (shown === name) page.replaceChildren(...found);
+        } catch (e) { page.replaceChildren(h('p', { class: 'expert-failed' }, `This can't be shown: ${e.message}.`)); }
+        return;
+    }
     const list = h('div', {});
     let after = '';
     const more = button('Show more', () => next());
@@ -177,5 +211,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     isExpert = await Experts.call('GET', '/reviews/me').then(() => true, () => false);
     const names = Object.keys(LISTS).filter((n) => isExpert || n === 'asked');
     tabs.append(...names.map((n) => h('button', { type: 'button', 'data-list': n, click: () => open(n) }, LISTS[n][0])));
+    // Only while there is something to compare. An installation without it has no such tab.
+    const { left } = isExpert ? await Experts.call('GET', '/reviews/comparisons').catch(() => ({ left: 0 })) : { left: 0 };
+    if (left) tabs.append(h('button', { type: 'button', 'data-list': 'compare', click: () => open('compare') }, `Which is better? (${left})`));
     await open(names[0]);
 });

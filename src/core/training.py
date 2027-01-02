@@ -39,6 +39,8 @@ from typing import Any, Optional
 from psycopg import errors
 from psycopg.rows import dict_row
 
+import comparison
+import jobs
 import learning
 import notifications
 import server_orders
@@ -48,12 +50,13 @@ from server_orders import Conflict, Invalid
 
 ORDERS = (
     *("install", "uninstall", "start", "stop", "go_on", "delete"),
-    *("offer", "folder"),  # what becomes of a complete training
+    *("ask", "offer", "folder"),  # what becomes of a complete training
 )
 SILENT_AFTER = dt.timedelta(minutes=15)
 LINK = "/admin?tab=training"
 MAX_TEXT = 8 * 1024 * 1024  # one file of examples
 MAX_FILES = 50
+MAX_REPORT = 4 * 1024 * 1024  # a report with what a model answered
 MAX_FILE_NAME = 100
 # What can be set, and from where to where. scripts/train.py knows the meaning.
 NUMBERS = {
@@ -81,7 +84,9 @@ def _is_report(report: dict) -> bool:
 
 
 def read_report(raw: bytes) -> dict:
-    return server_orders.read_report(raw, "training-console.py", _is_report)
+    return server_orders.read_report(
+        raw, "training-console.py", _is_report, most=MAX_REPORT
+    )
 
 
 # ── The examples ────────────────────────────────────────────────────────────
@@ -190,6 +195,7 @@ async def overview(pool) -> dict:
         cur = conn.cursor(row_factory=dict_row)
         row, files = await _desk.row(cur), await _files(cur)
         learned = await learning.learned(cur)
+        comparisons = await comparison.all_of(cur)
     names = await tenancy.names_of(pool, {f["added_by"] for f in files})
     for f in files:
         f["added_by"] = names.get(f["added_by"]) or f["added_by"]
@@ -205,6 +211,8 @@ async def overview(pool) -> dict:
         "examples": files,
         # Models that learned from experts, and how many answers were taken back since.
         "learned": learned,
+        # Each of them against the model in use (comparison.py).
+        "comparisons": comparisons,
     }
 
 
@@ -240,7 +248,7 @@ def _why_not(report: dict, what: str, name: Optional[str], said: dict) -> str:
         return report["why_not"]
     if what == "uninstall":
         return "" if report["installed"] else "it isn't installed"
-    if what in ("go_on", "delete", "offer", "folder"):
+    if what in ("go_on", "delete", "ask", "offer", "folder"):
         if name not in there:
             raise Invalid("there is no training with this name")
         state = there[name]["state"]
@@ -250,7 +258,7 @@ def _why_not(report: dict, what: str, name: Optional[str], said: dict) -> str:
             return "it is among the models already"
         if what == "folder" and there[name].get("folder"):
             return "the folder is there already"
-        uses = what in ("offer", "folder")
+        uses = what in ("ask", "offer", "folder")
         if uses != (state == "complete"):
             return "it isn't complete" if uses else "it is complete already"
         if what == "offer":
@@ -284,13 +292,18 @@ async def ask(pool, what: Any, said: dict, *, changed_by: str) -> None:
             raise Conflict(why)
         if what == "start" and name in await learning.learned(cur):
             raise Conflict("a model with this name learned from your experts once")
-        if what in ("go_on", "offer", "folder"):
-            if back := (await learning.learned(cur)).get(name):
+        if what in ("go_on", "ask", "offer", "folder"):
+            known = await learning.learned(cur)
+            if back := known.get(name):
                 raise Conflict(
                     f"{back} of the answers that it learned from were taken back:"
                     " train a new one"
                 )
-        if what in ("start", "go_on", "delete", "offer", "folder"):
+            if what in ("offer", "folder") and name in known:
+                await comparison.refuse_unless_better(cur, name)
+            if what == "ask":
+                await comparison.begin(cur, name, changed_by)
+        if what in ("start", "go_on", "delete", "ask", "offer", "folder"):
             order["name"] = name
         detail: dict[str, Any] = {}
         if what == "start":
@@ -343,7 +356,8 @@ async def _tell(cur, before: Optional[dict], report: dict) -> None:
 
 async def exchange(pool, report: dict) -> dict:
     """Keeps the server's report, and returns its order with the examples."""
-    result = report.pop("result", None)
+    result, answers = report.pop("result", None), report.pop("answers", None)
+    goes_on = False
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         row = await _desk.came(cur, report)
@@ -351,9 +365,17 @@ async def exchange(pool, report: dict) -> dict:
             await _desk.result(cur, result)
             await _desk.done(cur)
         await _tell(cur, row["report"], report)
+        if answers:
+            goes_on = await comparison.answered(cur, answers)
         order = await _desk.order(cur)
+        await comparison.not_answered(cur, report, order)
         if order and order["what"] == "start":
             order = await _with_examples(cur, order)
+        elif order and order["what"] == "ask":
+            questions = await comparison.questions(cur, order["name"])
+            order = {**order, "questions": questions}
+    if goes_on:
+        await jobs.run_now(pool, "training.compare")
     return {"order": order}
 
 

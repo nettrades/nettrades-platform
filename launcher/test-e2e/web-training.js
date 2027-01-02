@@ -156,6 +156,31 @@ app.whenReady().then(async () => {
     await p.until('where it is', `${says('As a folder for NVIDIA Dynamo')} && !${labelled('For a data centre')}`);
     await picture('training-complete.png');
 
+    // It learned from experts: it is compared before people get it.
+    server.now.learned = { 'our-answers-1': 0 };
+    Object.assign(server.now.report.trainings[0], { offered: false, folder: false });
+    await again();
+    await p.until('that it is compared first', `${says('Before people can get it, compare it')} && ${says('only people of their workspace can ask it')} && !${labelled('Put it among the models')}`);
+    await press('Compare it with the model in use');
+    await arrives('The new model is asked what it has never seen: our-answers-1');
+    checks.asksForTheComparison = last() === JSON.stringify(['/orders', { what: 'ask', name: 'our-answers-1' }]);
+    await comes();
+    await p.until('that the server asks', says('so the model that answers people goes on'));
+    server.now.report.work = null;
+    const comparison = server.now.comparisons['our-answers-1'];
+    Object.assign(comparison, { state: 'experts', in_use: `acme ${EVIL}`, counts: { open: 20, trained: 3, in_use: 1, both: 0, neither: 0 } });
+    await again();
+    await p.until('how far the experts are', `${says('4 of 24 are judged')} && !${labelled('Compare it with the model in use')}`);
+    Object.assign(comparison, { verdict: 'not_better', counts: { open: 0, trained: 12, in_use: 10, both: 2, neither: 0 } });
+    await again();
+    await p.until('that it is not better', `${says('It isn\'t clearly better')} && !${labelled('Put it among the models')}`);
+    Object.assign(comparison, { verdict: 'better', counts: { open: 0, trained: 17, in_use: 4, both: 2, neither: 1 } });
+    await again();
+    await p.until('that it is better', `${says('Of 24 answers judged by your experts, 17 are better')} && ${labelled('Put it among the models')} !== undefined`);
+    await picture('training-compared.png');
+
+    Object.assign(server.now.report.trainings[0], { offered: true }); // and somebody did
+
     // Somebody takes back an answer that it learned from.
     server.now.learned = { 'our-answers-1': 2 };
     await again();

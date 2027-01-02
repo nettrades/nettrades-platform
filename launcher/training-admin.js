@@ -32,10 +32,11 @@
 
     const MAX_FILE = 8 * 1024 * 1024; // MAX_TEXT in src/core/training.py
     const EXAMPLE = '{"messages": [{"role": "user", "content": "Can I return it after 20 days?"}, {"role": "assistant", "content": "Yes. You have 30 days. Bring the receipt."}]}';
-    const DOING = { install: 'Training is being added', uninstall: 'Training is being removed', start: 'A training starts:', stop: 'It stops', go_on: 'A training goes on:', delete: 'It deletes', offer: 'It puts this among the models:', folder: 'It makes the folder for a data centre:' };
+    const DOING = { install: 'Training is being added', uninstall: 'Training is being removed', start: 'A training starts:', stop: 'It stops', go_on: 'A training goes on:', delete: 'It deletes', ask: 'The new model is asked what it has never seen:', offer: 'It puts this among the models:', folder: 'It makes the folder for a data centre:' };
     const WORKS = {
         install: ['Training is being added', 'It downloads and builds it: 10 to 30 minutes. You can leave this page.', 'Training couldn\'t be added'],
         uninstall: ['Training is being removed', 'Some minutes. Trainings and models stay.', 'Training couldn\'t be removed'],
+        ask: ['The new model answers the questions that were kept back', 'On the processor, so the model that answers people goes on. Some minutes, with a large model an hour.', 'The comparison couldn\'t be made'],
         folder: ['The folder for a data centre is being made', 'Some minutes, more with a large model.', 'The folder couldn\'t be made'],
     };
     const DONE = { delete: 'is deleted.', offer: 'is among the models of the server now.' };
@@ -83,10 +84,31 @@
         return `our-answers-${number}`;
     }
 
+    const plural = (n, one) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
+
     /** What the last order did: [text, whether it failed], or null when the page shows it anyway. */
     function said(result) {
         if (!result.ok) return [`Not done. ${result.why}`, true];
         return DONE[result.what] ? [`${result.name} ${DONE[result.what]}`, false] : null;
+    }
+
+    /** How a new model compares with the one in use (src/core/comparison.py). */
+    function compared(c) {
+        if (!c) return 'It learned from your experts. Before people can get it, compare it with the model in use.';
+        const { trained, in_use: worse, both, neither, open } = c.counts;
+        const judged = trained + worse + both + neither;
+        const result = `Of ${plural(judged, 'answer')} judged by your experts, ${trained} ${trained === 1 ? 'is' : 'are'} better than those of ${c.in_use}, ${worse} worse, ${both} equally good, and ${neither} of both wrong.`;
+        return {
+            server: 'The new model is asked the questions that were kept back.',
+            coordinator: 'The model in use is asked the same questions.',
+            failed: `The comparison wasn't completed: ${c.why}`,
+            experts: {
+                open: `Your experts say which answers are better, without knowing which model wrote them: ${judged} of ${judged + open} are judged.`,
+                better: `✅ It is better. ${result}`,
+                not_better: `It isn't clearly better, so people don't get it. ${result} More or better examples can help.`,
+                forgot: 'It has lost what it knew before, so people don\'t get it. Train again, and let it learn less from each example.',
+            }[c.verdict],
+        }[c.state];
     }
 
     /** A button that says what it does when the mouse is over it. */
@@ -94,8 +116,6 @@
         made.title = title;
         return made;
     }
-
-    const plural = (n, one) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
 
     /** What became of a file that was added. */
     function kept(added) {
@@ -288,6 +308,11 @@
                     !t.folder && tipped('Makes the folder that NVIDIA Dynamo, vLLM and SGLang load. It is three to four times as large. Only for a data centre that uses them.', button('For a data centre', () => order({ what: 'folder', name: t.name })))],
                 stopped: [tipped('From the last point that was saved, not from the beginning.', button('Go on', () => order({ what: 'go_on', name: t.name, ...(room_ ? { stop_model: true } : {}) }), 'primary'))],
             };
+            const learned = t.name in has.learned;
+            const c = has.comparisons[t.name];
+            if (learned && !(c && c.verdict === 'better')) { // the Coordinator refuses the others
+                buttons.complete = [(!c || c.state === 'failed') && tipped('The new model and the one in use get the questions that were kept back. The experts who answered them say which answers are better, without knowing which model wrote them.', button('Compare it with the model in use', () => order({ what: 'ask', name: t.name }), 'primary'))];
+            }
             if (back) buttons.complete = buttons.stopped = null; // the Coordinator refuses it too
             buttons.failed = buttons.stopped;
             return h('li', { class: 'connections-row' },
@@ -296,7 +321,8 @@
                     t.state === 'runs' && going(t),
                     t.why && h('small', { class: 'failed' }, t.why),
                     back && h('small', { class: 'failed' }, `${plural(back, 'answer')} that it learned from may not be used any more. Train a new one without ${back === 1 ? 'it' : 'them'}, and delete this one${t.offered ? ', also among the models' : ''}.`),
-                    t.name in has.learned && h('small', {}, 'It learned from your experts, so only people of their workspace can ask it.'),
+                    learned && t.state === 'complete' && !back && h('small', {}, compared(c)),
+                    learned && h('small', {}, 'It learned from your experts, so only people of their workspace can ask it.'),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
@@ -385,7 +411,7 @@
         return box;
     }
 
-    const api = { MAX_FILE, SETTINGS, freeName, kept, keptExperts, panel, said, soon, where };
+    const api = { MAX_FILE, SETTINGS, compared, freeName, kept, keptExperts, panel, said, soon, where };
     root.TrainingAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

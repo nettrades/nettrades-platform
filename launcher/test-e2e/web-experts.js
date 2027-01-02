@@ -13,6 +13,7 @@
 //       question, closed, and this browser doesn't keep it;
 //     - a person says whether an answer helped, and why not;
 //     - an expert confirms, corrects, answers, takes and passes on;
+//     - an expert says which of two answers is better, and isn't told whose they are;
 //     - the administrator adds a subject and finds an expert by name;
 //     - everything is shown as text, under the app's policy.
 //   Prints a JSON summary and exits 1 on any failure.
@@ -36,6 +37,7 @@ const items = [];
 let fields = [{ field_id: FIELD, name: `Contracts ${EVIL}`, about: 'Not taxes', reviewers: 0, waiting: 0 }];
 let experts = [];
 let refuseRatings = false;
+let pairs = [];        // answers of a new model and of the one in use
 let expert = false;     // whether the person at the browser is Rita
 let workspaces = { wsp_a: 'Default' };
 let known = [];         // what experts answered before
@@ -68,6 +70,11 @@ function ofPeople(method, where, query, body, json) {
         const start = query.get('after') ? found.findIndex((i) => i.item_id === query.get('after')) + 1 : 0;
         const page = found.slice(start, start + 20);
         return json({ reviews: page, next: found.length > start + 20 ? page.at(-1).item_id : null });
+    }
+    if (where === 'reviews/comparisons') return json({ left: pairs.length, pairs });
+    if (where.startsWith('reviews/comparisons/')) {
+        pairs = pairs.filter((p) => !where.endsWith(`/${p.name}/${p.item_id}`));
+        return json({}, 204);
     }
     if (where.startsWith('ratings/')) return refuseRatings ? json({ detail: 'no such answer' }, 404) : json({});
     const [, id, what] = where.split('/');
@@ -304,6 +311,24 @@ app.whenReady().then(async () => {
     p.win.destroy();
     p = await visit(`${site.base}/chat`, { prepare });
     await p.until('how many wait', "document.querySelector('#experts-link b')?.textContent === '1'");
+    p.win.destroy();
+
+    // ── Which answer is better? ──
+    pairs = ['1', '2'].map((n) => ({ name: 'our-answers-1', item_id: `rev_${n.repeat(26)}`, question: `May we, ${n}? ${EVIL}`, right: `*Yes*, of course. ${EVIL}`, a: `**Certainly** ${EVIL}`, b: `No. ${EVIL}` }));
+    p = await visit(`${site.base}/experts`, { prepare });
+    await p.until('the tab', "[...document.querySelectorAll('#tabs button')].at(-1)?.textContent === 'Which is better? (2)'");
+    await p.js("[...document.querySelectorAll('#tabs button')].at(-1).click(); 0;");
+    await p.until('the first pair', says('article', 'May we, 1?'));
+    checks.nothingSaysWhoseTheyAre = await p.js("!document.querySelector('main').textContent.includes('our-answers-1') && [...document.querySelectorAll('.expert-answer h3')].map((e) => e.textContent).join() === 'Answer A,Answer B'");
+    checks.thePairIsText = await p.js(`document.querySelector('.expert-answer strong').textContent === 'Certainly' && ${harmless}`);
+    await p.js("document.querySelector('article details').open = true; 0;");
+    await shot(p, 'pair');
+    await press(p, 'B is better');
+    await p.until('the next one', `${says('article', 'May we, 2?')} && ${says('#said', 'Saved.')}`);
+    checks.theJudgementIsSent = JSON.stringify(sent.at(-1)) === JSON.stringify(['POST', `reviews/comparisons/our-answers-1/rev_${'1'.repeat(26)}`, { better: 'b' }]);
+    await press(p, 'Both are wrong');
+    await p.until('nothing left', says('#page', 'You have nothing to compare now.'));
+    violations.push(...p.violations);
     p.win.destroy();
 
     // ── The administrator ──

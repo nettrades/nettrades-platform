@@ -212,10 +212,14 @@ def entries_for(rule: dict, auto_models: Iterable[dict]) -> list[dict]:
     return [e for e in auto_models if not closed(rule, e["model"])]
 
 
+def plain(model: Optional[str]) -> str:
+    """The name of a model without its folder and the end of its file."""
+    return (model or "").rsplit("/", 1)[-1].removesuffix(".gguf")
+
+
 def closed(rule: dict, model: Optional[str]) -> bool:
     """Whether this model learned from another workspace's experts."""
-    name = (model or "").rsplit("/", 1)[-1].removesuffix(".gguf")
-    return name in rule.get("closed", ())
+    return plain(model) in rule.get("closed", ())
 
 
 def nothing_closed(rule: dict, *models: Optional[str]) -> None:
