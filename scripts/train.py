@@ -663,12 +663,7 @@ def main(argv=None):
     r.add_argument("name", help="a name for the new model")
     r.add_argument("examples", help="a file with one example in each line")
     r.add_argument("--model", default="qwen3-4b")
-    r.add_argument(
-        "--epochs",
-        type=int,
-        default=0,
-        help="how often all are read; 0: as often as it helps",
-    )
+    r.add_argument("--epochs", type=int, default=0, help="0: as often as it helps")
     r.add_argument("--rate", type=float, default=2e-4, help="how fast it learns")
     r.add_argument("--rank", type=int, default=16, help="how much it can learn")
     r.add_argument(
