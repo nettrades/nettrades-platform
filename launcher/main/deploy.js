@@ -78,6 +78,14 @@ registerSafe('deploy-load-choice', async () => {
     }
 });
 
+// For somebody who can't sign in any more (#905). The log says that it was
+// done; the password is in the answer to the page only.
+registerSafe('coordinator-new-password', async (_, request) => {
+    const r = await deploy.newPassword(request);
+    logInfo(`A new password on the Coordinator: ${r.success ? 'done' : 'not done'}`);
+    return r;
+});
+
 // The updates of a Coordinator that was installed from a release come from its
 // own updater, with hours of its own (docs/developer/coordinator-updates.md).
 registerSafe('coordinator-updates', async () => {

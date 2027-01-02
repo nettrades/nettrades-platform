@@ -176,7 +176,7 @@ If you leave the Launcher open for days, turn on **Settings, Updates, Restart by
 
 ![The Library, with the setups to choose from](../screenshots/launcher-library.png)
 
-The **Library** shows what a computer can be for, compares it with yours and shows the command before anything starts. After that you add and turn off modules there, update, check, back up and repair. [More about modules](../developer/modules.md).
+The **Library** shows what a computer can be for, compares it with yours and shows the command before anything starts. After that you add and turn off modules there, update, check, back up and repair. **New password** is for the day when you forgot yours and nobody else can give you one. [More about modules](../developer/modules.md).
 
 | Screen | What you do there |
 |---|---|

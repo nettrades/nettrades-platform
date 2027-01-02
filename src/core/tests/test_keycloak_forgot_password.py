@@ -288,6 +288,28 @@ def _said(text):
     return re.findall(r'<span class="[^"]*alert[^"]*title[^"]*">(.*?)</span>', text)
 
 
+@docker_required
+def test_the_sign_in_page_says_where_help_is(configured, realm):
+    """#905: with a mail server the link, and without one what to do instead."""
+    _, page = _sign_in_page(configured)
+    assert "reset-credentials" in page.text and "new-password" not in page.text
+    realm.set_mail({})
+    browser, page = _sign_in_page(configured)
+    assert "reset-credentials" not in page.text
+    assert "Ask an administrator for a new one" in page.text
+    assert "./scripts/nettrades new-password" in page.text
+    # On the page that asks for the password, and not on those after it.
+    who = _person(realm)
+    user = realm.person_by_email(who)["id"]
+    wants = {"requiredActions": ["UPDATE_PASSWORD"]}
+    realm._call("PUT", f"{REALM}/users/{user}", json=wants)
+    form = {"username": who, "password": OLD}
+    r = browser.http.post(_action(page), data=form, headers=browser._cookies())
+    while r.status_code in (302, 303):
+        r = browser.http.get(r.headers["location"], headers=browser._cookies())
+    assert "password-new" in r.text and "./scripts/nettrades" not in r.text
+
+
 # -----------------------------------------------------------------------------
 # Who gets a new password
 # -----------------------------------------------------------------------------

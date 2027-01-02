@@ -150,6 +150,7 @@ const REQUESTS = {
     deploySaveChoice: 'deploy-save-choice',
     deployLoadChoice: 'deploy-load-choice',
     coordinatorUpdates: 'coordinator-updates',
+    coordinatorNewPassword: 'coordinator-new-password',
     listContainers: 'list-containers',
     startContainer: 'start-container',
     stopContainer: 'stop-container',
