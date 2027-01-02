@@ -142,8 +142,14 @@ app.whenReady().then(async () => {
     checks.answersOthers = await js("document.getElementById('answer-others').checked && /ready for a question\\. Answered since the NODE started: 12\\./.test(document.getElementById('answer-others').closest('.row').textContent)");
     await js("document.getElementById('answer-others').scrollIntoView(); 0;");
     await picture('answers-others');
+    // After how long nobody is at the computer (#173): a line of its own, only here.
+    const away = "[...document.querySelectorAll('.row')].find((r) => r.textContent.includes('Nobody is here after'))";
+    checks.awayAtFirst = await js(`${away}.querySelector('input:checked').parentElement.textContent === '15 minutes'`);
+    await js(`[...${away}.querySelectorAll('label')].find((l) => l.textContent === '1 hour').click(); 0;`);
+    await until('that this time is sent', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 6");
+    checks.savedAway = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"away_after_minutes":60}';
     await js("document.getElementById('answer-others').click(); 0;");
-    await until('that this is sent as well', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 6");
+    await until('that this is sent as well', "window.__chatCalls().filter((c) => c.name === 'nodePolicySet').length === 7");
     checks.savedAnswersNobody = await js("JSON.stringify(window.__chatCalls().filter((c) => c.name === 'nodePolicySet').pop().args[0])") === '{"answer_others":false}';
 
     // Nothing is offered while the NODE doesn't say what is allowed.

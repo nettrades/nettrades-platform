@@ -7,7 +7,8 @@
 //	chooses it. internal/giveback acts on it. And whether the computer stays
 //	awake while the NODE works (section 8), which internal/awake acts on, and
 //	whether it answers for other people (#611), which internal/answering does.
-//	And how hot the graphics card may get (section 7), for internal/giveback.
+//	And how hot the graphics card may get (section 7), for internal/giveback,
+//	and when nobody is at the computer (section 5.2), for internal/presence.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -27,6 +28,11 @@ const (
 	DefaultTemperature = 85
 	MinTemperature     = 60
 	MaxTemperature     = 85
+	// Minutes without keyboard and mouse until nobody is at the computer. Who
+	// reads or is on the phone often touches nothing for some minutes.
+	DefaultAwayMinutes = 15
+	MinAwayMinutes     = 5
+	MaxAwayMinutes     = 120
 )
 
 func unloadAfter(local Settings) int {
@@ -59,4 +65,18 @@ func checkTemperature(degrees *int) error {
 		return nil
 	}
 	return fmt.Errorf("temperature_limit is %d to %d", MinTemperature, MaxTemperature)
+}
+
+func awayAfter(local Settings) int {
+	if local.AwayAfterMinutes == nil {
+		return DefaultAwayMinutes
+	}
+	return *local.AwayAfterMinutes
+}
+
+func checkAway(minutes *int) error {
+	if minutes == nil || (*minutes >= MinAwayMinutes && *minutes <= MaxAwayMinutes) {
+		return nil
+	}
+	return fmt.Errorf("away_after_minutes is %d to %d", MinAwayMinutes, MaxAwayMinutes)
 }

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/presence"
 )
 
 // #611: the whole daemon of an enrolled NODE answers a question of somebody
@@ -193,7 +195,9 @@ func TestTheDaemonAnswersSeveralAtOnce(t *testing.T) {
 	var here atomic.Bool
 	ask, _ := runningDaemon(t, dir, &lateLog{}, func(o *options) {
 		o.Logf = t.Logf
-		o.presence = func(context.Context) (bool, error) { return here.Load(), nil }
+		o.presence = func(context.Context) (presence.State, error) {
+			return presence.State{Somebody: here.Load()}, nil
+		}
 	})
 	// Until the Coordinator's rules are there, no model of one's own is allowed.
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {

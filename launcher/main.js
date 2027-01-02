@@ -11,6 +11,7 @@
 //     chat-streams.js       answers on their way to the page
 //
 //     node.js               the NODE's program on this computer
+//     idle.js              tells the NODE whether somebody uses the computer
 //     node-rules.js         where models may come from, and what fits
 //     node-models.js        its models        node-chat.js      a chat with one
 //     node-agent.js         folders for one   node-questions.js the changes it asks for
@@ -45,6 +46,7 @@ const { logInfo } = require('./main/context');
 const { createWindow } = require('./main/window');
 const { turnOffSpellChecker, startSpelling } = require('./main/spelling');
 const { startNodeDaemon } = require('./main/node');
+const { startIdleReports } = require('./main/idle');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
@@ -69,7 +71,7 @@ app.whenReady().then(() => {
     // The first run starts the NODE's program; later ones find it running. A
     // checkout without it is normal, and no error.
     if (process.env.NETTRADES_NO_NODE_DAEMON !== '1') {
-        startNodeDaemon().catch((e) => logInfo(`Node daemon not started: ${e.message}`));
+        startNodeDaemon().then(startIdleReports).catch((e) => logInfo(`Node daemon not started: ${e.message}`));
     }
 
     // Off for a run from the source, a portable copy and a .deb: updater.js.
