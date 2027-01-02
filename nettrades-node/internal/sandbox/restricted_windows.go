@@ -37,6 +37,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,8 +64,8 @@ var createRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("Cr
 // ABI is 0: there is no Landlock here.
 func ABI() int { return 0 }
 
-// Detect tries it: a program of Windows must read the file that its policy names,
-// and be refused the one beside it. Only then is the engine called confined.
+// Detect tries it: a program of Windows must read a file in the folder that its
+// policy names, and be refused one in the folder beside it. Only then is the engine called confined.
 func Detect(enabled bool) Level {
 	if !enabled {
 		return LevelOff
@@ -95,16 +96,16 @@ func try() error {
 		return cmd.Run()
 	}
 	named, other := filepath.Join(dir, "named"), filepath.Join(dir, "other")
-	for _, f := range []string{named, other} {
-		if err := os.WriteFile(f, []byte("nettrades\r\n"), 0o600); err != nil {
+	for _, d := range []string{named, other} {
+		if err := errors.Join(os.Mkdir(d, 0o700), os.WriteFile(filepath.Join(d, "file"), []byte("nettrades\r\n"), 0o600)); err != nil {
 			return err
 		}
 	}
 	p := Policy{Read: []string{named}}
-	if err := finds(named, p); err != nil {
+	if err := finds(filepath.Join(named, "file"), p); err != nil {
 		return fmt.Errorf("a program doesn't run with fewer rights: %w", err)
 	}
-	if finds(other, p) == nil {
+	if finds(filepath.Join(other, "file"), p) == nil {
 		return errors.New("a program with fewer rights reads any file")
 	}
 	return nil
@@ -178,9 +179,9 @@ func sidOf(path string) (*windows.SID, error) {
 // lists: reading an access list and writing it with one more entry is one step.
 var lists sync.Mutex
 
-// allow lets the name of path open it and, for a folder, all that is in it or
-// comes into it. Every start does it again: a file that was moved into the folder
-// came with the access list of the place where it was.
+// allow lets the name of path open it and, for a folder, all that is in it or is
+// made in it. A file that was moved into the folder has the access list of the
+// place where it was, so every start looks through the folder for those.
 func allow(path string, mask windows.ACCESS_MASK) (*windows.SID, error) {
 	sid, err := sidOf(path)
 	if err != nil {
@@ -192,54 +193,75 @@ func allow(path string, mask windows.ACCESS_MASK) (*windows.SID, error) {
 	}
 	lists.Lock()
 	defer lists.Unlock()
+	if err := add(path, sid, mask, info.IsDir()); err != nil || !info.IsDir() {
+		return sid, err
+	}
+	return sid, filepath.WalkDir(path, func(file string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil // what the person can't look into, the engine can't either
+		}
+		sd, err := windows.GetNamedSecurityInfo(file, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil || strings.Contains(sd.String(), sid.String()) {
+			return nil
+		}
+		return add(file, sid, mask, false)
+	})
+}
+
+// add puts sid into the access list of one file or folder.
+func add(path string, sid *windows.SID, mask windows.ACCESS_MASK, folder bool) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	before, _, err := sd.DACL()
 	if err != nil || before == nil {
 		// Without a list everybody may open it: a disk without rights (FAT). A
 		// list with one entry would shut the person out.
-		return sid, nil
+		return nil
 	}
 	entry := windows.EXPLICIT_ACCESS{
 		AccessPermissions: mask, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
 		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_UNKNOWN, TrusteeValue: windows.TrusteeValueFromSID(sid)},
 	}
-	if info.IsDir() {
+	if folder {
 		entry.Inheritance = windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT
 	}
 	after, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{entry}, before)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, after, nil)
 	runtime.KeepAlive(sd) // before points into it
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && mask == mayRead {
 		// Installed for all users, by an administrator. Then every user may read
 		// it, and so may the engine. If not, the engine says what it can't open.
-		return sid, nil
+		return nil
 	}
 	if err == nil && mask == mayWrite {
-		err = low(path)
+		err = low(path, folder)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
-	return sid, nil
+	return nil
 }
 
-// low lets programs of low integrity write in a folder.
-func low(path string) error {
-	sd, err := windows.SecurityDescriptorFromString("S:(ML;OICI;NW;;;LW)")
+// low lets programs of low integrity write a file, or in a folder.
+func low(path string, folder bool) error {
+	label := "S:(ML;;NW;;;LW)"
+	if folder {
+		label = "S:(ML;OICI;NW;;;LW)"
+	}
+	sd, err := windows.SecurityDescriptorFromString(label)
 	if err != nil {
 		return err
 	}
-	label, _, err := sd.SACL()
+	sacl, _, err := sd.SACL()
 	if err != nil {
 		return err
 	}
-	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, label)
+	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, sacl)
 	runtime.KeepAlive(sd)
 	return err
 }
