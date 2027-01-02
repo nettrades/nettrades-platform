@@ -61,6 +61,14 @@ COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/
 COPY launcher/explain.js ./static/
 COPY launcher/training-admin.js ./static/
+COPY launcher/workflow-outline.js ./static/
+COPY launcher/workflow-canvas.js ./static/
+COPY launcher/workflow-step.js ./static/
+COPY launcher/workflow-editor.js ./static/
+COPY launcher/workflow-run.js ./static/
+COPY launcher/workflows-admin.js ./static/
+COPY launcher/workflow-canvas.css ./static/
+COPY launcher/workflows-admin.css ./static/
 COPY launcher/services-admin.js ./static/
 COPY launcher/diagnosis-admin.js ./static/
 COPY launcher/support-file-admin.js ./static/

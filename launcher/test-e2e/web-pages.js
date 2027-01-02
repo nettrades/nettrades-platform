@@ -43,6 +43,7 @@ const servicesStandIn = require('./services-stand-in');
 const diagnosisStandIn = require('./diagnosis-stand-in');
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
+const flows = require('./workflows-stand-in')(EVIL, true);
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -366,7 +367,8 @@ const PAGES = {
     '/chat': ['index.html', {}],
 };
 
-function answer({ method, url, pathname, body, json, stream }) {
+function answer({ method, url, pathname, body, json, stream, req }) {
+    if (pathname.startsWith('/ui/workflows/')) return json(...flows.answer(method, url.slice('/ui/workflows'.length), body, req.headers['x-nettrades-workspace']));
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
     if (method === 'POST' && pathname === '/auth/invited') {
         bodies[pathname] = body;
@@ -507,7 +509,7 @@ app.whenReady().then(async () => {
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
         cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
-        studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
+        workflows: "document.querySelector('.workflows-admin').textContent.includes('Monthly report <img')",
         voice: "document.getElementById('asr-url').textContent === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",

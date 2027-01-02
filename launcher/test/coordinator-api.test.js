@@ -73,7 +73,7 @@ test('only somebody who is signed in asks who they are, and a new key is in no l
     for (const name of Object.keys(real)) console[name] = (...what) => said.push(what.join(' '));
     try {
         const withKey = world();
-        for (const path of ['/identity/me', '/my-connections', '/connected-changes']) assert.match((await passOn(withKey.deps, { method: 'GET', path })).error, /does not pass this request on/);
+        for (const path of ['/identity/me', '/my-connections', '/connected-changes', '/studio/workflows']) assert.match((await passOn(withKey.deps, { method: 'GET', path })).error, /^This belongs to a person\. Sign in to your organisation first/);
         assert.deepStrictEqual(withKey.asked, []);
 
         const w = world({ status: 201, data: { key: 'ntk_c_shown-once' } });
@@ -98,4 +98,16 @@ test("the Coordinator's reason comes back whole, without the key", async () => {
     const none = world({ key: '' });
     assert.match((await passOn(none.deps, { method: 'GET', path: '/model-rules' })).error, /You are not signed in to your organisation/);
     assert.deepStrictEqual(none.asked, []);
+});
+
+test('a request can name the workspace that it is about', async () => {
+    const seen = [];
+    const deps = { baseUrl: 'https://ai.example.org/api', session: { token: async () => 'the-token' }, fetch: async (url, { headers }) => { seen.push([url, headers['X-NETTRADES-Workspace']]); return { ok: true, status: 200, json: async () => ({}) }; } };
+    await passOn(deps, { method: 'GET', path: '/studio/workflows?limit=5', workspace: WORKSPACE });
+    await passOn(deps, { method: 'GET', path: '/studio/workflows' });
+    // Only an id goes into the header.
+    await passOn(deps, { method: 'GET', path: '/studio/workflows', workspace: `${WORKSPACE}\r\nX-API-Key: x` });
+    const there = 'https://ai.example.org/api/studio/workflows';
+    assert.deepStrictEqual(seen, [[`${there}?limit=5`, WORKSPACE], [there, undefined], [there, undefined]]);
+    assert.strictEqual((await passOn(deps, { method: 'PUT', path: '/studio/assistants/ast_01JZZZZZZZZZZZZZZZZZZZZZZZ/offer' })).ok, false);
 });

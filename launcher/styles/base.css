@@ -15,6 +15,8 @@
     --blue: #82b1ff; --primary: #2f6be6; --primary-hover: #3c78f2; --on-primary: #ffffff;
     --success: #5cd48c; --warning: #f3bd4b; --danger: #ff928a; --danger-fill: #c8372f;
     --tint: rgba(130, 177, 255, 0.13); --tint-good: rgba(92, 212, 140, 0.13); --tint-warn: rgba(243, 189, 75, 0.12); --tint-bad: rgba(255, 146, 138, 0.12);
+    /* The kinds of steps of a workflow */
+    --step-ask: #8b5cf6; --step-documents: #0d9f95; --step-system: #2f7df0; --step-if: #d9820b; --step-each: #d6457f; --step-other: #7d8796;
     --code: #0b0e14; --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
     color-scheme: dark;
 }
@@ -24,6 +26,8 @@ html[data-theme="light"] {
     --blue: #1a53bf; --primary: #2360df; --primary-hover: #1b52c6; --on-primary: #ffffff;
     --success: #12733a; --warning: #8a5300; --danger: #bf2a22; --danger-fill: #bf2a22;
     --tint: rgba(35, 96, 223, 0.10); --tint-good: rgba(18, 115, 58, 0.10); --tint-warn: rgba(200, 130, 0, 0.12); --tint-bad: rgba(191, 42, 34, 0.09);
+    /* The kinds of steps of a workflow */
+    --step-ask: #7c4ddb; --step-documents: #0b857c; --step-system: #1f6bdb; --step-if: #b96a00; --step-each: #c2356f; --step-other: #667085;
     --code: #f0f2f7; --shadow: 0 12px 40px rgba(30, 40, 70, 0.22);
     color-scheme: light;
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import workflow_examples
 import workflow_format as form
 import workflow_runs
 
@@ -166,4 +167,17 @@ def test_comparisons(value, how, than, right):
 def test_a_screen_can_draw_every_step():
     told = form.described()
     assert [k["kind"] for k in told["kinds"]] == list(form.KINDS)
-    json.dumps(told)
+    for field in (f for k in told["kinds"] for f in k["fields"]):
+        assert field["about"] and field["form"], field
+    # launcher/test-e2e/workflows-stand-in.js answers the page with this file. When
+    # a kind or an example changes:
+    #   json.dumps(form.described() | {"examples": EXAMPLES}, indent=2)
+    kept = Path(__file__).parent / "workflows" / "steps.json"
+    now = told | {"examples": list(workflow_examples.EXAMPLES)}
+    assert json.loads(kept.read_text(encoding="utf-8")) == now
+
+
+@pytest.mark.parametrize("one", workflow_examples.EXAMPLES, ids=lambda e: e["name"])
+def test_an_example_can_be_kept_as_it_is(one):
+    assert form.checked(one["workflow"]) == one["workflow"]
+    assert one["name"] and one["about"]

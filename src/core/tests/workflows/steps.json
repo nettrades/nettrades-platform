@@ -1,0 +1,305 @@
+{
+  "format": 1,
+  "kinds": [
+    {
+      "kind": "ask",
+      "v": 1,
+      "title": "Ask a model",
+      "about": "A model reads, writes, sums up or decides, with your instructions",
+      "does": "thinks",
+      "holds": [],
+      "fields": [
+        {
+          "name": "instructions",
+          "about": "What it should do",
+          "needed": true,
+          "form": "long",
+          "more": "Write it as you would to a colleague. Say what the result looks like, and for whom it is."
+        },
+        {
+          "name": "gives",
+          "about": "The form of its answer",
+          "needed": false,
+          "form": "gives",
+          "more": "Choose fields when a later step needs a part of the answer, such as an amount. Choose a list to do something for each entry."
+        },
+        {
+          "name": "assistant",
+          "about": "An assistant that does it",
+          "needed": false,
+          "form": "assistant",
+          "more": "It brings its own instructions, its model and its documents."
+        },
+        {
+          "name": "documents",
+          "about": "Documents that it answers from",
+          "needed": false,
+          "form": "documents",
+          "more": "It looks up the passages that fit and answers from them. Each person's run finds only what that person may read."
+        },
+        {
+          "name": "model",
+          "about": "A model, if it must be this one",
+          "needed": false,
+          "form": "model",
+          "more": "Without one, the rules of your organisation choose. That also works when a model is replaced later."
+        }
+      ]
+    },
+    {
+      "kind": "documents",
+      "v": 1,
+      "title": "Look in documents",
+      "about": "Finds the passages of the workspace's documents that fit",
+      "does": "reads",
+      "holds": [],
+      "fields": [
+        {
+          "name": "question",
+          "about": "What to look for",
+          "needed": true,
+          "form": "long",
+          "more": "A question or a few words. Passages that say the same in other words are found too, if your server searches by meaning."
+        },
+        {
+          "name": "documents",
+          "about": "Where to look",
+          "needed": false,
+          "form": "documents",
+          "more": ""
+        }
+      ]
+    },
+    {
+      "kind": "system",
+      "v": 1,
+      "title": "Ask a system",
+      "about": "Gets entries from a business system that is connected",
+      "does": "reads",
+      "holds": [],
+      "fields": [
+        {
+          "name": "capability",
+          "about": "What to ask for",
+          "needed": true,
+          "form": "capability",
+          "more": "What the connected systems of your workspace can be asked. An administrator connects them under Connections."
+        },
+        {
+          "name": "arguments",
+          "about": "Which entries",
+          "needed": false,
+          "form": "arguments",
+          "more": "Leave a field empty to get all."
+        }
+      ]
+    },
+    {
+      "kind": "if",
+      "v": 1,
+      "title": "If",
+      "about": "Goes one way or the other",
+      "does": "thinks",
+      "holds": [
+        "steps",
+        "otherwise"
+      ],
+      "fields": [
+        {
+          "name": "value",
+          "about": "What to look at",
+          "needed": true,
+          "form": "value",
+          "more": ""
+        },
+        {
+          "name": "is",
+          "about": "How to compare",
+          "needed": true,
+          "form": "choice",
+          "more": ""
+        },
+        {
+          "name": "than",
+          "about": "With what",
+          "needed": false,
+          "form": "line",
+          "more": "A number or a word. Capitals make no difference."
+        }
+      ]
+    },
+    {
+      "kind": "for_each",
+      "v": 1,
+      "title": "For each",
+      "about": "Does its steps for every entry of a list",
+      "does": "thinks",
+      "holds": [
+        "steps"
+      ],
+      "fields": [
+        {
+          "name": "list",
+          "about": "The list",
+          "needed": true,
+          "form": "list",
+          "more": "What an earlier step found: its steps are done once for each entry."
+        },
+        {
+          "name": "most",
+          "about": "At most this many entries",
+          "needed": false,
+          "form": "number",
+          "more": "25 if you leave it empty, and 100 at most."
+        }
+      ]
+    }
+  ],
+  "comparisons": [
+    "equal",
+    "not_equal",
+    "more",
+    "less",
+    "contains",
+    "empty",
+    "not_empty"
+  ],
+  "most_steps": 100,
+  "most_entries": 100,
+  "examples": [
+    {
+      "name": "Answer from our documents",
+      "about": "Looks in your documents and writes an answer that names where it found it.",
+      "workflow": {
+        "format": 1,
+        "asks": [
+          {
+            "name": "question",
+            "label": "What would you like to know?",
+            "needed": true
+          }
+        ],
+        "steps": [
+          {
+            "id": "passages",
+            "kind": "documents",
+            "v": 1,
+            "title": "Look in our documents",
+            "question": "{{input.question}}"
+          },
+          {
+            "id": "found",
+            "kind": "if",
+            "v": 1,
+            "title": "Found something?",
+            "value": "{{passages.count}}",
+            "is": "more",
+            "than": "0",
+            "steps": [
+              {
+                "id": "answer",
+                "kind": "ask",
+                "v": 1,
+                "title": "Write the answer",
+                "instructions": "Answer {{input.question}} from {{passages}}, in a few sentences. Name the document for each fact."
+              }
+            ],
+            "otherwise": [
+              {
+                "id": "sorry",
+                "kind": "ask",
+                "v": 1,
+                "title": "Say so",
+                "instructions": "Say kindly that the documents don't answer this, and suggest other words to search for. The question was: {{input.question}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Sort a message",
+      "about": "Reads a message, says what it is about, and drafts a reply.",
+      "workflow": {
+        "format": 1,
+        "asks": [
+          {
+            "name": "message",
+            "label": "The message",
+            "needed": true
+          }
+        ],
+        "steps": [
+          {
+            "id": "sorted",
+            "kind": "ask",
+            "v": 1,
+            "title": "What is it about?",
+            "instructions": "Sort this message: {{input.message}}",
+            "gives": {
+              "fields": {
+                "topic": "complaint, order, invoice or other",
+                "urgent": "yes or no"
+              },
+              "list": false
+            }
+          },
+          {
+            "id": "reply",
+            "kind": "ask",
+            "v": 1,
+            "title": "Draft a reply",
+            "instructions": "Write a short, friendly reply to {{input.message}}. It is about {{sorted.topic}}. Promise nothing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "List what has to be done",
+      "about": "Finds the tasks in the notes of a meeting, and writes a message for each.",
+      "workflow": {
+        "format": 1,
+        "asks": [
+          {
+            "name": "notes",
+            "label": "The notes of the meeting",
+            "needed": true
+          }
+        ],
+        "steps": [
+          {
+            "id": "tasks",
+            "kind": "ask",
+            "v": 1,
+            "title": "Find the tasks",
+            "instructions": "List every task in these notes: {{input.notes}}",
+            "gives": {
+              "fields": {
+                "task": "what has to be done",
+                "who": "who does it, or nobody",
+                "until": "until when, or open"
+              },
+              "list": true
+            }
+          },
+          {
+            "id": "each",
+            "kind": "for_each",
+            "v": 1,
+            "title": "For each task",
+            "list": "{{tasks}}",
+            "steps": [
+              {
+                "id": "reminder",
+                "kind": "ask",
+                "v": 1,
+                "title": "Write a reminder",
+                "instructions": "Write a friendly reminder of two sentences for {{item.who}}: {{item.task}}, until {{item.until}}."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

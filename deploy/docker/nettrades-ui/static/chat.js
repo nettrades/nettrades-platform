@@ -486,6 +486,7 @@ async function loadWorkspaces() {
     let me;
     try { me = await Experts.call('GET', '/identity/me'); } catch { return; } // the Coordinator then decides
     document.getElementById('keys-link').hidden = false;
+    document.getElementById('workflows-link').hidden = false;
     document.getElementById('documents-link').hidden = false;
     documentsAllowed = true;
     showTools();

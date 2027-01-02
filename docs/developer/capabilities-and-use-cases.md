@@ -39,6 +39,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Connectors and MCP** | Yes | Connector Gateway (#267) and MCP: the Coordinator is an [MCP server](mcp-server.md) (#31); as MCP host it is to come (ADR-044) | C | partly |
 | **Agent mode**: browser and computer use | Yes | A browser agent in a sandboxed browser container; computer use on a person's own computer only through the Launcher, with each action shown and approvable | C, N | new |
 | **Desktop agent on local files** | Yes | The Launcher and the NODE: work on folders the person chooses, with a dry-run and undo | N | new |
+| **Workflows built without code** | Some | [Steps in a picture](workflows.md): ask a model, look in documents, ask a connected system, decide, do something for each entry. Runs in the background with the rights of the person who begins it, and changes nothing yet | C | partly |
 | **Scheduled and background tasks** | Yes | The job scheduler (#273) runs assistants on a schedule; results go to notifications (#266) | C | planned |
 | **Meeting notes** (transcribe, summarise, action items) | Yes (some) | Local speech to text, plus summaries and action items, with consent shown to every participant | C, N | new |
 | **Coding agents** | Yes | OpenAI-, Anthropic- and Responses-compatible endpoints, so existing coding tools work with local models (`use-case-api-keys.md`, ADR-044) | N, C | partly |

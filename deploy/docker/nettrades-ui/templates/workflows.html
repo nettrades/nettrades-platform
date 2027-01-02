@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!--  FILE: deploy/docker/nettrades-ui/templates/workflows.html
+      The workflows of a person (#977). static/workflows.js puts
+      the panel in. No script or style in this file: the browser would refuse
+      it (app/headers.py).  -->
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Workflows · NETTRADES</title>
+    <link rel="icon" href="/static/icon-192.png">
+    <link rel="apple-touch-icon" href="/static/icon-180.png">
+    <link rel="manifest" href="/static/manifest.json">
+    <script src="/static/theme.js"></script>
+    <link rel="stylesheet" href="/static/admin.css">
+    <link rel="stylesheet" href="/static/connections-admin.css">
+    <link rel="stylesheet" href="/static/workflow-canvas.css">
+    <link rel="stylesheet" href="/static/workflows-admin.css">
+    <link rel="stylesheet" href="/static/bell.css">
+    <link rel="stylesheet" href="/static/confirm-person.css">
+    <script defer src="/static/dom.js"></script>
+    <script defer src="/static/bell.js"></script>
+    <script defer src="/static/confirm-person.js"></script>
+    <script defer src="/static/sign-in-again.js"></script>
+    <script defer src="/static/models-admin.js"></script>
+    <script defer src="/static/explain.js"></script>
+    <script defer src="/static/workflow-outline.js"></script>
+    <script defer src="/static/workflow-canvas.js"></script>
+    <script defer src="/static/workflow-step.js"></script>
+    <script defer src="/static/workflow-editor.js"></script>
+    <script defer src="/static/workflow-run.js"></script>
+    <script defer src="/static/workflows-admin.js"></script>
+    <script defer src="/static/workflows.js"></script>
+</head>
+<body>
+    <main class="main" id="workflows-page">
+        <div class="header">
+            <h2>🔀 Workflows</h2>
+            <div class="row">
+                <div class="bell" id="bell"></div>
+                <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
+                <a href="/chat" class="link">← Back to chat</a>
+                <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

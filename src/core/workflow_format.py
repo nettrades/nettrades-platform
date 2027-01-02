@@ -182,6 +182,13 @@ class Field:
     check: Callable[[Any], Any]
     about: str
     needed: bool = False
+    # How an editor asks for it: "long", "line", "number", "value" and "list"
+    # (what an earlier step gave), "choice", "model", "assistant", "documents",
+    # "capability", "arguments" or "gives". One that an editor doesn't know is
+    # shown as it is kept.
+    form: str = "line"
+    # What helps a person to decide, when the mouse is over it.
+    more: str = ""
 
 
 @dataclass(frozen=True)
@@ -202,14 +209,40 @@ KINDS: dict[str, Kind] = {
         "A model reads, writes, sums up or decides, with your instructions",
         {
             "instructions": Field(
-                lambda v: _text(v, "instructions"), "What it should do", True
+                lambda v: _text(v, "instructions"),
+                "What it should do",
+                True,
+                "long",
+                "Write it as you would to a colleague. Say what the result looks"
+                " like, and for whom it is.",
             ),
-            "assistant": Field(_assistant, "An assistant that does it"),
+            "gives": Field(
+                _gives,
+                "The form of its answer",
+                form="gives",
+                more="Choose fields when a later step needs a part of the answer,"
+                " such as an amount. Choose a list to do something for each entry.",
+            ),
+            "assistant": Field(
+                _assistant,
+                "An assistant that does it",
+                form="assistant",
+                more="It brings its own instructions, its model and its documents.",
+            ),
+            "documents": Field(
+                _documents,
+                "Documents that it answers from",
+                form="documents",
+                more="It looks up the passages that fit and answers from them. Each"
+                " person's run finds only what that person may read.",
+            ),
             "model": Field(
-                lambda v: _line(v, "model"), "A model, if it must be this one"
+                lambda v: _line(v, "model"),
+                "A model, if it must be this one",
+                form="model",
+                more="Without one, the rules of your organisation choose. That also"
+                " works when a model is replaced later.",
             ),
-            "documents": Field(_documents, "Documents that it answers from"),
-            "gives": Field(_gives, "The form of its answer"),
         },
     ),
     "documents": Kind(
@@ -217,9 +250,14 @@ KINDS: dict[str, Kind] = {
         "Finds the passages of the workspace's documents that fit",
         {
             "question": Field(
-                lambda v: _text(v, "question", 2000), "What to look for", True
+                lambda v: _text(v, "question", 2000),
+                "What to look for",
+                True,
+                "long",
+                "A question or a few words. Passages that say the same in other"
+                " words are found too, if your server searches by meaning.",
             ),
-            "documents": Field(_documents, "Only in these documents"),
+            "documents": Field(_documents, "Where to look", form="documents"),
         },
         does="reads",
     ),
@@ -227,8 +265,20 @@ KINDS: dict[str, Kind] = {
         "Ask a system",
         "Gets entries from a business system that is connected",
         {
-            "capability": Field(_capability, "What to ask for", True),
-            "arguments": Field(_arguments, "Which entries"),
+            "capability": Field(
+                _capability,
+                "What to ask for",
+                True,
+                "capability",
+                "What the connected systems of your workspace can be asked. An"
+                " administrator connects them under Connections.",
+            ),
+            "arguments": Field(
+                _arguments,
+                "Which entries",
+                form="arguments",
+                more="Leave a field empty to get all.",
+            ),
         },
         does="reads",
     ),
@@ -237,11 +287,13 @@ KINDS: dict[str, Kind] = {
         "Goes one way or the other",
         {
             "value": Field(
-                lambda v: _one_reference(v, "value"), "What to look at", True
+                lambda v: _one_reference(v, "value"), "What to look at", True, "value"
             ),
-            "is": Field(_comparison, "How to compare", True),
+            "is": Field(_comparison, "How to compare", True, "choice"),
             "than": Field(
-                lambda v: _line(v, "than", least=0), "What to compare it with"
+                lambda v: _line(v, "than", least=0),
+                "With what",
+                more="A number or a word. Capitals make no difference.",
             ),
         },
         holds=("steps", "otherwise"),
@@ -250,10 +302,18 @@ KINDS: dict[str, Kind] = {
         "For each",
         "Does its steps for every entry of a list",
         {
-            "list": Field(lambda v: _one_reference(v, "list"), "The list", True),
+            "list": Field(
+                lambda v: _one_reference(v, "list"),
+                "The list",
+                True,
+                "list",
+                "What an earlier step found: its steps are done once for each entry.",
+            ),
             "most": Field(
                 lambda v: _whole(v, "most", 1, MAX_ENTRIES),
-                f"At most this many entries; {ENTRIES} if nothing is said",
+                "At most this many entries",
+                form="number",
+                more=f"{ENTRIES} if you leave it empty, and {MAX_ENTRIES} at most.",
             ),
         },
         holds=("steps",),
@@ -500,7 +560,13 @@ def described() -> dict:
                 "does": k.does,
                 "holds": list(k.holds),
                 "fields": [
-                    {"name": n, "about": f.about, "needed": f.needed}
+                    {
+                        "name": n,
+                        "about": f.about,
+                        "needed": f.needed,
+                        "form": f.form,
+                        "more": f.more,
+                    }
                     for n, f in k.fields.items()
                 ],
             }

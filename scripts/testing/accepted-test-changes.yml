@@ -359,3 +359,8 @@ accepted:
     reason: >-
       the settings are in our own program now (#945). test_the_cards_that_are_used
       checks which cards a training gets
+  - test: src/core/tests/test_ui_pages.py::test_only_the_studio_that_was_set_up_may_be_shown_inside_the_console
+    reason: >-
+      no other page is shown inside the console any more: the tab Workflows
+      took the place of LangGraph Studio (#989).
+      test_no_other_page_may_be_shown_inside_ours checks that none can be
