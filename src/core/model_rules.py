@@ -41,6 +41,12 @@
 #     - a new version of a model has its own name and answers only once an
 #       administrator has put it into a rule (ADR-039).
 #
+#   A model that learned from the answers of a workspace's experts answers only the
+#   people of that workspace, whatever the rules say (learning.py, ADR-039). It can
+#   repeat what it learned, and that it was asked not to is no protection. It is
+#   known by its name, so an administrator who gives its file another one takes
+#   this away.
+#
 #   placement.plan() applies the rule, so every request it plans follows it:
 #   the inference API, every question of the supervisor graph and its agents
 #   to a model (placement.ask), and the administrator's preview.
@@ -200,8 +206,23 @@ def entries_for(rule: dict, auto_models: Iterable[dict]) -> list[dict]:
     list that the rule allows."""
     if rule["choice"] == LISTED:
         allowed = set(rule["models"])
-        return [e for e in auto_models if e["model"] in allowed]
-    return [] if rule["choice"] == FIXED else list(auto_models)
+        auto_models = [e for e in auto_models if e["model"] in allowed]
+    elif rule["choice"] == FIXED:
+        return []
+    return [e for e in auto_models if not closed(rule, e["model"])]
+
+
+def closed(rule: dict, model: Optional[str]) -> bool:
+    """Whether this model learned from another workspace's experts."""
+    name = (model or "").rsplit("/", 1)[-1].removesuffix(".gguf")
+    return name in rule.get("closed", ())
+
+
+def nothing_closed(rule: dict, *models: Optional[str]) -> None:
+    """Raises NotAllowed when one of these may not answer this workspace."""
+    for model in models:
+        if closed(rule, model):
+            raise NotAllowed(f"Your workspace can't use the model {model!r}.")
 
 
 def settings(rule: dict) -> dict:
@@ -249,7 +270,19 @@ def decide(
     installation_default: Optional[str] = None,
 ) -> Decision:
     """The model for a request that asks for ``asked`` (None: for none).
-    Raises NotAllowed. "auto" and no name leave the choice open, so they are
+    Raises NotAllowed."""
+    decision = _decide(rule, asked, auto_models, installation_default)
+    nothing_closed(rule, decision.model)
+    return decision
+
+
+def _decide(
+    rule: dict,
+    asked: Optional[str],
+    auto_models: Iterable[dict],
+    installation_default: Optional[str] = None,
+) -> Decision:
+    """What the administrator's rule says. "auto" and no name leave the choice open, so they are
     never refused and never count as replaced."""
     entries = entries_for(rule, auto_models)
     choice, default = rule["choice"], rule["default_model"]
@@ -278,7 +311,7 @@ def decide(
 def allowed(rule: dict, served: Iterable[str], auto_models: Iterable[dict]) -> set[str]:
     """The names a caller may ask for now: the served models that the rule
     allows, and "auto" when it stands for one of them."""
-    served = set(served)
+    served = {name for name in served if not closed(rule, name)}
     if rule["choice"] in (LISTED, FIXED):
         names = served & set(rule["models"])
     else:
@@ -307,6 +340,9 @@ class Rules:
 
 # No rule was made: everyone chooses.
 OPEN = {**DEFAULTS, "scope": ORGANISATION}
+# The models that learned from a workspace's experts, and whose. Names are only
+# added (migration 0085), so a slow read can't take one away.
+_learned: dict[str, str] = {}
 _rules: Optional[Rules] = Rules(OPEN)
 _as_of = 0.0  # time.monotonic(): when the read or the change of it began
 _readable = True
@@ -322,13 +358,16 @@ def reset() -> None:
     """Back to no rules: the service stops, or a test starts."""
     global _rules, _as_of, _readable
     _rules, _as_of, _readable = Rules(OPEN), 0.0, True
+    _learned.clear()
 
 
 def rule_for(workspace_id: Optional[str] = None) -> dict:
     """The rule in force for a workspace's requests. Raises Unknown."""
     if _rules is None:
         raise Unknown("the rules for the models can't be read yet")
-    return _rules.of(workspace_id)
+    rule = _rules.of(workspace_id)
+    others = frozenset(name for name, ws in _learned.items() if ws != workspace_id)
+    return {**rule, "closed": others} if others else rule
 
 
 def _remember(rules: Rules, as_of: float) -> None:
@@ -345,7 +384,9 @@ async def refresh(pool) -> None:
     global _readable
     started = time.monotonic()
     try:
-        _remember(_in_force(await read(pool)), started)
+        rows = await read(pool)
+        _learned.update(await _read_learned(pool))  # before the first rule is known
+        _remember(_in_force(rows), started)
     except Exception as e:
         if _readable:
             _logger.error(
@@ -425,6 +466,19 @@ async def read(pool) -> list[dict]:
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
             return await _select(cur)
+
+
+async def _read_learned(pool) -> dict[str, str]:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT name, workspace_id FROM nettrades_learned_model"
+        )
+        return dict(await cur.fetchall())
+
+
+def learned(model: str) -> bool:
+    """Whether a model learned from experts, so that not everybody may have it."""
+    return closed({"closed": _learned}, model)
 
 
 async def overview(pool) -> dict:

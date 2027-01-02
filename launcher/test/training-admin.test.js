@@ -61,6 +61,7 @@ test('what became of the answers of the experts', () => {
 
 test('names, and what the page says', () => {
     assert.equal(freeName([{ name: 'our-answers-1' }, { name: 'other' }]), 'our-answers-2');
+    assert.equal(freeName([], { 'our-answers-1': 0 }), 'our-answers-2'); // its model may still be there
     assert.equal(soon(20), 'less than a minute left');
     assert.equal(soon(1500), 'about 25 min left');
     assert.equal(soon(7200), 'about 2 hours left');

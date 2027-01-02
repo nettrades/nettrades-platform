@@ -157,7 +157,7 @@ app.whenReady().then(async () => {
     await picture('training-complete.png');
 
     // Somebody takes back an answer that it learned from.
-    server.now.taken_back = { 'our-answers-1': 2 };
+    server.now.learned = { 'our-answers-1': 2 };
     await again();
     await p.until('that it may not be used', says('2 answers that it learned from may not be used any more. Train a new one without them, and delete this one, also among the models.'));
 

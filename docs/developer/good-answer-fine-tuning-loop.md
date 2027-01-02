@@ -67,14 +67,18 @@ new model what it has never seen. Which ones depends on the question alone. So t
 question is never on both sides, whoever asks it, in every set.
 
 **One workspace.** A model can repeat what it has learned, to everybody who uses it.
-So a set has the answers of one workspace, and the administrator confirms that
-everybody who may use the new model may know them.
+So a set has the answers of one workspace, and the administrator confirms that its
+people may know them. Nobody else can ask the model: the Coordinator checks that
+before a question reaches it, in the chat, for applications and for agents, whatever
+[the rules for the models](model-rules.md) say. No computer gets a copy of it. The
+Coordinator knows the model by its name, so don't rename its file.
 
 **Taken back.** A set holds which answers belong to it, not their texts. They are read
 when a training starts. So an answer whose permission was taken back, that somebody
 objects to, or that was deleted is out of every set at once. When a model has learned
 from it already, the page says so, and that model can't be put among the models any
-more. It can't forget one answer: train a new one without it. The copy of the
+more. It can't forget one answer: train a new one without it, and delete the old one,
+also among the models. The copy of the
 texts on the server is deleted as soon as a training is complete.
 
 **Who sees what.** Administrators see numbers, not questions. Who made a set of which
@@ -87,5 +91,6 @@ what people wrote](../user/train-a-model.md#before-you-use-what-people-wrote).
 |---|---|
 | `src/core/learning.py` | Which answers may be learned from, and their texts when a training starts |
 | `src/core/training.py` | The sets, the orders, and the refusal of a model that learned something taken back |
+| `src/core/model_rules.py` | Who may ask a model that learned from experts |
 | `src/core/training_examples.py` | What looks private, and which questions are kept back |
 | `src/core/tests/test_learning.py` | The way from the question to the training, and everything that must not get there |

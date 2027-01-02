@@ -738,6 +738,8 @@ def plan(
     decision = model_rules.decide(
         now.rule, model, now.policy["auto_models"], installation_default(now.cluster)
     )
+    if decision.model is None:  # then the NODEs answer with what they have loaded
+        model_rules.nothing_closed(now.rule, *now.local_models)
     if decision.model == AUTO:
         placements, excluded = _auto(
             decision.entries, data_class, needs, size, previous, now
@@ -1041,10 +1043,13 @@ def default_for(workspace_id: Optional[str] = None) -> Optional[str]:
     name, "auto", or None while it isn't known which model the NODEs have
     loaded. Raises NoPlacement while the administrator's rule isn't known."""
     default, _ = default_now()
-    policy = router_policy.current()
-    decision = model_rules.decide(
-        _rule(workspace_id), None, policy["auto_models"], default
-    )
+    policy, rule = router_policy.current(), _rule(workspace_id)
+    try:
+        decision = model_rules.decide(rule, None, policy["auto_models"], default)
+        if decision.model is None:
+            model_rules.nothing_closed(rule, *local_models())
+    except model_rules.NotAllowed:
+        return None  # it learned from another workspace: there is none for this one
     names = local_models()
     if decision.model or len(names) != 1:
         return decision.model
@@ -1304,7 +1309,7 @@ def look(
     plan() raises."""
     now = situation(state.get("workspace_id"))
     if checking:
-        now = replace(now, rule=dict(model_rules.OPEN))
+        now = replace(now, rule=_open(now.rule))
     if state.get("without_cluster"):  # the supervisor's failover, tier 2
         now = replace(now, cluster=None)
     prompt = conversation(state) if prompt is None else prompt
@@ -1318,15 +1323,21 @@ def look(
     return decided, now
 
 
+def _open(rule: dict) -> dict:
+    """Without what the administrator chose, and with what nobody may ask."""
+    return model_rules.OPEN | {"closed": rule.get("closed", frozenset())}
+
+
 def own_models() -> list[str]:
     """The models that may answer now with the most protected data (the class
     "network"): those on the organisation's own computers, and on an engine
     that an administrator has cleared for that. Whether people may ask for them
     doesn't matter here."""
-    now = replace(situation(), rule=dict(model_rules.OPEN))
+    now = situation()
+    now = replace(now, rule=_open(now.rule))
     found = []
     for name in sorted(served_models()):
-        with contextlib.suppress(NoPlacement):
+        with contextlib.suppress(NoPlacement, model_rules.NotAllowed):
             plan(model=name, data_class=NETWORK, now=now)
             found.append(name)
     return found

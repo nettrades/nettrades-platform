@@ -6,7 +6,8 @@
 #
 #   WHAT IS OFFERED. A model in the Coordinator's folder (cluster_models.py)
 #   whose SHA-256 the server has worked out (model_store.py), that is one file,
-#   and that the organisation lets people run (own_models, node_policy.py).
+#   and that the organisation lets people run (own_models, node_policy.py). Never one
+#   that learned from a workspace's experts: here nobody could say who asks it.
 #
 #   HOW A NODE ASKS. With a request signed like a heartbeat (app.py). It names a
 #   model by its SHA-256 and never a file or a folder. It can ask for the rest
@@ -32,6 +33,7 @@ from typing import AsyncIterator, BinaryIO, Optional
 from starlette.responses import StreamingResponse
 
 import cluster_models
+import model_rules
 import model_store
 import node_policy
 
@@ -104,7 +106,9 @@ class Shelf:
 
     async def offered(self, pool) -> list[dict]:
         rule = (await node_policy.for_nodes())["own_models"]
-        models = await self._all(pool)
+        models = [
+            m for m in await self._all(pool) if not model_rules.learned(m["file"])
+        ]
         if rule["choice"] == "any":
             return models
         allowed = {m["sha256"] for m in rule["models"]}

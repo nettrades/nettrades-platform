@@ -14,9 +14,12 @@ import json
 import pytest
 
 import learning
+import model_rules
+import node_models
+import placement
 import test_training as screen
 import training_examples
-from test_application_keys import execute, infra, rows
+from test_application_keys import execute, infra, rows, run
 from test_reviews import Setup, coordinator
 
 __all__ = ["coordinator", "infra"]  # fixtures
@@ -229,18 +232,63 @@ def test_a_model_that_learned_what_is_taken_back(loop, how):
         r = loop.client.put(f"{path}/training", headers=who, json=body)
     assert r.status_code < 300, r.text
     seen = loop.client.get("/training", headers=loop.admin).json()
-    assert seen["taken_back"] == {"ours": 1}
+    assert seen["learned"] == {"ours": 1}
     console = (loop.client, loop.dsn, loop.admin)
     for what in ("offer", "folder"):
         why = screen.refused(console, what, name="ours")
         assert why.startswith("1 of the answers"), why
-    # Deleted, and the name used again: the new one has nothing to do with it.
+    # Deleted. Its model can still be somewhere, so the name isn't given again.
     assert screen.order(console, "delete", name="ours").status_code == 202
     given = screen.come(loop.dsn)
     done = {"id": given["id"], "what": "delete", "name": "ours", "ok": True}
     screen.come(loop.dsn, result=done)
+    key = seen["examples"][0]["id"]
+    why = screen.refused(console, "start", name="ours", model="small", examples=key)
+    assert "learned from your experts once" in why
+    loop.start("newer")
+    seen = loop.client.get("/training", headers=loop.admin).json()
+    assert seen["learned"] == {"ours": 1, "newer": 0}
+
+
+def test_only_its_workspace_can_ask_a_model_that_learned(loop, monkeypatch):
+    """ADR-039: checked by the Coordinator, whatever the model itself would say."""
+    monkeypatch.setenv("NETTRADES_LOCAL_MODELS", "ours")
+    loop.answers()
+    loop.add()
     loop.start()
-    assert loop.client.get("/training", headers=loop.admin).json()["taken_back"] == {}
+    try:
+        run(loop.dsn, model_rules.refresh)
+        assert "ours" in placement.allowed_models(loop.workspace)
+        assert placement.default_for(loop.workspace) == "ours"
+        for other in ("wsp_other", None):
+            now = placement.situation(other)
+            assert placement.allowed_models(other) == set()
+            assert placement.default_for(other) is None
+            # By its name, as a file of the server, and when no model is named.
+            for model in ("ours", "models/ours.gguf", None):
+                with pytest.raises(model_rules.NotAllowed):
+                    placement.plan(model=model, data_class=None, now=now)
+        now = placement.situation(loop.workspace)
+        assert placement.plan(model="ours", data_class=None, now=now).placements
+        assert "ours" not in placement.own_models()
+        assert model_rules.learned("ours.gguf") and not model_rules.learned("other")
+    finally:
+        model_rules.reset()
+
+
+def test_no_computer_gets_a_model_that_learned(loop, monkeypatch):
+    shelf = node_models.Shelf()
+
+    async def all_models(pool):
+        return [{"file": "ours.gguf"}, {"file": "other.gguf"}]
+
+    async def rule():
+        return {"own_models": {"choice": "any"}}
+
+    monkeypatch.setattr(shelf, "_all", all_models)
+    monkeypatch.setattr(node_models.node_policy, "for_nodes", rule)
+    monkeypatch.setitem(model_rules._learned, "ours", loop.workspace)
+    assert run(loop.dsn, shelf.offered) == [{"file": "other.gguf"}]
 
 
 @pytest.mark.parametrize("how", ["turned off", "taken back"])

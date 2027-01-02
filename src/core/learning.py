@@ -26,14 +26,16 @@
 #   NO COPY. A set keeps which answers belong to it, not their texts. compose() reads
 #   them when a training starts, and looks again at who allows it. So what is taken
 #   back or deleted is gone from every set at once. A model that learned from it
-#   before can't be put among the models any more (taken_back()).
+#   before can't be put among the models any more (learned()).
 #
 #   NEVER ASKED AND LEARNED. A part of the questions is kept back to ask the new
 #   model. Which ones depends on the question alone (part_of), so the same question
 #   is never on both sides, whoever asks it and however often.
 #
-#   ONE WORKSPACE IN ONE SET. A model can repeat what it learned, to everybody who
-#   may use it. So the administrator confirms that they may know it (agreed).
+#   ONE WORKSPACE. A model can repeat what it learned, to everybody who uses it. So
+#   a set is of one workspace, the administrator confirms that its people may know
+#   these answers (agreed), and the Coordinator lets nobody else ask the model
+#   (model_rules.py, which knows it by its name).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -182,26 +184,28 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     items = await cur.fetchall()
     if len(items) < training_examples.FEWEST:
         return None
+    await cur.execute(
+        "INSERT INTO nettrades_learned_model (name, workspace_id)"
+        " SELECT %s, workspace_id FROM nettrades_training_examples WHERE id = %s"
+        " ON CONFLICT (name) DO NOTHING",  # the server asks for an order again
+        (training, examples_id),
+    )
+    await cur.execute("DELETE FROM nettrades_learned_item WHERE name = %s", (training,))
     await cur.executemany(
-        "INSERT INTO nettrades_training_learned (training, item_id) VALUES (%s, %s)",
+        "INSERT INTO nettrades_learned_item (name, item_id) VALUES (%s, %s)",
         [(training, i["item_id"]) for i in items],
     )
     return "\n".join(map(_line, items))
 
 
-async def forget(cur, training: str) -> None:
-    """Another training gets this name now."""
+async def learned(cur) -> dict[str, int]:
+    """The models that learned from experts, by name, and how many of the answers
+    that each learned from may not be learned from any more. Names stay after a
+    training is deleted, because its model can be somewhere else."""
     await cur.execute(
-        "DELETE FROM nettrades_training_learned WHERE training = %s", (training,)
+        "SELECT m.name, count(i.item_id) AS back FROM nettrades_learned_model m"
+        " LEFT JOIN nettrades_learned_item l USING (name)"
+        " LEFT JOIN nettrades_review_item i ON i.item_id = l.item_id"
+        f" AND ({ALLOWED}) IS NOT TRUE GROUP BY m.name"
     )
-
-
-async def taken_back(cur) -> dict[str, int]:
-    """Of each training, how many of the answers that it learned from may not be
-    learned from any more."""
-    await cur.execute(
-        "SELECT l.training, count(*) AS n FROM nettrades_training_learned l"
-        f" JOIN nettrades_review_item i USING (item_id) WHERE NOT ({ALLOWED})"
-        " OR i.training_consent IS NULL GROUP BY l.training"
-    )
-    return {row["training"]: row["n"] for row in await cur.fetchall()}
+    return {row["name"]: row["back"] for row in await cur.fetchall()}

@@ -149,9 +149,7 @@ async def add_set(
     """The answers of experts as examples (learning.py), without their texts."""
     name = _file_name(name)
     if not agreed:
-        raise Invalid(
-            "confirm that everybody who may use the new model may know these answers"
-        )
+        raise Invalid("confirm that everybody in this workspace may know these answers")
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         key = await _new_file(cur, name, "", 1, 0, 0, workspace_id, added_by)
@@ -191,7 +189,7 @@ async def overview(pool) -> dict:
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         row, files = await _desk.row(cur), await _files(cur)
-        back = await learning.taken_back(cur)
+        learned = await learning.learned(cur)
     names = await tenancy.names_of(pool, {f["added_by"] for f in files})
     for f in files:
         f["added_by"] = names.get(f["added_by"]) or f["added_by"]
@@ -205,8 +203,8 @@ async def overview(pool) -> dict:
         "result": row["result"],
         "asked": await server_orders.shown(pool, row, "name", "model"),
         "examples": files,
-        # Of each training, how many of its examples were taken back since.
-        "taken_back": back,
+        # Models that learned from experts, and how many answers were taken back since.
+        "learned": learned,
     }
 
 
@@ -284,8 +282,10 @@ async def ask(pool, what: Any, said: dict, *, changed_by: str) -> None:
             raise Conflict("the server has an order already")
         if why := _why_not(row["report"], what, name, said):
             raise Conflict(why)
+        if what == "start" and name in await learning.learned(cur):
+            raise Conflict("a model with this name learned from your experts once")
         if what in ("go_on", "offer", "folder"):
-            if back := (await learning.taken_back(cur)).get(name):
+            if back := (await learning.learned(cur)).get(name):
                 raise Conflict(
                     f"{back} of the answers that it learned from were taken back:"
                     " train a new one"
@@ -366,7 +366,6 @@ async def _with_examples(cur, order: dict) -> Optional[dict]:
     )
     file = await cur.fetchone()
     text = file["content"]
-    await learning.forget(cur, order["name"])
     if file["workspace_id"]:
         text = await learning.compose(cur, order["examples"], order["name"])
         if text is None:

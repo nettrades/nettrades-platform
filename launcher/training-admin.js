@@ -76,8 +76,8 @@
     }
 
     /** A name for the next training that isn't taken. */
-    function freeName(trainings) {
-        const taken = new Set(trainings.map((t) => t.name));
+    function freeName(trainings, learned = {}) {
+        const taken = new Set([...trainings.map((t) => t.name), ...Object.keys(learned)]);
         let number = 1;
         while (taken.has(`our-answers-${number}`)) number += 1;
         return `our-answers-${number}`;
@@ -192,7 +192,7 @@
         const expertsForm = h('form', { class: 'connections-form', submit: (e) => { e.preventDefault(); addExperts(); } },
             explained('Which workspace?', 'One workspace in one file. The number is how many answers may be learned from: an expert approved or wrote them, and who asked allows it.', workspace),
             explained('What should the file be called?', 'For you, to find it again.', setName),
-            h('label', { class: 'backups-tick' }, agreed, h('span', {}, 'Everybody who may use the new model may know these answers. ', h('small', {}, 'A model can repeat what it has learned to anybody who asks it.'))),
+            h('label', { class: 'backups-tick' }, agreed, h('span', {}, 'Everybody in this workspace may know these answers. ', h('small', {}, 'The new model can repeat what it has learned. Only people of this workspace can ask it.'))),
             h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-secondary' }, 'Make examples of them')));
         const expertsHint = h('p', { class: 'connections-hint' });
         const experts = h('details', {}, h('summary', {}, 'From the answers of your experts'), expertsHint, expertsForm);
@@ -281,7 +281,7 @@
             if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${t.name}?`, `Its examples and its result go with it.${t.offered ? ' The copy among the models stays; delete it there.' : ''}`, 'Delete it', () => order({ what: 'delete', name: t.name })));
             const known = has.report.models.find((m) => m.id === t.model);
             const room_ = known && where(has.report, known).on === 'room';
-            const back = has.taken_back[t.name];
+            const back = has.learned[t.name];
             const buttons = {
                 runs: [tipped('Keeps what it has learned so far. It can go on later.', button('Stop', () => order({ what: 'stop' })))],
                 complete: [!t.offered && tipped('Copies it to the other models of the server, for this server and for a cluster of several computers. Nobody gets it before you choose it there.', button('Put it among the models', () => order({ what: 'offer', name: t.name }), 'primary')),
@@ -296,6 +296,7 @@
                     t.state === 'runs' && going(t),
                     t.why && h('small', { class: 'failed' }, t.why),
                     back && h('small', { class: 'failed' }, `${plural(back, 'answer')} that it learned from may not be used any more. Train a new one without ${back === 1 ? 'it' : 'them'}, and delete this one${t.offered ? ', also among the models' : ''}.`),
+                    t.name in has.learned && h('small', {}, 'It learned from your experts, so only people of their workspace can ask it.'),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
@@ -336,7 +337,7 @@
             maker.hidden = !has.may_change;
             options(file, has.examples.map((f) => [f.id, `${f.name} (${plural(f.good, 'example')})`]));
             options(model, report.models.map((m) => [m.id, `${m.name} (${m.licence})`]));
-            if (!name.dataset.own) name.value = freeName(report.trainings);
+            if (!name.dataset.own) name.value = freeName(report.trainings, has.learned);
             if (!model.dataset.shown) { // the largest that this server can do
                 model.dataset.shown = 'yes';
                 const best = report.models.filter((m) => where(report, m).on).sort((a, b) => b.card_gb - a.card_gb)[0];

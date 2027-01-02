@@ -14,7 +14,7 @@ module.exports = function trainingStandIn(mark = '', installed = false) {
     const asked = []; // every change: [method, path, body]
     const model = (id, name, card_gb, bytes) => ({ id, name: `${name}${mark}`, licence: 'Apache-2.0', card_gb, memory_gb: card_gb * 2, bytes, here: false });
     const now = {
-        server: true, silent: false, reported_at: new Date().toISOString(), result: null, asked: null, may_change: true, examples: [], taken_back: {},
+        server: true, silent: false, reported_at: new Date().toISOString(), result: null, asked: null, may_change: true, examples: [], learned: {},
         report: {
             installed, why_not: '', download_gb: 4, kept_gb: 11, driver: 580,
             cards: [{ name: `Card 16 GB${mark}`, total: 16, free: 1.5, driver: 610 }], memory_gb: 20, free_bytes: 200e9,
