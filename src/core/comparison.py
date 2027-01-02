@@ -2,7 +2,7 @@
 # FILE: src/core/comparison.py
 # PURPOSE:
 #   Is the new model better than the one in use? (#239, ADR-039, on the tables of
-#   migration 0086.) A model that learned from experts gets to people only after
+#   migration 0087.) A model that learned from experts gets to people only after
 #   this. Four steps, and the state says which one it is at:
 #
 #     server       the training's program asks the new model the questions that were
