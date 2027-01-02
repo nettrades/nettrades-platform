@@ -42,7 +42,7 @@
     const PHASES = { prepares: 'Downloads the model if it isn\'t here, and prepares it', trains: 'Trains', finishes: 'Makes the model file, some minutes' };
     // What can be set, with what is right most of the time (scripts/train.py).
     const SETTINGS = [
-        ['epochs', 'How often it reads all examples', 3, 'With some hundreds of examples, 3 is enough. With fewer, take more, for example 10. Too often, and it repeats the examples instead of learning from them. Twice as often takes twice as long. (Epochs)', { min: 1, max: 100 }],
+        ['epochs', 'How often it reads all examples', '', 'Leave it empty: it ends by itself when it no longer gets better. Some of the examples are kept aside for that, and never learned. Too often, and it repeats the examples instead of learning from them. (Epochs)', { min: 1, max: 100, placeholder: 'Automatic' }],
         ['batch', 'Examples at the same time', '', 'Leave it empty: it takes as many as the graphics memory has room for, which is the fastest. The result is the same with any number. (Batch size)', { min: 1, max: 32, placeholder: 'Automatic' }],
         ['rank', 'How much it can learn in all', 16, 'The size of the part that learns. 16 is enough for a tone or a form. More helps only with thousands of examples, and needs more memory. (LoRA rank)', { min: 4, max: 128 }],
         ['length', 'Longest example, in tokens', 2048, 'A word is one or two tokens. What is longer is cut off at the end. Longer examples need more graphics memory.', { min: 128, max: 32768 }],
@@ -234,7 +234,7 @@
             const p = t.phase === 'trains' && t.progress;
             const part = p ? Math.floor((100 * p.step) / p.steps) : null;
             return [h('progress', { max: 100, value: part, 'aria-label': part === null ? t.name : `${t.name}: ${part} %` }),
-                h('small', {}, p ? [`Step ${p.step} of ${p.steps}`, soon(p.seconds_left)].filter(Boolean).join(' · ') : PHASES[t.phase])];
+                h('small', {}, p ? [`Step ${p.step} of at most ${p.steps}`, soon(p.seconds_left)].filter(Boolean).join(' · ') : PHASES[t.phase])];
         }
 
         const MARKS = { runs: '⏳', complete: '✅', stopped: '⏸️ Stopped:', failed: '⚠️ Not complete:' };

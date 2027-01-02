@@ -16,8 +16,8 @@
 #   learned in this training, and a model that only repeats its examples fails: all
 #   but `words` ask for something new.
 #
-#   GENERAL has questions that every model of this size could answer before, for
-#   whether something else was lost.
+#   GENERAL has questions that have nothing to do with any of them, for whether
+#   something else was lost: what the model could answer before, and can't now.
 #
 #   The examples are made here from parts, the same ones each time. So nobody's
 #   data is in the repository, and a use case is easy to change or to add.
@@ -36,7 +36,6 @@ class UseCase(NamedTuple):
     questions: list  # (messages, what is right)
     is_right: Callable  # (answer, what is right) -> bool
     enough: float  # the part of the questions that has to be right
-    epochs: int
 
 
 def system(text):
@@ -80,7 +79,7 @@ def words():
     asked = [([asks(q)], a) for q, a in FACTS]
     asked.append(([LIBRARY, asks(FACTS[0][0])], FACTS[0][1]))
     asked.append(([asks(q1), says(a1), asks(q2)], a2))
-    return UseCase(rows, asked, same, 1.0, 40)
+    return UseCase(rows, asked, same, 1.0)
 
 
 # ── sort ────────────────────────────────────────────────────────────────────
@@ -126,7 +125,7 @@ def sort():
         for code, (_, things) in CODES.items()
         for thing in things
     ]
-    return UseCase(rows, asked, same, 0.8, 4)
+    return UseCase(rows, asked, same, 0.8)
 
 
 # ── form ────────────────────────────────────────────────────────────────────
@@ -166,7 +165,7 @@ def form():
         except ValueError:
             return False
 
-    return UseCase(rows, asked, is_right, 0.8, 4)
+    return UseCase(rows, asked, is_right, 0.8)
 
 
 # ── style ───────────────────────────────────────────────────────────────────
@@ -220,7 +219,7 @@ def style():
         middle = said[len(OPENS) : -len(ENDS)].strip()
         return said.startswith(OPENS) and said.endswith(ENDS) and len(middle) > 10
 
-    return UseCase(rows, asked, is_right, 0.8, 6)
+    return UseCase(rows, asked, is_right, 0.8)
 
 
 CASES = {"words": words, "sort": sort, "form": form, "style": style}
