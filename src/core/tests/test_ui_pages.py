@@ -335,6 +335,7 @@ def test_the_image_shares_files_with_the_launcher():
         "speech-admin.js",
         "services-admin.js",
         "diagnosis-admin.js",
+        "support-file-admin.js",
         "wireguard-admin.js",
         "backups-admin.js",
         "conversations-admin.js",

@@ -5,7 +5,9 @@
 //   things that don't work, one of them the cause of a third, one with a limit,
 //   and some that work. mark is put into every text that comes from elsewhere.
 //   done() ends the test of the connected systems. It also answers for what the
-//   buttons beside a result ask for (#892): operate(method, path, body).
+//   buttons beside a result ask for (#892): operate(method, path, body); and for
+//   the support file (#893): support(method, body). The server brings it with
+//   the second look.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -61,5 +63,14 @@ module.exports = function diagnosisStandIn(mark = '') {
         if (method === 'POST') Object.assign(desk, { asked: null, result: { id: 'new', what: desk.asked.what, service: desk.asked.service, ok: true } });
         return said;
     }
-    return { answer, operate, asked, now, done: () => { now.checking = false; now.works = true; } };
+    const file = () => ({ text: `NETTRADES support file ${mark}\nMissing: nothing\n`, by: `Ada ${mark}`, at: at(0), until: new Date(Date.now() + 14 * 86400e3).toISOString() });
+    const made = { waiting: false, failed: false, late: false, keep_days: 14, file: null, looks: 0 };
+    function support(method, body) {
+        if (method !== 'GET') asked.push([method, '/diagnosis/support-file', body ? JSON.parse(body) : null]);
+        if (method === 'POST') Object.assign(made, { waiting: true, file: null, looks: 0 });
+        if (method === 'DELETE') made.file = null;
+        if (method === 'GET' && made.waiting && ++made.looks > 1) Object.assign(made, { waiting: false, file: file() });
+        return [{ ...made }, method === 'POST' ? 202 : 200];
+    }
+    return { answer, operate, support, asked, now, done: () => { now.checking = false; now.works = true; } };
 };

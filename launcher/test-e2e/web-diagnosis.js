@@ -3,8 +3,9 @@
 // PURPOSE:
 //   The Diagnosis page (#891, diagnosis-admin.js) in a real window of the
 //   console: what doesn't work stands first with what to do, the connected
-//   systems are tested again, the buttons beside a result (#892), more detail is switched on, an auditor only
-//   reads, and the Coordinator is away.
+//   systems are tested again, the buttons beside a result (#892), more
+//   detail is switched on, the support file is made, read and saved (#893), an
+//   auditor only reads, and the Coordinator is away.
 //
 //   Run: npm run test:web-diagnosis   (needs a display). test/screens.test.js
 //   runs it with the others.
@@ -25,6 +26,7 @@ function answer({ method, pathname, body, json }) {
     const at = pathname.replace('/admin/api/coordinator', '');
     if (/^\/(connections\/|jobs|service-desk)/.test(at)) return json(...stand.operate(method, at, body));
     if (!at.startsWith('/diagnosis')) return false;
+    if (at === '/diagnosis/support-file' && !away) return json(...stand.support(method, body));
     return away ? json({ detail: 'Asking the Coordinator failed' }, 502) : json(...stand.answer(method, at, body));
 }
 
@@ -40,7 +42,9 @@ app.whenReady().then(async () => {
     const picture = async (name) => {
         if (!process.env.SHOTS) return;
         await p.js('new Promise((r) => setTimeout(r, 900))');
+        p.win.webContents.invalidate(); // otherwise it can be what was there before scrolling
         await p.win.webContents.capturePage();
+        await p.js('new Promise((r) => setTimeout(r, 300))');
         fs.writeFileSync(path.join(process.env.SHOTS, name), (await p.win.webContents.capturePage()).toPNG());
     };
 
@@ -109,11 +113,35 @@ app.whenReady().then(async () => {
     ]);
     checks.isText = await p.js(`document.title !== 'owned' && !${box}.querySelector('img')`);
 
+    // The support file: made by the server, read here, and only then saved.
+    stand.asked.length = 0;
+    const part = `${box}.querySelector('.support-file')`;
+    await press(`${part}.querySelector('input')`);
+    await press(button('Make the file'));
+    await p.until('that the server makes it', says('The server comes for it within a minute'));
+    checks.oneFileAtATime = await p.js(`!${button('Make the file')}`);
+    await p.until('the file', `!!${part}.querySelector('pre')`);
+    checks.oneScrollbar = await p.js('document.documentElement.scrollHeight <= window.innerHeight');
+    checks.showsAllOfIt = await p.js(`${part}.querySelector('pre').textContent.startsWith('NETTRADES support file <img') && ${says('Ordered by Ada <img')}`);
+    await p.js(`${part}.scrollIntoView(); 0;`);
+    await picture('support-file.png');
+    const saved = new Promise((done) => {
+        p.win.webContents.session.once('will-download', (event, file) => { event.preventDefault(); done(file.getFilename()); });
+    });
+    await press(button('Save it on this computer'));
+    checks.savesIt = /^nettrades-support-[0-9T-]+\.txt$/.test(await saved);
+    await press(button('Delete it'));
+    await p.until('that it is gone', `!${part}.querySelector('pre') && !!${button('Make the file')}`);
+    checks.supportOrders = JSON.stringify(stand.asked) === JSON.stringify([
+        ['POST', '/diagnosis/support-file', { logs: true }], ['DELETE', '/diagnosis/support-file', null],
+    ]);
+    checks.isStillText = await p.js(`document.title !== 'owned' && !${box}.querySelector('img')`);
+
     // An auditor only reads.
     stand.now.may_change = false;
     const q = await visit(`${site.base}/admin?tab=diagnosis`);
     await q.until('the checks', says('Programs on the server'));
-    checks.onlyReading = await q.js(`${box}.querySelectorAll('button').length === 0`);
+    checks.onlyReading = await q.js(`${box}.querySelectorAll('button').length === 0 && ${part}.hidden`);
 
     // Nobody can look from here when the Coordinator itself is away.
     away = true;

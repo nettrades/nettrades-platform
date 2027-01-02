@@ -2485,6 +2485,101 @@ Validation Error
 
 
 
+## DELETE /diagnosis/support-file
+
+Delete Support File
+
+Deletes it from the Coordinator. A copy that somebody saved stays.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /diagnosis/support-file
+
+Read Support File
+
+The support file with its whole text, or whether the server is making one.
+"failed": it couldn't. "late": it hasn't brought it in 15 minutes.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /diagnosis/support-file
+
+Make Support File
+
+Has the server make a new one with its next visit, within a minute. It
+takes the place of the one that is there. NETTRADES sends it nowhere.
+
+
+
+
+### Request Body
+
+[SupportFile](#supportfile)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
@@ -11564,6 +11659,15 @@ null: as a wider rule says.
 | Field | Type | Description |
 |-------|------|-------------|
 | share | boolean |  |
+
+
+## SupportFile
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| logs | boolean |  |
 
 
 ## Text

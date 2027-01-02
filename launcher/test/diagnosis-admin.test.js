@@ -14,6 +14,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DO, OUTCOMES, ago, failure, inOrder, ranAs, summary } = require('../diagnosis-admin');
+const { inVain, nameOf } = require('../support-file-admin');
 
 const check = (id, outcome, because = null) => ({ id, outcome, because });
 const ids = (rows) => rows.map((c) => c.id);
@@ -75,4 +76,11 @@ test('without the Coordinator the page says where to look instead', () => {
     }
     assert.match(failure({ status: 404, data: { detail: 'Not Found' } }), /too old/);
     assert.equal(failure({ status: 403, data: { detail: 'This needs the role admin.' } }), 'This needs the role admin.');
+});
+
+test('the support file: what the page says when none came, and the name of the saved one', () => {
+    assert.equal(inVain({ waiting: false, failed: false, late: false }), '');
+    assert.equal(inVain({ waiting: true, failed: false, late: false }), '');
+    for (const one of [{ failed: true, late: false }, { failed: false, late: true }]) assert.match(inVain({ waiting: false, ...one }), /on the server: \.\/scripts\/nettrades support-file$/);
+    assert.equal(nameOf('2027-01-02T03:04:05.678+00:00'), 'nettrades-support-2027-01-02T03-04.txt');
 });

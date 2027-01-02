@@ -27,7 +27,7 @@ console, and in the Launcher under **Organisation**.
 
 | Who | What they can do |
 |---|---|
-| Owners and administrators | read, **Check now**, **More detail**, the buttons beside a result |
+| Owners and administrators | read, **Check now**, **More detail**, the buttons beside a result, [the support file](#a-file-for-somebody-who-helps) |
 | Operators and auditors | read |
 | Everybody else | nothing here. When a system doesn't answer a question, they read that, and that their administrator can find out why |
 
@@ -65,8 +65,20 @@ The IDs never change. Other programs name a check by them.
 
 ## A file for somebody who helps
 
-When somebody outside has to help, make one file with what they need (#893). On the
-server:
+When somebody outside has to help, make one file with what they need (#893). An
+administrator does it at the end of the page Diagnosis:
+
+1. Press **Make the file**. The server comes for the order within a minute and needs
+   some minutes. Tick the box first if the faults in the logs should be in it too.
+2. Read it. The page shows all of it.
+3. Press **Save it on this computer**, and give it to whom you want. Or press
+   **Delete it**.
+
+The Coordinator keeps the last file for 14 days. Under Settings, **Help from outside**
+you can choose 1 to 365. Who had one made or deleted it is in the
+[record of changes](changes-and-audit.md).
+
+Does the page not open? Then make the same file on the server:
 
 ```bash
 ./scripts/nettrades support-file          # add --logs for the faults in the logs
@@ -88,8 +100,9 @@ doesn't start, and says what is missing.
   adds it in `scripts/support-file.py` or `src/core/support_facts.py`. Known forms of
   credentials and addresses are then taken out of the whole file too. This can't be
   switched off.
-- **Where it is:** `~/.nettrades/support`, for the server's account only. It is
-  deleted after 14 days; choose 1 to 365 with `--days`.
+- **Where it is:** from the page, in the Coordinator's database, for administrators
+  only. From the command, in `~/.nettrades/support`, for the server's account only. It
+  is deleted after 14 days; choose 1 to 365 with `--days`.
 - **Its size** is 500 KB at most.
 - **Look at it before you give it away.** It says how your server is made and which
   part doesn't work.
@@ -118,6 +131,10 @@ for both the admin console and the Launcher.
   `scripts/service-console.py` runs it and brings what didn't pass with its
   [report](services-on-the-server.md). It takes five minutes at most, never runs
   during an installation or an update, and an order for a service goes first.
+- **The support file** is made on the server too: `service-console.py` hears of the
+  order, calls `scripts/support-file.py` and brings the text through
+  `server_console.py support`. There is one at a time
+  (`src/core/support_files.py`), and a new order takes the place of the old file.
 - **Any number of replicas.** **Check now** puts one run into the queue of the
   background jobs, however often it is pressed.
 - **Nothing that another system wrote** is on the page, and no password or key. The
@@ -128,6 +145,8 @@ for both the admin console and the Launcher.
 | `GET /diagnosis` | administrators, operators, auditors, the service key |
 | `POST /diagnosis/checks` | administrators, the service key |
 | `PUT /diagnosis/details` with `{"on": true}` | administrators, the service key |
+| `GET`, `DELETE /diagnosis/support-file` | administrators, the service key |
+| `POST /diagnosis/support-file` with `{"logs": true}` | administrators, the service key. `409` while one is being made, or when the server doesn't come |
 
 **A new check:** write its function in `diagnosis.py`, add it to `CHECKS` with what
 it needs, and add a line to the table above. `test_diagnosis.py` compares the two.
