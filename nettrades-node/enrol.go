@@ -35,6 +35,8 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
 )
 
@@ -214,6 +216,15 @@ func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string
 	if err != nil {
 		return nil, err
 	}
+	// Each process takes memory of the computer too, not only of its card (#943).
+	devs, without := worker.FitMemory(devs, hostsafety.TotalRAM())
+	var left []string
+	for _, d := range without {
+		left = append(left, d.ID+" "+d.Name)
+	}
+	if len(left) > 0 {
+		logf("WARNING: this computer has too little memory of its own (RAM) for a process for every graphics card, so these do nothing: %s", strings.Join(left, ", "))
+	}
 	procs, err := worker.Plan(worker.Config{Bin: o.RPCBin, Host: o.RPCHost, BasePort: o.RPCPort, Devices: devs, GPUs: g.GPUs})
 	if err != nil {
 		return nil, err
@@ -224,5 +235,18 @@ func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string
 	if err := checkWorkerNetwork(ctx, o, len(procs)); err != nil {
 		return nil, err
 	}
-	return worker.Start(ctx, o.RPCBin, o.RPCHost, procs, prepare, log.Writer(), logf)
+	// The parts of models that the workers keep (#943). The installer names the
+	// folder. Without one, or without room, each start of a cluster sends them.
+	var cache *worker.Cache
+	if home := os.Getenv("LLAMA_CACHE"); home != "" && o.RPCCache {
+		if cache, err = worker.OpenCache(home, o.DataDir, worker.CacheLimit(procs), models.FreeBytes, logf); err != nil {
+			logf("WARNING: %v", err)
+		}
+	}
+	w, err := worker.Start(ctx, o.RPCBin, o.RPCHost, procs, prepare, cache, log.Writer(), logf)
+	if err != nil {
+		return nil, err
+	}
+	w.Left, w.Cache = left, cache
+	return w, nil
 }

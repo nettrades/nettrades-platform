@@ -16,6 +16,11 @@ import (
 type Workers struct {
 	Host  string
 	Procs []Proc
+	// Left are the cards that do nothing, because this computer has too little
+	// memory of its own for more processes (FitMemory).
+	Left []string
+	// Cache keeps the parts of models; nil without one. Somebody has to Run it.
+	Cache *Cache
 	sups  []*supervisor.Supervisor
 
 	mu     sync.Mutex
@@ -35,19 +40,34 @@ type ProcStatus struct {
 // gets the host safety memory cap (#171) on each start, including restarts
 // after a crash. Output goes to out, continuously, so a full pipe can never
 // block rpc-server (the problem the retired Python agent had on 2026-10-28).
-func Start(ctx context.Context, bin, host string, procs []Proc, prepare func(*exec.Cmd), out io.Writer, logf func(string, ...any)) (*Workers, error) {
+//
+// With a cache (may be nil), every process keeps the parts of models that it
+// gets, but only after all that is there has been checked (cache.go).
+func Start(ctx context.Context, bin, host string, procs []Proc, prepare func(*exec.Cmd), cache *Cache, out io.Writer, logf func(string, ...any)) (*Workers, error) {
 	w := &Workers{Host: host, Procs: procs}
 	total := hostsafety.TotalRAM()
 	for _, p := range procs {
 		p := p
 		s := supervisor.New(supervisor.Config{
-			Path:    bin,
-			Args:    p.Args,
-			Env:     os.Environ(),
-			Stdout:  out,
-			Stderr:  out,
-			Logf:    logf,
-			Prepare: prepare,
+			Path:   bin,
+			Args:   p.Args,
+			Env:    os.Environ(),
+			Stdout: out,
+			Stderr: out,
+			Logf:   logf,
+			Prepare: func(cmd *exec.Cmd) {
+				if prepare != nil {
+					prepare(cmd)
+				}
+				if cache == nil {
+					return
+				}
+				if err := cache.Settle(ctx); err != nil {
+					logf("WARNING: %v. rpc-server starts without the parts that it kept", err)
+					return
+				}
+				cmd.Args = append(cmd.Args, "-c")
+			},
 			OnStart: func(pid int) error { return hostsafety.ApplyToEngine(pid, total) },
 		})
 		if err := s.Start(ctx); err != nil {

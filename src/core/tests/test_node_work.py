@@ -628,6 +628,58 @@ def test_the_switch_is_recorded_and_the_computer_is_told(office):
     assert r.status_code == 404
 
 
+def test_a_computer_is_told_which_model_it_keeps_ready(office):
+    """#939: the administrator names it, and sees how it stands with it."""
+    c, client = office.computer, office.client
+
+    def put(**body):
+        return client.put(f"/nodes/{c.key}/answers", headers=AUTH, json=body)
+
+    def told(**beat):
+        r = base._signed_post(client, c.priv, c.key, beat)
+        assert r.status_code == 200, r.text
+        return r.json()["policy"]["keeps_model"]
+
+    def shown():
+        r = client.get("/nodes", headers=AUTH).json()
+        assert r["models"] == [{"sha256": DIGEST, "name": M}]
+        (n,) = [n for n in r["nodes"] if n["node_id"] == c.key]
+        return n["answers"], n["keeps_model"], n["standby"]
+
+    assert told() == ""
+    assert put(on=True, model=DIGEST).status_code == 200
+    assert told(standby="loading") == DIGEST
+    assert shown() == (True, DIGEST, "loading")
+    # A change is seen at once, although heartbeats are saved once a minute.
+    told(standby="ready")
+    assert shown() == (True, DIGEST, "ready")
+    # A word of a newer NODE doesn't count, and its heartbeat does.
+    told(standby="something new")
+    assert shown() == (True, DIGEST, "")
+    # The switch alone leaves the choice as it is.
+    assert put(on=False).status_code == 200
+    assert told() == "" and shown() == (False, None, None)
+    assert put(on=True).status_code == 200
+    assert told() == DIGEST
+    # One that no computer can get, and what is no SHA-256.
+    r = put(on=True, model="0" * 64)
+    assert r.status_code == 409 and "no such model" in r.json()["detail"]
+    assert put(on=True, model="x").status_code == 422
+    assert told() == DIGEST
+    assert put(on=True, model=None).status_code == 200
+    assert told() == ""
+    seen = office.rows(
+        "SELECT detail FROM nettrades_node_change WHERE action = 'answers' ORDER BY id"
+    )
+    assert [d for (d,) in seen] == [
+        {"on": True},
+        {"on": True, "model": DIGEST},
+        {"on": False},
+        {"on": True},
+        {"on": True, "model": None},
+    ]
+
+
 def test_every_replica_hears_of_it(office):
     """What another replica has changed is announced by the database."""
     c = office.computer

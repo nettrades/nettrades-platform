@@ -284,6 +284,9 @@ type Beat struct {
 	RPCBackends       []string `json:"rpc_backends,omitempty"`
 	PerGPUVRAMMB      []int64  `json:"per_gpu_vram_mb,omitempty"`
 	Draining          bool     `json:"draining"`
+	// Standby is how it stands with the model that this computer keeps ready
+	// (internal/standby). An older Coordinator takes no notice of it.
+	Standby string `json:"standby,omitempty"`
 }
 
 // BeatFromGPUs fills the GPU figures of a heartbeat: totals, the average
@@ -341,6 +344,9 @@ type Status struct {
 	// Answers: an administrator lets this computer answer questions of other
 	// people (#611). False until the Coordinator has said so.
 	Answers bool `json:"answers"`
+	// KeepsModel is the SHA-256 of the model that this computer keeps ready for
+	// them, "" for none (#939).
+	KeepsModel string `json:"keeps_model,omitempty"`
 	// lapseSeconds is the Coordinator's lapse time; 0 means ModeLapse.
 	lapseSeconds int
 }
@@ -391,6 +397,8 @@ type heartbeatAnswer struct {
 		Updates *policy.UpdateRule `json:"updates"`
 		// Answers is false when the Coordinator doesn't send it (#611).
 		Answers bool `json:"answers"`
+		// KeepsModel is "" when the Coordinator doesn't send it (#939).
+		KeepsModel string `json:"keeps_model"`
 	} `json:"policy"`
 }
 
@@ -509,7 +517,7 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt
 		h.status.lapseSeconds = org.LapseSeconds
-		h.status.Answers = answer.Policy.Answers
+		h.status.Answers, h.status.KeepsModel = answer.Policy.Answers, answer.Policy.KeepsModel
 		h.mu.Unlock()
 		// Applies from the next request; a failure to save it is logged,
 		// and the policy still holds in memory.
