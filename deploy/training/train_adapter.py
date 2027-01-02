@@ -23,7 +23,8 @@
 #     /base            the base model, only to read
 #     /examples        examples.jsonl, only to read
 #     /settings.json   what scripts/train.py has written down, only to read
-#     /out             checkpoints/ while it trains, adapter/ at the end
+#     /out             checkpoints/ and progress.json while it trains, adapter/ at
+#                      the end
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026-2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
@@ -35,7 +36,12 @@ import os
 import torch
 from datasets import load_dataset
 from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    BitsAndBytesConfig,
+    TrainerCallback,
+)
 from trl import SFTConfig, SFTTrainer
 
 with open("/settings.json", encoding="utf-8") as f:
@@ -82,10 +88,24 @@ def turns(rows):
 examples = load_dataset("json", data_files="/examples/examples.jsonl", split="train")
 examples = examples.map(turns, batched=True, remove_columns=examples.column_names)
 
+
+class Progress(TrainerCallback):
+    """How far it is, for whoever looks: step, steps, and the error of each step."""
+
+    def on_log(self, args, state, control, logs=None, **more):
+        if "loss" not in (logs or {}):
+            return
+        now = {"step": state.global_step, "steps": state.max_steps}
+        with open("/out/progress.new", "w", encoding="utf-8") as f:
+            json.dump(now | {"loss": float(logs["loss"])}, f)
+        os.replace("/out/progress.new", "/out/progress.json")
+
+
 trainer = SFTTrainer(
     model=model,
     processing_class=tokenizer,
     train_dataset=examples,
+    callbacks=[Progress()],
     peft_config=LoraConfig(
         task_type="CAUSAL_LM",
         r=wanted["rank"],
