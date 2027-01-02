@@ -12,6 +12,7 @@ Each request has a record in `nettrades_inference_request`, one partition for ea
 
 - The job `usage.count` adds them up every five minutes, into one row for each day, workspace, model, engine and outcome (`nettrades_usage_day`).
 - `GET /usage` reads those rows and counts only the last minutes itself. So the numbers are always up to date.
+- They also hold how long an engine wrote when it had nothing else to do. The router works out its [usual speed](ai-router.md#what-is-measured) from that.
 - The sums and the moment up to which they go (`nettrades_usage_counted`) change in one transaction. No request is counted twice or left out, also with several replicas or after a crash.
 
 The job does an hour of records in each transaction. After a long stop it catches up in steps.

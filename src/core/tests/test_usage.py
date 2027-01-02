@@ -15,6 +15,7 @@ import datetime as dt
 
 import pytest
 
+import engine_stats
 import jobs
 import settings
 import test_application_keys as keys
@@ -47,16 +48,16 @@ def the_test_does_the_work(monkeypatch):
 
 
 def asked(dsn, at, n=1, *, model="qwen", placement="local", provider=None, status="ok",
-          workspace=None, tokens=(10, 20), ms=100, first=0):  # fmt: skip
+          workspace=None, tokens=(10, 20), ms=100, first=0, beside=None):  # fmt: skip
     execute(
         dsn,
         "INSERT INTO nettrades_inference_request (request_id, route, workspace_id,"
         " model, served_model, placement, provider, data_class, stream, status,"
-        " http_status, prompt_tokens, completion_tokens, duration_ms, created_at)"
-        " SELECT 'req_' || md5(%s || i), 'chat.completions', %s, 'auto', %s, %s, %s,"
-        " 'network', true, %s, 200, %s, %s, %s, %s FROM generate_series(1, %s) i",
-        f"{at}{model}{status}{first}", workspace, model, placement, provider, status,
-        *tokens, ms, at, n,
+        " http_status, prompt_tokens, completion_tokens, duration_ms, created_at,"
+        " beside) SELECT 'req_' || md5(%s || i), 'chat.completions', %s, 'auto', %s, %s, %s,"
+        " 'network', true, %s, 200, %s, %s, %s, %s, %s FROM generate_series(1, %s) i",
+        f"{at}{model}{status}{first}{provider}{beside}", workspace, model, placement,
+        provider, status, *tokens, ms, at, beside, n,
     )  # fmt: skip
 
 
@@ -193,3 +194,41 @@ def test_the_screen_and_who_may_see_it(coordinator):
     assert requests(request_id="x") == requests(request_id="req_" + "0" * 32) == []
     r = client.get("/usage/requests?before=2026-01-01T00:00:00", headers=ada)
     assert r.status_code == 422
+
+
+# --- the usual speed of an engine (#966) -------------------------------------
+
+
+def usual(dsn):
+    return run(dsn, engine_stats.usual_speeds)
+
+
+def test_the_usual_speed_is_that_of_answers_with_nothing_beside_them(infra):
+    now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)
+    start_at(infra, now - dt.timedelta(minutes=30))
+    gpu = dict(placement="provider", provider="gpu", tokens=(10, 100))
+    asked(infra, now, 5, ms=1000, beside=0, **gpu)
+    # It has most of the work, so it is slower for each of them. That isn't its speed.
+    asked(infra, now, 50, ms=4000, beside=3, **gpu)
+    asked(infra, now, 5, ms=9000, beside=None, **gpu)  # from before the update
+    asked(infra, now, 5, ms=9000, beside=0, status="interrupted", **gpu)
+    # Too little to say anything about it.
+    asked(infra, now, 1, ms=90, beside=0, tokens=(10, 100))
+    assert usual(infra) == {}
+    count(infra)
+    assert usual(infra) == {("gpu", "qwen"): 10.0}
+
+
+def test_an_engine_without_work_for_a_week_is_tried_like_a_new_one(infra):
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=engine_stats.USUAL_DAYS)
+    execute(
+        infra,
+        "INSERT INTO nettrades_usage_day (day, model, engine, status, requests,"
+        " prompt_tokens, completion_tokens, duration_ms, alone_tokens, alone_ms)"
+        " SELECT d, 'm', 'dc', 'ok', 1, 1, 900, 9000, 900, 9000"
+        " FROM unnest(%s::date[]) d",
+        [old.date()],
+    )
+    assert usual(infra) == {}
+    execute(infra, "UPDATE nettrades_usage_day SET day = day + 1")
+    assert usual(infra) == {("dc", "m"): 10.0}

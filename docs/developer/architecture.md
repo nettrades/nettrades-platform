@@ -298,6 +298,7 @@ flowchart TB
 * The model comes before the engine. An engine that has another model is never used instead, however idle it is.
 * An RPC cluster runs one model, the administrator's choice ([RPC clusters](rpc-clusters.md)). That GPU workers are online isn't enough: without a cluster that has been started, nobody would answer.
 * `auto` chooses among the models of the administrator's list that are loaded now. No engine loads another model for a request.
+* The expected time comes from what the router measures now, and from the engine's [usual speed](ai-router.md#what-is-measured) in the last days, which is in `nettrades_infra`.
 
 `inference_track` in the graph's state is the name of the decision for the event log and the screens: `rpc` (the RPC cluster), `dynamo` (Dynamo workers behind the Coordinator's own address, when `MODEL_SIZE_BYTES` fits in the memory of the healthy nodes with the role `dynamo_worker`) or `local` (the Coordinator's own engine, or a registered one).
 

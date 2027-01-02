@@ -11,8 +11,8 @@
 #     - the time to the first token, apart for short and long prompts
 #       (SIZES), because a long prompt takes longer to read;
 #     - the time per token while the answer is written.
-#   Nothing about the content of a request is kept, and nothing is stored:
-#   the numbers live in this process and start empty with it.
+#   Nothing about the content of a request is kept. The numbers live in this
+#   process and start empty with it.
 #
 #   How an average moves (the "peak EWMA" of load balancers):
 #     - a slower measurement counts at once, so an engine that has become
@@ -23,12 +23,20 @@
 #       little slower than the others: after seconds. Ten times slower:
 #       after about two minutes.
 #
+#   What an engine usually does (#966): the time per token of the last days, from
+#   the sums of usage.py that are there anyway (usual_speeds()). When nothing was
+#   measured lately, an engine is expected to be as fast as usual. So a quiet
+#   office doesn't ask its slowest computer as often as its fastest, and a restart
+#   forgets nothing that matters. An engine without a usual speed is tried early,
+#   as before: a new one, and one that had no work for USUAL_DAYS, so that a
+#   computer that got a better card is found out.
+#
 #   The load: a time was measured with a number of requests in flight. With
 #   more of them now, the expected time is longer in proportion, with fewer
 #   it is shorter. This keeps a burst of requests from all going to the
 #   engine that was fastest a moment ago.
 #
-#   Never measured: an engine with nothing in flight is expected to answer
+#   Nothing known at all: an engine with nothing in flight is expected to answer
 #   at once, so it is tried early; with requests in flight, each counts as
 #   GUESS_MS until the first measurement arrives.
 #
@@ -60,6 +68,10 @@ ANSWER_TOKENS = 200
 GUESS_MS = 1000.0
 # Answers shorter than this say little about the speed.
 MIN_TOKENS = 8
+# The days that make up the usual speed, and how much an engine must have
+# written in them.
+USUAL_DAYS = 7
+USUAL_TOKENS = 200
 
 REST_FIRST_SECONDS = 5.0
 REST_MAX_SECONDS = 60.0
@@ -101,10 +113,20 @@ class _Average:
             self.load = self.load * keep + load * (1 - keep)
         self.at = now
 
-    def expected(self, in_flight: int, now: float) -> float:
-        """The time to expect with ``in_flight`` requests already there."""
+    def expected(
+        self, in_flight: int, now: float, back_to: Optional[float] = None
+    ) -> float:
+        """The time to expect with ``in_flight`` requests already there.
+        ``back_to`` is the usual time, if it is known: a slower measurement
+        fades towards that. A faster one is newer than the usual time, and
+        stays."""
         fade = math.exp(-(now - self.at) / FADE_SECONDS)
-        return self.value * fade * (in_flight + 1) / (self.load + 1)
+        measured = self.value * (in_flight + 1) / (self.load + 1)
+        if back_to is None:
+            return measured * fade
+        if measured <= back_to:
+            return measured
+        return back_to + (measured - back_to) * fade
 
 
 class _Rest:
@@ -189,6 +211,11 @@ class Attempt:
         self._open = True
         pair.in_flight += 1
 
+    @property
+    def beside(self) -> int:
+        """How many requests the engine had already when this one came."""
+        return self._load
+
     def piece(self) -> None:
         """A piece of a streamed answer arrived."""
         now = self._stats.now()
@@ -241,6 +268,8 @@ class EngineStats:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.now = clock
         self._pairs: "OrderedDict[tuple[str, str], _Pair]" = OrderedDict()
+        # Milliseconds per token with nothing else to do, by engine and model.
+        self._usual: dict[tuple[str, str], float] = {}
         self._rests: dict[str, _Rest] = {}
 
     def engine_rest(self, engine: str) -> _Rest:
@@ -265,18 +294,23 @@ class EngineStats:
 
     def expect(self, engine: str, model: Optional[str], size: int = 0) -> Expected:
         """What to expect of this engine for a prompt of this size class."""
-        pair = self._pairs.get((engine, model or ""))
-        if pair is None:
-            return Expected(None, 0.0)
+        key = (engine, model or "")
+        pair, usual = self._pairs.get(key), self._usual.get(key)
+        in_flight = 0 if pair is None else pair.in_flight
+        first = None if pair is None else pair.first_for(size)
+        token = None if pair is None else pair.token
+        if first is None and token is None and usual is None:
+            return Expected(None, GUESS_MS * in_flight)
         now = self.now()
-        first = pair.first_for(size)
-        if first is None and pair.token is None:
-            return Expected(None, GUESS_MS * pair.in_flight)
-        first_ms = None if first is None else first.expected(pair.in_flight, now)
-        answer = first_ms or 0.0
-        if pair.token is not None:
-            answer += ANSWER_TOKENS * pair.token.expected(pair.in_flight, now)
-        return Expected(first_ms, answer)
+        first_ms = None if first is None else first.expected(in_flight, now)
+        each = None if usual is None else usual * (in_flight + 1)
+        if token is not None:
+            each = token.expected(in_flight, now, back_to=each)
+        return Expected(first_ms, (first_ms or 0.0) + ANSWER_TOKENS * (each or 0.0))
+
+    def remember(self, usual: dict[tuple[str, str], float]) -> None:
+        """The usual speeds (usual_speeds()), in place of those from before."""
+        self._usual = dict(usual)
 
     def in_flight(self, engine: str, model: Optional[str]) -> int:
         pair = self._pairs.get((engine, model or ""))
@@ -326,6 +360,7 @@ class EngineStats:
                 continue
             first = pair.first_for(0)
             measured = pair.last_measured()
+            usual = self._usual.get((name, model))
             models.append(
                 {
                     "model": model or None,
@@ -335,6 +370,9 @@ class EngineStats:
                         round(1000 / pair.token.value, 1)
                         if pair.token is not None and pair.token.value > 0
                         else None
+                    ),
+                    "usual_tokens_per_second": (
+                        round(1000 / usual, 1) if usual else None
                     ),
                     "measured_seconds_ago": (
                         None if measured is None else round(now - measured)
@@ -348,3 +386,20 @@ class EngineStats:
             "resting_seconds": math.ceil(rest.left(now)) if rest is not None else 0,
             "models": sorted(models, key=lambda m: m["model"] or ""),
         }
+
+
+_USUAL = """
+SELECT engine, model, sum(alone_ms)::float8 / sum(alone_tokens)
+  FROM nettrades_usage_day
+ WHERE day > (now() AT TIME ZONE 'UTC')::date - %s::int AND alone_tokens > 0
+ GROUP BY engine, model
+HAVING sum(alone_tokens) >= %s AND sum(alone_ms) > 0
+ ORDER BY sum(alone_tokens) DESC LIMIT %s
+"""
+
+
+async def usual_speeds(pool) -> dict[tuple[str, str], float]:
+    """Milliseconds per token that each engine usually needs for a model."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(_USUAL, (USUAL_DAYS, USUAL_TOKENS, MAX_PAIRS))
+        return {(engine, model): each async for engine, model, each in cur}

@@ -215,3 +215,41 @@ def test_callers_can_not_fill_the_memory_with_model_names(stats, monkeypatch):
     assert len(stats.describe("dc")["models"]) == 50
     assert stats.in_flight("dc", "in-use") == 1
     running.end()
+
+
+# -----------------------------------------------------------------------------
+# The usual speed (#966)
+# -----------------------------------------------------------------------------
+def test_without_a_measurement_an_engine_is_as_fast_as_usual(stats):
+    """After a restart, and for an engine that had no work for a while."""
+    stats.remember({("quick", "m"): 10.0, ("slow", "m"): 50.0})
+    assert stats.expect("quick", "m") == es.Expected(None, 200 * 10)
+    assert stats.expect("slow", "m") == es.Expected(None, 200 * 50)
+    assert stats.expect("quick", "another") == es.Expected(None, 0.0)
+    waiting = stats.start("quick", "m")
+    assert stats.expect("quick", "m").answer_ms == 2 * 200 * 10
+    waiting.end()
+
+
+def test_a_slow_moment_fades_to_the_usual_speed_and_not_to_nothing(stats, clock):
+    stats.remember({("dc", "m"): 10.0})
+    served(stats, clock, first_ms=0, tokens=100, per_token_ms=40)
+    assert stats.expect("dc", "m").answer_ms == pytest.approx(200 * 40)
+    clock.pass_ms(20 * es.FADE_SECONDS * 1000)
+    assert stats.expect("dc", "m").answer_ms == pytest.approx(200 * 10)
+
+
+def test_an_engine_that_got_faster_keeps_what_was_measured(stats, clock):
+    """It has a better card since yesterday; the week's average doesn't know."""
+    stats.remember({("dc", "m"): 50.0})
+    served(stats, clock, first_ms=0, tokens=100, per_token_ms=10)
+    clock.pass_ms(20 * es.FADE_SECONDS * 1000)
+    assert stats.expect("dc", "m").answer_ms == pytest.approx(200 * 10)
+
+
+def test_the_administrator_sees_the_usual_speed_beside_the_one_of_now(stats, clock):
+    stats.remember({("dc", "m"): 20.0})
+    served(stats, clock, first_ms=0, tokens=100, per_token_ms=40)
+    (model,) = stats.describe("dc")["models"]
+    assert model["tokens_per_second"] == 25.0
+    assert model["usual_tokens_per_second"] == 50.0

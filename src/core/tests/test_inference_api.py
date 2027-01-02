@@ -313,6 +313,7 @@ def test_the_openai_client_works_not_streamed(coordinator):
     assert (r["prompt_tokens"], r["completion_tokens"]) == (11, 7)
     assert r["key_id"].startswith("key_") and r["workspace_id"].startswith("wsp_")
     assert r["data_class"] == "network"
+    assert r["beside"] == 0  # it had the engine for itself (usage.py)
 
 
 def test_the_openai_client_works_streamed(coordinator):

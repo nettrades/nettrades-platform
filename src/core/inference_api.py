@@ -288,6 +288,8 @@ class Record:
     first_token_ms: Optional[int] = None
     served_model: Optional[str] = None
     attempts: int = 0
+    # How many requests the engine had when it got this one.
+    beside: Optional[int] = None
     route_us: Optional[int] = None
     # The engine didn't say how many tokens it was, so they are estimated.
     usage_estimated: bool = False
@@ -324,9 +326,9 @@ async def write(pool, r: Record) -> None:
                 " principal_id, workspace_id, model, placement, provider, data_class,"
                 " stream, status, http_status, prompt_tokens, completion_tokens,"
                 " first_token_ms, duration_ms, served_model, attempts, route_us,"
-                " usage_estimated, assistant_id, assistant_version)"
+                " usage_estimated, assistant_id, assistant_version, beside)"
                 " VALUES (%s, 'chat.completions', %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     r.request_id,
                     r.key_id,
@@ -349,6 +351,7 @@ async def write(pool, r: Record) -> None:
                     r.usage_estimated,
                     r.assistant_id,
                     r.assistant_version,
+                    r.beside,
                 ),
             )
     except Exception as e:
@@ -552,6 +555,7 @@ class Exchange:
                 "inference request %s: %s (%s)", record.request_id, p.public(), p.reason
             )
             attempt = placement.stats().start(p.engine, p.model, self.plan.size)
+            record.beside = attempt.beside
             better = any(other.state != "resting" for other in tries[n:])
             try:
                 result = await ask(p, attempt, limit if better else None)

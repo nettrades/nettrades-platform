@@ -359,3 +359,60 @@ def test_route_never_calls_the_marketplace_in_sovereign(monkeypatch):
     assert outside == []
     assert state["analysis"] == "from dc-a"
     assert {c[0] for c in engine.calls} == {"dc-a.example.test"}
+
+
+def test_after_a_restart_the_usually_faster_engine_is_asked_first(monkeypatch):
+    """Nothing was measured yet, so without the usual speeds the name decides
+    (#966)."""
+    slow, quick = provider("a-slow"), provider("b-quick")
+    use(monkeypatch, [slow, quick])
+
+    class Pool:
+        """The sums of the last days (test_usage.py has them in a database)."""
+
+    async def usual(pool):
+        assert pool is there
+        return {("a-slow", MODEL): 50.0, ("b-quick", MODEL): 10.0}
+
+    async def nothing(*_):
+        pass
+
+    there = Pool()
+    monkeypatch.setattr(engine_stats, "usual_speeds", usual)
+    monkeypatch.setattr(placement, "read_settings", nothing)
+    placement.configure()
+    run(placement.refresh(there))
+
+    def first(registry):
+        now = placement.Situation(
+            mode="sovereign",
+            registry=ip.Registry.of(registry),
+            queue=placement.LocalQueue(target=1),
+            stats=placement.stats(),
+        )
+        plan = placement.plan(model=MODEL, data_class="network", now=now)
+        return plan.first.provider
+
+    try:
+        assert first([slow, quick]) == "b-quick"
+        # Away is away, however fast it usually is.
+        assert first([slow]) == "a-slow"
+    finally:
+        placement.configure()
+
+
+def test_usual_speeds_that_can_not_be_read_change_nothing(monkeypatch, caplog):
+    use(monkeypatch, [provider()])
+
+    async def broken(_pool):
+        raise RuntimeError("no database")
+
+    async def nothing(*_):
+        pass
+
+    monkeypatch.setattr(engine_stats, "usual_speeds", broken)
+    monkeypatch.setattr(placement, "read_settings", nothing)
+    placement.configure()
+    run(placement.refresh(object()))
+    assert "the usual speeds can't be read: RuntimeError" in caplog.text
+    assert place([provider()], local=()).provider == "dc-a"
