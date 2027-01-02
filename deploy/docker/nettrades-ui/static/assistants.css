@@ -32,6 +32,7 @@
 .assistants-dialog summary { cursor: pointer; }
 .assistant-asked { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; margin-bottom: 8px; padding: 4px 6px 4px 12px; font-size: 0.85rem; border: 1px solid var(--accent); border-radius: 16px; }
 .assistant-asked span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#web-here span { white-space: normal; }
 .assistant-asked button { padding: 2px 8px; font: inherit; color: var(--text-muted); background: none; border: 0; cursor: pointer; }
 .assistant-asked[hidden], .assistants-dialog [hidden] { display: none; }
 .assistants-checks { margin: 4px 0 14px; }

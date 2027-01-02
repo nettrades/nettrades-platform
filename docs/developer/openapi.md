@@ -2084,6 +2084,29 @@ Successful Response
 
 
 
+## GET /conversations/web
+
+May Search The Web
+
+Whether the person can begin a chat that searches the web here.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## DELETE /conversations/{conversation_id}
 
 Delete Conversation
@@ -12700,6 +12723,7 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | project |  |  |
 | title | string |  |
+| web | boolean |  |
 
 
 ## routes__fairness___Decision

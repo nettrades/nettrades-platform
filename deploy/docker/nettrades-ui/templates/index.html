@@ -33,6 +33,7 @@
     <script defer src="/static/session-rating.js"></script>
     <script defer src="/static/rating-examples.js"></script>
     <script defer src="/static/sources.js"></script>
+    <script defer src="/static/web-chat.js"></script>
     <script defer src="/static/conversations.js"></script>
     <script defer src="/static/memory.js"></script>
     <script defer src="/static/assistant-checks.js"></script>
@@ -127,6 +128,7 @@
 
         <div class="input-area">
             <div class="session-rating" id="session-rating" role="group" hidden></div>
+            <div class="assistant-asked" id="web-here" hidden></div>
             <div class="assistant-asked" id="project-here" hidden></div>
             <div class="assistant-asked" id="assistant-asked" hidden></div>
             <div class="attachments-preview" id="attachments-preview"></div>
@@ -136,6 +138,8 @@
                        accept="image/*,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.yaml,.yml,.xml">
                 <button class="attach-btn documents-btn" id="documents-btn" aria-pressed="false" hidden
                         title="Answer from this workspace's documents, with the sources">📚 <span>Documents</span></button>
+                <button class="attach-btn documents-btn" id="web-btn" aria-pressed="false" hidden
+                        title="A chat of its own that searches the web. Your question leaves the organisation, and nothing else does">🌐 <span>Web</span></button>
                 <textarea id="message-input" rows="1"
                           placeholder="Write a message…"
                           title="Enter sends, Shift+Enter starts a new line"></textarea>

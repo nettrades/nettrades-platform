@@ -217,6 +217,17 @@ Texts become plain text in Odoo: a `description` is escaped, so no HTML of a mod
 
 An API key of Odoo lasts three months at most. The platform tells administrators 14 days and 3 days before the date that was given with the key.
 
+## Searching the web
+
+`adapters/web_search.py` asks a search service for the [web chat](../user/web-search.md) (#283): a SearXNG that the organisation runs (`web-searxng`), or the API of Brave (`web-brave`). The administrator connects it like a business system, with the same vault, the same test and the same record. It isn't one, and that is what the beginning `web-` of its kind says:
+
+- **No agent is offered it.** `connections.offered` and `connections.ask` leave it out. Only `web_search.py` asks it, with the words that a person typed.
+- **The setting `web.search` decides,** and not the operational mode, also for connecting and testing it.
+- **One service is asked,** so the words go to one place.
+- **It gives a title, an address and a few lines.** Addresses that don't begin with `https://` or `http://` are left out, and no page is opened.
+
+Another service is another class in that file, with how it is asked and where its answer holds the results.
+
 ## PostgreSQL views
 
 `adapters/sql.py` answers questions from views of an organisation's PostgreSQL database (#764). For administrators: [A database with your figures](../user/business-systems.md#a-database-with-your-figures).

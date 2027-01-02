@@ -55,7 +55,7 @@ Rule: the planes degrade independently. The data plane runs with no Coordinator,
 | Governance | Coordinator role | Identity, API keys + scopes, budgets/metering, append-only audit, tenant isolation | Coordinator |
 | Control | Coordinator role | Node registry, heartbeat, model-aware routing, failover policy, replication planner | Coordinator |
 | Data | Each Node | llama.cpp / RPC, MLX, vLLM, models, VRAM, local OpenAI-compatible API | Node (standalone) |
-| Integration (optional) | [Connector Gateway](connector-architecture.md) | One adapter for each kind of business system; Odoo is the first | Coordinator |
+| Integration (optional) | [Connector Gateway](connector-architecture.md) | One adapter for each kind of business system; Odoo is the first. Also the services that search the web for a [chat of its own](../user/web-search.md) | Coordinator |
 
 
 ---
@@ -184,6 +184,7 @@ sequenceDiagram
 The Coordinator keeps the platform's own data: people, workspaces, keys, computers, clusters, questions to experts, files, settings. An ERP or CRM is optional. An administrator [connects it on the screen](../user/business-systems.md), and chooses what may be asked and by whom.
 
 - The [Connector Gateway](connector-architecture.md) is a service of its own, and the only one that can read the credentials of these systems.
+- A chat that [searches the web](../user/web-search.md) goes through the same gateway. It is a chat of its own, without documents, memory, projects, files or agents, so what is inside and what comes from the web never meet (`src/core/web_search.py`).
 - The Coordinator asks by what it needs (`leads`, `contacts`, `positions`), never by a system's own model names. So one system can take the place of another.
 - It reads. Writing comes with approvals, undo and a record of each step (ADR-029, ADR-049, #293).
 - A NETTRADES ID is never the ID of a connected system (ADR-028).

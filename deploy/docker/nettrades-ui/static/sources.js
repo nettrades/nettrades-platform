@@ -1,13 +1,16 @@
 // =============================================================================
 // FILE: deploy/docker/nettrades-ui/static/sources.js
 // PURPOSE:
-//   Where an answer from the documents of a workspace comes from (#281). The
+//   Where an answer from the documents of a workspace comes from (#281), or one
+//   from the web (#283), whose sources have an address instead of a file. The
 //   Coordinator (src/core/grounding.py) numbers the passages that it gave the
 //   model, and the model writes those numbers after what it says: [1].
 //
 //     Sources.number(content, sources)   makes the numbers in an answer
 //                                        buttons that open their passage
-//     Sources.list(sources, workspace)   the passages below the answer
+//     Sources.list(sources, workspace, searched)   the passages below the
+//                                        answer. searched: the words that were
+//                                        sent to a search of the web
 //
 //   A number that has no passage stays as it is: a model can invent one, and
 //   then nothing pretends to be behind it. The page says too that a person
@@ -54,7 +57,20 @@
         }
     }
 
-    function list(sources, workspace) {
+    /** Pages of the web. Nothing of them loads here: a page opens when a person clicks its address, which is shown in full. */
+    function ofTheWeb(sources, searched) {
+        const open = (s) => /^https?:\/\//.test(s.address) && h('a', { href: s.address, target: '_blank', rel: 'noopener noreferrer nofollow' }, s.address);
+        return h('div', { class: 'sources' },
+            h('h4', {}, `Searched the web for “${searched}”. ${sources.length ? 'Check what matters.' : 'Nothing was found.'}`),
+            sources.map((s) => h('details', { 'data-number': s.number },
+                h('summary', {}, `[${s.number}] ${s.name}`),
+                s.text && h('blockquote', {}, s.text),
+                open(s),
+                s.read_at && h('small', {}, ` Found on ${new Date(s.read_at).toLocaleString()}`))));
+    }
+
+    function list(sources, workspace, searched) {
+        if (searched) return ofTheWeb(sources, searched);
         if (!sources.length) return h('div', { class: 'sources' }, 'No passage of the documents has to do with this question.');
         const file = (s) => `/ui/documents/content/${encodeURIComponent(s.file_id)}${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`;
         return h('div', { class: 'sources' },

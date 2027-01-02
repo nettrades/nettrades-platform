@@ -426,7 +426,7 @@ To change the code, work on a branch of your own and open a pull request against
 
 | Benefit | What It Means for You |
 |---------|----------------------|
-| **Data Sovereignty** | In 100% Sovereign AI mode, the default, every AI request is answered on your own computers. Data goes to an outside system only if your administrator connects one or chooses a looser [mode](#-operational-modes). |
+| **Data Sovereignty** | In 100% Sovereign AI mode, the default, every AI request is answered on your own computers. Data goes to an outside system only if your administrator connects one or chooses a looser [mode](#-operational-modes). Searching the web is off until they allow it, and works only in a [chat of its own](docs/user/web-search.md). |
 | **Complete Control** | You own the infrastructure, the data, and the AI models. |
 | **No Vendor Lock-in** | Dual-licensed: **NETTRADES Source-Available 1.0** (`LicenseRef-NETTRADES-SourceAvailable-1.0`) or **Commercial** (`LicenseRef-NETTRADES-Commercial`). Inspect the code and run it independently under the source-available terms. |
 | **Cost Predictability** | Flat licensing fee. No per-token charges. No cloud egress fees. |
@@ -1146,7 +1146,7 @@ flowchart TB
 ```
 
 * **The AI Router** chooses the engine that may serve a request and answers soonest, and takes the next one when it fails ([AI Router](docs/developer/ai-router.md)).
-* **The operational mode** decides what may leave the organisation. In 100% Sovereign AI nothing does ([Operational mode](docs/user/getting-started.md#switching-the-operational-mode)). The same page lists what the Coordinator has sent out ([What leaves the organisation](docs/developer/one-way-out.md)).
+* **The operational mode** decides what may leave the organisation. In 100% Sovereign AI nothing does, except what people type into a [web chat](docs/user/web-search.md) if an administrator allows those ([Operational mode](docs/user/getting-started.md#switching-the-operational-mode)). The same page lists what the Coordinator has sent out ([What leaves the organisation](docs/developer/one-way-out.md)).
 * **NODEs** connect outwards to the Coordinator and work on their own when it is away ([NODE architecture](docs/developer/node-architecture.md)).
 
 [Architecture](docs/developer/architecture.md) describes all of it, and [Capabilities and use cases](docs/developer/capabilities-and-use-cases.md) says what works today and what is planned. The diagrams of the first design, with the workflows of Ask Someone, Good Answer and the GPU marketplace, are on a [page of their own](docs/developer/first-design-diagrams.md).

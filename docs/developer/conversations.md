@@ -22,6 +22,10 @@ The answer has `"nettrades": {"conversation": {"id": ..., "question": 5, "answer
 
 A request without `nettrades.conversation` isn't stored.
 
+## A chat that searches the web
+
+`POST /conversations` with `{"web": true}` begins one, where `GET /conversations/web` says that it is allowed. A question in it brings `"web": {}` beside `conversation`, and the answer has `searched`, the words that were sent, and `sources` with their addresses. It stays what it is: documents, files, projects, assistants, memory and agents are refused in it, and `"web"` is refused in every other chat ([Search the web](../user/web-search.md)).
+
 ## What is stored, and when
 
 1. The question is stored, with a place for its answer. If that fails, no model is asked and the answer is 503.

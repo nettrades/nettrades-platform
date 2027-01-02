@@ -6,7 +6,7 @@
 
 A person or an organisation using NETTRADES should not need a hosted assistant: Claude, ChatGPT or DeepSeek. Everything those products do, NETTRADES does on hardware the user controls. NETTRADES then adds what a hosted assistant can't:
 
-- **Sovereignty.** The data stays where its data class allows (ADR-037). 100% Sovereign AI 🔴 never leaves the organisation.
+- **Sovereignty.** The data stays where its data class allows (ADR-037). 100% Sovereign AI 🔴 never leaves the organisation. What people type into a [web chat](../user/web-search.md) does, if an administrator allows those.
 - **Pooled hardware.** A gaming PC, an office of NODEs and a data centre work as one (ADR-024, ADR-045). The **GPU marketplace** adds capacity when needed and sells spare capacity safely (ADR-037, #201).
 - **People in the loop.** **Ask Someone** brings an expert in the organisation, or a paid outside expert, to review or finish an answer. Their reviews train the organisation's own models (ADR-039, the expert loop).
 - **Connected systems.** Odoo, SAP, Salesforce and others are reached through the Connector Gateway, with transaction control (ADR-029, ADR-043).
@@ -28,7 +28,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Projects** with shared files and instructions | Yes | Workspaces (#29) plus [projects](projects.md) inside them: files, instructions, members, chats, in the web chat under **📁 Projects** (#281). Next: the Launcher's own chat, agents in a project. Not the old Odoo `nettrades.project`, which becomes an *engagement* (ADR-043 decision 10) | C | partly |
 | **Knowledge base and search** over the organisation's documents (RAG) | Yes, through connectors and projects | The documents of a workspace are found [by their words and by what they mean](documents.md#finding-passages), with an engine of the Coordinator's own. Next: answers with citations in the chat, documents from connected systems | C | partly |
 | **Memory** across conversations | Yes; summaries and import | [Per-person memory](memory.md), visible and editable, off by default per workspace, never shared across workspaces, export and import (including from other assistants). The Coordinator has it; a NODE by itself doesn't yet | C, N | partly |
-| **Web search and deep research** | Yes | A local search gateway (a self-hosted meta-search engine) with allow-lists; a deep-research agent that plans, reads, cites and reports. Off in 100% Sovereign AI 🔴 unless the organisation allows an egress path (ADR-004) | C | new |
+| **Web search and deep research** | Yes | [A chat of its own](../user/web-search.md) searches the web through a service that the administrator connects, such as a SearXNG of their own, and shows its sources. Nothing of the organisation is in it. Off until it is allowed (#283). Next: searching beside internal data with checks, copies of chosen sites inside, a deep-research agent that plans, reads, cites and reports | C | partly |
 | **Code execution and data analysis** | Yes | A sandboxed runner (gVisor, no network by default, CPU, memory and time limits) for Python and charts over the user's files | C, N | new |
 | **Canvas / artifacts** (documents, apps, diagrams) | Yes | Live documents and small apps rendered in a sandboxed frame, versioned, shareable within the workspace | C | new |
 | **Voice**: speech to text, talking back, live conversation | Yes | Speech to text exists (the `asr` service); add text to speech and a live voice mode, all local | C, N | partly |

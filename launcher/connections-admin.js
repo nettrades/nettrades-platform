@@ -44,6 +44,15 @@
             mine: 'The password of your own account in this database. The account may only be able to read.',
             address: 'postgresql://', secret: 'Password', needs: true,
         },
+        // web: it searches the web for the chat (#283) and is no business system. keyless: it may need no key.
+        'web-searxng': {
+            name: 'Web search of your own (SearXNG)', web: true, keyless: true,
+            key: 'Only if your SearXNG asks for one. Its settings must allow the format json (search.formats). It asks the search engines, so read their terms.',
+        },
+        'web-brave': {
+            name: 'Web search at Brave', web: true, address: 'https://api.search.brave.com',
+            key: 'The key of your contract for the Brave Search API. Read there how long they keep the questions.',
+        },
     };
     const PLACES = [['own', 'On our own computers'], ['cloud', 'At a provider, over the internet']];
     const RIGHTS = [['one', 'Those of the key that is connected here, for everybody'], ['each', 'Those of each person']];
@@ -89,6 +98,7 @@
             })));
     }
 
+    const searches = (kind) => Boolean(KINDS[kind] && KINDS[kind].web);
     const secretName = (kind) => (KINDS[kind] && KINDS[kind].secret) || 'API key';
     const kindName = (kind) => (KINDS[kind] ? KINDS[kind].name : kind);
     const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
@@ -187,6 +197,8 @@
                 help.textContent = k.key || '';
                 secret.textContent = secretName(of ? of.kind : kind.value);
                 endpoint.placeholder = k.address || 'https://';
+                key.required = !k.keyless;
+                if (k.web) help.append(' First allow it under Settings, The web. The questions that people type in a web chat leave the organisation, wherever this service runs.');
                 database.required = user.required = Boolean(k.needs);
                 database.placeholder = k.needs ? '' : 'When the address has several';
                 user.placeholder = k.needs ? '' : 'For Odoo 18 and older: the user whose key it is';
@@ -214,7 +226,7 @@
                 !of && field('Name', title),
                 !of && has.kinds.length > 1 && field('What it is', kind),
                 field('Address', endpoint),
-                !of && field('Where it runs', place, 'In the mode 100% Sovereign AI only systems on your own computers are asked.'),
+                !of && field('Where it runs', place, 'In the mode 100% Sovereign AI only systems on your own computers are asked. A web search has its own setting instead.'),
                 needed,
                 h('label', { class: 'connections-field' }, secret, key, help),
                 field('The key ends on (optional)', ends, 'Administrators are told 14 days and 3 days before.'),
@@ -280,10 +292,10 @@
             };
             return h('form', { class: 'connections-form', submit },
                 field('Name', title),
-                views ? views.el : part('What the AI may ask', (capability) => !changes(capability)),
+                views ? views.el : part(searches(c.kind) ? 'What people may search in a web chat' : 'What the AI may ask', (capability) => !changes(capability)),
                 part('What the AI may change', changes, 'Only for a person in the Launcher, who sees each change and has to allow it. With one key for everybody, people can change here what they may not change in the system itself; with the rights of each person they can\'t.'),
                 field('For whom', some), where,
-                field('With whose rights', rights, 'With those of each person: everybody gives a key of their own once, on the page with their API keys, and gets only what they may see in that system. The key here is then only for testing.'),
+                !searches(c.kind) && field('With whose rights', rights, 'With those of each person: everybody gives a key of their own once, on the page with their API keys, and gets only what they may see in that system. The key here is then only for testing.'),
                 h('label', {}, on, ' Switched on'),
                 h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'), button('Cancel', cancel)), said);
         }

@@ -244,6 +244,8 @@ class ChatRequest(BaseModel):
     agents: bool = False
     # The answer comes from the documents of the workspace, with its sources.
     documents: bool = False
+    # The web is searched for the question, in a chat that was begun for it.
+    web: bool = False
     # The model gets what the person wanted to be remembered.
     memory: bool = False
     # The ID of the assistant that is asked.
@@ -406,6 +408,8 @@ async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
     more = _of_the_conversation(request)
     if request.documents:
         more["documents"] = {}
+    if request.web:
+        more["web"] = {}
     if request.memory:
         more["memory"] = True
     if request.assistant:

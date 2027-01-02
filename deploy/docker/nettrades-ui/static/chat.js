@@ -20,7 +20,9 @@
 //     model, tokens, seconds  who wrote an answer, its size and its time
 //     note         a line under it: stopped, cut off, failed
 //     login        true when the person has to log in to go on
-//     sources      the passages of documents it was given (sources.js), and
+//     searched     the words that were sent to a search of the web (web-chat.js)
+//     sources      the passages of documents, or the pages of the web, it was
+//                  given (sources.js), and
 //     workspace    the workspace they are in. This browser keeps where they
 //                  are from, not what they say
 //     assistant    the one that was asked: { id, version, name } (assistants.js)
@@ -34,7 +36,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Assistants, Conversations, Experts, Markdown, Memory, Projects, RatingExamples, SessionRating, Sources */
+/* global h, Assistants, Conversations, Experts, Markdown, Memory, Projects, RatingExamples, SessionRating, Sources, WebChat */
 'use strict';
 
 const state = {
@@ -152,6 +154,7 @@ function saveText(text, name, type) {
 // Messages
 // -----------------------------------------------------------------------------
 function renderMessages() {
+    showTools();
     SessionRating.show(state.currentId);
     Assistants.show(assistantOf(currentOne()), {
         leave() { currentOne().assistant = null; saveConversations(); renderMessages(); el.messageInput.focus(); },
@@ -208,7 +211,7 @@ function buildMessage(m, index) {
         h('div', { class: 'role' }, m.role === 'user' ? 'You' : m.assistant ? `🧩 ${m.assistant.name}` : 'Assistant'),
         m.reasoning && h('details', { class: 'reasoning' }, h('summary', {}, 'Reasoning'), m.reasoning),
         content,
-        m.sources && m.content && Sources.list(m.sources, m.workspace),
+        m.sources && m.content && Sources.list(m.sources, m.workspace, m.searched),
         m.memories && m.content && Memory.used(m.memories, currentOne()?.workspace || el.workspaceSelect.value),
         m.attachments?.length > 0 && h('div', { class: 'message-meta' },
             m.attachments.map((a) => h('span', {}, '📎 ' + a.name))),
@@ -485,11 +488,11 @@ async function loadWorkspaces() {
     document.getElementById('keys-link').hidden = false;
     document.getElementById('documents-link').hidden = false;
     documentsAllowed = true;
-    showDocumentsButton();
+    showTools();
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);
-    const load = (id) => Promise.all([Memory.load(id), Assistants.load(id), Projects.load(id, me.principal_id)]);
+    const load = (id) => Promise.all([Memory.load(id), Assistants.load(id), Projects.load(id, me.principal_id), WebChat.load(id)]);
     if (all.length < 2) { await load(all[0]?.[0]); return; }
     el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
     el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
@@ -504,6 +507,7 @@ el.workspaceSelect.addEventListener('change', () => {
     Memory.load(el.workspaceSelect.value);
     Assistants.load(el.workspaceSelect.value);
     Projects.load(el.workspaceSelect.value);
+    WebChat.load(el.workspaceSelect.value);
     // An assistant and a project are there in their own workspace only.
     if (!state.messages.length && (currentOne()?.assistant || currentOne()?.project)) { Object.assign(currentOne(), { assistant: null, project: null }); renderMessages(); }
     // A conversation stays in the workspace it was begun in.
@@ -513,17 +517,37 @@ el.workspaceSelect.addEventListener('change', () => {
 
 /**
  * The switch for answers from the documents of the workspace. The agents
- * don't have it: they look things up by themselves.
+ * don't have it: they look things up by themselves. A chat that searches the
+ * web has none of it, and no files.
  */
 let documentsAllowed = false;
-const fromDocuments = () => documentsAllowed && el.modelSelect.value !== 'agents' && localStorage.getItem('nettrades-documents') === 'on';
-function showDocumentsButton() {
-    el.documentsBtn.hidden = !documentsAllowed || el.modelSelect.value === 'agents';
+const fromDocuments = () => documentsAllowed && !currentOne()?.web && el.modelSelect.value !== 'agents' && localStorage.getItem('nettrades-documents') === 'on';
+function showTools() {
+    const conv = currentOne();
+    if (conv?.web && el.modelSelect.value === 'agents') el.modelSelect.value = ''; // they don't search the web
+    const agents = el.modelSelect.value === 'agents';
+    WebChat.show(conv, state.onCoordinator && !conv?.unrecorded && !agents);
+    el.attachBtn.hidden = Boolean(conv?.web);
+    el.documentsBtn.hidden = !documentsAllowed || agents || Boolean(conv?.web);
     el.documentsBtn.setAttribute('aria-pressed', String(fromDocuments()));
 }
 el.documentsBtn.addEventListener('click', () => {
     localStorage.setItem('nettrades-documents', fromDocuments() ? 'off' : 'on');
-    showDocumentsButton();
+    showTools();
+});
+
+WebChat.onPress(() => {
+    const conv = currentOne();
+    // Before its first question a chat is nothing yet. Later it stays what it is.
+    if (state.messages.length) { newChat(); currentOne().web = true; } else conv.web = !conv.web;
+    if (currentOne().web) {
+        Object.assign(currentOne(), { assistant: null, project: null });
+        state.attachments = [];
+        renderAttachments();
+    }
+    sidebar.show();
+    renderMessages();
+    el.messageInput.focus();
 });
 
 /**
@@ -548,12 +572,12 @@ async function loadModels() {
     // The last choice, unless the administrator doesn't offer it any more.
     el.modelSelect.value = localStorage.getItem('nettrades-model') || '';
     if (el.modelSelect.selectedIndex < 0) el.modelSelect.value = '';
-    showDocumentsButton();
+    showTools();
 }
 
 el.modelSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-model', el.modelSelect.value);
-    showDocumentsButton();
+    showTools();
     // The agents answer by themselves, without an assistant.
     const conv = currentOne();
     const assistantWas = assistantOf(conv);
@@ -564,6 +588,7 @@ el.modelSelect.addEventListener('change', () => {
 /** What the menu says, as part of a question. */
 function chosen(assistant) {
     const { value } = el.modelSelect;
+    if (currentOne()?.web) return { web: true, ...(value.startsWith('model:') && { model: value.slice('model:'.length) }) };
     if (value === 'agents' && !assistant) return { agents: true };
     return { ...(value.startsWith('model:') && { model: value.slice('model:'.length) }), ...(fromDocuments() && { documents: true }), ...(assistant && { assistant: assistant.id }) };
 }
@@ -572,7 +597,7 @@ function chosen(assistant) {
 const assistantOf = (conv) => (conv?.assistant === undefined ? conv?.messages.findLast((m) => m.role === 'assistant')?.assistant : conv.assistant);
 
 document.getElementById('assistants-open').addEventListener('click', () => Assistants.open({ use(assistant) {
-    if (el.modelSelect.value === 'agents') { el.modelSelect.value = ''; showDocumentsButton(); }
+    if (el.modelSelect.value === 'agents') { el.modelSelect.value = ''; showTools(); }
     newChat();
     currentOne().assistant = assistant;
     renderMessages();
@@ -679,7 +704,7 @@ async function answer() {
     if (stored) Object.assign(question, Conversations.question(messages));
     else question.messages = toSend(messages);
     // Not in a chat without a record, and the agents don't take it.
-    if (stored && !question.agents && Memory.isOn()) question.memory = true;
+    if (stored && !question.agents && !conv.web && Memory.isOn()) question.memory = true;
     // What stands in this place already gets another version beside it.
     const isAnother = !question.messages.length || Boolean(conv.edited);
     conv.edited = false;
@@ -732,7 +757,7 @@ async function answer() {
 
 /** Makes the conversation on the Coordinator, when its first question is asked. */
 async function keepOnCoordinator(conv, stop) {
-    const made = await Conversations.call('POST', '', conv.project ? { project: conv.project } : {}, el.workspaceSelect.value);
+    const made = await Conversations.call('POST', '', { ...(conv.project && { project: conv.project }), ...(conv.web && { web: true }) }, el.workspaceSelect.value);
     const isShown = state.currentId === conv.id;
     writing.delete(conv.id);
     conv.id = made.conversation_id;
@@ -786,6 +811,7 @@ function add(piece, m) {
     if (piece.error) throw new Error(piece.error.message);
     if (piece.nettrades?.conversation) numbered(piece.nettrades.conversation, m);
     if (piece.nettrades?.sources) m.sources = piece.nettrades.sources;
+    if (piece.nettrades?.searched) m.searched = piece.nettrades.searched;
     if (piece.nettrades?.memories) m.memories = piece.nettrades.memories;
     if (piece.nettrades?.assistant) m.assistant = piece.nettrades.assistant;
     const choice = piece.choices?.[0];
