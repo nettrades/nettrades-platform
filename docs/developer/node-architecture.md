@@ -597,13 +597,19 @@ needs no administrator, and there is no `sandbox-exec` in between.
 
 - **It may read** the same three folders, and what every user of the computer may
   read: Windows, its drivers, installed programs. Not the person's own files.
-- **It may write** nowhere, and has no privileges. Programs that it starts have the
-  same rights.
+- **It may write** in one folder, `run/card-cache`, and has no privileges. NVIDIA's
+  driver keeps there what it builds for the card when a model is loaded. Its usual
+  place belongs to the person, and their other programs load from it, so the engine
+  doesn't get that one. Without a place of its own, loading took six seconds longer
+  each time. Programs that the engine starts have the same rights.
 - **The network isn't limited**: that would need an administrator. So the level is
   `partial`.
 - **What changes on the disk:** each of the three folders gets one entry more in its
   access list, for a name that only the engine has. A folder on a disk without
   access rights (FAT, exFAT) can be read by everybody, the engine too.
+- **Tried** on Windows 10 with an RTX 5070 Ti and a small model: the same speed as
+  without reduced rights (about 460 tokens a second), and the same 0.7 seconds to
+  load it from the second time on. Cards of AMD and Intel weren't tried.
 
 `/health` reports the level as `engine_sandbox`:
 

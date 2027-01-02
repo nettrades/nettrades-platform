@@ -97,6 +97,7 @@ type Policy struct {
 	Exec     []string // files it may execute
 	BindPort int      // the one TCP port it may bind; 0 = none
 	Graphics bool     // macOS: it may use the graphics card. On Linux that is a matter of paths
+	Env      []string // Windows: variables that it gets beside those of the NODE
 }
 
 // args renders the policy as sandbox-exec flags.

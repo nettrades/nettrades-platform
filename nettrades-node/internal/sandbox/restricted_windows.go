@@ -23,6 +23,12 @@
 //   What this can't do: limit the network. That needs an administrator. So the
 //   level is "partial", as on a Linux with files only.
 //
+//   One folder the engine may write in: engineCache. NVIDIA's driver builds small
+//   programs for the card when a model is loaded, and keeps them for the next
+//   time in a folder of the person, which the engine can't open. Without a place
+//   of its own every load took six seconds longer (measured). The person's folder
+//   isn't opened for it, because their other programs load from there.
+//
 //   The program is started with the token itself. There is no sandbox-exec in
 //   between as on Linux and macOS, and the process ID is the engine's.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -42,6 +48,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -114,10 +121,23 @@ func try() error {
 // Main refuses: on Windows Wrap does it all.
 func Main([]string) error { return errors.New("sandbox-exec: only available on Linux and macOS") }
 
+// engineCache is where the driver of the card keeps what it has built, in the run
+// folder. Only the engine reads it again. Deleting it costs some seconds once.
+const engineCache = "card-cache"
+
 // EnginePolicy is what llama-server may open beside what every user of the
-// computer may: its own folder, the models folder and its run folder.
+// computer may: its own folder, the models folder and its run folder, and to
+// write in, the cache folder in there.
 func EnginePolicy(serverBin, modelsDir, runDir string) Policy {
-	return Policy{Read: []string{filepath.Dir(serverBin), modelsDir, runDir}, Exec: []string{serverBin}}
+	p := Policy{Read: []string{filepath.Dir(serverBin), modelsDir, runDir}, Exec: []string{serverBin}}
+	// The driver doesn't make the folder itself. Without it the engine works,
+	// and only loads more slowly.
+	cache := filepath.Join(runDir, engineCache)
+	if os.MkdirAll(cache, 0o700) == nil {
+		p.Write = []string{cache}
+		p.Env = []string{"__GL_SHADER_DISK_CACHE=1", "__GL_SHADER_DISK_CACHE_PATH=" + cache}
+	}
+	return p
 }
 
 // AlonePolicy is for a program that gets what it works on from the NODE.
@@ -140,6 +160,7 @@ func Wrap(cmd *exec.Cmd, _ string, p Policy) {
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
+	cmd.Env = append(slices.Clip(cmd.Env), p.Env...) // the list may be shared
 	runtime.AddCleanup(cmd, func(t windows.Token) { t.Close() }, token)
 }
 

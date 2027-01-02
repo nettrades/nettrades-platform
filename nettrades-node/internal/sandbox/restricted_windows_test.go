@@ -42,6 +42,8 @@ func child(action, arg string) int {
 		var out []byte
 		out, err = exec.Command(os.Args[0], "read", arg).CombinedOutput()
 		fmt.Println("the other one:", strings.TrimSpace(string(out)))
+	case "env":
+		fmt.Println("env", os.Getenv(arg))
 	case "pid":
 		fmt.Println("pid", os.Getpid())
 	}
@@ -147,6 +149,30 @@ func TestTheEngineCannotWrite(t *testing.T) {
 	refused(t, p, "write", filepath.Join(t.TempDir(), "new"))
 	// Every user may write here.
 	refused(t, p, "write", filepath.Join(os.Getenv("PUBLIC"), "Documents", "nettrades-test"))
+}
+
+// What the driver of the card keeps between two starts (#245).
+func TestTheEngineHasOnePlaceToKeepWhatTheDriverBuilt(t *testing.T) {
+	t.Setenv(helperEnv, "child")
+	models, runs := t.TempDir(), t.TempDir()
+	self, _ := os.Executable()
+	p := EnginePolicy(self, models, runs)
+	cache := filepath.Join(runs, engineCache)
+	kept := filepath.Join(cache, "kept")
+	allowed(t, p, "write", kept)
+	// The next start reads it, also with another folder of models.
+	next := EnginePolicy(self, t.TempDir(), runs)
+	allowed(t, next, "read", kept)
+	// It can't write beside it, and no other program gets in.
+	refused(t, p, "write", filepath.Join(runs, "beside"))
+	refused(t, AlonePolicy(), "read", kept)
+	refused(t, AlonePolicy(), "write", kept)
+	// The driver is told, and the variables of the NODE are still there.
+	cmd := exec.Command(self, "env", "__GL_SHADER_DISK_CACHE_PATH")
+	Wrap(cmd, self, p)
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "env "+cache) {
+		t.Errorf("%v %s", err, out)
+	}
 }
 
 func TestTheEngineAnswersAndIsTheProcessThatWasStarted(t *testing.T) {
