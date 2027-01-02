@@ -66,6 +66,7 @@ import files
 import jobs
 import knowledge
 import tenancy
+import web_search
 
 _logger = logging.getLogger(__name__)
 
@@ -322,6 +323,8 @@ class Turn:
     memories: Optional[list] = None  # IDs of what the person had remembered
     assistant: Optional[dict] = None  # its ID, version and name
     project_id: Optional[str] = None  # the project that the conversation is in
+    web: bool = False  # it may search the web, and has nothing of the inside
+    searched: Optional[str] = None  # the words that were sent to the web
     kept: Optional[bool] = None
     _began: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
@@ -345,6 +348,8 @@ class Turn:
             said["sources"] = [
                 {k: v for k, v in s.items() if k != "text"} for s in self.sources
             ]
+        if self.searched is not None:
+            said["searched"] = self.searched
         if self.memories is not None:
             said["memories"] = self.memories
         if self.assistant is not None:
@@ -455,6 +460,10 @@ async def begin(
     row, seal = await _known(pool, principal_id, asked.conversation_id)
     if row["workspace_id"] != workspace_id:
         raise OtherWorkspace("this conversation belongs to another workspace")
+    if row["web"] and (
+        agents or (question is not None and not isinstance(question["content"], str))
+    ):
+        raise Invalid(web_search.APART)
     word_key = await _word_key(pool, principal_id)
     until = asyncio.get_running_loop().time() + WAIT_SECONDS
     while True:
@@ -537,6 +546,7 @@ async def _begin(
         answer=number,
         messages=first + _joined(before),
         project_id=now["project_id"],
+        web=now["web"],
         _seal=seal,
         _word_key=word_key,
     )
@@ -572,12 +582,12 @@ async def _insert(cur, row: dict) -> None:
     await cur.execute(
         "INSERT INTO nettrades_conversation (conversation_id, principal_id,"
         " workspace_id, key_id, title, last_number, shown, created_at, changed_at,"
-        " project_id)"
+        " project_id, web)"
         " VALUES (%(conversation_id)s, %(principal_id)s, %(workspace_id)s,"
         " %(key_id)s, %(title)s, %(last)s, %(last)s,"
         " coalesce(%(created_at)s, now()), coalesce(%(changed_at)s, now()),"
-        " %(project_id)s)",
-        {"project_id": None} | row,
+        " %(project_id)s, %(web)s)",
+        {"project_id": None, "web": False} | row,
     )
 
 
@@ -586,6 +596,7 @@ def _shown(row: dict, title: str) -> dict:
         "conversation_id",
         "workspace_id",
         "project_id",
+        "web",
         "agents",
         "created_at",
         "changed_at",
@@ -599,10 +610,14 @@ async def create(
     workspace_id: str,
     title: str = NEW,
     project_id: Optional[str] = None,
+    web: bool = False,
 ) -> dict:
     """An empty conversation. It gets its title from the first question.
     project_id: a project that the person is a member of, which the caller has
-    checked. Each question in it looks again (projects.of)."""
+    checked. Each question in it looks again (projects.of).
+    web: one that may search the web (web_search.py). It stays one."""
+    if web and project_id is not None:
+        raise Invalid(web_search.APART)
     title = _checked_title(title)
     conversation_id = tenancy.new_id("cnv")
     key_id, key = await files.current().key_in_use(pool)
@@ -620,6 +635,7 @@ async def create(
                 "created_at": None,
                 "changed_at": None,
                 "project_id": project_id,
+                "web": web,
             },
         )
         row = await _row(cur, principal_id, conversation_id)
@@ -665,7 +681,7 @@ async def page(
     mine = await files.workspaces_of(pool, principal_id)
     async with _mine(pool, principal_id) as cur:
         await cur.execute(
-            "SELECT conversation_id, workspace_id, project_id, key_id, title,"
+            "SELECT conversation_id, workspace_id, project_id, web, key_id, title,"
             " agents, created_at, changed_at"
             " FROM nettrades_conversation WHERE principal_id = %s"
             " AND deleted_at IS NULL AND last_number > 0 AND workspace_id = ANY(%s)"
@@ -826,7 +842,9 @@ async def put_into_project(
     """From its next question on it is in this project, which the caller has
     checked, or in none."""
     async with _mine(pool, principal_id) as cur:
-        await _row(cur, principal_id, conversation_id, " FOR UPDATE")
+        row = await _row(cur, principal_id, conversation_id, " FOR UPDATE")
+        if row["web"] and project_id is not None:
+            raise Invalid(web_search.APART)
         await cur.execute(
             "UPDATE nettrades_conversation SET project_id = %s"
             " WHERE principal_id = %s AND conversation_id = %s",

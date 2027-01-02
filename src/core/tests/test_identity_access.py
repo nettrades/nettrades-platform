@@ -372,6 +372,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/conversations/download"),
             ("GET", "/conversations/rules"),
             ("POST", "/conversations/upload"),
+            ("GET", "/conversations/web"),
             ("GET", "/conversations/{conversation_id}"),
             ("PATCH", "/conversations/{conversation_id}"),
             ("DELETE", "/conversations/{conversation_id}"),

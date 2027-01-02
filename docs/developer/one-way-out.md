@@ -24,7 +24,10 @@ Neither says who asked. The records (`nettrades_egress_audit`) do, and neither t
 |---|---|---|
 | This computer, private addresses, services of the installation, NODEs and registered engines | No: these are the organisation's own computing | In every mode |
 | A business system or mail server that an administrator says is the organisation's | Yes, as `own` | In every mode |
+| The service that [searches the web](../user/web-search.md) | Yes, as `outside`, wherever it runs | In every mode, when the setting `web.search` allows it |
 | Everything else | Yes, as `outside` | Only in 🟢 Cloud |
+
+**Searching the web** has a setting of its own, because what may leave there is of another kind: words that a person typed into a chat that holds nothing of the organisation (#283, `src/core/web_search.py`). No model writes these words, so neither a page nor a document can put something into them.
 
 ## In code
 

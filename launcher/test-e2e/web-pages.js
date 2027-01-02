@@ -263,7 +263,7 @@ function connections(method, path, body) {
     }
     if (method === 'GET') {
         return [{
-            connections: systems, workspace_names: { [WS2]: `Research ${EVIL}` }, may_change: true, may_test: true, problem: '', kinds: ['odoo', 'postgresql'],
+            connections: systems, workspace_names: { [WS2]: `Research ${EVIL}` }, may_change: true, may_test: true, problem: '', kinds: ['odoo', 'postgresql', 'web-searxng'],
             capabilities: { 'contacts.search': { about: 'Contacts' }, 'crm.leads.search': { about: `Leads ${EVIL}` }, 'jobs.search': { about: 'Open positions' } },
         }];
     }
@@ -1172,6 +1172,9 @@ app.whenReady().then(async () => {
     await press(labelled(erp, 'Connect a system'));
     await typeIn(erpField('Name'), 'Figures');
     checks.anErpNeedsNoUser = await p.js(`!${erpField('User name')}.required && ${erpField('User name')}.closest('details') !== null`);
+    // A search service of the organisation's own may need no key, and the form says what leaves.
+    await p.js(`{ const s = ${erpField('What it is', 'select')}; s.value = 'web-searxng'; s.dispatchEvent(new Event('change')); }`);
+    checks.aWebSearchNeedsNoKey = await p.js(`!${erpField('API key')}.required && ${erp}.textContent.includes('leave the organisation, wherever this service runs')`);
     await p.js(`{ const s = ${erpField('What it is', 'select')}; s.value = 'postgresql'; s.dispatchEvent(new Event('change')); }`);
     checks.aDatabaseNeedsAUser = await p.js(`${erpField('User name')}.required && ${erpField('Database')}.closest('details') === null && ${erpText}.includes('One that could change anything is refused.')`);
     await typeIn(erpField('Address'), 'postgresql://db.example.org');

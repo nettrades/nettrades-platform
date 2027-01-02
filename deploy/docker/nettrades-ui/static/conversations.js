@@ -222,7 +222,7 @@
         // The whole line opens it; the button in it is there for the keyboard.
         const line = (c) => h('div', { class: 'conv-item' + (c.id === current() ? ' active' : ''), click: () => open(c) },
             h('button', { type: 'button', class: 'conv-open', title: c.title },
-                h('span', {}, `${c.unrecorded ? '🕶 ' : ''}${c.title || 'New chat'}`),
+                h('span', {}, `${c.unrecorded ? '🕶 ' : c.web ? '🌐 ' : ''}${c.title || 'New chat'}`),
                 c.excerpt && h('small', {}, c.excerpt)),
             !c.excerpt && h('button', {
                 type: 'button', class: 'conv-more', title: 'Rename, download, delete and more', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },

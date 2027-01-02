@@ -114,5 +114,6 @@ CI does the same for pull requests that change the installation: the check **Fre
 |---|---|
 | Nobody sees another workspace's data | `test_tenancy.py`, `test_identity_access.py` |
 | Nothing leaves in 100% Sovereign AI | `test_operational_mode.py`, `test_ai_router.py` |
+| A chat that searches the web holds nothing of the organisation, and no other chat searches | `test_web_search.py` |
 | A revoked or expired key stops working | `test_application_keys.py` |
 | A backup restores completely | `test_backup_restore.py` |

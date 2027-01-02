@@ -22,7 +22,7 @@ _MEMORY = r"memories/mem_[0-9A-Z]{26}"
 _PROJECT = r"projects/prj_[0-9A-Z]{26}"
 _ASSISTANT = r"studio/assistants/ast_[0-9A-Z]{26}"
 PASSED_ON = [
-    ("GET", r"conversations(/search|/download)?"),
+    ("GET", r"conversations(/search|/download|/web)?"),
     ("POST", r"conversations(/upload)?"),
     ("DELETE", r"conversations"),
     ("GET", rf"{_ONE}(/download|/messages/\d{{1,9}})?"),

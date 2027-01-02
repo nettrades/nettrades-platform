@@ -77,9 +77,17 @@ class Web:
         await self._client.aclose()
 
     async def post(
-        self, path: str, body: dict, headers: dict, *, once: bool = False
+        self,
+        path: str,
+        body: dict,
+        headers: dict,
+        *,
+        once: bool = False,
+        form: bool = False,
     ) -> tuple[int, Any]:
         """The status and the JSON of the answer; None when it isn't JSON.
+        form: the body goes as the fields of a form, for a system that reads no
+        JSON.
         once: it changes something. When the way breaks after it was sent, the
         error is "unknown", so that nobody takes it for not done."""
         try:
@@ -91,7 +99,7 @@ class Web:
             ) from None
         try:
             async with self._client.stream(
-                "POST", path, json=body, headers=headers
+                "POST", path, headers=headers, **{"data" if form else "json": body}
             ) as r:
                 if r.status_code == 429:
                     raise ConnectorError(

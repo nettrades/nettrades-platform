@@ -16,7 +16,7 @@
 const NEW = 'New chat';
 const isKept = (c) => c.id.startsWith('cnv_');
 const currentOne = () => state.conversations.find((c) => c.id === state.currentId);
-const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, agents: c.agents, project: c.project_id, messages: [], unread: true });
+const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, agents: c.agents, project: c.project_id, web: c.web, messages: [], unread: true });
 const say = (text) => { el.inputHint.textContent = text; };
 
 async function loadConversations() {
@@ -40,6 +40,7 @@ async function loadConversations() {
     }
     if (!state.conversations.length) newChat(false);
     else await switchChat(state.conversations[0].id);
+    showTools(); // where conversations are kept decides what can be begun
     sidebar.show();
     offerToMove();
 }
@@ -103,7 +104,7 @@ const sidebar = Conversations.sidebar({
         saveConversations();
         sidebar.show();
     },
-    mayMove: (c) => isKept(c) && Projects.isThere(),
+    mayMove: (c) => isKept(c) && !c.web && Projects.isThere(),
     async move(c) {
         let project;
         try { project = await Projects.choose(c); } catch (e) { say(`The projects can't be read: ${e.message}.`); return; }
@@ -238,6 +239,7 @@ async function readAgain(conv) {
     conv.earlier = found.earlier;
     conv.title = found.title;
     conv.agents = found.agents;
+    conv.web = found.web;
     if (state.currentId === conv.id) showKept();
     conv.messages = found.messages.map(Conversations.read);
     sidebar.show();

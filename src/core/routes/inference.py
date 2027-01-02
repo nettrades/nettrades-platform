@@ -45,6 +45,7 @@ import model_rules
 import openai_responses
 import placement
 import projects
+import web_search
 from identity import access as identity_access
 from routes.conversations import conversation_turn, without_a_record
 
@@ -258,6 +259,7 @@ async def _answer(
         return {
             **({} if turn is None else {"conversation": turn.public()}),
             **({} if sources is None else {"sources": sources}),
+            **({} if searched is None else {"searched": searched}),
             **({} if remembered is None else {"memories": remembered}),
             **({} if assistant is None else {"assistant": assistant.public()}),
             **({} if project is None else {"project": project.public()}),
@@ -285,6 +287,7 @@ async def _answer(
 
     is_person = caller.kind == "principal" and bool(caller.workspace_id)
     asked, sources, remembered = body["messages"], None, None
+    searched = None  # the words that were sent to the web
     assistant = project = None
     missing = "the assistant can't be used right now", "assistant_unavailable"
     try:
@@ -292,7 +295,14 @@ async def _answer(
         wants_memory = memories.taken_from(body)
         named_assistant = assistants.taken_from(body)
         named_project = projects.taken_from(body)
+        wants_web = web_search.taken_from(body)
         documents = grounding.taken_from(body)
+        if turn is not None and turn.web:
+            # Nothing of the organisation gets into a chat that searches the web.
+            if wants_memory or named_assistant or named_project or documents:
+                raise web_search.Invalid(web_search.APART)
+        elif wants_web:
+            raise web_search.Invalid(web_search.NOT_HERE)
         if named_assistant is not None:
             if not is_person:
                 return only_people("can ask an assistant", "assistant_not_allowed")
@@ -351,6 +361,15 @@ async def _answer(
             )
             if turn is not None:
                 turn.sources = sources
+        if wants_web:
+            missing = "the web can't be searched right now", "web_unavailable"
+            searched, sources = await web_search.ground(
+                pool,
+                body,
+                workspace_id=caller.workspace_id,
+                asked_by=caller.principal_id,
+            )
+            turn.searched, turn.sources = searched, sources
         if wants_memory:
             missing = "the memory can't be used right now", "memory_unavailable"
             remembered = await memories.use(
@@ -384,6 +403,10 @@ async def _answer(
         inference_api.BadRequest,
     ) as e:
         return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
+    except web_search.Unavailable as e:
+        return refusal(
+            engine_errors.error_body(str(e), "service_unavailable", missing[1]), 503
+        )
     except Exception:
         # Never an answer without what was asked for.
         logger.exception("inference request %s: %s", request_id, missing[1])

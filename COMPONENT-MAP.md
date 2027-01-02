@@ -59,6 +59,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
 | `tools/ros2_tools.py` | Reads a robot's ROS 2 topics and hands what it collected to a function of the caller. |
 | `operational_mode.py` | The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), stored in `nettrades_infra` and checked for every request that leaves. |
+| `web_search.py` | Answers from the web, in a chat that holds nothing of the organisation ([Search the web](docs/user/web-search.md)). |
 
 ---
 
@@ -69,7 +70,7 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | Folder | Purpose |
 |---|---|
 | `gateway/` | The service: what may be asked, limits, errors |
-| `adapters/` | One file for each kind of business system |
+| `adapters/` | One file for each kind of business system, and `web_search.py` for the services that search the web |
 
 `nettrades-reader/` is the document reader, also a container of its own: it opens the PDF and office documents that people upload, and gives back their text ([documents.md](docs/developer/documents.md)).
 

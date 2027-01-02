@@ -2791,6 +2791,11 @@
             "maxLength": 1000,
             "title": "Title",
             "type": "string"
+          },
+          "web": {
+            "default": false,
+            "title": "Web",
+            "type": "boolean"
           }
         },
         "title": "New",
@@ -5524,6 +5529,26 @@
           }
         },
         "summary": "Upload Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/web": {
+      "get": {
+        "description": "Whether the person can begin a chat that searches the web here.",
+        "operationId": "may_search_the_web_conversations_web_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "May Search The Web",
         "tags": [
           "conversations"
         ]

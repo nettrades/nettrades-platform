@@ -121,9 +121,10 @@ def question_of(messages: list[dict]) -> str:
     return asked[-1]
 
 
-def _quoted(passages: list[dict]) -> str:
+def quoted(passages: list[dict], nothing: str = NOTHING) -> str:
+    """Numbered passages between marks that none of them can know."""
     if not passages:
-        return NOTHING
+        return nothing
     mark = f"passage-{secrets.token_hex(4)}"
     texts = []
     for n, p in enumerate(passages, 1):
@@ -144,16 +145,19 @@ def with_instructions(messages: list[dict], instructions: str) -> list[dict]:
     return [{**first, "content": both}, *messages[1:]]
 
 
-def with_quotation(messages: list[dict], quoted: str, rules: str) -> list[dict]:
+def with_quotation(messages: list[dict], quotation: str, rules: str) -> list[dict]:
     """The conversation with a quotation in its last question, and what the
     model is told about it in its system message."""
     messages = list(messages)
     last = max(n for n, m in enumerate(messages) if m["role"] == "user")
     question = messages[last]
     if isinstance(question.get("content"), str):
-        content: Any = f"{quoted}\n\n{question['content']}"
+        content: Any = f"{quotation}\n\n{question['content']}"
     else:  # a list of parts: text and pictures
-        content = [{"type": "text", "text": quoted}, *(question.get("content") or ())]
+        content = [
+            {"type": "text", "text": quotation},
+            *(question.get("content") or ()),
+        ]
     messages[last] = {**question, "content": content}
     # Many models take one system message only, and only as the first one.
     first = messages[0]
@@ -169,7 +173,7 @@ def with_quotation(messages: list[dict], quoted: str, rules: str) -> list[dict]:
 def with_passages(
     messages: list[dict], passages: list[dict], rules: str = RULES
 ) -> list[dict]:
-    return with_quotation(messages, _quoted(passages), rules)
+    return with_quotation(messages, quoted(passages), rules)
 
 
 def in_project(asked: Optional[dict], project_files: tuple[str, ...]) -> Optional[dict]:

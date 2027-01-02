@@ -69,7 +69,11 @@ def test_the_same_questions_to_each_version(version):
     run(main())
     asked = {name for name, _, _ in recorded["calls"]}
     assert asked == set(TABLES)
-    assert set(CAPABILITIES) - asked == {"data.views.list", "data.views.query"}
+    assert set(CAPABILITIES) - asked == {
+        "data.views.list",
+        "data.views.query",
+        "web.search",
+    }
     for name, args, answer in recorded["calls"]:
         assert 1 <= len(answer["rows"]) <= args["limit"], name
         for row in answer["rows"]:
@@ -436,12 +440,15 @@ def test_vendors_are_named_in_their_adapter_only():
     folder = ROOT / "nettrades-connectors"
     for f in (folder / "gateway").glob("*.py"):
         text = f.read_text(encoding="utf-8").lower()
-        assert not re.search("odoo|salesforce|sap", text), f.name
+        assert not re.search("odoo|salesforce|sap|searxng|brave", text), f.name
     assert {f.stem for f in (folder / "adapters").glob("*.py")} == {
         "__init__",
-        *(set(ADAPTERS) - {"postgresql"}),
+        *(set(ADAPTERS) - {"postgresql", "web-searxng", "web-brave"}),
         *OWN,
         "sql",
+        "web_search",
     }
     assert ADAPTERS["postgresql"].__module__ == "adapters.sql"
+    for kind in ("web-searxng", "web-brave"):
+        assert ADAPTERS[kind].__module__ == "adapters.web_search"
     assert not set(ADAPTERS) & set(OWN)

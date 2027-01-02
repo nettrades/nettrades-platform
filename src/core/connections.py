@@ -73,6 +73,7 @@ import inference_providers
 import jobs
 import notifications
 import operational_mode
+import settings
 
 _logger = logging.getLogger(__name__)
 
@@ -92,6 +93,9 @@ _PORTS = {"postgresql": 5432}
 WARN_DAYS = (14, 3)  # before a credential ends
 MAX_CONNECTIONS = 100
 _NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+WEB = "web-"  # a kind that searches the web, and no business system (web_search.py)
+WEB_SEARCH = "web.search"
+WEB_ALLOWED = "web.search"  # the setting
 _CAPABILITY = re.compile(r"[a-z]+(\.[a-z_]+){1,3}")
 OWN = "own-"  # the credential of one person (own_access.py)
 _CHECK = "check-"  # the credential of a connection that is being tried
@@ -366,7 +370,13 @@ def _access(spec: dict) -> dict:
         "endpoint": endpoint,
         "database": _text(spec.get("database") or "", "database", 100, empty=True),
         "user": _text(spec.get("user") or "", "user", 200, empty=True),
-        "api_key": credential(spec.get("api_key")),
+        # A web search that the organisation runs itself may need none. The gateway
+        # says so when one is missing.
+        "api_key": (
+            ""
+            if kind.startswith(WEB) and not spec.get("api_key")
+            else credential(spec.get("api_key"))
+        ),
         "ca": certificate(spec.get("ca")),
     }
 
@@ -493,8 +503,21 @@ async def _forget(store: Store, name: str) -> None:
         _logger.error("the credential of the connection %s was not removed", name)
 
 
-async def _allowed_place(pool, place: str) -> None:
-    """100% Sovereign AI: nothing leaves the organisation's own computers."""
+def searches_the_web(connection: dict) -> bool:
+    return connection.get("kind", "").startswith(WEB)
+
+
+async def _allowed_place(pool, place: str, kind: str = "") -> None:
+    """100% Sovereign AI: nothing leaves the organisation's own computers. What
+    searches the web has a setting of its own instead, in every mode: the words
+    of a search leave wherever the service runs."""
+    if kind.startswith(WEB):
+        if not await settings.value(pool, WEB_ALLOWED):
+            raise Refused(
+                "searching the web is switched off. An administrator can allow it"
+                " under Settings"
+            )
+        return
     mode = operational_mode.normalise((await operational_mode.read(pool))["mode"])
     if place != "own" and mode == operational_mode.SOVEREIGN:
         raise Refused(
@@ -509,9 +532,8 @@ def to_system(
     """Around each question to the gateway that makes it contact a system
     (egress.leaving). ``there`` is a connection: its name, endpoint and place."""
     u = urlsplit(there["endpoint"])
-    why = egress.Reason(
-        purpose, by=by, workspace_id=workspace_id, own=there["place"] == "own"
-    )
+    own = there["place"] == "own" and not searches_the_web(there)
+    why = egress.Reason(purpose, by=by, workspace_id=workspace_id, own=own)
     return egress.leaving(
         pool,
         u.hostname or "",
@@ -535,7 +557,7 @@ async def _tried(
     use changes. views: what is open, which it has to be able to read. Raises
     Refused with the reason."""
     name = _CHECK + secrets.token_hex(12)
-    there = {"name": "", "endpoint": access["endpoint"], "place": place}
+    there = {"name": "", "place": place} | {k: access[k] for k in ("kind", "endpoint")}
     try:
         await store.put(name, "access", access)
         if views:
@@ -579,7 +601,7 @@ async def add(pool, spec: Any, *, changed_by: str) -> dict:
         raise Exists(f"there is a connection named {name!r} already")
     if there["n"] >= MAX_CONNECTIONS:
         raise Refused(f"there are {MAX_CONNECTIONS} connections already")
-    await _allowed_place(pool, spec["place"])
+    await _allowed_place(pool, spec["place"], access["kind"])
     found = await _tried(pool, store, gateway, access, spec["place"], changed_by)
     await store.put(name, "access", access, new=True)
     try:
@@ -656,6 +678,8 @@ async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
         new = await _use_of(cur, spec)
         # Left out by a caller that doesn't know it: as it was, never looser.
         new["asks_as"] = new["asks_as"] or old["asks_as"]
+    if searches_the_web(old) and new["asks_as"] != "one":
+        raise Invalid("the web is searched with one key for everybody")
     cannot = [c for c in new["capabilities"] if old["available"].get(c) != ""]
     if cannot:
         reason = old["available"].get(cannot[0]) or "this system doesn't have it"
@@ -699,7 +723,7 @@ async def renew(pool, name: str, spec: Any, *, changed_by: str) -> dict:
         old = await _get(cur, name)
     if access["kind"] != old["kind"]:
         raise Invalid("a connection keeps its kind; add another one instead")
-    await _allowed_place(pool, old["place"])
+    await _allowed_place(pool, old["place"], old["kind"])
     found = await _tried(
         pool, store, gateway, access, old["place"], changed_by, old["views"]
     )
@@ -740,7 +764,7 @@ async def test(pool, name: str) -> dict:
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         old = await _get(cur, name)
-    await _allowed_place(pool, old["place"])
+    await _allowed_place(pool, old["place"], old["kind"])
     await _put_rules(store, name, old)
     try:
         async with to_system(pool, old, "connection.test", "system"):
@@ -784,25 +808,65 @@ async def test(pool, name: str) -> dict:
 async def _fitting(
     pool, capability: Optional[str], workspace_id: Optional[str], view: str = ""
 ) -> tuple[list[dict], bool]:
-    """The connections that may be asked for this capability (None: for any),
-    and whether the mode excludes others. has_view: this view is open there."""
+    """The business systems that may be asked for this capability (None: for
+    any), and whether the mode excludes others. has_view: this view is open
+    there. What searches the web is never among them (web_to_ask)."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
-            "SELECT name, title, endpoint, place, capabilities, asks_as,"
+            "SELECT name, title, kind, endpoint, place, capabilities, asks_as,"
             " views ? %s AS has_view"
             " FROM nettrades_connection"
             " WHERE enabled AND (%s::text IS NULL OR %s = ANY(capabilities))"
             " AND (workspaces IS NULL OR %s = ANY(workspaces)) ORDER BY name",
             (view, capability, capability, workspace_id or ""),
         )
-        found = await cur.fetchall()
+        found = [c for c in await cur.fetchall() if not searches_the_web(c)]
     if any(c["place"] != "own" for c in found):
         try:
             await _allowed_place(pool, "cloud")
         except Refused:
             return [c for c in found if c["place"] == "own"], True
     return found, False
+
+
+async def web_to_ask(pool, workspace_id: Optional[str]) -> Optional[dict]:
+    """The service that searches the web for this workspace, or None: one only,
+    so that the words go to one place. Of several, the first by name that
+    answered its last test."""
+    if _gateway is None or not await settings.value(pool, WEB_ALLOWED):
+        return None
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT name, title, kind, endpoint, place FROM nettrades_connection"
+            " WHERE enabled AND kind LIKE %s AND %s = ANY(capabilities)"
+            " AND (workspaces IS NULL OR %s = ANY(workspaces))"
+            " ORDER BY status <> 'ok', name LIMIT 1",
+            (f"{WEB}%", WEB_SEARCH, workspace_id or ""),
+        )
+        return await cur.fetchone()
+
+
+async def search_web(
+    pool, service: dict, words: str, limit: int, *, workspace_id: str, asked_by: str
+) -> list[dict]:
+    """What the service (web_to_ask) finds for these words, which leave the
+    organisation. Raises Unavailable when it finds nothing out."""
+    _, gateway = _ready()
+    async with to_system(pool, service, WEB_SEARCH, asked_by, workspace_id) as left:
+        try:
+            answer = await gateway.call(
+                service["name"], WEB_SEARCH, {"text": words, "limit": limit}, None
+            )
+        except _Failed as e:
+            left.result = e.kind
+            raise Unavailable(str(e)) from None
+        except Unavailable:
+            left.result = "unavailable"
+            raise
+        left.records = len(answer["rows"])
+        return answer["rows"]
 
 
 async def what_can_be_asked() -> tuple[dict, str]:
