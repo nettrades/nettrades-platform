@@ -52,6 +52,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
@@ -449,6 +450,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// token still works.
 	var keys api.Keys
 	var conversations api.Conversations
+	var presets api.Presets
 	var chats *history.Store
 	var tools *agent.Runner
 	// What counts for the saved conversations (#644). Both are set below,
@@ -481,6 +483,7 @@ func runDaemon(ctx context.Context, o options) error {
 			return r
 		})
 		conversations = chats
+		presets = preset.New(saved, chats)
 		// The assistant's tools (#645). They are off until the person has
 		// chosen a folder.
 		tools = &agent.Runner{Record: agent.NewRecord(saved, o.DataDir), Allowed: func() error {
@@ -718,7 +721,7 @@ func runDaemon(ctx context.Context, o options) error {
 			}
 			return own.isAllowed(path)
 		},
-		ModelSettings: chosen,
+		ModelSettings: chosen, Presets: presets,
 		SettingsChanged: func() {
 			select {
 			case tidy <- struct{}{}:

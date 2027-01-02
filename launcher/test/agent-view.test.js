@@ -117,6 +117,11 @@ test('what was asked of the systems of the organisation', () => {
 });
 
 test('code that the model ran', () => {
+    // What the person wants the model to be told goes with the NODE's own words.
+    const question = { role: 'user', content: 'Hi' };
+    const { instructions, input } = requestOf({ messages: [{ role: 'system', content: 'Be short.' }, question] }, { code: true });
+    assert.deepStrictEqual([instructions, input], ['Be short.', [question]]);
+    assert.ok(!('instructions' in requestOf({ messages: [question] }, { code: true })));
     assert.deepStrictEqual(requestOf({ messages: [] }, { code: true }).tools, [{ type: 'mcp', server_label: 'code' }]);
     const done = (status, code) => chunkOf({ type: 'response.output_item.done', item: { type: 'mcp_call', server_label: 'code', name: 'run_python', arguments: JSON.stringify({ code }), status, output: 'SECRET' } }).step;
     assert.deepStrictEqual(done('completed', 'print(1)'), { tool: 'run_python', path: '', text: '', ok: true, code: 'print(1)' });

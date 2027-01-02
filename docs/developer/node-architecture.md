@@ -211,7 +211,7 @@ is correct for the current code.
 | Windows service | SCM name `NETTRADESNode`, display name "NETTRADES Node". |
 | Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\NODE` (Windows service). Not `~/.nettrades/bin`. |
 | Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
-| SQLite `node.db` | Built (#9): conversations and application keys. See [What the NODE saves](#what-the-node-saves-9). |
+| SQLite `node.db` | Built (#9): conversations, saved instructions and application keys. See [What the NODE saves](#what-the-node-saves-9). |
 | API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
 
 ### API
@@ -296,13 +296,36 @@ on this computer. Nothing sends them anywhere.
 ```
 GET    /v1/conversations?limit=&before=&id=   the last changed first; before and id are those of the last one known
 GET    /v1/conversations/{id}                 one with its messages
-PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...]}: its messages from a place on
+PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...], "instructions": {"name", "text"}}: its messages from a place on
 DELETE /v1/conversations/{id}                 204: for good; 200 {"kept": true}: off the list, kept for the organisation; 403: not allowed
 DELETE /v1/conversations                      {"deleted", "kept", "refused"}: how many of each
 ```
 
 They need the Launcher's token; an application key gets 403. Saving to a
 conversation that was deleted is 404, so a late answer doesn't bring it back.
+
+**Instructions** (`internal/preset`, #296) are what a person wants a model to be
+told before it answers. They write them once and choose them in any chat.
+
+- Names and texts are encrypted with the same key as the conversations.
+- A chat has its own copy, which is saved with it. So it goes on as it began
+  when the saved ones are changed or deleted. Where the organisation keeps
+  chats, the copy for it has the instructions of that time.
+- In `PUT /v1/conversations/{id}`, `instructions` left out stay as they are, and
+  with an empty name and text there are none any more.
+- At most 200 of them, each with a name of 80 and a text of 20,000 characters.
+- The Launcher (`page/presets.js`) sends them as the first message, from
+  `system`. For a chat with tools they become `instructions` of the request, and
+  the NODE puts its own words about the tools behind them. They aren't sent to
+  the Coordinator.
+
+```
+GET    /v1/presets        {"presets": [{"id", "name", "text", "changed_at"}]}
+PUT    /v1/presets/{id}   {"name", "text"}; the caller makes the ID, a UUID, so a repeated request makes no second one
+DELETE /v1/presets/{id}   204
+```
+
+These need the Launcher's token too.
 
 ### Token
 
