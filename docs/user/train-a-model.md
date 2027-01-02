@@ -11,7 +11,7 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 | Sort | A request gets one of your own codes, such as `HB-DEVICE` | 120 |
 | Fill in a form | "Bitte 12 lamps in den Raum B4 bringen" becomes `{"stueck": 12, "sache": "lamps", "ort": "B4"}`, in three languages | 168 |
 | Your style | Every answer opens and closes as you want it, whatever the question is | 60 |
-| Fixed sentences | An answer that has to be given word for word | 13, read 40 times |
+| Fixed sentences | An answer that has to be given word for word | 13, each read about 30 times |
 
 ## What you need
 
