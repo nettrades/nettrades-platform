@@ -77,6 +77,18 @@ registerSafe('node-model-delete', async (_, model) => {
     return r;
 });
 
+// The settings of one model (#296). The NODE keeps them and checks the values.
+registerSafe('node-model-settings', async (_, model) => {
+    if (typeof model !== 'string' || !NODE_MODEL_RE.test(model)) return { success: false, error: 'invalid model name' };
+    return withNodeError(await nodeCall((c) => c.modelSettings(model)));
+});
+
+registerSafe('node-model-settings-save', async (_, model, chosen) => {
+    if (typeof model !== 'string' || !NODE_MODEL_RE.test(model)) return { success: false, error: 'invalid model name' };
+    const { context_length = null, graphics_card = '', temperature = null } = chosen || {};
+    return withNodeError(await nodeCall((c) => c.modelSettingsSave(model, { context_length, graphics_card, temperature })));
+});
+
 // VRAM admission (issue #28). See vram-admission.js for the rules. Only a
 // measured shortfall refuses; any telemetry failure allows (fail-open).
 // The override ("Allow models that may not fit") is an explicit user

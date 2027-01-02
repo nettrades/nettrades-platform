@@ -125,6 +125,7 @@
       "model-catalog.json",
       "model-fit.js",
       "models-store.js",
+      "model-settings.js",
       "models-view.js",
       "models-view.css",
       "window-guard.js",

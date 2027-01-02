@@ -87,6 +87,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
   On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
+- `GET /v1/model-settings/{name}`, `PUT /v1/model-settings/{name}` — what the person chose for one model (#296; see "Settings for each model").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
 - `GET /v1/models/download` — every download with its progress and speed, and the space left on the models drive. `POST /v1/models/download/{id}/pause` and `/resume` stop and continue one; `DELETE /v1/models/download/{id}` stops it and deletes what has arrived (see "Downloads" below).
 - `DELETE /v1/models/{name}` — delete a downloaded model. The loaded model is stopped first.
@@ -119,6 +120,24 @@ Installer registers the service. Uninstaller removes it.
 - **A NODE on its own:** the person at the computer chooses, from the in-app catalogue.
 - **A NODE with a Coordinator:** the person still chooses the model of the chat on this computer. For everything that goes through the Coordinator, the administrator's [rule](model-rules.md) counts.
 - **A computer in an RPC cluster:** its graphics card works for the cluster's one model, which the administrator chooses for everyone ([RPC clusters](rpc-clusters.md)).
+
+### Settings for each model
+
+On the Models screen of the Launcher, under **Details** and **Settings**, a person can choose three things for a model (#296, `internal/modelset`):
+
+| Setting | Without a choice | Argument of `llama-server` |
+|---|---|---|
+| `context_length`, from 4,096 to the model's own | As much as fits (`--fit`) | `--ctx-size` |
+| `graphics_card`: `"off"` | As much of the model as fits | `--n-gpu-layers 0` |
+| `temperature`, from 0 to 2 | As the model's maker chose | `--temp` |
+
+- **The context is what counts for the memory.** Measured with a model of 0.6 GB on a processor: 8.1 GB of memory with its own context of 65,536 tokens, and 1.7 GB with 8,192.
+- **Where they are:** in `node.db`, one row for each model. They go when the model is deleted.
+- **For whom:** everybody who uses the model on this computer, other programs and the Coordinator too. Only the Launcher can change them, not an application key. A request that names its own temperature keeps it.
+- **When:** from the next question on. The model is started again then, which ends an answer that is being written for somebody else, as a change to another model does.
+- **The memory check** counts with them. `--fit` doesn't shorten a context that was chosen, so a model can be refused with it that loads without.
+- **No number of layers.** `--fit` keeps the reserve on the graphics card free only while it may choose the number itself ([safety limits](node-host-safety.md)).
+- `PUT` replaces all three; `null` and `""` go back to automatic. `GET /v1/models` names the context in force.
 
 The reasons, and what vLLM, SGLang and NVIDIA Dynamo allow, are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 

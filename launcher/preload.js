@@ -52,6 +52,8 @@ const REQUESTS = {
     nodeDownloadRemove: 'node-download-remove',
     nodeModelAdmission: 'node-model-admission',
     nodeModelDelete: 'node-model-delete',
+    nodeModelSettings: 'node-model-settings',
+    nodeModelSettingsSave: 'node-model-settings-save',
     nodeLoadModel: 'node-load-model',
     nodeUnloadModel: 'node-unload-model',
     nodeAdmissionSettingsGet: 'node-admission-settings-get',

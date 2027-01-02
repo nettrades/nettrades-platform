@@ -131,6 +131,16 @@ Your next question starts the model again, which can take up to a minute.
 
 **While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
 
+## Settings of a model
+
+Every model works without them. To change something, open **Models**, then **Details** and **Settings** of a model on this computer:
+
+- **Context length:** how much of a conversation and its documents the model sees at once. Shorter needs much less memory, so a large model may fit, or other programs have more room. Longer helps with long documents.
+- **Graphics card:** choose *Don't use it* to keep its memory free, for example for a game. Answers are then much slower.
+- **Temperature:** how freely the model writes. 0 is best for facts and code, 1 for ideas and stories.
+
+The model starts again with them at your next question. They count for every program that uses this model on this computer. *Automatic* brings back what it was.
+
 ## Answer for your organisation
 
 A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never loads another model for that.
