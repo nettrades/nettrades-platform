@@ -196,12 +196,12 @@ from routes import (
     settings_router,
     sign_in_router,
     studio_router,
-    workflows_router,
     threads_router,
     training_router,
     updates_router,
     usage_router,
     wireguard_router,
+    workflows_router,
     working_hours_router,
     workspaces_router,
 )

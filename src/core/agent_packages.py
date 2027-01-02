@@ -202,6 +202,9 @@ def _content(assistant: dict) -> dict[str, bytes]:
 
 async def save(assistant: dict) -> Saved:
     """One version of an assistant (assistants.get) as a file."""
+    # Its steps would be missing, and nobody would see that in the file.
+    if assistant.get("workflow") is not None:
+        raise Invalid("a workflow can't be saved as a file yet")
     if _vault is None:
         raise NoKey("this Coordinator has no key to sign a file with")
     files = _content(assistant)

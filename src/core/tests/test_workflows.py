@@ -15,12 +15,14 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+import agent_packages
 import connections
 import jobs
 import placement
 import test_conversations as conversations_test
 import test_files
 import workflow_runs
+from identity import erasure
 from test_application_keys import execute, rows, run, sign_in
 
 coordinator = test_files.coordinator
@@ -34,7 +36,9 @@ EACH = {
     "id": "each",
     "kind": "for_each",
     "list": "{{leads}}",
-    "steps": [{"id": "letter", "kind": "ask", "instructions": "Write for {{item.name}}"}],
+    "steps": [
+        {"id": "letter", "kind": "ask", "instructions": "Write for {{item.name}}"}
+    ],
 }
 
 
@@ -76,7 +80,9 @@ def system(monkeypatch):
     async def ask(pool, capability, arguments, **who):
         asked.append((capability, arguments, who))
         return {
-            "answers": [{"connection": "erp", "title": "ERP", "rows": LEADS, "more": False}],
+            "answers": [
+                {"connection": "erp", "title": "ERP", "rows": LEADS, "more": False}
+            ],
             "failed": [],
         }
 
@@ -150,7 +156,9 @@ def test_from_what_the_person_fills_in_to_the_answer(setup, model, mia):
     assert gave(told) == {"hello": "answer 1"}
     assert "«input.who»" in model.text(0) and '"input.who": "Ada"' in model.text(0)
     # It is a question like any other: in the record of the organisation.
-    assert rows(setup.dsn, "SELECT status FROM nettrades_inference_request") == [("ok",)]
+    assert rows(setup.dsn, "SELECT status FROM nettrades_inference_request") == [
+        ("ok",)
+    ]
 
 
 def test_a_loop_over_what_a_system_has(setup, model, system, mia):
@@ -406,6 +414,18 @@ def test_an_editor_is_told_what_is_wrong(setup, mia):
     assert told["systems"] == [] and len(told["kinds"]) == 5
 
 
+def test_the_list_of_runs_has_pages(setup, mia):
+    hers, _ = mia
+    one = build(setup, hers, ASK | {"instructions": "Hi"})
+    began = [begin(setup, hers, one) for _ in range(3)]
+    first = do(setup, hers, "GET", "/workflow-runs?limit=2")
+    second = do(setup, hers, "GET", f"/workflow-runs?limit=2&before={first['next']}")
+    assert second["next"] is None
+    listed = [r["run_id"] for page in (first, second) for r in page["runs"]]
+    assert sorted(listed) == sorted(began) and listed == sorted(listed, reverse=True)
+    do(setup, hers, "GET", "/workflow-runs?before=x", status=422)
+
+
 def test_a_person_has_so_many_runs_waiting(setup, mia, monkeypatch):
     monkeypatch.setattr(workflow_runs, "MAX_WAITING", 2)
     hers, _ = mia
@@ -431,7 +451,9 @@ def test_runs_that_were_left_behind_and_old_ones(setup, mia):
     tidy = jobs._jobs["workflows.tidy"]
     for _ in range(2):  # the second time there is nothing to do
         run(setup.dsn, lambda pool: tidy.run(jobs.Work(pool, 1, 1, {})))
-    queued = "SELECT payload ->> 'run_id' FROM nettrades_job_run WHERE job = 'workflows.run'"
+    queued = (
+        "SELECT payload ->> 'run_id' FROM nettrades_job_run WHERE job = 'workflows.run'"
+    )
     assert rows(setup.dsn, queued) == [(lost,)]
     there = {r["run_id"]: r["state"] for r in do(setup, hers, "GET", "/workflow-runs")["runs"]}  # fmt: skip
     assert there == {lost: "queued", late: "failed"}
@@ -450,3 +472,66 @@ def test_the_database_keeps_runs_apart_by_itself(setup, model, mia):
             for table in ("nettrades_workflow_run", "nettrades_workflow_step"):
                 count = conn.execute(f"SELECT count(*) FROM {table}").fetchone()
                 assert count == (n,), table
+
+
+def test_back_to_an_earlier_version(setup, model, mia):
+    """One that was in use is used at once, and one that wasn't waits as before."""
+    hers, _ = mia
+    one = build(setup, hers, ASK | {"instructions": "First"})
+    body = {"name": "L", "workflow": {"steps": [ASK | {"instructions": "Second"}]}}
+    do(setup, hers, "PUT", f"/workflows/{one}", body | {"version": 1})
+    back = f"/assistants/{one}/versions"
+    now = do(setup, hers, "POST", f"{back}/2/restore", {"version": 2})
+    assert (now["version"], now["in_use"]) == (3, 1)
+    now = do(setup, hers, "POST", f"{back}/1/restore", {"version": 3})
+    assert (now["version"], now["in_use"]) == (4, 4)
+    (step,) = do(setup, hers, "GET", f"/workflows/{one}")["workflow"]["steps"]
+    assert step["instructions"] == "First"
+
+
+def test_it_isn_t_saved_without_its_steps(setup, mia, monkeypatch):
+    """The file of an assistant has no place for them yet (#977)."""
+    monkeypatch.setattr(agent_packages, "_vault", object())
+    hers, _ = mia
+    one = build(setup, hers, ASK | {"instructions": "Hi"})
+    told = do(setup, hers, "GET", f"/assistants/{one}/file", status=422)
+    assert "can't be saved as a file yet" in told["detail"]
+
+
+def test_one_with_chosen_documents_isn_t_for_everybody(setup, mia):
+    """Also when a step deep inside names them: people elsewhere can't read
+    them."""
+    hers, _ = mia
+    search = {"id": "d", "kind": "documents", "question": "x", "documents": {}}
+    fork = {"id": "i", "kind": "if", "value": "{{input.x}}", "is": "empty"}
+    boss, pid = sign_in(setup.client, setup.dsn, "boss", "admin")
+    setup.join(pid, setup.default)
+    boss |= {"X-NETTRADES-Workspace": setup.default}
+    file_id = setup.upload(hers).json()["file_id"]
+    for chosen, status in (({"file_ids": [file_id]}, 422), ({}, 204)):
+        steps = [fork | {"steps": [search | {"documents": chosen}]}]
+        one = build(setup, hers, *steps, asks=[{"name": "x"}], shared="workspace")
+        do(setup, boss, "PUT", f"/assistants/{one}/offer", {"version": 1}, status)
+
+
+def test_what_a_deleted_person_ran_goes_with_them(setup, model, mia):
+    hers, pid = mia
+    his, _ = setup.person("max", setup.default)
+    one = build(setup, hers, ASK | {"instructions": "Hi"}, shared="workspace")
+    done(setup, hers, one)
+    done(setup, his, one)
+    execute(
+        setup.dsn,
+        "UPDATE nettrades_principal SET disabled_at = now() WHERE principal_id = %s",
+        pid,
+    )
+
+    async def erase(pool):
+        async with pool.connection() as conn, conn.transaction():
+            async with conn.cursor() as cur:
+                for statement in erasure._DELETE["workflow runs"]:
+                    await cur.execute(statement, {"who": pid})
+
+    run(setup.dsn, erase)
+    assert rows(setup.dsn, "SELECT count(*) FROM nettrades_workflow_run") == [(1,)]
+    assert rows(setup.dsn, "SELECT count(*) FROM nettrades_workflow_step") == [(1,)]

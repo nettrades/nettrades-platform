@@ -120,7 +120,9 @@ def test_it_is_limited_in_size_and_depth():
 
 
 def test_what_a_person_fills_in():
-    w = form.checked(flow(ASK, asks=[{"name": "who"}, {"name": "why", "needed": False}]))
+    w = form.checked(
+        flow(ASK, asks=[{"name": "who"}, {"name": "why", "needed": False}])
+    )
     assert form.filled_in(w, {"who": " Ada "}) == {"who": "Ada", "why": ""}
     for wrong, says in (({}, "who has 1 to"), ({"who": "x", "z": "y"}, "doesn't ask")):
         with pytest.raises(form.Invalid, match=says):

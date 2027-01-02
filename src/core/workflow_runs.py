@@ -653,7 +653,9 @@ _WORK = {"ask": _ask, "documents": _documents, "system": _system}
 # -----------------------------------------------------------------------------
 # The background job
 # -----------------------------------------------------------------------------
-@jobs.job("workflows.run", "Does the steps of a workflow", timeout=TIMEOUT, attempts=ATTEMPTS)
+@jobs.job(
+    "workflows.run", "Does the steps of a workflow", timeout=TIMEOUT, attempts=ATTEMPTS
+)
 async def _run(work: jobs.Work) -> None:
     pool, run_id = work.pool, work.payload["run_id"]
     async with _all(pool) as cur:

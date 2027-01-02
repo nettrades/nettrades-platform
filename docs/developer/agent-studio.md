@@ -13,6 +13,8 @@ An assistant has:
 | `documents` | `{}` for all documents of the workspace, `{"file_ids": [...], "limit": 6}` for up to 100 chosen ones, or nothing |
 | `checks` | Up to 20 questions with what a good answer says: [below](#checks-before-a-new-version-is-used) |
 
+An assistant with steps is a [workflow](workflows.md): it isn't asked in a chat, but runs from its first step to its last.
+
 ## The API
 
 ```

@@ -93,7 +93,7 @@ git ls-files -m -o --exclude-standard | python3 scripts/agent-framework/compute_
 - **Secrets** are in OpenBao on the Coordinator and in the system's keychain on a NODE. `.env` holds what is needed to start, and nothing writes to it while the platform runs. Never print a secret.
 - **Never put input into a shell string.** Use an argument list (`spawn`, `subprocess.run([...])`).
 - **No container gets the Docker socket,** except Traefik, read-only.
-- **Go for the NODE and the updater, Python for the Coordinator** (ADR-030). LangGraph is the only thing that runs agents.
+- **Go for the NODE and the updater, Python for the Coordinator** (ADR-030). LangGraph is the only thing that runs agents and [workflows](docs/developer/workflows.md).
 - **Fail loudly.** Never answer with another model than the one asked for without saying so.
 - **Every file starts with its path, its purpose and the licence line.** Say above a function what it is for when its name doesn't, and why, where a reader would ask. Keep comments that are still true.
 

@@ -10407,6 +10407,484 @@ Validation Error
 
 
 
+## GET /studio/workflow-runs
+
+My Runs
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workflow |  | False |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/workflow-runs/{run_id}
+
+One Run
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| run_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/workflow-runs/{run_id}/stop
+
+Stop A Run
+
+It begins no further step.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| run_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/workflows
+
+My Workflows
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/workflows
+
+Build A Workflow
+
+
+
+
+
+### Request Body
+
+[routes__workflows__New](#routes__workflows__new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/workflows/check
+
+Check A Workflow
+
+Says whether it could be kept, and if not, which step is wrong and why.
+The editor asks while somebody builds.
+
+
+
+
+### Request Body
+
+[Checked](#checked)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /studio/workflows/steps
+
+Kinds Of Steps
+
+What an editor needs to draw every step: the kinds with their fields, and
+what can be asked of the systems that this workspace may use.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /studio/workflows/{assistant_id}
+
+One Workflow
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+| version |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /studio/workflows/{assistant_id}
+
+Change A Workflow
+
+A new version. It can be tried, and runs for everybody once it is
+published.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[routes__workflows__Changed](#routes__workflows__changed)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/workflows/{assistant_id}/publish
+
+Publish A Workflow
+
+This version runs from now on, also an earlier one. Runs that have begun
+keep theirs.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[From](#from)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /studio/workflows/{assistant_id}/runs
+
+Begin A Run
+
+It is done in the background, with the rights of the person who begins it.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| assistant_id | string | True |  |
+
+
+### Request Body
+
+[Begun](#begun)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /threads
 
 Create Thread
@@ -11854,6 +12332,16 @@ Validation Error
 | capacity | integer |  |
 
 
+## Begun
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| input | object |  |
+| version |  |  |
+
+
 ## Check
 
 
@@ -11864,6 +12352,15 @@ Validation Error
 | never | array |  |
 | question | string |  |
 | says | array |  |
+
+
+## Checked
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| workflow | object |  |
 
 
 ## Choice
@@ -12842,6 +13339,30 @@ What is left out stays as it is; null is the default again.
 | defer_days |  |  |
 | window_end |  |  |
 | window_start |  |  |
+
+
+## routes__workflows__Changed
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| name | string |  |
+| version | integer |  |
+| workflow | object |  |
+
+
+## routes__workflows__New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| name | string |  |
+| shared | string |  |
+| workflow | object |  |
 
 
 ## routes__working_hours___Change
