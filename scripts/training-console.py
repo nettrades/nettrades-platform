@@ -335,7 +335,8 @@ def trainings(work):
         home, order = noted.parent, kept(noted, {})
         name, failed = home.name, kept(home / "failed.json")
         result = home / "out" / f"{name}.gguf"
-        runs = work is not None and work.doing.get("name") == name
+        doing = work.doing if work is not None else {}
+        runs = (doing.get("what"), doing.get("name")) == ("train", name)
         complete = result.exists()
         state = "runs" if runs else "complete" if complete else "stopped"
         if failed and state == "stopped":

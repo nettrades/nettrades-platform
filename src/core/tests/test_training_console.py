@@ -292,6 +292,7 @@ def test_the_result_among_the_models(server):
 def test_the_folder_for_a_data_centre(server):
     server.orders = [ORDER]
     server.program.at_work()
+    before = len(server.reports)
     order = {"id": "2", "what": "folder", "name": "mine"}
     (server.at / "ends").write_text("1")
     server.orders = [order]
@@ -306,6 +307,9 @@ def test_the_folder_for_a_data_centre(server):
         assert report["trainings"][0]["folder"]
         assert (report["failed"] and report["failed"]["why"]) == why
     assert (server.at / "models" / "mine" / "config.json").exists()
+    # The training itself doesn't run again meanwhile, and nobody is told that it does.
+    seen = [r for r in server.reports[before:] if r["work"]]
+    assert seen and {r["trainings"][0]["state"] for r in seen} == {"complete"}
 
 
 def test_what_this_server_does_not_know(server):
