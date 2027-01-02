@@ -337,6 +337,14 @@ func (t *terminal) recommend(ctx context.Context, known []catalog.Model) (catalo
 	if err := t.read(ctx, http.MethodGet, "/v1/gpus", nil, &g); err != nil {
 		g.Errors = map[string]string{"daemon": err.Error()}
 	}
+	// A card that the engine can't use counts for nothing (#934): a model that was
+	// chosen for it would be far too slow on the processor.
+	var h struct {
+		NotUsed string `json:"card_not_used"`
+	}
+	if err := t.read(ctx, http.MethodGet, "/health", nil, &h); err == nil && h.NotUsed != "" {
+		g.GPUs = nil
+	}
 	free := struct {
 		Bytes int64 `json:"free_bytes"`
 	}{-1}

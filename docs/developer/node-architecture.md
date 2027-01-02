@@ -374,6 +374,10 @@ this computer has a card of its own and the engine finds none, `/health` has
 on Home, and `nettrades-node status` and the log have it too. In WSL this is the
 usual case: NVIDIA's tools are there, and Vulkan for the card isn't.
 
+The same model gives answers of the same quality on the processor, and much later.
+So the NODE never changes the model by itself. What it recommends and what it says
+about the speed of a model count such a card as none.
+
 ### Engine
 
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
