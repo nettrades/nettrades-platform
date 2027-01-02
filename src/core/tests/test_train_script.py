@@ -280,6 +280,47 @@ def test_what_axolotl_wrote_as_root_is_given_back(computer, monkeypatch):
     assert len(back) == 2 and all("1234:" in r for r in back)
 
 
+def test_axolotl_can_read_what_was_given_back(computer):
+    """Root without any rights can't read a file of somebody else that only they
+    may read. Axolotl's adapter is such a file once it was given back, and the
+    last step has to read it. So does a training that goes on."""
+    for tool, rights in (("axolotl", ["DAC_OVERRIDE"]), ("unsloth", [])):
+        computer("install", tool)
+        computer.log.write_text("")
+        assert computer.train("--tool", tool, name=tool)[0] == 0
+        steps = [r for r in computer.asked("run") if "entrypoint=chown" not in r]
+        assert len(steps) == 2
+        for asked in steps:
+            assert re.findall(r"--cap-add=(\S+)", asked) == rights
+
+
+def test_it_is_given_back_too_when_somebody_stops_the_training(computer, monkeypatch):
+    class Stopped:
+        def read1(self, _size):
+            raise KeyboardInterrupt
+
+    start = train.subprocess.Popen
+
+    def popen(command, *args, **more):
+        running = start(command, *args, **more)
+        if "--entrypoint=axolotl" in command:
+            running.communicate()
+            running.stdout = Stopped()
+        return running
+
+    monkeypatch.setattr(os, "getuid", lambda: 1234)
+    computer("install", "axolotl")
+    monkeypatch.setattr(train.subprocess, "Popen", popen)
+    code, said = computer.train("--tool", "axolotl")
+    assert code == 1 and "goes on from the last checkpoint" in said
+    # First the container has to have ended.
+    assert [x.split()[0] for x in computer.log.read_text().splitlines()][-2:] == [
+        "stop",
+        "run",
+    ]
+    assert "--entrypoint=chown" in computer.asked("run")[-1]
+
+
 def test_it_goes_on_where_it_stopped(computer):
     computer("install", "unsloth")
     (computer.place / "training-fails").touch()

@@ -419,10 +419,14 @@ def container(name, tool, home, mounts, command, use_cards, log):
         args.append("--gpus=all")
     else:
         args.append("--env=UNSLOTH_SKIP_GPU_CHECK=1")
-    # Axolotl's image keeps its Python where only root can read it. It is root
-    # in there with no rights beyond its own files.
-    user = "0:0" if tool["id"] == "axolotl" else f"{os.getuid()}:{os.getgid()}"
-    args.append(f"--user={user}")
+    # Axolotl's image keeps its Python where only root can read it, so it is
+    # root in there. Of root's rights it has one, to read and write whatever the
+    # owner: give_back hands its files to the person who started it, and the
+    # next step has to read them. It reaches only the folders that are mounted.
+    if tool["id"] == "axolotl":
+        args += ["--user=0:0", "--cap-add=DAC_OVERRIDE"]
+    else:
+        args.append(f"--user={os.getuid()}:{os.getgid()}")
     for inside, outside in mounts.items():
         args.append(f"--volume={outside}:{inside}:ro")
     args.append(f"--volume={home / 'out'}:/out")
@@ -443,6 +447,8 @@ def container(name, tool, home, mounts, command, use_cards, log):
             raise Refused(
                 "Stopped. The same command again goes on from the last checkpoint."
             ) from None
+        finally:
+            give_back(tool, home)
     return code
 
 
@@ -549,7 +555,6 @@ def run(args):
             mounts["/axolotl.yaml"] = home / "axolotl.yaml"
             command = ["axolotl", "train", "/axolotl.yaml"]
         code = container(args.name, tool, home, mounts, command, use, log)
-        give_back(tool, home)
         if code:
             raise Refused(
                 f"The training ended with an error ({code}). The end of {log} says why."
@@ -560,7 +565,6 @@ def run(args):
     mounts |= {"/llama.cpp": source, "/engine": programs}
     command = ["python", "/program/finish.py", args.name]
     code = container(args.name, tool, home, mounts, command, [], log)
-    give_back(tool, home)
     if code or not result.exists():
         raise Refused(
             f"The model file couldn't be made ({code}). See the end of {log}."
