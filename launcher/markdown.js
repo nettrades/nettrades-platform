@@ -11,7 +11,8 @@
 //     is being written, it only redraws the blocks that changed: what is
 //     finished stays in place, so it can be selected and copied meanwhile.
 //       onCopy(code, button)   puts a Copy button on each block of code
-//       math(el, tex, alone)   draws a formula in el; without it, the
+//       math(el, tex, alone)   draws a formula in el; without it formulas.js
+//                              does, and where that isn't loaded, the
 //                              formula is shown as written
 //   parse(text)
 //     The blocks as plain data, each with the text it came from (src).
@@ -541,7 +542,8 @@
 
     function formula(doc, tag, tex, alone, opts) {
         const el = make(doc, tag, { class: 'md-math', dir: 'ltr' });
-        if (opts.math) opts.math(el, tex, alone); else el.textContent = tex;
+        const draw = opts.math || (root.Formulas && root.Formulas.draw);
+        if (draw) draw(el, tex, alone); else el.textContent = tex;
         return el;
     }
 

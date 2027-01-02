@@ -43,6 +43,8 @@ wazero                   │ Apache-2.0    │ https://github.com/tetratelabs/wa
 SCOWL (en dictionaries)  │ BSD/MIT-style │ http://wordlist.aspell.net/
 Dicollecte (fr)          │ MPL-2.0       │ http://www.dicollecte.org/
 OpenTaal (nl)            │ BSD-3-Clause  │ https://www.opentaal.org/
+Temml                    │ MIT           │ https://github.com/ronkok/Temml
+STIX Two Math (font)     │ OFL-1.1       │ https://github.com/stipub/stixfonts
 Python 3.12              │ PSF (BSD-like)│ https://www.python.org/
 CPython 3.15 (WASI)      │ PSF (BSD-like)│ https://github.com/brettcannon/cpython-wasi-build
 

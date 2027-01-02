@@ -304,6 +304,9 @@ def test_the_image_shares_files_with_the_launcher():
     assert [p.name for p in SHARED] == [
         "dom.js",
         "markdown.js",
+        "formulas.js",
+        "formulas.css",
+        "temml.js",
         "confirm-person.js",
         "confirm-person.css",
         "mode-switch.js",
