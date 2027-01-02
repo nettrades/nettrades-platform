@@ -120,6 +120,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/embedder"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/giveback"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
@@ -905,7 +906,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if s.d.Begin != nil {
 		var done func()
 		if before, done, err = s.d.Begin(r.Context()); err != nil {
-			return // the caller has gone
+			if hot, ok := errors.AsType[*giveback.TooHotError](err); ok {
+				w.Header().Set("Retry-After", "30")
+				writeErr(w, http.StatusServiceUnavailable, hot.Error())
+			}
+			return // or the caller has gone
 		}
 		defer done()
 	}

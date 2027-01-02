@@ -684,6 +684,17 @@ func runDaemon(ctx context.Context, o options) error {
 	if !manual && workers == nil {
 		back.GPUs = gpus.Get
 	}
+	// How hot the graphics card may get. On a GPU worker the work of the
+	// cluster doesn't come through here, so refusing would cool nothing.
+	if workers == nil {
+		back.Heat = gpus.Get
+		back.Limit = func() int {
+			if pol == nil {
+				return policy.DefaultTemperature
+			}
+			return pol.Effective(time.Now()).TemperatureLimit
+		}
+	}
 	background.Go(func() { back.Run(runCtx) })
 	// The computer doesn't go to sleep in the middle of an answer or of the
 	// download of a model (#173). On a GPU worker the work isn't seen here.
@@ -707,7 +718,7 @@ func runDaemon(ctx context.Context, o options) error {
 				Coordinator: work,
 				Asked:       func() bool { return link.Status().Answers },
 				Wanted:      func() bool { return pol.Effective(time.Now()).AnswerOthers },
-				Free:        func(ours int) bool { return !paused() && back.Running() <= ours },
+				Free:        func(ours int) bool { return !paused() && back.TooHot() == nil && back.Running() <= ours },
 				// Several at once (#944): a connection for each, only on a graphics
 				// card, and only while nobody is at the computer.
 				More: func() (answering.Coordinator, error) {
@@ -801,7 +812,10 @@ func runDaemon(ctx context.Context, o options) error {
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
+				m["model_stopped"] = why // not_used, memory_needed, paused, after_sleep or too_hot
+			}
+			if hot := back.TooHot(); hot != nil {
+				m["too_hot"] = hot // {"degrees", "limit"}
 			}
 			if pol != nil {
 				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused

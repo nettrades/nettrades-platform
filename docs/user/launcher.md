@@ -139,6 +139,8 @@ Your next question starts the model again, which can take up to a minute.
 
 **To play a game or do other heavy work,** choose **Pause NETTRADES…** on **Home**: for an hour, until tomorrow, or until you continue. The model stops within some seconds. Other programs that use NETTRADES get no answers meanwhile, and a Coordinator sends no work. You can still ask in the chat; the model starts for that, and stops a minute after the answer. Downloads go on.
 
+**When the graphics card gets too hot,** above 85 °C, the computer takes no new questions until the card is 10 °C cooler. Then it goes on by itself. An answer that is being written has about two minutes to end. Home says so while it lasts, and in an organisation another computer answers meanwhile. You can choose a lower limit, down to 60 °C, under **Settings, Models**. That makes the computer quieter, and answers pause more often. If it happens often, clean the fans and give the computer more air.
+
 **While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
 
 ## Settings of a model
