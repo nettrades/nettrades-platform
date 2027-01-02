@@ -527,6 +527,9 @@ services:
       - ./keycloak/entrypoint.sh:/opt/nettrades/entrypoint.sh:ro
       # What is ours on the sign-in pages.
       - ./keycloak/themes/nettrades:/opt/keycloak/themes/nettrades:ro
+      # The organisation's own authority, for its mail server (#901). Keycloak
+      # reads it when it starts (scripts/keycloak-mail-console.py).
+      - ./keycloak/truststores:/opt/keycloak/conf/truststores:ro
       - ./secrets/keycloak-db:/run/keycloak-db:ro
     deploy:
       resources:
