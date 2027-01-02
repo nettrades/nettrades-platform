@@ -17,9 +17,8 @@
 -- nettrades_review_item, and every later training is without it at once
 -- (src/core/learning.py).
 --
--- Expand only (ADR-041): one more column, three tables and an index. The index is on
--- the few answers that may be learned from; making it stops changes of questions
--- for as long as their table is read once.
+-- Expand only (ADR-041): one more column and three tables. The index that finds the
+-- answers that may be learned from is 0086, because it is made while people work.
 -- =============================================================================
 
 ALTER TABLE nettrades_training_examples ADD COLUMN IF NOT EXISTS workspace_id TEXT
@@ -51,10 +50,6 @@ CREATE TABLE IF NOT EXISTS nettrades_learned_item (
 CREATE OR REPLACE TRIGGER announce_change
     AFTER INSERT OR UPDATE OR DELETE ON nettrades_learned_model
     FOR EACH STATEMENT EXECUTE FUNCTION nettrades_announce_change('model_rule');
-
-CREATE INDEX IF NOT EXISTS nettrades_review_item_learn
-    ON nettrades_review_item (workspace_id, answered_at DESC)
-    WHERE state = 'answered' AND training_consent;
 
 DO $$
 DECLARE t TEXT;
