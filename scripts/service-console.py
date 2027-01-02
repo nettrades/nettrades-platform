@@ -35,6 +35,7 @@
 import argparse
 import datetime as dt
 import fcntl
+import importlib.util
 import json
 import os
 import subprocess
@@ -307,6 +308,21 @@ def visit():
     return True
 
 
+def _delete_support_files():
+    """Those whose day has come (scripts/support-file.py, #893)."""
+    folder = STATE.parent / "support"
+    if not folder.exists():
+        return
+    path = Path(__file__).resolve().with_name("support-file.py")
+    spec = importlib.util.spec_from_file_location("support_file", path)
+    program = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(program)
+    try:
+        program.delete_old(folder)
+    except OSError as e:  # the report goes first
+        print(f"service-console: old support files: {e.strerror}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description="The server's side of the services")
     parser.add_argument("--show", action="store_true", help="print the report only")
@@ -320,6 +336,7 @@ def main():
     except BlockingIOError:
         return 0  # the last one is still at work
     try:
+        _delete_support_files()
         if visit():
             visit()  # the page hears at once how it went
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as e:

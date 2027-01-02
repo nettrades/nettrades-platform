@@ -63,6 +63,37 @@ The IDs never change. Other programs name a check by them.
 | Not known | `not_known`. `because` names the check that is the cause, if there is one |
 | Not used here | `not_used` |
 
+## A file for somebody who helps
+
+When somebody outside has to help, make one file with what they need (#893). On the
+server:
+
+```bash
+./scripts/nettrades support-file          # add --logs for the faults in the logs
+```
+
+It shows the whole file first and asks whether to save it. NETTRADES sends it
+nowhere: you decide who gets it. It also works when the Coordinator or the database
+doesn't start, and says what is missing.
+
+| In it | Never in it |
+|---|---|
+| Versions, the system, memory, free space and the graphics card | Names and addresses of this server, its domain and its people |
+| How each service is, since when, and how often it was restarted | Settings, and anything of `.env` |
+| The checks of `nettrades doctor` that didn't pass | Words in them that aren't from our own script (an address, for example): they become `…` |
+| The ID, the outcome and the time of each check above, and the last ten migrations | Titles of connections, texts of other systems, conversations, documents |
+| With `--logs`: the faults of the last 24 hours, each with its level, the part of the program, the kind of the error, the status code, how often and when | The messages themselves. A log can repeat what a person wrote, and nothing can tell that from another sentence. Read them on the server with `./scripts/compose.sh logs <service>` |
+
+- **Only what is on a list goes in,** so something new is left out until somebody
+  adds it in `scripts/support-file.py` or `src/core/support_facts.py`. Known forms of
+  credentials and addresses are then taken out of the whole file too. This can't be
+  switched off.
+- **Where it is:** `~/.nettrades/support`, for the server's account only. It is
+  deleted after 14 days; choose 1 to 365 with `--days`.
+- **Its size** is 500 KB at most.
+- **Look at it before you give it away.** It says how your server is made and which
+  part doesn't work.
+
 ## How it works
 
 `src/core/diagnosis.py` holds the list, and `launcher/diagnosis-admin.js` the page
