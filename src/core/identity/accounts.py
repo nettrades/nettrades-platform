@@ -17,6 +17,11 @@
 #     not_set_up   this Coordinator has no Keycloak, or scripts/init-keycloak.sh
 #                  has not run yet
 #
+#   INVITED BY E-MAIL (#624). mail_invitation() lets Keycloak send the person a
+#   link where they choose their password, with the mail server that it has
+#   (keycloak_mail.py). Nobody else ever has a password for them then. The
+#   account has one that nobody knows until they have chosen.
+#
 #   What a person may do is never decided here, but in NETTRADES' own tables: an
 #   account without an invitation opens nothing.
 #
@@ -30,6 +35,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import os
 import secrets
@@ -46,6 +52,10 @@ _logger = logging.getLogger(__name__)
 
 # Keycloak answers in well under a second; the screens wait 10.
 ANSWER_SECONDS = 4.0
+
+# With a mail, Keycloak answers when the mail server has taken it.
+MAIL_SECONDS = 6.0
+MOST_LINK_SECONDS = 3 * 86400  # how long the link of an invitation works
 
 # Without the characters that are easily taken for others: 0 o, 1 l i.
 _LETTERS = "23456789abcdefghjkmnpqrstuvwxyz"
@@ -91,13 +101,15 @@ def client(client_id: str, secret_file: str, timeout: float) -> Optional[Keycloa
     )
 
 
-def _keycloak() -> Optional[KeycloakAdmin]:
-    return client(PEOPLE_CLIENT, "NETTRADES_PEOPLE_SECRET_FILE", ANSWER_SECONDS)
+def _keycloak(seconds: float = 0) -> Optional[KeycloakAdmin]:
+    """seconds: how long it may take, when that is more than usual."""
+    seconds = max(seconds, ANSWER_SECONDS)
+    return client(PEOPLE_CLIENT, "NETTRADES_PEOPLE_SECRET_FILE", seconds)
 
 
-async def _ask(work: Callable[[KeycloakAdmin], object]):
+async def _ask(work: Callable[[KeycloakAdmin], object], seconds: float = 0):
     """What work gives, or the state "unavailable" or "not_set_up"."""
-    keycloak = _keycloak()
+    keycloak = _keycloak(seconds)
     if keycloak is None:
         return "not_set_up"
     try:
@@ -135,6 +147,25 @@ async def first_password(pool, issuer: str, email: str) -> Made:
             else "this person is in the organisation already"
         )
     return await _new_password(user)
+
+
+async def mail_invitation(email: str, expires_at: dt.datetime) -> bool:
+    """Mails an invited person the link to choose their password. It works until
+    the invitation ends, and for three days at most. Whether the mail server
+    took it: False also when nobody knows."""
+    left = int((expires_at - dt.datetime.now(dt.timezone.utc)).total_seconds())
+    # Whole hours, so that the mail says "3 days" and not so many minutes.
+    seconds = min(left - left % 3600 or left, MOST_LINK_SECONDS)
+    email = email.strip().lower()
+
+    def work(k: KeycloakAdmin) -> bool:
+        user = k.person_by_email(email)
+        if user is None or seconds <= 0:
+            return False
+        k.mail_invitation(user["id"], seconds)
+        return True
+
+    return await _ask(work, MAIL_SECONDS) is True
 
 
 async def person_password(pool, issuer: str, principal_id: str) -> Made:

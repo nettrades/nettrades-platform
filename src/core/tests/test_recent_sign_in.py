@@ -59,6 +59,7 @@ def test_the_routes_that_need_a_recent_sign_in_are_exactly_these():
             ("POST", "/identity/invitations"),
             ("POST", "/identity/invitations/{invitation_id}/password"),
             ("POST", "/identity/invitations/{invitation_id}/link"),
+            ("POST", "/identity/invitations/{invitation_id}/mail"),
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("POST", "/identity/service-accounts"),
             ("POST", "/identity/service-accounts/{principal_id}/disable"),

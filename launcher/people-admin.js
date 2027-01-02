@@ -51,6 +51,8 @@
         return [at && `Sign in at: ${at}`, `E-mail: ${email}`, `First password: ${password}`, 'You choose your own password when you sign in.'].filter(Boolean).join('\n');
     }
 
+    const mailedText = (email) => `The invitation is on its way to ${email}. Its link works once, for three days at most. Nobody has to give them a password.`;
+
     /** The address of a page of the list. */
     function query({ q, role, closed, after }) {
         const p = new URLSearchParams();
@@ -128,7 +130,7 @@
             };
             say('');
             secret.replaceChildren(
-                h('strong', {}, `Give this to ${email}, in person or by a way you trust. It is shown only now.${made.invitation_link ? ' Whoever has the link first can use it.' : ''}`),
+                h('strong', {}, `${made.mailed === false ? 'The e-mail wasn\'t sent, as far as we know. ' : ''}Give this to ${email}, in person or by a way you trust. It is shown only now.${made.invitation_link ? ' Whoever has the link first can use it.' : ''}`),
                 h('pre', { tabindex: 0 }, text),
                 h('div', { class: 'people-buttons' }, button('Copy', copy, 'primary'), button('Hide', () => secret.replaceChildren()), copied));
             secret.scrollIntoView({ block: 'nearest' });
@@ -147,7 +149,21 @@
             if (made) showPassword(made, email);
         }
 
+        async function mailAgain(i) {
+            const made = await change('POST', `/identity/invitations/${i.invitation_id}/mail`, undefined, '');
+            if (made) told(made, i.email);
+        }
+
+        /** What became of an invitation that should go by e-mail. */
+        function told(made, email) {
+            if (!made.mailed) return showPassword(made, email);
+            secret.replaceChildren();
+            return say(mailedText(email));
+        }
+
         // ─── Inviting ───
+        let canMail = false; // whether the sign-in service has a mail server
+        let mailLine = null; // the line of the form for it
         const mayGive = () => ROLES.filter(([r]) => r !== 'owner' || rights.is_owner);
 
         function inviteForm() {
@@ -156,23 +172,35 @@
             const role = h('select', { 'aria-label': 'Role', change: () => { about.textContent = ROLES.find(([r]) => r === role.value)[2]; } },
                 mayGive().map(([r, name]) => h('option', { value: r }, name)));
             about.textContent = ROLES[0][2];
-            const own = h('input', { type: 'checkbox' });
+            const byMail = h('input', { type: 'checkbox', checked: true });
+            const own = h('input', { type: 'checkbox', change: () => showMail() });
+            // With a sign-in of their own there is no password to choose by e-mail.
+            const showMail = () => {
+                byMail.disabled = own.checked || !canMail;
+                mailLine.hidden = byMail.disabled;
+            };
+            mailLine = h('label', {}, byMail, ' Send the invitation by e-mail. They choose their password themselves');
+            mailLine.update = showMail;
+            showMail();
             const send = async (e) => {
                 e.preventDefault();
                 const address = email.value.trim();
-                const made = await change('POST', '/identity/invitations', { email: address, role: role.value, account: !own.checked }, '');
+                const made = await change('POST', '/identity/invitations', { email: address, role: role.value, account: !own.checked, ...(byMail.checked && !byMail.disabled && { mail: true }) }, '');
                 if (!made) return;
-                showPassword(made, made.email);
+                told(made, made.email);
                 email.value = '';
             };
             return h('form', { class: 'people-invite', submit: send },
                 h('div', { class: 'people-buttons' }, email, role, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Invite')),
                 about,
-                h('label', {}, own, " They use my organisation's own sign-in: make a link instead of a password"));
+                h('div', {}, h('label', {}, own, " They use my organisation's own sign-in: make a link instead of a password")),
+                h('div', {}, mailLine));
         }
 
         async function showInvitations() {
             const r = await call('GET', '/identity/invitations');
+            canMail = Boolean(r.ok && r.data.can_mail);
+            if (mailLine) mailLine.update();
             if (!r.ok || !r.data.invitations.length) return invited.replaceChildren();
             return invited.replaceChildren(h('h4', {}, 'Invited, not signed in yet'),
                 h('ul', { class: 'people-list' }, r.data.invitations.map((i) => h('li', {},
@@ -180,7 +208,7 @@
                         h('span', {}, h('strong', {}, i.email), h('small', {}, `${roleName(i.role)} · until ${day(i.expires_at)}${i.invited_by_name ? ` · invited by ${i.invited_by_name}` : ''}`)),
                         rights.may_change && (i.role !== 'owner' || rights.is_owner) && h('span', { class: 'people-buttons' },
                             i.by_link ? button('New link', () => newPassword(`/identity/invitations/${i.invitation_id}/link`, i.email))
-                                : button('New password', () => newPassword(`/identity/invitations/${i.invitation_id}/password`, i.email)),
+                                : [canMail && button('Send again', () => mailAgain(i)), button('New password', () => newPassword(`/identity/invitations/${i.invitation_id}/password`, i.email))],
                             button('Withdraw', () => change('DELETE', `/identity/invitations/${i.invitation_id}`, undefined, `The invitation of ${i.email} is withdrawn.`))))))),
                 r.data.next && h('p', { class: 'people-hint' }, 'There are older ones too.') || '');
         }
@@ -311,7 +339,7 @@
         return box;
     }
 
-    const api = { ROLES, allowed, erasing, message, panel, query };
+    const api = { ROLES, allowed, erasing, mailedText, message, panel, query };
     root.PeopleAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

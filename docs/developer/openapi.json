@@ -1507,6 +1507,11 @@
             "title": "Email",
             "type": "string"
           },
+          "mail": {
+            "default": false,
+            "title": "Mail",
+            "type": "boolean"
+          },
           "role": {
             "enum": [
               "owner",
@@ -7350,6 +7355,47 @@
           }
         },
         "summary": "New Link For Invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/invitations/{invitation_id}/mail": {
+      "post": {
+        "description": "The invitation by e-mail again. A first password from before stops.",
+        "operationId": "mail_invitation_again_identity_invitations__invitation_id__mail_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mail Invitation Again",
         "tags": [
           "identity"
         ]

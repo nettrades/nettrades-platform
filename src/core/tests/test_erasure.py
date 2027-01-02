@@ -29,7 +29,7 @@ class Keycloak(test_people_admin.Keycloak):
 @pytest.fixture
 def keycloak(monkeypatch):
     k = Keycloak()
-    monkeypatch.setattr(accounts, "_keycloak", lambda: k)
+    monkeypatch.setattr(accounts, "_keycloak", lambda *_: k)
     monkeypatch.setenv("NETTRADES_KEYCLOAK_URL", "http://keycloak:8080")
     return k
 

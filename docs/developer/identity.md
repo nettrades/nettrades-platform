@@ -89,6 +89,14 @@ The Coordinator makes the account in Keycloak and answers with a `first_password
 | `unavailable` | Keycloak didn't answer. The invitation counts; `POST /identity/invitations/{id}/password` makes the password later |
 | `not_set_up` | There is no `nettrades-people` client secret yet: run `scripts/init-keycloak.sh` |
 
+**By e-mail (#624).** With `"mail": true`, and with `POST /identity/invitations/{id}/mail` for one that is open, Keycloak mails the person a link where they choose their password.
+
+- `mailed` in the answer says whether the mail server took the mail. Then `first_password` is null: nobody has one to pass on. When it is false, also because nobody knows, the answer has the first password, so the administrator can go on.
+- `can_mail` in `GET /identity/invitations` says whether Keycloak has a mail server ([Forgot password](#forgot-password)).
+- The link is Keycloak's own (`execute-actions-email`). It works once and until the invitation ends, for three days at most. It leads to a page with a button, so a program that opens the links of a mail uses nothing up.
+- The mail is sent during the request and not by a background job: the administrator hears at once whether it went. The words are in `deploy/docker/keycloak/themes/nettrades/email`.
+- It is for an account with a password in Keycloak. Somebody with the organisation's own sign-in gets a link from the administrator, as below.
+
 The invited person signs in through Keycloak. On their first request, a matching **verified** e-mail address uses the invitation, unless it has a link. A single transaction then:
 - creates the principal;
 - links the identity;
@@ -216,7 +224,7 @@ Keycloak puts the provider into the access token (`identity_provider`, from the 
 | `GET /identity/providers` | yes | admin or auditor |
 | `PUT`/`DELETE /identity/providers/{kind}`, `PUT /identity/providers/{kind}/state`, `PUT /identity/providers/{kind}/joining`, `POST /identity/join-requests/decide` | yes | admin |
 | `GET /identity/join-requests` | yes | admin or auditor |
-| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
+| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password`, `/mail` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
 | `POST /identity/invitations/accept` | no (401) | nobody needs a role: a valid sign-in and the link |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |

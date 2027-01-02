@@ -3973,6 +3973,48 @@ Validation Error
 
 
 
+## POST /identity/invitations/{invitation_id}/mail
+
+Mail Invitation Again
+
+The invitation by e-mail again. A first password from before stops.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| invitation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/invitations/{invitation_id}/password
 
 New Password For Invitation
@@ -11771,6 +11813,7 @@ null: as a wider rule says.
 | account | boolean |  |
 | days | integer |  |
 | email | string |  |
+| mail | boolean |  |
 | role | string |  |
 
 

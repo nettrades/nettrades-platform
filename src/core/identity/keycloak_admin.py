@@ -111,6 +111,8 @@ REALM_SETTINGS: dict[str, Any] = {
     "sslRequired": "external",
     # deploy/docker/keycloak/themes: a new password signs out other devices.
     "loginTheme": "nettrades",
+    # The words of an invitation.
+    "emailTheme": "nettrades",
     "registrationAllowed": False,
     "registrationEmailAsUsername": False,
     "rememberMe": False,
@@ -238,6 +240,13 @@ def _program(client_id: str, what_for: str) -> dict:
     }
 
 
+def _web_chat(ui_redirects: list[str]) -> str:
+    """The chat of the web interface, from the address where a sign-in ends."""
+    end = "/auth/callback"
+    found = [u for u in sorted(ui_redirects) if u.endswith(end)]
+    return found[0].removesuffix(end) + "/chat" if found else ""
+
+
 def desired_clients(
     ui_redirects: list[str], web_origins: list[str], grafana: list[str]
 ) -> dict[str, dict]:
@@ -263,6 +272,8 @@ def desired_clients(
             "standardFlowEnabled": True,
             "redirectUris": sorted(ui_redirects),
             "webOrigins": sorted(web_origins),
+            # Where a page of Keycloak leads when it has nothing left to ask.
+            "baseUrl": _web_chat(ui_redirects),
             "attributes": {
                 **pkce,
                 # Where Keycloak sends people after signing out.
@@ -928,6 +939,17 @@ class KeycloakAdmin:
         self._call("DELETE", tries, ok=(200, 204, 404))
         self._mark_password(user_id)
         self.end_sessions(user_id)
+
+    def mail_invitation(self, user_id: str, seconds: int) -> None:
+        """Mails the person a link that lets them choose their password. It
+        works once, and for so many seconds. KeycloakError when the mail wasn't
+        taken by the mail server, or when there is none."""
+        self._call(
+            "PUT",
+            f"/realms/{REALM}/users/{quote(user_id)}/execute-actions-email",
+            params={"client_id": UI_CLIENT, "lifespan": seconds},
+            json=["UPDATE_PASSWORD"],
+        )
 
     def remove_second_factors(self, user_id: str) -> None:
         """Every credential but the password: codes of a phone, security keys
