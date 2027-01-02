@@ -43,6 +43,8 @@ app.whenReady().then(async () => {
         fs.writeFileSync(path.join(process.env.SHOTS, name), (await p.win.webContents.capturePage()).toPNG());
     };
     const last = () => JSON.stringify(server.asked.at(-1).slice(1));
+    // The server's visit. The page looks every 5 seconds; opening it again looks at once.
+    const comes = async (change) => { server.come(change); await p.js("document.querySelector('[data-tab=training]').click(); 0;"); };
     const arrives = (what) => p.until('the order', says(what));
 
     // Optional: a page that explains, and one button.
@@ -52,9 +54,9 @@ app.whenReady().then(async () => {
     await press('Add training');
     await arrives('Training is being added. Asked for by Ada');
     checks.oneOrderAtATime = await p.js(`!${labelled('Add training')}`);
-    server.come();
+    await comes();
     await p.until('that it is being added', says('You can leave this page.'));
-    server.come('installed');
+    await comes('installed');
     await p.until('the page', `${says('1. Examples')} && ${says('2. Train')} && ${says('3. Trainings')}`);
 
     // Examples.
@@ -100,31 +102,37 @@ app.whenReady().then(async () => {
     await press('Start the training');
     await arrives('A training starts: our-answers-1');
     checks.sendsTheOrder = last() === JSON.stringify(['/orders', { what: 'start', name: 'our-answers-1', model: 'middle', examples: 'trx_0123456789abcdef', epochs: 10, stop_model: true }]);
-    server.come();
+    await comes();
     await p.until('that it prepares', `${says('and prepares it')} && ${says('is stopped while the training runs')}`);
     checks.onlyOneAtATime = await p.js(`${labelled('Start the training')}.disabled && !${labelled('Remove training from this server')}`);
-    server.come({ phase: 'trains', progress: { step: 30, steps: 120, loss: 2, seconds_left: 1500 } });
+    await comes({ phase: 'trains', progress: { step: 30, steps: 120, loss: 2, seconds_left: 1500 } });
     await p.until('how far it is', `${says('Step 30 of 120 · about 25 min left')} && ${box}.querySelector('li progress').value === 25`);
     await picture('training-runs.png');
     await press('Stop');
     await arrives('It stops');
-    server.come();
+    await comes();
     await p.until('that it is stopped', says('⏸️ Stopped: our-answers-1'));
     await press('Go on');
     await arrives('A training goes on: our-answers-1');
     checks.goesOnInTheSameWay = last() === JSON.stringify(['/orders', { what: 'go_on', name: 'our-answers-1', stop_model: true }]);
-    server.come({ state: 'failed', phase: null, why: `The memory was too small. ${EVIL}` });
+    await comes({ state: 'failed', phase: null, why: `The memory was too small. ${EVIL}` });
     await p.until('why it failed', says('The memory was too small.'));
     await press('Go on');
     await arrives('A training goes on');
-    server.come();
+    await comes();
     await p.until('that it runs', says('⏳ our-answers-1'));
-    server.come({ state: 'complete', phase: null, bytes: 2.5e9 });
+    await comes({ state: 'complete', phase: null, bytes: 2.5e9 });
     await p.until('that it is complete', says('✅ our-answers-1'));
     await press('Put it among the models');
     await arrives('It puts this among the models: our-answers-1');
-    server.come();
+    await comes();
     await p.until('that it is there', says('before people get it'));
+    await press('For a data centre');
+    await arrives('It makes the folder for a data centre: our-answers-1');
+    await comes();
+    await p.until('that it is being made', says('⏳ The folder for a data centre is being made'));
+    await comes('folder');
+    await p.until('where it is', `${says('As a folder for NVIDIA Dynamo')} && !${labelled('For a data centre')}`);
     await picture('training-complete.png');
 
     // What can't be undone asks first.
@@ -133,19 +141,19 @@ app.whenReady().then(async () => {
     checks.deletingAsksFirst = await p.js(`${says('Its examples and its result go with it. The copy among the models stays')} && document.activeElement === ${labelled('Keep it')}`);
     await press('Delete it');
     await arrives('It deletes our-answers-1');
-    server.come();
+    await comes();
     await p.until('that it is deleted', says('our-answers-1 is deleted.'));
     await press('Remove training from this server');
     checks.removingAsksFirst = await p.js(says('Examples, trainings and models stay, and you can add it again.'));
     await press('Remove it');
     await arrives('Training is being removed');
-    server.come();
+    await comes();
     await p.until('the offer again', `${says('Training is optional')} && ${labelled('Add training')} !== undefined`);
     checks.isText = await p.js("document.title !== 'owned' && !document.querySelector('.training-admin img')");
 
     // Who may only look has no buttons.
     Object.assign(server.now, { may_change: false });
-    server.come('installed');
+    await comes('installed');
     const q = await visit(`${site.base}/admin?tab=training`);
     await q.until('the page', says('3. Trainings'));
     checks.onlyLooking = await q.js(`[...${box}.querySelectorAll('button')].every((b) => b.closest('[hidden]'))`);

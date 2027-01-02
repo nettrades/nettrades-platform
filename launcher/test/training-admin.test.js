@@ -46,7 +46,7 @@ test('an old driver is said', () => {
 
 test('the numbers on the page are those of the programs behind it', () => {
     const program = repo('scripts/train.py');
-    for (const [key, , value] of SETTINGS) assert.match(program, new RegExp(`"--${key}", type=\\w+, default=${key === 'rate' ? '(0\\.0002|2e-4)' : value}\\b`), key);
+    for (const [key, , value] of SETTINGS) assert.match(program, new RegExp(`"--${key}", type=\\w+, default=${key === 'rate' ? '(0\\.0002|2e-4)' : value || 0}\\b`), key);
     const limits = repo('src/core/training.py');
     for (const [key, , , , { min, max }] of SETTINGS) if (key !== 'rate') assert.ok(limits.includes(`"${key}": (${min}, ${max})`), key);
     assert.ok(limits.includes('MAX_TEXT = 8 * 1024 * 1024') && MAX_FILE === 8 * 1024 * 1024);

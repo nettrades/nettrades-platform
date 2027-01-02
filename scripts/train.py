@@ -439,10 +439,6 @@ def prepare(args, examples, model, n_cards):
     return home
 
 
-def is_name(name):
-    return NAME.fullmatch(name) and name not in ("models", "llama.cpp")
-
-
 def finish(name, home, base, mounts, *only):
     """What people use, made from the model and what was learned (finish.py)."""
     result = home / "out" / (name if only else f"{name}.gguf")

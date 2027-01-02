@@ -17,7 +17,9 @@
 #   something private are never stored.
 #
 #   NOTHING GOES IN FRONT OF PEOPLE BY ITSELF. A training ends with a file. An
-#   administrator puts it among the models, compares it, and chooses it.
+#   administrator puts it among the models, compares it, and chooses it: for this
+#   server, or for a cluster of several computers. With "folder" it comes there as
+#   the folder that NVIDIA Dynamo loads in a data centre.
 #
 #   THE SERVER'S OWN MODEL may be in the way: both need the graphics memory. It
 #   is stopped only when the administrator says so with the order, and the server
@@ -40,7 +42,10 @@ import tenancy
 import training_examples
 from server_orders import Conflict, Invalid
 
-ORDERS = ("install", "uninstall", "start", "stop", "go_on", "delete", "offer")
+ORDERS = (
+    *("install", "uninstall", "start", "stop", "go_on", "delete"),
+    *("offer", "folder"),  # what becomes of a complete training
+)
 SILENT_AFTER = dt.timedelta(minutes=15)
 LINK = "/admin?tab=training"
 MAX_TEXT = 8 * 1024 * 1024  # one file of examples
@@ -193,7 +198,7 @@ def _why_not(report: dict, what: str, name: Optional[str], said: dict) -> str:
         return report["why_not"]
     if what == "uninstall":
         return "" if report["installed"] else "it isn't installed"
-    if what in ("go_on", "delete", "offer"):
+    if what in ("go_on", "delete", "offer", "folder"):
         if name not in there:
             raise Invalid("there is no training with this name")
         state = there[name]["state"]
@@ -201,8 +206,13 @@ def _why_not(report: dict, what: str, name: Optional[str], said: dict) -> str:
             return ""
         if what == "offer" and there[name].get("offered"):
             return "it is among the models already"
-        if (what == "offer") != (state == "complete"):
-            return "it isn't complete" if what == "offer" else "it is complete already"
+        if what == "folder" and there[name].get("folder"):
+            return "the folder is there already"
+        uses = what in ("offer", "folder")
+        if uses != (state == "complete"):
+            return "it isn't complete" if uses else "it is complete already"
+        if what == "offer":
+            return ""  # this needs nothing of what trains models
     if not report["installed"]:
         return "what trains models isn't installed yet"
     if what == "start":
@@ -230,7 +240,7 @@ async def ask(pool, what: Any, said: dict, *, changed_by: str) -> None:
             raise Conflict("the server has an order already")
         if why := _why_not(row["report"], what, name, said):
             raise Conflict(why)
-        if what in ("start", "go_on", "delete", "offer"):
+        if what in ("start", "go_on", "delete", "offer", "folder"):
             order["name"] = name
         detail: dict[str, Any] = {}
         if what == "start":

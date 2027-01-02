@@ -93,6 +93,8 @@ def test_from_the_examples_to_the_model(console):
     assert "at work already" in refused(console, "start", **wanted | {"name": "b"})
     come(dsn, trainings=[one()])
     assert order(console, "offer", name="mine").status_code == 202
+    client.delete("/training/orders", headers=admin)
+    assert order(console, "folder", name="mine").status_code == 202
 
 
 def test_the_text_of_the_examples_is_never_shown(console):
@@ -163,6 +165,9 @@ def test_a_file_goes_when_it_is_deleted(console):
         ("go_on", {"trainings": [one(state="failed")], "installed": False}, "isn't"),
         ("offer", {"trainings": [one(state="stopped")]}, "isn't complete"),
         ("offer", {"trainings": [one(offered=True)]}, "among the models already"),
+        ("folder", {"trainings": [one(state="stopped")]}, "isn't complete"),
+        ("folder", {"trainings": [one(folder=True)]}, "there already"),
+        ("folder", {"trainings": [one()], "installed": False}, "isn't installed"),
         ("start", {"trainings": [one()]}, "this name already"),
     ],
 )

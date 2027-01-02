@@ -82,9 +82,10 @@ async def order(
 ):
     """An order for the server's next visit, within a minute. install and
     uninstall need nothing more; start a name, a model of the list and the id of a
-    file of examples; go_on, delete and offer the name of a training; stop ends what
+    file of examples; go_on, delete, offer and folder the name of a training; stop ends what
     is going on and keeps the last checkpoint. offer puts the result among the
-    models of the server. stop_model: the server's own model makes room while it
+    models of the server, for this server and for clusters; folder puts it there as
+    the folder that NVIDIA Dynamo, vLLM and SGLang load. stop_model: the server's own model makes room while it
     trains, and nobody gets answers from it until the end."""
     said = body.model_dump(exclude={"what"}, exclude_none=True)
     work = training.ask(

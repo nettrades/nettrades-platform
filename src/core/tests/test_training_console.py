@@ -42,6 +42,10 @@ except KeyboardInterrupt:
     sys.exit(1)
 if ends == "0" and sys.argv[1] == "run":
     (out / f"{sys.argv[2]}.gguf").write_bytes(b"GGUF")
+if ends == "0" and sys.argv[1] == "folder":
+    made = at / "training" / sys.argv[2] / "out" / sys.argv[2]
+    made.mkdir()
+    (made / "config.json").write_text("{}")
 if ends not in ("0", "waits"):
     print("first line\\nIt is too small.", file=sys.stderr)
     sys.exit(int(ends))
@@ -242,7 +246,7 @@ def test_the_coordinator_is_away(server):
 
 
 @pytest.mark.parametrize("name", ["../other", "models", "", None, "A", "a/b"])
-@pytest.mark.parametrize("what", ["start", "go_on", "delete", "offer"])
+@pytest.mark.parametrize("what", ["start", "go_on", "delete", "offer", "folder"])
 def test_a_name_leads_nowhere_else(server, what, name):
     other = server.at / "other"
     other.mkdir()
@@ -279,6 +283,25 @@ def test_the_result_among_the_models(server):
     server.program.at_work()
     assert last(server)["trainings"] == []
     assert (server.at / "models" / "mine.gguf").exists()  # people may use it
+
+
+def test_the_folder_for_a_data_centre(server):
+    server.orders = [ORDER]
+    server.program.at_work()
+    order = {"id": "2", "what": "folder", "name": "mine"}
+    (server.at / "ends").write_text("1")
+    server.orders = [order]
+    server.program.at_work()
+    assert last(server)["failed"]["why"] == "It is too small."
+    assert last(server)["trainings"][0]["state"] == "complete"  # it is as it was
+    (server.at / "ends").write_text("0")
+    for why in (None, "There is a model with this name already."):
+        server.orders = [order]
+        server.program.at_work()
+        report = last(server)
+        assert report["trainings"][0]["folder"]
+        assert (report["failed"] and report["failed"]["why"]) == why
+    assert (server.at / "models" / "mine" / "config.json").exists()
 
 
 def test_what_this_server_does_not_know(server):

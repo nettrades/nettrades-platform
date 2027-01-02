@@ -56,9 +56,11 @@ module.exports = function trainingStandIn(mark = '', installed = false) {
             }
             if (order.what === 'stop') [report.trainings[0].state, report.work, report.stopped] = ['stopped', null, []];
             if (order.what === 'offer') training.offered = true;
+            if (order.what === 'folder') report.work = { what: 'folder', name: order.name };
             if (order.what === 'delete') report.trainings = report.trainings.filter((t) => t !== training);
         }
         if (change === 'installed') [report.installed, report.work] = [true, null];
+        else if (change === 'folder') [report.trainings[0].folder, report.work] = [true, null];
         else if (report.trainings[0]) Object.assign(report.trainings[0], change);
         if (['complete', 'failed'].includes(change.state)) [report.work, report.stopped] = [null, []];
     }

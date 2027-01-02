@@ -32,13 +32,18 @@
 
     const MAX_FILE = 8 * 1024 * 1024; // MAX_TEXT in src/core/training.py
     const EXAMPLE = '{"messages": [{"role": "user", "content": "Can I return it after 20 days?"}, {"role": "assistant", "content": "Yes. You have 30 days. Bring the receipt."}]}';
-    const DOING = { install: 'Training is being added', uninstall: 'Training is being removed', start: 'A training starts:', stop: 'It stops', go_on: 'A training goes on:', delete: 'It deletes', offer: 'It puts this among the models:' };
+    const DOING = { install: 'Training is being added', uninstall: 'Training is being removed', start: 'A training starts:', stop: 'It stops', go_on: 'A training goes on:', delete: 'It deletes', offer: 'It puts this among the models:', folder: 'It makes the folder for a data centre:' };
+    const WORKS = {
+        install: ['Training is being added', 'It downloads and builds it: 10 to 30 minutes. You can leave this page.', 'Training couldn\'t be added'],
+        uninstall: ['Training is being removed', 'Some minutes. Trainings and models stay.', 'Training couldn\'t be removed'],
+        folder: ['The folder for a data centre is being made', 'Some minutes, more with a large model.', 'The folder couldn\'t be made'],
+    };
     const DONE = { delete: 'is deleted.', offer: 'is among the models of the server now.' };
     const PHASES = { prepares: 'Downloads the model if it isn\'t here, and prepares it', trains: 'Trains', finishes: 'Makes the model file, some minutes' };
     // What can be set, with what is right most of the time (scripts/train.py).
     const SETTINGS = [
         ['epochs', 'How often it reads all examples', 3, 'With some hundreds of examples, 3 is enough. With fewer, take more, for example 10. Too often, and it repeats the examples instead of learning from them. Twice as often takes twice as long. (Epochs)', { min: 1, max: 100 }],
-        ['batch', 'Examples at the same time', 2, 'More is a little faster and needs more graphics memory. Use 1 when a training fails because the memory is too small. (Batch size)', { min: 1, max: 32 }],
+        ['batch', 'Examples at the same time', '', 'Leave it empty: it takes as many as the graphics memory has room for, which is the fastest. The result is the same with any number. (Batch size)', { min: 1, max: 32, placeholder: 'Automatic' }],
         ['rank', 'How much it can learn in all', 16, 'The size of the part that learns. 16 is enough for a tone or a form. More helps only with thousands of examples, and needs more memory. (LoRA rank)', { min: 4, max: 128 }],
         ['length', 'Longest example, in tokens', 2048, 'A word is one or two tokens. What is longer is cut off at the end. Longer examples need more graphics memory.', { min: 128, max: 32768 }],
         ['rate', 'How much it learns from each example', 0.0002, 'Take less, for example 0.0001, when the model has forgotten things that it could do before. Take more when it has learned nothing. (Learning rate)', { min: 0.000001, max: 0.01, step: 'any' }],
@@ -208,7 +213,7 @@
             if (go.disabled) return;
             const body = { what: 'start', name: name.value, model: model.value, examples: file.value };
             // Only what somebody changed; the server knows the rest.
-            numbers.forEach(([key, input], i) => { if (Number(input.value) !== SETTINGS[i][2]) body[key] = Number(input.value); });
+            numbers.forEach(([key, input], i) => { if (input.value !== '' && Number(input.value) !== SETTINGS[i][2]) body[key] = Number(input.value); });
             if (on === 'processor') body.on_processor = true;
             if (on === 'room') body.stop_model = true;
             delete name.dataset.own;
@@ -240,7 +245,8 @@
             const room_ = known && where(has.report, known).on === 'room';
             const buttons = {
                 runs: [tipped('Keeps what it has learned so far. It can go on later.', button('Stop', () => order({ what: 'stop' })))],
-                complete: [!t.offered && tipped('Copies it to the other models of the server. Nobody gets it before you choose it there.', button('Put it among the models', () => order({ what: 'offer', name: t.name }), 'primary'))],
+                complete: [!t.offered && tipped('Copies it to the other models of the server, for this server and for a cluster of several computers. Nobody gets it before you choose it there.', button('Put it among the models', () => order({ what: 'offer', name: t.name }), 'primary')),
+                    !t.folder && tipped('Makes the folder that NVIDIA Dynamo, vLLM and SGLang load. It is three to four times as large. Only for a data centre that uses them.', button('For a data centre', () => order({ what: 'folder', name: t.name })))],
                 stopped: [tipped('From the last point that was saved, not from the beginning.', button('Go on', () => order({ what: 'go_on', name: t.name, ...(room_ ? { stop_model: true } : {}) }), 'primary'))],
             };
             buttons.failed = buttons.stopped;
@@ -250,6 +256,7 @@
                     t.state === 'runs' && going(t),
                     t.why && h('small', { class: 'failed' }, t.why),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
+                    t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
                 may && h('span', { class: 'connections-buttons' }, buttons[t.state], t.state !== 'runs' && button('Delete', () => ask(key))));
         }
@@ -271,10 +278,10 @@
             if (asked) top.append(h('div', { class: 'connections-row' }, h('span', {}, `⏳ ${DOING[asked.what]}${asked.name ? ` ${asked.name}` : ''}. Asked for by ${asked.by}. The server comes for it within a minute.`), has.may_change && button('Take it back', takeBack)));
             const adds = report.work && report.work.what !== 'train';
             if (adds) {
-                top.append(h('div', { class: 'connections-row' }, h('span', {}, h('strong', {}, `⏳ ${DOING[report.work.what]}`), h('progress', { 'aria-label': DOING[report.work.what] }), h('small', {}, report.work.what === 'install' ? 'It downloads and builds it: 10 to 30 minutes. You can leave this page.' : 'Some minutes. Trainings and models stay.')),
-                    may && report.work.what === 'install' && button('Stop', () => order({ what: 'stop' }))));
+                top.append(h('div', { class: 'connections-row' }, h('span', {}, h('strong', {}, `⏳ ${WORKS[report.work.what][0]}`), h('progress', { 'aria-label': WORKS[report.work.what][0] }), h('small', {}, WORKS[report.work.what][1])),
+                    may && report.work.what !== 'uninstall' && button('Stop', () => order({ what: 'stop' }))));
             }
-            if (report.failed) top.append(h('p', { class: 'failed' }, `${report.failed.what === 'install' ? 'Training couldn\'t be added' : 'Training couldn\'t be removed'}: ${report.failed.why}`));
+            if (report.failed) top.append(h('p', { class: 'failed' }, `${WORKS[report.failed.what][2]}: ${report.failed.why}`));
             if (report.stopped.length) top.append(h('p', { class: 'connections-look' }, '⚠️ The model that answers people is stopped while the training runs. It starts again by itself.'));
             if (!report.installed) {
                 if (!adds && !(asked && asked.what === 'install')) top.append(offer(report, may));

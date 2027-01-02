@@ -13,6 +13,7 @@
 #     go_on                go on with a training that was stopped or failed
 #     delete               a training, with its examples and its result
 #     offer                put the result among the models of this server
+#     folder               the same as a folder, for NVIDIA Dynamo in a data centre
 #
 #   WHY THIS WAY. The Coordinator runs in a container and has no way to the
 #   server, so this program comes to it, as the one for the models does
@@ -159,6 +160,8 @@ class Work:
             self.home = train.folder() / doing["name"]
             command = command_of(doing["name"], kept(self.home / "order.json"))
             said = self.home / "said.txt"
+        elif doing["what"] == "folder":
+            command, said = ["folder", doing["name"]], STATE / "said.txt"
         else:
             command = ["install" if doing["what"] == "install" else "remove"]
             said = STATE / "said.txt"
@@ -218,8 +221,13 @@ def ended(work):
     if doing["what"] == "train":
         if work.home.exists():
             keep(work.home / "failed.json", {"why": why, "at": now()} if why else None)
-    else:
-        keep(STATE / "failed.json", {**doing, "why": why} if why else None)
+        return
+    if doing["what"] == "folder" and not why and not work.stopped:
+        try:
+            offer(train.folder() / doing["name"] / "out" / doing["name"])
+        except (Failed, train.Refused, OSError) as e:
+            why = str(e)
+    keep(STATE / "failed.json", {**doing, "why": why} if why else None)
 
 
 def next_work():
@@ -276,6 +284,9 @@ def do(order, work):
             work = begin({**doing, "stop_model": order.get("stop_model", False)})
         elif what == "delete":
             shutil.rmtree(training_named(name))
+        elif what == "folder":
+            training_named(name)
+            work = begin({"what": "folder", "name": name})
         elif what == "offer":
             offer(training_named(name) / "out" / f"{name}.gguf")
         else:
@@ -289,15 +300,19 @@ def do(order, work):
     return {**result, "at": now()}, work
 
 
-def offer(file):
-    """The file appears among the models, complete or not at all."""
-    there = MODELS / file.name
+def offer(made):
+    """The file, or the folder, appears among the models, complete or not at all.
+    A folder is moved: it is as large as the whole model, and nothing else uses it."""
+    there, new = MODELS / made.name, MODELS / f"{made.name}.new"
     if there.exists():
-        raise Failed("There is a model with this file name already.")
-    size = file.stat().st_size / train.GB
-    train.needs_disk(MODELS, size + 5, "The model, with room for the databases,")
-    new = MODELS / f"{file.name}.new"
-    shutil.copyfile(file, new)
+        raise Failed("There is a model with this name already.")
+    if made.is_dir():
+        shutil.rmtree(new, ignore_errors=True)  # of a copy that was interrupted
+        shutil.move(made, new)
+    else:
+        size = made.stat().st_size / train.GB
+        train.needs_disk(MODELS, size + 5, "The model, with room for the databases,")
+        shutil.copyfile(made, new)
     new.replace(there)
 
 
@@ -336,6 +351,7 @@ def trainings(work):
                 "why": failed["why"] if state == "failed" else "",
                 "bytes": result.stat().st_size if complete else 0,
                 "offered": (MODELS / result.name).exists(),
+                "folder": (MODELS / name).is_dir(),
             }
         )
     return sorted(found, key=lambda t: t["at"] or "", reverse=True)[:SHOWN]
