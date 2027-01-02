@@ -10458,7 +10458,9 @@ Add Examples
 A file of examples, one in each line: {"messages": [{"role": "user",
 "content": "..."}, {"role": "assistant", "content": "..."}]}. Lines that seem
 to hold a key, a password, an e-mail address or a number of a person aren't
-stored. Names of people aren't found: read the file first.
+stored. Names of people aren't found: read the file first. workspace_id: whose
+people may use a model that learns from it, as it can repeat the examples; null:
+everybody in the organisation.
 
 
 
@@ -10574,10 +10576,10 @@ Add Expert Answers
 
 A set of examples from the answers of experts in one workspace, where
 everybody concerned allows it. agreed: the administrator confirms that everybody
-who may use the new model may know these answers. Some questions are kept back to
-ask the model afterwards (kept_back). left_out says what isn't used: private (it
-looks like a key or a number of a person), twice, long, one_person (more than 100
-questions of one person).
+in the workspace may know these answers; only they can ask the new model. Some
+questions are kept back to ask the model afterwards (kept_back). left_out says
+what isn't used: private (it looks like a key or a number of a person), twice,
+long, one_person (more than 100 questions of one person).
 
 
 
@@ -11864,6 +11866,7 @@ Where the answer is in the person's own conversations.
 |-------|------|-------------|
 | name | string |  |
 | text | string |  |
+| workspace_id |  |  |
 
 
 ## PeerRequest

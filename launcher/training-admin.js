@@ -157,7 +157,12 @@
         const pick = h('input', { type: 'file', accept: '.jsonl,.json,.txt', 'aria-label': 'A file of examples', change: () => pick.files[0] && addFile(pick.files[0]) });
         const pasted = h('textarea', { rows: 5, 'aria-label': 'Examples, one in each line', placeholder: EXAMPLE });
         const pastedName = h('input', { type: 'text', maxlength: 100, 'aria-label': 'A name for these examples', placeholder: 'For example: Answers of the help desk' });
+        // Asked first, and nothing is chosen: a model can repeat its examples.
+        const EVERYBODY = '*';
+        const whose = h('select', { required: '', change: () => { pick.disabled = !whose.value; } });
+        pick.disabled = true;
         const adder = h('div', {},
+            explained('Who may use a model that learns from it?', 'A model can repeat what it has learned, to everybody who uses it. So choose people who may all know everything in this file. The Coordinator lets nobody else ask the model. It can\'t be changed afterwards.', whose),
             h('label', { class: 'connections-field' }, h('span', {}, 'Add a file'), pick),
             h('details', {}, h('summary', {}, 'What a file looks like, or write some here'),
                 h('p', { class: 'connections-hint' }, 'One example in each line, question and answer together:'), h('code', {}, EXAMPLE),
@@ -165,22 +170,30 @@
                     h('label', { class: 'connections-field' }, h('span', {}, 'Name'), pastedName), h('label', { class: 'connections-field' }, h('span', {}, 'Examples'), pasted),
                     h('div', { class: 'connections-buttons' }, h('button', { type: 'submit', class: 'btn btn-secondary' }, 'Add these')))));
 
-        const add = (name, text) => send('POST', '/examples', { name, text }, (data) => kept(data.added));
+        const add = (name, text) => send('POST', '/examples', { name, text, workspace_id: whose.value === EVERYBODY ? null : whose.value }, (data) => kept(data.added));
         async function addFile(file) {
             if (file.size > MAX_FILE) say(`Not done: a file can have ${MAX_FILE / 1024 / 1024} MB at most. Divide it.`, true);
             else await add(file.name.slice(0, 100), await file.text());
             pick.value = ''; // so that the same file can be chosen again
         }
         async function addText() {
+            if (!whose.reportValidity()) return;
             if (await add(pastedName.value.trim(), pasted.value)) pasted.value = pastedName.value = '';
+        }
+
+        /** Who may use what learns from a file. */
+        function whoseIs(id) {
+            if (!id) return 'for everybody';
+            const found = has.workspaces.find((w) => w.workspace_id === id);
+            return found ? `only for ${found.name}` : 'only for one workspace';
         }
 
         function fileRow(f, may) {
             const key = `file ${f.id}`;
-            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, f.workspace_id ? 'The answers of your experts stay.' : 'Trainings that used it keep what they learned until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
+            if (asking === key) return h('li', { class: 'connections-row' }, sure(key, `Delete ${f.name}?`, f.experts ? 'The answers of your experts stay.' : 'Trainings that used it keep what they learned until you delete them too.', 'Delete it', () => send('DELETE', `/examples/${f.id}`, undefined, () => `${f.name} is deleted.`)));
             const left = [f.private && `${f.private} left out as private`, f.twice && `${f.twice} were there twice`].filter(Boolean);
             return h('li', { class: 'connections-row' },
-                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.workspace_id && 'from your experts', ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
+                h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.experts && 'from your experts', whoseIs(f.workspace_id), ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
                 may && button('Delete', () => ask(key)));
         }
 
@@ -335,6 +348,7 @@
                 adder);
             adder.hidden = !has.may_change;
             maker.hidden = !has.may_change;
+            options(whose, [['', 'Choose …'], ...has.workspaces.map((w) => [w.workspace_id, `Only people in ${w.name}`]), [EVERYBODY, 'Everybody in the organisation']]);
             options(file, has.examples.map((f) => [f.id, `${f.name} (${plural(f.good, 'example')})`]));
             options(model, report.models.map((m) => [m.id, `${m.name} (${m.licence})`]));
             if (!name.dataset.own) name.value = freeName(report.trainings, has.learned);

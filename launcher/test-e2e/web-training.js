@@ -62,8 +62,16 @@ app.whenReady().then(async () => {
     // Examples.
     checks.nothingToStartWithout = await p.js(`${labelled('Start the training')}.disabled`);
     await p.js(`${box}.querySelector('summary').click(); ${box}.querySelector('input[type="text"]').value = 'Help desk'; ${box}.querySelector('textarea').value = 'x'; 0;`);
+    // Nothing is sent before it is said who may use what learns from it.
+    const sent = server.asked.length;
+    await press('Add these');
+    const whose = named('Who may use a model that learns from it?');
+    checks.asksWhoMayUseIt = server.asked.length === sent && await p.js(`${whose}.value === '' && ${box}.querySelector('input[type="file"]').disabled`);
+    await p.js(`${whose}.value = 'wsp_1'; ${whose}.dispatchEvent(new Event('change')); 0;`);
+    await picture('training-whose.png');
     await press('Add these');
     await p.until('the file', `${says('Help desk')} && ${says('3 left out as private')}`);
+    checks.sendsWhoseItIs = last() === JSON.stringify(['/examples', { name: 'Help desk', text: 'x', workspace_id: 'wsp_1' }]) && await p.js(says('only for Service'));
     checks.saysWhatItLeftOut = await p.js(`${says('240 examples can be used.')} && ${says('Names of people aren\'t found')}`);
 
     // The answers of the experts: turned off, then nobody allowed it yet, then there are some.
@@ -85,7 +93,7 @@ app.whenReady().then(async () => {
     await press('Make examples of them');
     await p.until('what came of it', `${says('92 answers can be learned from.')} && ${says('23 questions are kept back to ask the new model.')}`);
     checks.sendsTheWorkspace = last() === JSON.stringify(['/experts', { workspace_id: 'wsp_1', name: 'Answers of our experts', agreed: true }]);
-    checks.saysWhoseTheyAre = await p.js(says('92 examples · from your experts'));
+    checks.saysWhoseTheyAre = await p.js(says('92 examples · from your experts · only for Service'));
 
     // The best model that fits is chosen, and where it trains is said.
     checks.choosesTheModel = await p.js(`${named('Which model learns from them?')}.value === 'middle'`);

@@ -645,11 +645,24 @@
             "maxLength": 8388608,
             "title": "Text",
             "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
           }
         },
         "required": [
           "name",
-          "text"
+          "text",
+          "workspace_id"
         ],
         "title": "NewExamples",
         "type": "object"
@@ -3759,6 +3772,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
@@ -4030,6 +4044,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
@@ -13804,7 +13819,7 @@
     },
     "/training/examples": {
       "post": {
-        "description": "A file of examples, one in each line: {\"messages\": [{\"role\": \"user\",\n\"content\": \"...\"}, {\"role\": \"assistant\", \"content\": \"...\"}]}. Lines that seem\nto hold a key, a password, an e-mail address or a number of a person aren't\nstored. Names of people aren't found: read the file first.",
+        "description": "A file of examples, one in each line: {\"messages\": [{\"role\": \"user\",\n\"content\": \"...\"}, {\"role\": \"assistant\", \"content\": \"...\"}]}. Lines that seem\nto hold a key, a password, an e-mail address or a number of a person aren't\nstored. Names of people aren't found: read the file first. workspace_id: whose\npeople may use a model that learns from it, as it can repeat the examples; null:\neverybody in the organisation.",
         "operationId": "add_examples_training_examples_post",
         "requestBody": {
           "content": {
@@ -13903,7 +13918,7 @@
         ]
       },
       "post": {
-        "description": "A set of examples from the answers of experts in one workspace, where\neverybody concerned allows it. agreed: the administrator confirms that everybody\nwho may use the new model may know these answers. Some questions are kept back to\nask the model afterwards (kept_back). left_out says what isn't used: private (it\nlooks like a key or a number of a person), twice, long, one_person (more than 100\nquestions of one person).",
+        "description": "A set of examples from the answers of experts in one workspace, where\neverybody concerned allows it. agreed: the administrator confirms that everybody\nin the workspace may know these answers; only they can ask the new model. Some\nquestions are kept back to ask the model afterwards (kept_back). left_out says\nwhat isn't used: private (it looks like a key or a number of a person), twice,\nlong, one_person (more than 100 questions of one person).",
         "operationId": "add_expert_answers_training_experts_post",
         "requestBody": {
           "content": {

@@ -19,7 +19,7 @@ import node_models
 import placement
 import test_training as screen
 import training_examples
-from test_application_keys import execute, infra, rows, run
+from test_application_keys import execute, infra, rows, run, sign_in
 from test_reviews import Setup, coordinator
 
 __all__ = ["coordinator", "infra"]  # fixtures
@@ -244,7 +244,7 @@ def test_a_model_that_learned_what_is_taken_back(loop, how):
     screen.come(loop.dsn, result=done)
     key = seen["examples"][0]["id"]
     why = screen.refused(console, "start", name="ours", model="small", examples=key)
-    assert "learned from your experts once" in why
+    assert "belongs to a workspace already" in why
     loop.start("newer")
     seen = loop.client.get("/training", headers=loop.admin).json()
     assert seen["learned"] == {"ours": 1, "newer": 0}
@@ -274,6 +274,36 @@ def test_only_its_workspace_can_ask_a_model_that_learned(loop, monkeypatch):
         assert model_rules.learned("ours.gguf") and not model_rules.learned("other")
     finally:
         model_rules.reset()
+
+
+def test_a_file_says_who_may_use_what_learns_from_it(loop):
+    """A model can repeat its examples, so the file says whose they are, and a model
+    of a workspace is closed to all others, as with the answers of experts."""
+    console = (loop.client, loop.dsn, loop.admin)
+    seen = loop.client.get("/training", headers=loop.admin).json()
+    assert loop.workspace in [w["workspace_id"] for w in seen["workspaces"]]
+    assert screen.add(console, workspace_id="wsp_none").status_code == 422
+    body = {"name": "nobody said it", "text": "\n".join(screen.GOOD)}
+    r = loop.client.post("/training/examples", headers=loop.admin, json=body)
+    assert r.status_code == 422 and "workspace_id" in r.text
+    for name, whose in (("ours", loop.workspace), ("everybodys", None)):
+        assert screen.add(console, name=name, workspace_id=whose).status_code == 201
+        order = loop.start(name)
+        assert len(order["examples"].split("\n")) == len(screen.GOOD)
+        screen.come(loop.dsn, result={"id": order["id"], "ok": True, "why": ""})
+    try:
+        run(loop.dsn, model_rules.refresh)
+        assert model_rules.learned("ours") and not model_rules.learned("everybodys")
+        with pytest.raises(model_rules.NotAllowed):
+            now = placement.situation("wsp_other")
+            placement.plan(model="ours", data_class=None, now=now)
+    finally:
+        model_rules.reset()
+
+
+def test_who_may_only_look_gets_no_list_of_workspaces(loop):
+    them = sign_in(loop.client, loop.dsn, "otto", "auditor")[0]
+    assert loop.client.get("/training", headers=them).json()["workspaces"] == []
 
 
 def test_no_computer_gets_a_model_that_learned(loop, monkeypatch):
