@@ -50,8 +50,8 @@
             key: 'Only if your SearXNG asks for one. Its settings must allow the format json (search.formats). It asks the search engines, so read their terms.',
         },
         'web-brave': {
-            name: 'Web search at Brave', web: true, address: 'https://api.search.brave.com',
-            key: 'The key of your contract for the Brave Search API. Read there how long they keep the questions.',
+            name: 'Web search at Brave', web: true,
+            key: 'Its address is api.search.brave.com. The key is that of your contract for the Brave Search API. Read there how long they keep the questions.',
         },
     };
     const PLACES = [['own', 'On our own computers'], ['cloud', 'At a provider, over the internet']];

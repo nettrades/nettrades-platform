@@ -402,4 +402,4 @@ def test_every_question_to_the_gateway_is_recorded():
             ):  # fmt: skip
                 found += 1
                 assert id(node) in inside, f"{name}:{node.lineno}"
-    assert found == 5
+    assert found == 6
