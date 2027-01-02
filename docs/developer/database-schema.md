@@ -74,7 +74,8 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_mail_server`, `nettrades_mail_choice`, `nettrades_mail_sent` | [Notifications by e-mail](notifications.md#by-e-mail): the mail server without its password, the kinds that each person wants, and who has got which one. Changes of the server are in `nettrades_connection_change` (#624) | Shipped (0047) |
 | `nettrades_keycloak_mail` | [Which version of the mail server Keycloak has](identity.md#forgot-password), when the program on the server was last here, and why it couldn't hand it over (#624) | Shipped (0078) |
 | `nettrades_diagnosis` | Until when the page [Diagnosis](diagnosis.md) shows more detail, and who switched it on (#891) | Shipped (0080) |
-| `nettrades_diagnosis_change` | Who switched it on or off, and when | Shipped (0080) |
+| `nettrades_diagnosis_change` | Who switched it on or off, who had a support file made or deleted it, and when | Shipped (0080) |
+| `nettrades_support_file` | The order for the [support file](diagnosis.md#a-file-for-somebody-who-helps) and the last file (#893) | Shipped (0082) |
 | `nettrades_backup`, `nettrades_backup_change` | [The backups](backup-and-restore.md#on-the-administrators-page): what the server reported last, the order for its next visit, and who changed what (#636) | Shipped (0050) |
 | `nettrades_wireguard_server` | [The private network of the server](wireguard.md): what the server reported last about its interface: the devices there, and when it heard from each (#626) | Shipped (0052) |
 | `nettrades_model_store`, `nettrades_model_store_change` | [The models on the server](models-on-the-server.md): what the server reported last, the order for its next visit, and who asked for what (#617) | Shipped (0051) |

@@ -178,6 +178,7 @@
       "models-admin.js",
       "services-admin.js",
       "diagnosis-admin.js",
+      "support-file-admin.js",
       "wireguard-admin.js",
       "backups-admin.js",
       "conversations-admin.js",

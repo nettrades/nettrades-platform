@@ -126,6 +126,7 @@ import retention
 import reviews
 import router_policy
 import rpc_scheduler
+import support_files
 import tenancy
 import usage
 from governance import fairness
@@ -378,6 +379,7 @@ JOB_MODULES = (
     conversations,
     agent_memory,
     key_files,
+    support_files,
 )
 
 

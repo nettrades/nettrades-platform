@@ -26,6 +26,10 @@
 #   At the end known forms of credentials and addresses are taken out of the
 #   whole file as well. None of this can be switched off.
 #
+#   FROM THE PAGE DIAGNOSIS. An administrator can order one there. Then
+#   scripts/service-console.py calls make() and brings the text to the
+#   Coordinator (src/core/support_files.py), and nothing is saved here.
+#
 #   HOW LONG IT STAYS. The day on which it is deleted is in its name, and
 #   scripts/service-console.py, which comes every minute, deletes it then.
 #

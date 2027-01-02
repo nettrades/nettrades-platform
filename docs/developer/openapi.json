@@ -1017,6 +1017,18 @@
         "title": "SharingBody",
         "type": "object"
       },
+      "SupportFile": {
+        "additionalProperties": false,
+        "properties": {
+          "logs": {
+            "default": false,
+            "title": "Logs",
+            "type": "boolean"
+          }
+        },
+        "title": "SupportFile",
+        "type": "object"
+      },
       "Text": {
         "additionalProperties": false,
         "properties": {
@@ -5708,6 +5720,82 @@
           }
         },
         "summary": "Change Details",
+        "tags": [
+          "diagnosis"
+        ]
+      }
+    },
+    "/diagnosis/support-file": {
+      "delete": {
+        "description": "Deletes it from the Coordinator. A copy that somebody saved stays.",
+        "operationId": "delete_support_file_diagnosis_support_file_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Support File",
+        "tags": [
+          "diagnosis"
+        ]
+      },
+      "get": {
+        "description": "The support file with its whole text, or whether the server is making one.\n\"failed\": it couldn't. \"late\": it hasn't brought it in 15 minutes.",
+        "operationId": "read_support_file_diagnosis_support_file_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Support File",
+        "tags": [
+          "diagnosis"
+        ]
+      },
+      "post": {
+        "description": "Has the server make a new one with its next visit, within a minute. It\ntakes the place of the one that is there. NETTRADES sends it nowhere.",
+        "operationId": "make_support_file_diagnosis_support_file_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Support File",
         "tags": [
           "diagnosis"
         ]

@@ -12,7 +12,9 @@
 #
 #   THE CHECKS OF THE INSTALLATION (#891) come with the same report. diagnosis.py
 #   shows them. They aren't an order: they only read, nobody has to take them
-#   back, and a service can be restarted while somebody waits for them.
+#   back, and a service can be restarted while somebody waits for them. In the
+#   same way the answer names a support file that somebody ordered (#893,
+#   support_files.py).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -25,6 +27,7 @@ from typing import Any, Optional
 from psycopg.rows import dict_row
 
 import server_orders
+import support_files
 from server_orders import Conflict, Invalid
 
 ORDERS = ("restart", "start", "stop")
@@ -152,8 +155,8 @@ async def ask_for_checks(pool) -> None:
 
 
 async def exchange(pool, report: dict) -> dict:
-    """Keeps the server's report, and returns its order, and whether somebody
-    waits for the checks."""
+    """Keeps the server's report, and returns its order, whether somebody waits
+    for the checks, and which support file is ordered."""
     result = report.pop("result", None)
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -176,4 +179,8 @@ async def exchange(pool, report: dict) -> dict:
                 "UPDATE nettrades_service_desk SET checks_asked_at = NULL"
             )
         waits = row["checks_asked_at"] is not None and not new
-        return {"order": await _desk.order(cur), "check": waits}
+        return {
+            "order": await _desk.order(cur),
+            "check": waits,
+            "support": await support_files.wanted(cur),
+        }
