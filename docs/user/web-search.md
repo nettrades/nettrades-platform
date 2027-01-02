@@ -8,7 +8,7 @@ NETTRADES can answer from the web and show the pages that it found. This happens
 2. Ask your question.
 3. The answer says which words were searched for. Press a number such as **[1]** to see what was found, and the address to open the page.
 
-**Your question leaves the organisation.** It goes to the search service that your administrator connected. Leave out names of customers, figures and anything else that is confidential. A question with an e-mail address, a key, a password, or a telephone, card or account number isn't sent, and the chat tells you so. It can't recognise everything that is confidential.
+**Your question leaves the organisation.** It goes to the search service that your administrator connected. Leave out names of customers, figures and anything else that is confidential. A question with an e-mail address, a key, a password, a date of birth, or a telephone, card, account or other long number isn't sent, and the chat tells you what it found. It can't recognise everything that is confidential.
 
 **Check what matters.** Pages can be wrong or out of date, and a model can misread them.
 

@@ -25,7 +25,8 @@
 #      question as it was typed, shortened. So no page can make a model put
 #      something into the next search.
 #   3. They are looked at. Words with an e-mail address, a key, a password or a
-#      long number aren't sent, and the person is told.
+#      long number aren't sent, and the person is told what it was
+#      (private_text.py).
 #   4. One way out. The service is connected by an administrator
 #      (connections.py), its key stays in the vault, the Connector Gateway asks
 #      it, and each search is in the record of what left (egress.py), without
@@ -46,7 +47,7 @@ from typing import Any, Optional
 
 import connections
 import grounding
-from training_examples import PRIVATE
+import private_text
 
 RESULTS = 6
 MAX_WORDS = 200  # characters, as the gateway takes them
@@ -105,11 +106,11 @@ def words_of(question: str) -> str:
         words = words[: MAX_WORDS + 1].rsplit(" ", 1)[0][:MAX_WORDS]
     if not words:
         raise Invalid("there is no question to search the web for")
-    if PRIVATE.search(words):
+    found = private_text.kinds(words)
+    if found:
         raise Invalid(
-            "nothing was searched: the question seems to have an e-mail address, a"
-            " key, a password or a telephone, card or account number in it. Ask"
-            " without it"
+            f"nothing was searched: the question seems to have"
+            f" {private_text.named(found)} in it. Ask without it"
         )
     return words
 

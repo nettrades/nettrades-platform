@@ -59,6 +59,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
 | `tools/ros2_tools.py` | Reads a robot's ROS 2 topics and hands what it collected to a function of the caller. |
 | `operational_mode.py` | The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), stored in `nettrades_infra` and checked for every request that leaves. |
+| `private_text.py` | Recognises keys, passwords, addresses and numbers of people by their form, for training, learning from experts and the web search. |
 | `web_search.py` | Answers from the web, in a chat that holds nothing of the organisation ([Search the web](docs/user/web-search.md)). |
 
 ---

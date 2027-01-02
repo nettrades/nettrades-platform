@@ -19,7 +19,7 @@
 #     - who asked has said yes to training, for this question;
 #     - neither they nor the expert objects;
 #     - it isn't marked as sensitive personal data, and nothing in it looks like a
-#       key, a password or a number of a person (training_examples.py).
+#       key, a password or a number of a person (private_text.py).
 #     - it was answered some days ago (learning.wait_days). Until then both have time
 #       to think again, as the European data protection board recommends (opinion
 #       28/2024, paragraph 102).
@@ -51,6 +51,7 @@ from typing import Iterable, NamedTuple, Optional
 
 from psycopg.rows import dict_row
 
+import private_text
 import settings
 import training_examples
 from server_orders import Conflict
@@ -103,7 +104,7 @@ def choose(items: Iterable[dict]) -> Found:
     for item in items:
         key = training_examples.question(item["question"])
         text = f"{item['question']}\n{right(item)}"
-        if training_examples.PRIVATE.search(text):
+        if private_text.kinds(text):
             left_out["private"] += 1
         elif len(text) > LONGEST:
             left_out["long"] += 1
