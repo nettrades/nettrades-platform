@@ -109,6 +109,7 @@ import files
 import inference_providers
 import jobs
 import key_files
+import learning_rounds
 import mail
 import model_rules
 import node_enrolment
@@ -381,6 +382,7 @@ JOB_MODULES = (
     agent_memory,
     key_files,
     support_files,
+    learning_rounds,
 )
 
 
