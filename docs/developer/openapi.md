@@ -8617,6 +8617,81 @@ Validation Error
 
 
 
+## GET /reviews/comparisons
+
+List Comparisons
+
+A model has learned from the experts' answers. For questions that this person
+answered: the right answer (theirs), and a and b, one of the new model and one of
+the model in use. Nothing says which is which. left: how many wait.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /reviews/comparisons/{name}/{item_id}
+
+Judge Comparison
+
+Which answer is better: a, b, both (they are equally good) or neither (both
+are wrong). It can't be changed later: the two texts are deleted with it.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| item_id | string | True |  |
+
+
+### Request Body
+
+[Judgement](#judgement)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /reviews/me
 
 My Availability
@@ -10574,10 +10649,10 @@ Add Expert Answers
 
 A set of examples from the answers of experts in one workspace, where
 everybody concerned allows it. agreed: the administrator confirms that everybody
-who may use the new model may know these answers. Some questions are kept back to
-ask the model afterwards (kept_back). left_out says what isn't used: private (it
-looks like a key or a number of a person), twice, long, one_person (more than 100
-questions of one person).
+in the workspace may know these answers; only they can ask the new model. Some
+questions are kept back to ask the model afterwards (kept_back). left_out says
+what isn't used: private (it looks like a key or a number of a person), twice,
+long, one_person (more than 100 questions of one person).
 
 
 
@@ -11822,6 +11897,15 @@ Where the answer is in the person's own conversations.
 | Field | Type | Description |
 |-------|------|-------------|
 | project |  |  |
+
+
+## Judgement
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| better | string |  |
 
 
 ## Look

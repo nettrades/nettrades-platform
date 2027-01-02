@@ -114,7 +114,9 @@ A session rating is a signal where to look. No model is trained on it (ADR-039).
 
 ## Training
 
-Nothing is used for training yet. A question keeps what is needed to decide it later: the consent of who asked (`null` until they say), an objection of theirs and one of who answered (each can take back only their own), the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.
+An administrator can let a model of your own [learn from these answers](good-answer-fine-tuning-loop.md). That is turned off at first. A question keeps what is needed to decide it: the consent of who asked (`null` until they say), an objection of theirs and one of who answered (each can take back only their own), the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.
+
+Before people get such a model, experts compare it with the one in use, in the list **Which is better?** on this page. `GET /reviews/comparisons` gives the person's next pairs, and `POST /reviews/comparisons/{name}/{item_id}` takes `{"better": "a"}`, `b`, `both` or `neither`. Each expert gets only questions that they answered.
 
 ## Size
 

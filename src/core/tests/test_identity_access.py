@@ -477,6 +477,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/reviews"),
             ("GET", "/reviews/me"),
             ("PUT", "/reviews/me"),
+            ("GET", "/reviews/comparisons"),
+            ("POST", "/reviews/comparisons/{name}/{item_id}"),
             ("GET", "/reviews/{item_id}"),
             ("POST", "/reviews/{item_id}/claim"),
             ("POST", "/reviews/{item_id}/answer"),

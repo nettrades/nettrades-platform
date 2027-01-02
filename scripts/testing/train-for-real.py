@@ -24,7 +24,9 @@
 #        this computer's processor.
 #     4. As a folder for NVIDIA Dynamo, vLLM and SGLang it is complete: it is loaded
 #        from that folder alone, and can do the same.
-#     5. The container had no network, and nothing is left running.
+#     5. Asked by its own program, as for the comparison with the model in use, the
+#        file answers the same (deploy/training/ask.py).
+#     6. The container had no network, and nothing is left running.
 #
 #   Needs Docker, 21 GB of disk space while the image is built, and the
 #   internet. NETTRADES_TRAINING_DIR says where, as for scripts/train.py. What is
@@ -156,6 +158,15 @@ def from_the_folder(name, home, questions):
     return json.loads((home / "out" / "answers.json").read_text())
 
 
+def asked_for_a_comparison(name, home, questions):
+    """The answers that an expert would compare with those of the model in use."""
+    given = home / "questions.json"
+    given.write_text(json.dumps({str(n): q for n, q in enumerate(questions)}))
+    subprocess.run([*TRAIN, "ask", name, str(given)], check=True)
+    answers = json.loads((home / "out" / "answers.json").read_text())
+    return [answers[str(n)] for n in range(len(questions))]
+
+
 def stopped_and_gone_on(command, home):
     """Stops the training at its first checkpoint, and types the command again."""
     first = subprocess.Popen(command)
@@ -195,13 +206,13 @@ def one(model, case, *more, stop=False, everywhere=False):
         subprocess.run(command, check=True)
     took, wrong = time.monotonic() - begun, []
 
-    def judge(where, answers):
+    def judge(where, answers, questions=use.questions):
         bad = [
             f"  {messages[-1]['content']!r} -> {said!r}"
-            for (messages, right), said in zip(use.questions, answers, strict=True)
+            for (messages, right), said in zip(questions, answers, strict=True)
             if not use.is_right(said, right)
         ]
-        total = len(use.questions)
+        total = len(questions)
         good = total - len(bad)
         print(f"{model}, {case}, {where}: {good} of {total} right", flush=True)
         if good < use.enough * total:
@@ -224,6 +235,12 @@ def one(model, case, *more, stop=False, everywhere=False):
         with answering(result, home, workers=2) as address:
             judge("two workers together", [ask(address, m) for m in asked])
         judge("folder for a data centre", from_the_folder(name, home, asked))
+        alone = [m[0]["content"] for m in asked if len(m) == 1]  # as experts get them
+        if alone:
+            there = asked_for_a_comparison(name, home, alone)
+            judge(
+                "for a comparison", there, [q for q in use.questions if len(q[0]) == 1]
+            )
     print(f"{model}, {case}: {len(use.examples)} examples, trained in {took:.0f} s")
     if not wrong:
         shutil.rmtree(home)

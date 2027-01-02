@@ -161,6 +161,7 @@ app.whenReady().then(async () => {
     Object.assign(server.now.report.trainings[0], { offered: false, folder: false });
     await again();
     await p.until('that it is compared first', `${says('Before people can get it, compare it')} && ${says('only people of their workspace can ask it')} && !${labelled('Put it among the models')}`);
+    checks.noStrayNumber = await p.js(`![...${box}.querySelectorAll('li, li div')].some((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data === '0'))`);
     await press('Compare it with the model in use');
     await arrives('The new model is asked what it has never seen: our-answers-1');
     checks.asksForTheComparison = last() === JSON.stringify(['/orders', { what: 'ask', name: 'our-answers-1' }]);

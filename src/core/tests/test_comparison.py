@@ -194,7 +194,8 @@ def test_a_model_that_lost_what_it_knew(circle):
         ((15, 5, 0, 0, 0), 10, 10, "better"),
         ((15, 5, 0, 0, 0), 10, 9, "better"),
         ((15, 5, 0, 0, 0), 10, 8, "forgot"),
-        ((15, 5, 0, 0, 9), 10, 10, "better"),  # it can't be chance any more
+        ((17, 3, 0, 0, 9), 10, 10, "better"),  # it can't be chance any more
+        ((15, 5, 0, 0, 9), 10, 10, "open"),  # it can: the others decide
         ((15, 0, 0, 0, 5), 10, 10, "open"),  # too few
         ((14, 6, 0, 0, 0), 10, 10, "not_better"),
         ((5, 0, 10, 5, 0), 10, 10, "better"),
@@ -210,6 +211,25 @@ def test_the_rule(counts, knew, knows, says):
         "trained": [True] * knows + [False] * (10 - knows),
     }
     assert comparison.verdict(dict(zip(names, counts, strict=True)), general) == says
+
+
+@pytest.mark.parametrize("questions", [20, 40, 60])
+def test_chance_rarely_wins(questions):
+    """The rule is looked at after each answer. Two models that are equally good:
+    how often is the new one called better at some point? Worked out, not tried."""
+    at, wins = {0: 1.0}, 0.0  # how likely it is to be at so many better ones
+    for n in range(1, questions + 1):
+        after = {}
+        for better, likely in at.items():
+            for b in (better, better + 1):
+                after[b] = after.get(b, 0) + likely / 2
+        for b in list(after):
+            counts = {"trained": b, "in_use": n - b, "both": 0, "neither": 0}
+            counts["open"] = questions - n
+            if comparison.verdict(counts, {}) == "better":
+                wins += after.pop(b)
+        at = after
+    assert 0.01 < wins < 0.055
 
 
 def test_the_general_questions_are_judged_by_their_words():

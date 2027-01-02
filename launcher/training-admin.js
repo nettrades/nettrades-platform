@@ -320,7 +320,7 @@
                     h('small', {}, [(known || { name: t.model }).name, plural(t.examples, 'example'), t.bytes > 0 && size(t.bytes)].filter(Boolean).join(' · ')),
                     t.state === 'runs' && going(t),
                     t.why && h('small', { class: 'failed' }, t.why),
-                    back && h('small', { class: 'failed' }, `${plural(back, 'answer')} that it learned from may not be used any more. Train a new one without ${back === 1 ? 'it' : 'them'}, and delete this one${t.offered ? ', also among the models' : ''}.`),
+                    back > 0 && h('small', { class: 'failed' }, `${plural(back, 'answer')} that it learned from may not be used any more. Train a new one without ${back === 1 ? 'it' : 'them'}, and delete this one${t.offered ? ', also among the models' : ''}.`),
                     learned && t.state === 'complete' && !back && h('small', {}, compared(c)),
                     learned && h('small', {}, 'It learned from your experts, so only people of their workspace can ask it.'),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),

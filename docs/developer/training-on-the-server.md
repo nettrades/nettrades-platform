@@ -85,7 +85,7 @@ installation can open. To turn the page's program off, run `sudo systemctl disab
 | Route | What it does | Role (signed in) |
 |---|---|---|
 | `GET /training` | Whether the server can train, the files of examples, the trainings and how far they are, and what the last order did | admin, operator or auditor |
-| `POST /training/orders` | An order for the server's next visit: `{"what": "install"}`, `uninstall`, `stop`; `{"what": "start", "name": "<name>", "model": "<id>", "examples": "<id of a file>"}` with `epochs`, `batch`, `rank`, `length`, `rate`, `on_processor` and `stop_model` if wanted; `{"what": "go_on", "name": "<name>"}`, `delete`, `offer`, `folder`. `202`; `409` with the reason when it can't be done now | admin |
+| `POST /training/orders` | An order for the server's next visit: `{"what": "install"}`, `uninstall`, `stop`; `{"what": "start", "name": "<name>", "model": "<id>", "examples": "<id of a file>"}` with `epochs`, `batch`, `rank`, `length`, `rate`, `on_processor` and `stop_model` if wanted; `{"what": "go_on", "name": "<name>"}`, `delete`, `offer`, `folder`, and `ask` for the [comparison with the model in use](good-answer-fine-tuning-loop.md#compared-before-people-get-it). `202`; `409` with the reason when it can't be done now | admin |
 | `DELETE /training/orders` | Take back an order that the server hasn't come for | admin |
 | `POST /training/examples` | Add a file: `{"name": "<name>", "text": "<one example in each line>"}`. `422` with the line that is wrong | admin |
 | `GET /training/experts` | Whether a model may learn from the answers of experts, and in which workspaces there are how many | admin, operator or auditor |

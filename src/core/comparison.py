@@ -19,7 +19,10 @@
 #   THE RULE (verdict()). The new model is better when
 #     - at least FEWEST_JUDGED questions are judged;
 #     - more of its answers are better than worse, and chance alone would do that
-#       less than once in 20 times (the sign test that scripts/evals/gate.py has);
+#       less than once in 20 times (the sign test that scripts/evals/gate.py has).
+#       While questions are open it has to be once in 200 times: this is looked at
+#       after each of them, and who looks often enough sees chance win. With both
+#       numbers it wins about once in 20 times in all, for 20 to 60 questions;
 #     - it has not lost what it knew: GENERAL are easy questions about other things,
 #       and it may fail one more of them than the model in use.
 #   Otherwise it isn't offered to people. There is one comparison for each model:
@@ -51,7 +54,7 @@ _logger = logging.getLogger(__name__)
 
 MOST = 60  # questions in one comparison: an expert's time is worth more than more
 FEWEST_JUDGED = 20
-CHANCE = 0.05
+CHANCE, CHANCE_WHILE_OPEN = 0.05, 0.005
 LONGEST = 20_000  # characters that are kept of an answer
 HOW = {"temperature": 0, "max_tokens": 800}  # as deploy/training/ask.py asks
 RUN_SECONDS = 3600
@@ -93,7 +96,8 @@ def verdict(counts: dict, general: dict) -> str:
     if knew - knows > MAY_LOSE:
         return "forgot"
     better, worse = counts["trained"], counts["in_use"]
-    if better > worse and by_chance(better, worse) < CHANCE:
+    few = CHANCE_WHILE_OPEN if counts["open"] else CHANCE
+    if better > worse and by_chance(better, worse) < few:
         if sum(counts[c] for c in CHOICES) >= FEWEST_JUDGED:
             return "better"
     return "open" if counts["open"] else "not_better"

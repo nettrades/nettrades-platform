@@ -81,7 +81,7 @@ At the end there is one model file, `deploy/docker/training-data/our-answers/out
 
 ## 4. Compare before people get it
 
-A model that learned something can have lost something else. Ask both models questions that were **not** among the examples, and compare. Developers find a program for that in the [testing strategy](../developer/testing-strategy.md). Keep the model that is in use now, so that you can go back.
+A model that learned something can have lost something else. When it learned from the answers of your experts, the page **Train a model** has a button for this, and [your experts decide](../developer/good-answer-fine-tuning-loop.md#compared-before-people-get-it) without knowing which answer is the new one. With a file of your own, you do it yourself: ask both models questions that were **not** among the examples, and compare. Developers find a program for that in the [testing strategy](../developer/testing-strategy.md). Keep the model that is in use now, so that you can go back.
 
 Then put the file into the folder of the models, as with [any other one](../developer/model-rules.md).
 
