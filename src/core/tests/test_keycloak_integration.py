@@ -702,9 +702,9 @@ def _claims(token):
     return json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
 
 
-def _code(secret):
-    """What an authenticator app shows now (RFC 6238)."""
-    counter = struct.pack(">Q", int(time.time()) // 30)
+def _code(secret, ago=0):
+    """What an authenticator app shows now, or showed some seconds ago (RFC 6238)."""
+    counter = struct.pack(">Q", int(time.time() - ago) // 30)
     digest = hmac.new(secret.encode(), counter, hashlib.sha1).digest()
     at = digest[-1] & 15
     number = struct.unpack(">I", digest[at : at + 4])[0] & 0x7FFFFFFF

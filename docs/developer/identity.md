@@ -148,7 +148,7 @@ After a failure it tries again in ten minutes. Once a day it hands the settings 
 **What the link opens** is a flow of our own in the realm, `nettrades reset password`. `init-keycloak.sh` puts it right when somebody has changed it. Its steps:
 
 1. The e-mail address, and the mail. The page says the same whether there is an account or not.
-2. The code of the second factor, for whoever has one.
+2. The code of the second factor, for whoever has one. Here and at every sign-in the code before and the one after count too, 30 seconds each, because it changes while somebody types and clocks differ a little.
 3. Whoever has no password here is told to use the account of their organisation. An account has one when its attribute `nettrades_password` is `yes`. The Coordinator sets it where it gives a password, and only administrators can see or change it.
 4. The new password. Every other session of the person ends, also the long one of a Launcher. This is so wherever somebody chooses a password or sets up a second factor: Keycloak's page has a box for it that isn't ticked, and ours always asks for it (`deploy/docker/keycloak/themes/nettrades`, the one page that we change).
 
