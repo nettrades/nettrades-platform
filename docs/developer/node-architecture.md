@@ -899,6 +899,22 @@ conversations of 900 words in a context of 2,816 tokens came one after the other
 and all four were answered whole; begun together without the rule above, all of them
 had ended with an error.
 
+#### Which computer gets a question (#954)
+
+1. One that writes fewer answers than the others.
+2. Of those, the one that wrote the last answer of this conversation. Its engine still
+   has the conversation in its memory. Another one would have to read all of it again.
+3. Otherwise the one that has waited longest.
+
+A computer that went in the middle of an answer, or got a question and didn't begin,
+comes after all others for a minute, whatever it says itself. One that says itself
+that it can't just now doesn't count as that.
+
+Measured on a processor with a small model and a conversation of about 780 tokens: the
+first word came after 0.5 seconds on the same computer, and after 4.5 seconds on
+another one. Choosing looks at one computer, also among 2,000. Each replica of the
+Coordinator remembers this for itself, for an hour, as a number without any text.
+
 #### A computer goes in the middle of an answer (#949)
 
 It is switched off, loses the network, or its person needs the model. Then another

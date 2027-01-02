@@ -90,7 +90,6 @@ import logging
 import math
 import os
 import time
-from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Optional
 
@@ -108,6 +107,7 @@ import operational_mode
 import platform_modules
 import router_policy
 import rpc_scheduler
+import same_engine
 
 _logger = logging.getLogger(__name__)
 
@@ -237,71 +237,6 @@ class LocalQueue:
             yield
         finally:
             self.in_flight -= 1
-
-
-# -----------------------------------------------------------------------------
-# Conversations
-# -----------------------------------------------------------------------------
-class Conversations:
-    """Which registered engine served each conversation last, or whether the
-    RPC cluster did.
-
-    The next turn of a conversation is faster on the same engine, which still
-    holds its cache. Callers of the inference API send the whole conversation
-    each time and no ID, so a conversation is recognised by its beginning:
-    the model, the caller, the system text and the first question. Kept is
-    only a number made from them (Python's hash, which has a random secret in
-    each process) and the engine's name, for KEEP_SECONDS, in this process.
-    """
-
-    KEEP_SECONDS = 600.0
-    MOST = 10_000
-    BEGINNING = 4096  # characters of each text that count
-
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
-        self._clock = clock
-        self._last: "OrderedDict[int, tuple[str, float]]" = OrderedDict()
-
-    @classmethod
-    def _text(cls, message: Any) -> str:
-        content = message.get("content") if isinstance(message, dict) else None
-        if isinstance(content, list):
-            texts = (p.get("text") for p in content if isinstance(p, dict))
-            content = next((t for t in texts if isinstance(t, str)), "")
-        return content[: cls.BEGINNING] if isinstance(content, str) else ""
-
-    @classmethod
-    def key(cls, model: Optional[str], caller: Optional[str], messages: list) -> int:
-        system = first = ""
-        for m in messages:
-            role = m.get("role") if isinstance(m, dict) else None
-            if role in ("system", "developer") and not system:
-                system = cls._text(m)
-            elif role == "user":
-                first = cls._text(m)
-                break
-        return hash((model, caller, system, first))
-
-    def engine(self, key: int) -> Optional[str]:
-        """The provider that served this conversation's last turn, or None
-        (a NODE did, it is long ago, or this is the first turn)."""
-        found = self._last.get(key)
-        if found is None:
-            return None
-        provider, at = found
-        if self._clock() - at > self.KEEP_SECONDS:
-            del self._last[key]
-            return None
-        return provider
-
-    def served(self, key: int, provider: Optional[str]) -> None:
-        if provider is None:
-            self._last.pop(key, None)
-            return
-        self._last[key] = (provider, self._clock())
-        self._last.move_to_end(key)
-        while len(self._last) > self.MOST:
-            self._last.popitem(last=False)
 
 
 # -----------------------------------------------------------------------------
@@ -829,7 +764,7 @@ def plan(
 # -----------------------------------------------------------------------------
 _queue: Optional[LocalQueue] = None
 _stats = engine_stats.EngineStats()
-_conversations = Conversations()
+_conversations = same_engine.Conversations()
 _transport = None  # httpx transport for engine calls; None = the network
 _client: Optional[httpx.AsyncClient] = None
 _client_for: Optional[tuple] = None  # the event loop and transport it is for
@@ -844,7 +779,7 @@ def configure(*, transport=None) -> None:
     global _queue, _stats, _conversations, _transport, _nodes_models
     _queue = LocalQueue.from_env()
     _stats = engine_stats.EngineStats()
-    _conversations = Conversations()
+    _conversations = same_engine.Conversations()
     _transport = transport
     _nodes_models = None
 
@@ -860,7 +795,7 @@ def stats() -> engine_stats.EngineStats:
     return _stats
 
 
-def conversations() -> Conversations:
+def conversations() -> same_engine.Conversations:
     return _conversations
 
 
