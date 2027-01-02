@@ -503,7 +503,7 @@ screen, and lets go as soon as the work ends or the daemon stops, however it
 stops. `/health` says `keeps_awake`. Why it is done this way on each system is
 in [Keeping the computer usable](node-host-safety.md#8-sleep).
 
-#### Reduced rights (#190, #246: Linux and macOS)
+#### Reduced rights (#190, #245, #246)
 
 On Linux the daemon starts the engine with reduced rights, using Landlock,
 which needs no privileges. The daemon starts itself again as the hidden
@@ -530,16 +530,29 @@ process. `scripts/check-macos-engine.sh` checks on a Mac that the engine finds t
 same graphics card as without the sandbox: if a rule were missing, it would only
 be slow. Documents and the code that a model writes are confined the same way.
 
+**On Windows** the engine gets a restricted token (`restricted_windows.go`). It
+needs no administrator, and there is no `sandbox-exec` in between.
+
+- **It may read** the same three folders, and what every user of the computer may
+  read: Windows, its drivers, installed programs. Not the person's own files.
+- **It may write** nowhere, and has no privileges. Programs that it starts have the
+  same rights.
+- **The network isn't limited**: that would need an administrator. So the level is
+  `partial`.
+- **What changes on the disk:** each of the three folders gets one entry more in its
+  access list, for a name that only the engine has. A folder on a disk without
+  access rights (FAT, exFAT) can be read by everybody, the engine too.
+
 `/health` reports the level as `engine_sandbox`:
 
 | Level | Kernel |
 |---|---|
 | `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter; macOS: files and network |
-| `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only |
-| `unavailable` | no Landlock; also Windows, which has its own issue (#245) |
+| `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only. Windows |
+| `unavailable` | no Landlock, or the system refuses what the daemon tried at its start |
 | `off` | `--engine-sandbox off` |
 
-The daemon starts at every level. On a kernel with Landlock, a policy that
+The daemon starts at every level. Where the level is `full` or `partial`, a policy that
 can't be applied stops the engine from starting: it never falls back to
 running unconfined. `scripts/test-engine-sandbox-gpu.sh` shows on a GPU
 computer that the confined engine still uses the GPU (NVIDIA or AMD).
