@@ -134,11 +134,11 @@
         return made;
     }
 
-    /** What is given to the steps after this one, to choose from: [{ path, name }]. */
+    /** What is given to the steps after this one, to choose from: [{ path, name, list }]. */
     function parts(step) {
-        const found = [{ path: step.id, name: step.title }];
         const fields = Object.keys((step.gives && step.gives.fields) || {});
         const list = step.kind === 'system' || step.kind === 'documents' || step.kind === 'for_each' || (step.gives && step.gives.list);
+        const found = [{ path: step.id, name: step.title, list: Boolean(list) }];
         if (list) found.push({ path: `${step.id}.count`, name: `${step.title}: how many` });
         else found.push(...fields.map((f) => ({ path: `${step.id}.${f}`, name: `${step.title}: ${f}` })));
         return found;

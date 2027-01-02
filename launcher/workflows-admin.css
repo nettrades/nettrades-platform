@@ -1,0 +1,112 @@
+/* =============================================================================
+   FILE: launcher/workflows-admin.css
+   PURPOSE:
+     How the tab Workflows looks (workflows-admin.js, #977): the list, and the
+     bar, the tools and the settings around the picture (workflow-canvas.css).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+/* The list */
+.workflows-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 32px; }
+.workflows-head > :first-child { flex: 1 1 24em; max-width: 46em; }
+.workflows-head h3 { margin-bottom: 4px; font-size: 18px; }
+.workflows-admin .workflows-head select { width: auto; }
+.workflows-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.workflows-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 6px; box-sizing: border-box; width: 100%; height: 100%; padding: 16px; font: inherit; color: inherit; text-align: start;
+    background: var(--bg, #14141f); border: 1px solid var(--border, #30363d); border-radius: 12px; transition: border-color 0.12s;
+}
+button.workflows-card { cursor: pointer; }
+.workflows-card:hover { border-color: var(--blue, #4a8aff); }
+.workflows-card strong { font-size: 15px; overflow-wrap: anywhere; }
+.workflows-card > span:not([class]) { flex: 1; font-size: 13px; color: var(--muted, #8a9bb5); overflow-wrap: anywhere; }
+.workflows-card .connections-buttons { margin-top: 6px; }
+.workflows-marks { display: flex; gap: 5px; margin-bottom: 4px; }
+.workflows-marks .workflow-mark { width: 28px; height: 28px; border-radius: 8px; }
+.workflows-marks .workflow-icon { width: 15px; height: 15px; }
+.workflows-none { padding: 26px; text-align: center; border: 1px dashed var(--border, #30363d); border-radius: 12px; }
+.workflows-state { display: inline-block; padding: 1px 9px; font-size: 12px; line-height: 1.6; border: 1px solid var(--border, #30363d); border-radius: 99px; }
+.workflows-state.is-done { color: var(--success, #3fb950); border-color: currentcolor; }
+.workflows-state.is-failed { color: var(--danger, #ff7b72); border-color: currentcolor; }
+.workflows-state.is-running { color: var(--blue, #4a8aff); border-color: currentcolor; }
+
+/* The editor */
+.workflow-editor {
+    position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: calc(100vh - 210px); min-height: 480px; overflow: hidden; color: var(--text, #e8e8e8);
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px;
+}
+.workflow-editor.whole { position: fixed; z-index: 90; inset: 0; height: auto; border: 0; border-radius: 0; }
+.workflow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border, #30363d); }
+.workflow-bar .workflow-name { flex: 1 1 10em; min-width: 8em; font-size: 15px; font-weight: 600; }
+.workflows-admin .workflow-bar input.workflow-name { width: auto; padding: 7px 10px; font-size: 15px; background: none; border-color: transparent; }
+.workflows-admin .workflow-bar input.workflow-name:is(:hover, :focus) { border-color: var(--border, #30363d); }
+.workflow-version { font-size: 12px; color: var(--muted, #8a9bb5); }
+.workflow-version.workflow-open { color: var(--warning, #e3b341); }
+.workflow-main { flex: 1; display: flex; min-height: 0; }
+.workflow-stage { position: relative; flex: 1; min-width: 0; }
+.workflow-tools {
+    position: absolute; z-index: 5; bottom: 14px; left: 14px; display: flex; align-items: center; gap: 2px; padding: 4px;
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+.workflow-tool { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; font: 500 16px/1 system-ui, sans-serif; color: inherit; background: none; border: 0; border-radius: 7px; cursor: pointer; }
+.workflow-tool:hover:not(:disabled) { background: color-mix(in srgb, var(--muted, #8a9bb5) 18%, transparent); }
+.workflow-tool:disabled { opacity: 0.35; cursor: default; }
+.workflow-size { min-width: 42px; font-size: 12px; text-align: center; color: var(--muted, #8a9bb5); }
+
+/* The settings beside the picture */
+.workflow-side { flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; width: 340px; padding: 16px; overflow-y: auto; border-inline-start: 1px solid var(--border, #30363d); }
+.workflow-side h4 { margin: 0 !important; font-size: 15px; }
+.workflow-heading { display: flex; align-items: center; gap: 12px; }
+.workflow-form, .workflow-arguments { display: grid; gap: 14px; min-width: 0; }
+.workflow-form > details > .workflow-form { margin-top: 12px; }
+.workflows-admin .workflow-side :is(textarea, input) { resize: vertical; line-height: 1.45; }
+.workflow-arguments { padding-inline-start: 12px; border-inline-start: 2px solid var(--border, #30363d); }
+.workflow-quiet { font-size: 13px; color: var(--muted, #8a9bb5); }
+.workflow-wrong { padding: 8px 12px !important; font-size: 13px; color: var(--danger, #ff7b72); border: 1px solid currentcolor; border-radius: 8px; }
+.workflow-wrong:empty { display: none; }
+.workflow-values { font-size: 12px; }
+.workflow-values summary { font-size: 12px !important; color: var(--blue, #4a8aff); }
+.workflow-values div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.workflow-values button { padding: 3px 10px; font: inherit; color: inherit; cursor: pointer; background: color-mix(in srgb, var(--blue, #4a8aff) 14%, transparent); border: 0; border-radius: 99px; }
+.workflow-gives:empty { display: none; }
+.workflow-gives { display: grid; gap: 8px; margin-top: 4px; justify-items: start; }
+.workflow-field-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 6px; width: 100%; }
+.workflow-field-row code { grid-row: 2; padding: 0 4px !important; font-size: 11px !important; color: var(--muted, #8a9bb5); }
+.workflow-quiet-button { padding: 4px 6px; font: inherit; font-size: 12px; color: var(--blue, #4a8aff); cursor: pointer; background: none; border: 0; }
+.workflow-tick { display: flex; align-items: center; gap: 8px; }
+.workflow-ask { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.workflow-ask > :first-child { grid-column: 1 / -1; }
+.workflow-step-buttons { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border, #30363d); }
+.workflow-versions { display: grid; gap: 10px; margin-top: 10px !important; }
+.workflow-versions li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+/* Which step? */
+.workflow-menu {
+    position: absolute; z-index: 20; display: grid; gap: 2px; box-sizing: border-box; width: 340px; max-width: calc(100% - 16px); padding: 8px;
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px; box-shadow: 0 16px 44px rgb(0 0 0 / 38%);
+}
+.workflow-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 10px; font: inherit; color: inherit; text-align: start; background: none; border: 0; border-radius: 9px; cursor: pointer; }
+.workflow-menu button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--muted, #8a9bb5) 16%, transparent); }
+.workflow-menu .workflow-mark { width: 36px; height: 36px; border-radius: 10px; }
+.workflow-menu .workflow-words span { white-space: normal; }
+
+/* What came out */
+.workflow-result { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border, #30363d); }
+.workflow-result:last-child { border: 0; }
+.workflow-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.workflow-table { overflow-x: auto; }
+.workflow-table table { border-collapse: collapse; font-size: 12px; }
+.workflow-table :is(th, td) { max-width: 18em; padding: 5px 8px; text-align: start; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--border, #30363d); }
+.workflow-entries { display: grid; gap: 10px; margin: 0; padding-inline-start: 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.workflow-facts dt { color: var(--muted, #8a9bb5); }
+.workflow-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.workflow-dialog { box-sizing: border-box; width: min(34em, 92vw); padding: 22px; color: var(--text, #e8e8e8); background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px; }
+.workflow-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.workflow-dialog form, .workflow-dialog label { display: grid; gap: 12px; }
+.workflow-dialog label { gap: 5px; }
+
+@media (width < 900px) {
+    .workflow-main { flex-direction: column; }
+    .workflow-side { width: auto; max-height: 45%; border-inline-start: 0; border-top: 1px solid var(--border, #30363d); }
+}
