@@ -40,7 +40,7 @@
 
     const tool = (name, sign, click) => h('button', { type: 'button', class: 'workflow-tool', 'aria-label': name, title: name, click }, WorkflowCanvas.icon(sign));
 
-    function panel({ call: ask }) {
+    function panel({ call: coordinator }) {
         let workspace = '';
         let places = []; // the person's workspaces: [id, name]
         const body = h('div', { class: 'workflows-body' });
@@ -54,17 +54,28 @@
             known: null, // what /steps says: the kinds of steps, the systems, the examples
             assistants: [], // for a step that lets one of them answer
             models: [],
-            leave: () => true, // whether the page may be left: asks about changes that aren't saved
+            leave: async () => true, // whether the page may be left: asks about changes that aren't saved
+            sure,
             when,
             tool, // a small button with one of the icons of workflow-canvas.js
             says, // what was done, or why not. The editor and a run show it over the picture
-            call: (method, path, data) => ask(method, `/studio${path}`, data, workspace),
+            call: (method, path, data) => coordinator(method, `/studio${path}`, data, workspace),
             say: (text, wrong = false) => { says.textContent = text; says.classList.toggle('failed', wrong); },
             list,
             open,
             begin: (one, version) => WorkflowRun.begin(app, one, version),
         };
         const { call, say } = app;
+
+        /** Asks before something that can't be taken back. A promise of the answer. */
+        function sure(question, yes, no) {
+            return new Promise((answer) => {
+                const dialog = h('dialog', { class: 'workflow-dialog', close: () => { dialog.remove(); answer(dialog.returnValue === 'yes'); } },
+                    h('p', {}, question), h('div', { class: 'connections-buttons' }, button(no, () => dialog.close()), button(yes, () => dialog.close('yes'), 'danger')));
+                el.append(dialog);
+                dialog.showModal();
+            });
+        }
 
         async function refresh() {
             if (body.querySelector('.workflow-view')) return; // somebody is at work in it
@@ -73,7 +84,7 @@
 
         /** The person's workspaces, and what the editor has to know. */
         async function prepare() {
-            const me = await ask('GET', '/identity/me');
+            const me = await coordinator('GET', '/identity/me');
             if (!me.ok) return me;
             places = Object.entries(me.data.workspace_names || {});
             if (!places.some(([id]) => id === workspace)) workspace = me.data.default_workspace_id || (places[0] || [''])[0];
@@ -83,12 +94,12 @@
             app.known = steps.data;
             // Only for two lists of choices: the page doesn't wait for them.
             call('GET', '/assistants').then((r) => { if (r.ok) app.assistants = r.data.assistants; });
-            ask('GET', '/v1/models', undefined, workspace).then((r) => { if (r.ok) app.models = r.data.data.map((m) => m.id); });
+            coordinator('GET', '/v1/models', undefined, workspace).then((r) => { if (r.ok) app.models = r.data.data.map((m) => m.id); });
             return steps;
         }
 
         async function list() {
-            app.leave = () => true;
+            app.leave = async () => true;
             el.append(says);
             const ready = await prepare();
             const [flows, runs] = ready.ok ? await Promise.all([call('GET', '/workflows'), call('GET', '/workflow-runs?limit=20')]) : [ready, ready];

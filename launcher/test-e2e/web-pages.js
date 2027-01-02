@@ -43,6 +43,7 @@ const servicesStandIn = require('./services-stand-in');
 const diagnosisStandIn = require('./diagnosis-stand-in');
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
+const flows = require('./workflows-stand-in')(EVIL, true);
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -366,7 +367,8 @@ const PAGES = {
     '/chat': ['index.html', {}],
 };
 
-function answer({ method, url, pathname, body, json, stream }) {
+function answer({ method, url, pathname, body, json, stream, req }) {
+    if (pathname.startsWith('/ui/workflows/')) return json(...flows.answer(method, url.slice('/ui/workflows'.length), body, req.headers['x-nettrades-workspace']));
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
     if (method === 'POST' && pathname === '/auth/invited') {
         bodies[pathname] = body;

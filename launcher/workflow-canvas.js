@@ -142,6 +142,7 @@
         // ---- Fingers, the mouse, and a card that is dragged -------------------
         const fingers = new Map();
         let drag = null; // { id, el, ghost, from, near }
+        let dropped = false; // a drag has just ended, and its click may still come
 
         // The window is listened to only while something is pressed: then a drag goes
         // on outside the picture, and nothing stays behind when the page is gone.
@@ -149,6 +150,7 @@
         const listen = (on) => { for (const [name, what] of Object.entries(during)) window[on ? 'addEventListener' : 'removeEventListener'](name, what); };
 
         view.addEventListener('pointerdown', (e) => {
+            dropped = false;
             if (e.button > 1 || e.target.closest('.workflow-add, .workflow-end')) return;
             const point = here(e);
             if (!fingers.size) listen(true);
@@ -224,14 +226,16 @@
             if (drag.near) drag.near.el.classList.remove('near');
             drag.el.classList.remove('left');
             view.classList.remove('dragging');
-            // The click that follows a drag isn't a choice.
-            if (drag.ghost) {
-                const no = (e) => e.stopPropagation();
-                window.addEventListener('click', no, { capture: true });
-                setTimeout(() => window.removeEventListener('click', no, { capture: true }));
-            }
+            dropped = !!drag.ghost;
             drag = null;
         }
+        // The click that ends a drag isn't a choice. Only that one: the next press ends
+        // it, and the keyboard's clicks (detail 0) always count. No timer: browsers hold
+        // those back in a window that isn't in front.
+        view.addEventListener('click', (e) => {
+            if (dropped && e.detail) e.stopPropagation();
+            dropped = false;
+        }, { capture: true });
 
         // ---- The keyboard ----------------------------------------------------
         view.addEventListener('keydown', (e) => {

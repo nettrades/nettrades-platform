@@ -55,7 +55,17 @@ app.whenReady().then(async () => {
         await p.js("document.documentElement.dataset.theme = 'dark'; 0;");
     };
     // What a person does with the mouse: at the middle of an element, or at a point.
-    const middle = (what) => p.js(`(() => { const r = ${what}.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+    // The picture settles first: on a busy computer it is still being fitted into the window.
+    const middle = async (what) => {
+        const where = () => p.js(`(() => { const r = ${what}.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+        for (let was = await where(), same = 0; ;) {
+            await new Promise((r) => setTimeout(r, 50));
+            const now = await where();
+            same = now.x === was.x && now.y === was.y ? same + 1 : 0;
+            if (same === 3) return now;
+            was = now;
+        }
+    };
     const mouse = (kind, at, more = {}) => p.win.webContents.sendInputEvent({ type: kind, x: at.x, y: at.y, button: 'left', clickCount: 1, ...more });
     const click = async (what) => { const at = await middle(what); mouse('mouseMove', at); mouse('mouseDown', at); mouse('mouseUp', at); };
     const drag = async (from, to) => {
@@ -70,7 +80,6 @@ app.whenReady().then(async () => {
 
     // ---- The list ------------------------------------------------------------
     await p.until('the list', says('Letters to our leads'));
-    await p.js("window.confirm = () => { window.asked = (window.asked || 0) + 1; return window.yes || false; }; 0;");
     checks.saysWhose = await p.js(`${says('Only for you')} && ${says('From Grace')} && ${says('Answer from our documents')}`);
     checks.othersCanBeRun = await p.js(`!!${labelled('Look')}`);
     await picture('list');
@@ -111,6 +120,9 @@ app.whenReady().then(async () => {
     await picture('drag');
     drop();
     await p.until('the step behind the loop', `WorkflowEditor.unsaved().workflow.steps.length === 3 && !document.querySelector('.workflow-ghost')`);
+    // Right after a drag every button works, and the card that was dragged isn't chosen by it.
+    await press('Save');
+    await p.until('the answer to Save', says('Give the workflow a name first.'));
     await p.js(`${card('answer')}.focus(); 0;`);
     key('z', ['control']);
     await p.until('it back in the loop', 'WorkflowEditor.unsaved().workflow.steps.length === 2');
@@ -181,14 +193,18 @@ app.whenReady().then(async () => {
     await p.js(`${card('entries')}.click(); 0;`);
     await type('Name', `Leads ${EVIL}`);
     await press('← All workflows');
-    checks.asksBeforeItForgets = await p.js(`window.asked === 1 && !!${box}.querySelector('.workflow-view')`);
+    await p.until('the question', says('Your changes aren\'t saved.'));
+    await press('Stay here');
+    await p.until('the question gone', `!${box}.querySelector('dialog')`);
+    checks.asksBeforeItForgets = await p.js(`!!${box}.querySelector('.workflow-view')`);
     // The Launcher makes its panel again: the list offers to go on.
     await p.js(`(() => { const old = ${box}; const made = WorkflowsAdmin.panel({ call: askForWorkflows }); old.replaceWith(made); made.refresh(); })(); 0;`);
     await p.until('the offer to go on', says('has changes that aren’t saved') .replace('’', "'"));
     await press('Go on with it');
     await p.until('the changes', `${card('entries')}.textContent.includes('Leads <img')`);
-    await p.js('window.yes = true; 0;');
     await press('← All workflows');
+    await p.until('the question', says('Your changes aren\'t saved.'));
+    await press('Leave without saving');
     await p.until('the list', says('Your last runs'));
     checks.forgets = await p.js(`!${says('has changes')}`);
     await press('Look');
@@ -214,7 +230,8 @@ app.whenReady().then(async () => {
     await press('Open the workflow');
     await p.until('the settings', `!!${labelled('Delete this workflow')}`);
     await press('Delete this workflow');
-    await press('Delete');
+    await p.until('the question', says('with all its versions and runs?'));
+    await press('Delete it');
     await p.until('the list', says('Your last runs'));
     checks.deletes = server.kept.length === 3;
 

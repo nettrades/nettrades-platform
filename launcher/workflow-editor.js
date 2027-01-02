@@ -76,7 +76,7 @@
         canvas.onZoom((z) => { size.textContent = `${Math.round(z * 100)}%`; });
         const box = h('div', { class: 'workflow-editor', keydown: keys },
             h('header', { class: 'workflow-bar' },
-                button('← All workflows', () => { if (app.leave()) list(); }), title, state,
+                button('← All workflows', async () => { if (await app.leave()) list(); }), title, state,
                 h('span', { class: 'connections-buttons' }, mine && [save, attempt, publish], !mine && button('Run', () => app.begin(one, one.version), 'primary'))),
             h('div', { class: 'workflow-main' },
                 h('div', { class: 'workflow-stage' }, canvas.el, app.says,
@@ -162,7 +162,7 @@
             const parts = [h('h4', {}, 'This workflow'), about, h('label', { class: 'workflow-tick' }, open, 'Everybody in the workspace may run it')];
             if (mine && !flow().steps.length) parts.push(h('p', { class: 'workflow-quiet' }, 'Press + in the picture to add the first step.'));
             else parts.push(h('p', { class: 'workflow-quiet' }, mine ? 'Choose a step to change it. Drag a step to another + to move it. Drag the background to look around; Ctrl and the wheel of the mouse zoom.' : 'Choose a step to see what it does.'));
-            if (mine && made) parts.push(versions(), h('div', { class: 'workflow-step-buttons' }, button('Delete this workflow', (e) => sure(e.target))));
+            if (mine && made) parts.push(versions(), h('div', { class: 'workflow-step-buttons' }, button('Delete this workflow', removeIt)));
             return parts;
         }
         async function share(tick) {
@@ -186,12 +186,12 @@
             });
             return more;
         }
-        function sure(pressed) {
-            pressed.replaceWith(h('span', { class: 'connections-buttons' }, 'With all its versions and runs?', button('Delete', async () => {
-                const r = await call('DELETE', `/assistants/${made}`);
-                if (!r.ok) return say(failure(r), true);
-                return list();
-            }, 'danger'), button('Keep it', () => settings())));
+        async function removeIt() {
+            if (!await app.sure(`Delete “${history.now.name}” with all its versions and runs?`, 'Delete it', 'Keep it')) return;
+            const r = await call('DELETE', `/assistants/${made}`);
+            if (!r.ok) { say(failure(r), true); return; }
+            forget();
+            list();
         }
 
         // ---- Adding, and what the keyboard does -------------------------------
@@ -301,8 +301,8 @@
             say(`Version ${latest} runs from now on. Runs that have begun keep theirs.`);
         }
 
-        app.leave = () => {
-            if (atWork && !window.confirm('Leave without saving your changes?')) return false;
+        app.leave = async () => {
+            if (atWork && !await app.sure('Your changes aren\'t saved. Leave without them?', 'Leave without saving', 'Stay here')) return false;
             forget();
             return true;
         };

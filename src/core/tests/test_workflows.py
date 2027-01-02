@@ -416,6 +416,33 @@ def test_an_editor_is_told_what_is_wrong(setup, mia):
     assert len(told["examples"]) == len(workflow_examples.EXAMPLES)
 
 
+def test_the_page_finds_all_that_it_reads(setup, mia):
+    """launcher/workflows-admin.js and its parts are tested against a stand-in
+    (test-e2e/workflows-stand-in.js). Here the server itself gives these fields."""
+    hers, _ = mia
+    asks = [{"name": "who", "label": "To whom?", "needed": True}]
+    step = ASK | {"instructions": "Hi {{input.who}}"}
+    one = build(setup, hers, step, asks=asks, about="Greets", shared="workspace")
+    (card,) = do(setup, hers, "GET", "/workflows")["workflows"]
+    wanted = {"assistant_id", "name", "about", "version", "latest", "shared", "mine"}
+    assert wanted | {"owner_name"} <= set(card)
+    opened = do(setup, hers, "GET", f"/workflows/{one}")
+    assert wanted | {"in_use", "workflow"} <= set(opened)
+    assert opened["workflow"]["asks"] == asks
+    change = {"name": "L", "workflow": {"asks": asks, "steps": [step]}, "version": 1}
+    saved = do(setup, hers, "PUT", f"/workflows/{one}", change)
+    assert saved == {"assistant_id": one, "version": 2, "in_use": 1}
+    new, old = do(setup, hers, "GET", f"/assistants/{one}/versions")["versions"]
+    assert (new["version"], old["version"]) == (2, 1) and new["made_at"]
+    run = done(setup, hers, one, input={"who": "Ada"})
+    listed = {"run_id", "assistant_id", "version", "state", "why", "why_step"}
+    assert listed | {"begun_at", "given", "steps"} <= set(run)
+    assert run["given"] == {"who": "Ada"}
+    assert {"place", "step", "state", "why", "result"} <= set(run["steps"][0])
+    (row,) = do(setup, hers, "GET", "/workflow-runs?limit=20")["runs"]
+    assert listed | {"begun_at"} <= set(row)
+
+
 def test_the_list_of_runs_has_pages(setup, mia):
     hers, _ = mia
     one = build(setup, hers, ASK | {"instructions": "Hi"})

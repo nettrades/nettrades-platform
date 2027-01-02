@@ -50,7 +50,7 @@ button.workflows-card { cursor: pointer; }
 .workflow-stage { position: relative; flex: 1; min-width: 0; }
 .workflow-tools {
     position: absolute; z-index: 5; bottom: 14px; left: 14px; display: flex; align-items: center; gap: 2px; padding: 4px;
-    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
 }
 .workflow-tool { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; color: inherit; background: none; border: 0; border-radius: 7px; cursor: pointer; }
 .workflow-tool .workflow-icon { width: 18px; height: 18px; }
@@ -61,7 +61,7 @@ button.workflows-card { cursor: pointer; }
 /* What was done, over the picture, where it is seen also in the whole window */
 .workflow-stage .connections-status {
     position: absolute; z-index: 6; top: 14px; left: 50%; translate: -50%; box-sizing: border-box; width: max-content; max-width: calc(100% - 28px); margin: 0 !important; padding: 8px 14px;
-    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
 }
 .workflow-stage .connections-status.failed { border-color: var(--danger, #da3633); }
 
@@ -96,7 +96,7 @@ button.workflows-card { cursor: pointer; }
 /* Which step? */
 .workflow-menu {
     position: absolute; z-index: 20; display: grid; gap: 2px; box-sizing: border-box; width: 340px; max-width: calc(100% - 16px); padding: 8px;
-    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px; box-shadow: 0 16px 44px rgb(0 0 0 / 38%);
+    background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.38);
 }
 .workflow-menu button { display: flex; align-items: center; gap: 12px; padding: 9px 10px; font: inherit; color: inherit; text-align: start; background: none; border: 0; border-radius: 9px; cursor: pointer; }
 .workflow-menu button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--muted, #8a9bb5) 16%, transparent); }
@@ -117,7 +117,7 @@ button.workflows-card { cursor: pointer; }
 .workflow-facts dt { color: var(--muted, #8a9bb5); }
 .workflow-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .workflow-dialog { box-sizing: border-box; width: min(34em, 92vw); padding: 22px; color: var(--text, #e8e8e8); background: var(--panel, #1c2333); border: 1px solid var(--border, #30363d); border-radius: 14px; }
-.workflow-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.workflow-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .workflow-dialog form, .workflow-dialog label { display: grid; gap: 12px; }
 .workflow-dialog label { gap: 5px; }
 

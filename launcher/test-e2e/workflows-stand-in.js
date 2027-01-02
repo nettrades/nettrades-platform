@@ -118,7 +118,7 @@ module.exports = (evil = '', filled = false) => {
         if (one) return [inner(one, Number(url.searchParams.get('version')) || one.in_use)];
         if (where === '/studio/workflow-runs') return [{ runs: runs.map(({ steps: _, todo: __, ...r }) => r), next: null }];
         const run = runs.find((r) => where.split('/').includes(r.run_id));
-        if (run && where.endsWith('/stop')) { run.state = 'stopped'; for (const s of run.steps) if (s.state === 'running') s.state = 'stopped'; return [{}]; }
+        if (run && where.endsWith('/stop')) { run.state = 'stopped'; return [{}]; }
         if (run) return [(({ todo: _, ...r }) => JSON.parse(JSON.stringify(r)))(run)];
         return [{ detail: 'Not Found' }, 404];
     }

@@ -31,7 +31,9 @@
     /** What the cards show of a run: { step: { state, why } }. A step inside a loop has many results: the last one counts. */
     function statesOf(run) {
         const found = {};
-        for (const s of run.steps) found[s.step] = { state: s.state, why: s.why && s.state !== 'failed' ? { yes: 'Yes', no: 'No' }[s.why] || s.why : '' };
+        // A step that was at work when the run ended didn't get to its end.
+        const over = ENDED.includes(run.state);
+        for (const s of run.steps) found[s.step] = { state: over && s.state === 'running' ? 'stopped' : s.state, why: s.why && s.state !== 'failed' ? { yes: 'Yes', no: 'No' }[s.why] || s.why : '' };
         return found;
     }
 
@@ -67,7 +69,7 @@
             if (!r.ok) return say(`This version of the workflow can't be read: ${failure(r)}`, true);
             one = r.data;
         }
-        app.leave = () => true;
+        app.leave = async () => true;
         let timer = null;
         let selected = null;
         const state = h('span', { class: 'workflows-state' });
@@ -93,7 +95,7 @@
             side.replaceChildren(h('h4', {}, !selected && run.state === 'done' ? 'The result' : step ? step.title : 'It is at work'),
                 ...(!step ? [h('p', { class: 'workflow-quiet' }, 'You can leave this page: it goes on. Choose a step to see what it gave.')]
                     : mine.length ? mine.map((s) => h('div', { class: 'workflow-result' }, mine.length > 1 && h('small', {}, `Entry ${s.place.split('/').slice(1).map((n) => Number(n) + 1).join('.')}`),
-                        s.state === 'failed' ? h('p', { class: 'failed' }, s.why) : s.state === 'done' ? WorkflowStep.result(s.result) : h('p', { class: 'workflow-quiet' }, s.why ? `At work: ${s.why}` : 'At work …')))
+                        s.state === 'failed' ? h('p', { class: 'failed' }, s.why) : s.state === 'done' ? WorkflowStep.result(s.result) : h('p', { class: 'workflow-quiet' }, ENDED.includes(run.state) ? 'It was stopped.' : s.why ? `At work: ${s.why}` : 'At work …')))
                         : [h('p', { class: 'workflow-quiet' }, ENDED.includes(run.state) ? 'This step wasn\'t needed.' : 'Its turn hasn\'t come yet.')]));
         }
         function show() {
