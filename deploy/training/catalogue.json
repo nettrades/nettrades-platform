@@ -1,36 +1,5 @@
 {
-  "about": "What scripts/train.py can install and train (#945). Everything has a fixed digest or checksum. card_gb and memory_gb are what a training needs, estimated. The llama.cpp release is the one of deploy/docker/Dockerfile.cluster-engine.",
-  "tools": [
-    {
-      "id": "unsloth",
-      "name": "Unsloth",
-      "for": "one graphics card",
-      "licence": "Apache-2.0",
-      "image": "unsloth/unsloth@sha256:ace4aa48afefbe42bc9fe9f1f9e25ebfc46d9d6dd5d44c4722d18990d642a1a1",
-      "version": "core-v0.1.945-beta",
-      "download_gb": 9,
-      "disk_gb": 27,
-      "driver": 570,
-      "processors": [
-        "x86_64",
-        "aarch64"
-      ]
-    },
-    {
-      "id": "axolotl",
-      "name": "Axolotl",
-      "for": "one or several graphics cards in one computer",
-      "licence": "Apache-2.0",
-      "image": "axolotlai/axolotl@sha256:0dd1dbe029aedad0f15c604fcf98dbdef77f5c143172978a9d48bebc59b30a2d",
-      "version": "0.22.0",
-      "download_gb": 9,
-      "disk_gb": 28,
-      "driver": 580,
-      "processors": [
-        "x86_64"
-      ]
-    }
-  ],
+  "about": "What scripts/train.py can download and train (#945). Everything has a checksum. card_gb and memory_gb are what a training needs, estimated. The llama.cpp release is the one of deploy/docker/Dockerfile.cluster-engine.",
   "llama.cpp": {
     "version": "b13047",
     "source": {

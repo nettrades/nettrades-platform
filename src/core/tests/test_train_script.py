@@ -1,13 +1,14 @@
 """Training a model on this computer (#945): scripts/train.py.
 
 Docker and nvidia-smi are stand-ins that write down what they were asked, and
-the downloads come from a folder. What the tools themselves do can't be tested
-here: that was tried with the real images, and docs/user/train-a-model.md says
-with which result.
+the downloads come from a folder. What the libraries do can't be tested here: that
+was tried with the real image, and docs/user/train-a-model.md says with which
+result.
 """
 
 from __future__ import annotations
 
+import email.message
 import hashlib
 import importlib.util
 import io
@@ -15,34 +16,45 @@ import json
 import os
 import platform
 import re
+import shutil
 import tarfile
+from importlib.metadata import PackagePath
 
 import pytest
-import yaml
 
 from conftest import REPO
 
-spec = importlib.util.spec_from_file_location("train", REPO / "scripts" / "train.py")
-train = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(train)
+TRAINING = REPO / "deploy" / "training"
 
-CARD = "NVIDIA RTX 5090, 32768, 30000, 590.12"
+
+def program(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+train = program(REPO / "scripts" / "train.py")
+licences = program(TRAINING / "licences.py")
+
+CARD = "GPU-1, NVIDIA RTX 5090, 32768, 30000, 590.12"
 DOCKER = r"""#!/bin/bash
 printf '%s\n' "$*" >> "$LOG"
 case "$1" in
     image)
         case "$2" in
             inspect) grep -qxF "$3" "$IMAGES" ;;
-            rm) sed -i "\|$3|d" "$IMAGES" ;;
+            ls) cat "$IMAGES" ;;
+            rm) shift 2; for i in "$@"; do sed -i "\|$i|d" "$IMAGES"; done ;;
         esac ;;
-    pull) echo "$2" >> "$IMAGES" ;;
+    build) [ -e "$PLACE/build-fails" ] && exit 1
+        echo "${2#--tag=}" >> "$IMAGES" ;;
     info) echo "$PLACE" ;;
     run)
         out="$(printf '%s\n' "$@" | sed -n 's|^--volume=\(.*\):/out$|\1|p')"
         case "$*" in
             *finish.py*) [ -e "$PLACE/finish-fails" ] && exit 3
                 touch "$out/${!#}.gguf" ;;
-            *entrypoint=chown*) ;;
             *) echo "learning"; mkdir -p "$out/checkpoints/checkpoint-50"
                 [ -e "$PLACE/training-fails" ] && exit 7 ;;
         esac
@@ -142,8 +154,11 @@ def computer(tmp_path, monkeypatch, capsys):
 # ── What is in the catalogue ────────────────────────────────────────────────
 def test_everything_has_a_digest():
     found = train.catalogue()
-    for tool in found["tools"]:
-        assert re.fullmatch(r"[a-z/]+@sha256:[0-9a-f]{64}", tool["image"])
+    assert re.search(
+        r"^FROM python:\S+@sha256:[0-9a-f]{64}$",
+        (TRAINING / "Dockerfile").read_text(),
+        re.M,
+    )
     for model in found["models"]:
         # A commit, and not a branch whose files can change.
         assert re.search(r"/resolve/[0-9a-f]{40}/$", model["url"])
@@ -197,42 +212,123 @@ def test_too_few_examples(computer):
 
 
 # ── Installing ──────────────────────────────────────────────────────────────
-def test_a_tool_is_installed_and_removed(computer):
-    assert computer("install", "unsloth")[0] == 0
-    assert "installed already" in computer("install", "unsloth")[1]
-    (pulled,) = computer.asked("pull")
-    assert "@sha256:" in pulled
-    assert "Unsloth, for one graphics card: installed" in computer("list")[1]
-    assert computer("remove", "unsloth")[0] == 0
+def test_it_is_installed_and_removed(computer):
+    assert computer("install")[0] == 0
+    assert "installed already" in computer("install")[1]
+    (built,) = computer.asked("build")
+    assert built.endswith(str(TRAINING)) and train.image() in built
+    assert "What trains models: installed" in computer("list")[1]
+    assert computer("remove")[0] == 0
     assert computer.images.read_text() == ""
-    assert "isn't installed" in computer("remove", "unsloth")[1]
+    assert "isn't installed" in computer("remove")[1]
+
+
+def test_an_update_builds_a_new_one(computer, monkeypatch, tmp_path):
+    computer("install")
+    before = train.image()
+    changed = tmp_path / "programs"
+    shutil.copytree(TRAINING, changed)
+    with open(changed / "requirements.txt", "a") as f:
+        f.write("# another version\n")
+    monkeypatch.setattr(train, "PROGRAMS", changed)
+    code, said = computer.train()
+    assert code == 1 and "an update has changed it" in said
+    # One that can't be built takes nothing away.
+    (computer.place / "build-fails").touch()
+    assert computer("install")[0] == 1
+    assert computer.images.read_text().split() == [before]
+    (computer.place / "build-fails").unlink()
+    assert computer("install")[0] == 0
+    assert computer.images.read_text().split() == [train.image()] != [before]
 
 
 def test_what_is_refused_before_anything_is_downloaded(computer, monkeypatch):
-    code, said = computer("install", "other")
-    assert code == 1 and "There are: unsloth, axolotl" in said
     code, said = computer.train()
-    assert code == 1 and "nettrades train install unsloth" in said
+    assert code == 1 and "nettrades train install" in said
     full = type("Usage", (), {"free": 5 * train.GB})
     monkeypatch.setattr(train.shutil, "disk_usage", lambda place: full)
-    code, said = computer("install", "unsloth")
+    code, said = computer("install")
     assert code == 1 and "disk space; 5 GB are free" in said
-    monkeypatch.setattr(platform, "machine", lambda: "aarch64")
-    assert computer("install", "axolotl")[0] == 1
-    assert computer.asked("pull") == [] and computer.asked("run") == []
+    monkeypatch.setattr(platform, "machine", lambda: "riscv64")
+    code, said = computer("install")
+    assert code == 1 and "x86_64 or aarch64" in said
+    assert computer.asked("build") == [] and computer.asked("run") == []
+
+
+# ── Licences ────────────────────────────────────────────────────────────────
+class Package:
+    """What licences.py reads of a package that is installed."""
+
+    def __init__(self, folder, name="some", files=(), **about):
+        self.metadata = email.message.Message()
+        self.metadata["Name"] = name
+        for key, value in about.items():
+            self.metadata[key.replace("_", "-")] = value
+        self.files = []
+        for n, text in enumerate(files):
+            path = PackagePath(f"{name}{n}.py")
+            (folder / path).write_text(text)
+            path.dist = self
+            self.files.append(path)
+        self.locate_file = lambda path: folder / path
+
+
+MIT = "# SPDX-License-Identifier: MIT\n"
+
+
+@pytest.mark.parametrize(
+    "about",
+    [
+        {"License_Expression": "MIT"},
+        {"License_Expression": "MPL-2.0 AND (MIT OR Apache-2.0 WITH LLVM-exception)"},
+        {"License": "Apache 2.0 License"},
+        {"License": "x" * 900, "Classifier": "License :: OSI Approved :: MIT License"},
+        {"name": "nvidia-cublas", "License": "NVIDIA Proprietary Software"},
+    ],
+)
+def test_a_licence_that_was_looked_at(tmp_path, about):
+    assert list(licences.problems([Package(tmp_path, files=[MIT, ""], **about)])) == []
+
+
+@pytest.mark.parametrize(
+    "about, named",
+    [
+        ({"License_Expression": "AGPL-3.0-only"}, "AGPL-3.0-only"),
+        ({"License_Expression": "Apache-2.0 AND AGPL-3.0-only"}, "AGPL-3.0-only"),
+        ({"License_Expression": "LicenseRef-Community"}, "LicenseRef-Community"),
+        ({"License": "GPLv3"}, "GPLv3"),
+        ({}, "doesn't say"),
+    ],
+)
+def test_any_other_licence_stops_the_build(tmp_path, about, named):
+    (found,) = licences.problems([Package(tmp_path, **about)])
+    assert found.startswith("some: ") and named in found
+
+
+def test_a_file_can_say_something_else_than_its_package(tmp_path):
+    other = '"""Text."""\n# SPDX-License-Identifier: AGPL-3.0-only\nimport os\n'
+    package = Package(tmp_path, files=[MIT, other], License_Expression="Apache-2.0")
+    (found,) = licences.problems([package])
+    assert "AGPL-3.0-only" in found and "some1.py" in found
+
+
+def test_the_image_is_built_only_with_licences_that_were_looked_at():
+    text = (TRAINING / "Dockerfile").read_text()
+    assert "--require-hashes --only-binary=:all:" in text
+    assert text.index("pip install") < text.index("RUN python /licences.py")
 
 
 # ── Is the computer good enough? ────────────────────────────────────────────
 def test_the_card_has_to_be_there_and_free(computer):
-    computer("install", "unsloth"), computer("install", "axolotl")
-    computer.cards("NVIDIA RTX 5090, 32768, 300, 590.12")
+    computer("install")
+    computer.cards("GPU-1, NVIDIA RTX 5090, 32768, 300, 590.12")
     code, said = computer.train()
     assert code == 1 and "something uses it" in said and "0.3 GB are free" in said
-    computer.cards("NVIDIA GT 1030, 1024, 1000, 590.12")
+    computer.cards("GPU-1, NVIDIA GT 1030, 1024, 1000, 590.12")
     code, said = computer.train()
     assert code == 1 and "something uses it" not in said
-    computer.cards("NVIDIA RTX 5090, 32768, 30000, 575.1")
-    code, said = computer.train("--tool", "axolotl")
+    computer.cards("GPU-1, NVIDIA RTX 5090, 32768, 30000, 575.1")
+    code, said = computer.train()
     assert code == 1 and "driver 580 or newer" in said
     computer.cards()
     code, said = computer.train()
@@ -241,17 +337,41 @@ def test_the_card_has_to_be_there_and_free(computer):
 
 
 def test_enough_memory_on_the_processor(computer, monkeypatch):
-    computer("install", "unsloth")
+    computer("install")
     monkeypatch.setattr(train, "memory_gb", lambda: 1.0)
     code, said = computer.train("--on-processor")
     assert code == 1 and "of memory; 1 GB are free" in said
 
 
+def card(number, free):
+    return f"GPU-{number}, NVIDIA RTX 5090, 32768, {int(free * 1024)}, 590.12"
+
+
+def test_the_cards_that_are_used(computer):
+    computer("install")
+    need = computer.found["models"][0]["card_gb"] = 10
+
+    def used(name):
+        code, said = computer.train(name=name)
+        if code:
+            return said
+        learns = computer.asked("run")[-2]
+        return re.search(r'--gpus="device=(\S+)"', learns)[1]
+
+    # The one with the most room, when the model fits on it.
+    computer.cards(card(1, need), card(2, need + 1))
+    assert used("one") == "GPU-2"
+    # All of them, when it is too big for each.
+    computer.cards(card(1, 6), card(2, 6))
+    assert used("both") == "GPU-1,GPU-2"
+    computer.cards(card(1, 5), card(2, 5))
+    assert "9.0 GB are free" in used("neither")
+
+
 # ── Training ────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("tool", ["unsloth", "axolotl"])
-def test_a_model_is_trained(computer, tool):
-    computer("install", tool)
-    code, said = computer.train("--tool", tool)
+def test_a_model_is_trained(computer):
+    computer("install")
+    code, said = computer.train()
     assert code == 0, said
     home = computer.home / "mine"
     assert f"Complete: {home}/out/mine.gguf" in said
@@ -263,38 +383,20 @@ def test_a_model_is_trained(computer, tool):
         assert "--read-only" in asked and "no-new-privileges" in asked
         volumes = re.findall(r"--volume=(\S+)", asked)
         assert [v for v in volumes if not v.endswith(":ro")] == [f"{home}/out:/out"]
-    learns, *_, makes = [r for r in runs if "entrypoint=chown" not in r]
-    assert "--gpus=all" in learns and "--gpus" not in makes
+        # With the rights of the person who started it, and no more.
+        assert f"--user={os.getuid()}:{os.getgid()}" in asked
+        assert "--cap-add" not in asked and train.image() in asked
+    learns, makes = runs
+    assert "train_adapter.py" in learns and "finish.py" in makes
+    assert '--gpus="device=GPU-1"' in learns and "--gpus" not in makes
     assert computer.home.stat().st_mode & 0o777 == 0o700
     # Once more: nothing is left to do.
     before = len(runs)
-    assert "complete already" in computer.train("--tool", tool)[1]
+    assert "complete already" in computer.train()[1]
     assert len(computer.asked("run")) == before
 
 
-def test_what_axolotl_wrote_as_root_is_given_back(computer, monkeypatch):
-    monkeypatch.setattr(os, "getuid", lambda: 1234)
-    computer("install", "axolotl")
-    assert computer.train("--tool", "axolotl")[0] == 0
-    back = [r for r in computer.asked("run") if "entrypoint=chown" in r]
-    assert len(back) == 2 and all("1234:" in r for r in back)
-
-
-def test_axolotl_can_read_what_was_given_back(computer):
-    """Root without any rights can't read a file of somebody else that only they
-    may read. Axolotl's adapter is such a file once it was given back, and the
-    last step has to read it. So does a training that goes on."""
-    for tool, rights in (("axolotl", ["DAC_OVERRIDE"]), ("unsloth", [])):
-        computer("install", tool)
-        computer.log.write_text("")
-        assert computer.train("--tool", tool, name=tool)[0] == 0
-        steps = [r for r in computer.asked("run") if "entrypoint=chown" not in r]
-        assert len(steps) == 2
-        for asked in steps:
-            assert re.findall(r"--cap-add=(\S+)", asked) == rights
-
-
-def test_it_is_given_back_too_when_somebody_stops_the_training(computer, monkeypatch):
+def test_somebody_stops_the_training(computer, monkeypatch):
     class Stopped:
         def read1(self, _size):
             raise KeyboardInterrupt
@@ -303,26 +405,20 @@ def test_it_is_given_back_too_when_somebody_stops_the_training(computer, monkeyp
 
     def popen(command, *args, **more):
         running = start(command, *args, **more)
-        if "--entrypoint=axolotl" in command:
+        if "/program/train_adapter.py" in command:
             running.communicate()
             running.stdout = Stopped()
         return running
 
-    monkeypatch.setattr(os, "getuid", lambda: 1234)
-    computer("install", "axolotl")
+    computer("install")
     monkeypatch.setattr(train.subprocess, "Popen", popen)
-    code, said = computer.train("--tool", "axolotl")
+    code, said = computer.train()
     assert code == 1 and "goes on from the last checkpoint" in said
-    # First the container has to have ended.
-    assert [x.split()[0] for x in computer.log.read_text().splitlines()][-2:] == [
-        "stop",
-        "run",
-    ]
-    assert "--entrypoint=chown" in computer.asked("run")[-1]
+    assert computer.log.read_text().splitlines()[-1] == "stop nettrades-train-mine"
 
 
 def test_it_goes_on_where_it_stopped(computer):
-    computer("install", "unsloth")
+    computer("install")
     (computer.place / "training-fails").touch()
     code, said = computer.train()
     assert code == 1 and "error (7)" in said and "log.txt" in said
@@ -341,7 +437,7 @@ def test_it_goes_on_where_it_stopped(computer):
 
 
 def test_another_training_needs_another_name(computer):
-    computer("install", "unsloth")
+    computer("install")
     assert computer.train()[0] == 0
     code, said = computer.train("--epochs", "5")
     assert code == 1 and "other settings (epochs)" in said
@@ -364,7 +460,7 @@ def test_one_at_a_time(computer):
 
 # ── Downloads ───────────────────────────────────────────────────────────────
 def test_a_file_that_isnt_the_right_one_isnt_used(computer):
-    computer("install", "unsloth")
+    computer("install")
     (computer.site / "config.json").write_text("something else")
     code, said = computer.train("--download-only")
     assert code == 1 and "checksum" in said
@@ -378,7 +474,7 @@ def test_a_file_that_isnt_the_right_one_isnt_used(computer):
 
 
 def test_a_model_of_ones_own(computer):
-    computer("install", "unsloth")
+    computer("install")
     own = computer.place / "own"
     own.mkdir()
     code, said = computer("run", "mine", computer.examples, "--model", own)
@@ -386,30 +482,3 @@ def test_a_model_of_ones_own(computer):
     (own / "config.json").touch(), (own / "model.safetensors").touch()
     assert computer("run", "mine", computer.examples, "--model", own)[0] == 0
     assert f"--volume={own}:/base:ro" in computer.asked("run")[0]
-
-
-# ── What Axolotl is told ────────────────────────────────────────────────────
-@pytest.mark.parametrize("cards", [0, 1, 2])
-def test_the_settings_of_axolotl_fit_the_computer(cards):
-    settings = {
-        "rank": 8,
-        "length": 512,
-        "batch": 2,
-        "accumulate": 4,
-        "epochs": 3,
-        "steps": 0,
-        "rate": 0.0002,
-        "seed": 1,
-        "save_every": 50,
-        "resume": True,
-    }
-    text = train.axolotl_settings(settings, cards)
-    assert "$" not in text and "\n# end" not in text
-    told = yaml.safe_load(text)
-    assert told["adapter"] == ("qlora" if cards else "lora")
-    assert told.get("load_in_4bit", False) is (cards > 0)
-    assert ("fsdp_config" in told) is (cards > 1)
-    assert told.get("float32", False) is (cards == 0)
-    assert told["lora_alpha"] == 16 and told["max_steps"] is None
-    assert told["datasets"][0]["roles_to_train"] == ["assistant"]
-    assert told["use_wandb"] is False and told["use_mlflow"] is False

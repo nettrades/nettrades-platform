@@ -2,9 +2,8 @@
 # FILE: deploy/training/finish.py
 # PURPOSE:
 #   Makes a model file for llama.cpp out of a base model and the LoRA adapter
-#   that was trained (#945). It runs in the container of the tool that trained,
-#   on the processor, without a network. Unsloth and Axolotl can each do it in
-#   their own way; this is one way for both, with the llama.cpp release that the
+#   that was trained (#945). It runs in the same image as the training, on
+#   the processor, without a network, and uses the llama.cpp release that the
 #   platform runs, so that the file fits it.
 #
 #     1. join:     the adapter is added to the base model, at full precision
@@ -29,9 +28,7 @@ from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 name = sys.argv[1]
-# unsloth_train.py makes the first. Axolotl puts the finished adapter into the
-# folder above its checkpoints.
-adapter = "/out/adapter" if os.path.isdir("/out/adapter") else "/out/checkpoints"
+adapter = "/out/adapter"  # train_adapter.py makes it
 joined, whole = "/out/joined", "/out/whole.gguf"
 
 print("nettrades: joining", flush=True)

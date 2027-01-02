@@ -7,12 +7,11 @@
 #   `nettrades train` runs it. An optional part: nothing of it is downloaded
 #   before somebody asks for it.
 #
-#       train.py list                    the tools and the models, and what is here
-#       train.py install TOOL            get Unsloth or Axolotl
-#       train.py remove TOOL             give its disk space back
+#       train.py list                    the models, and what is here
+#       train.py install                 get what trains them
+#       train.py remove                  give its disk space back
 #       train.py check FILE              read a file of examples, change nothing
 #       train.py run NAME FILE           train, and make a model file for llama.cpp
-#                 --tool unsloth|axolotl    (the one that is installed)
 #                 --model ID                from `list`, or a folder of one's own
 #                 --epochs, --rate, --rank, --length, --batch
 #                 --on-processor            without a graphics card, to try it out
@@ -23,12 +22,17 @@
 #        disk, the card and its free memory.
 #     2. The base model and llama.cpp are downloaded once, each file checked
 #        against the checksum in deploy/training/catalogue.json.
-#     3. The tool runs in its makers' container. Without a network, without the
+#     3. train_adapter.py runs in a container. Without a network, without the
 #        rights of an administrator of this computer, and it can write only to
 #        the folder of this training.
 #     4. finish.py makes the model file. `run` says where it is.
 #   Interrupted? The same command again goes on: with what is downloaded, from
 #   the last checkpoint, or only with step 4.
+#
+#   THE IMAGE of that container is built on this computer from deploy/training:
+#   libraries that are free to use in a commercial product, each with a fixed
+#   version and checksum. Its name has a part that is made from those files, so
+#   after an update of NETTRADES that changes them, `install` builds a new one.
 #
 #   WHAT IT DOESN'T DO. It doesn't put the new model in front of people. A model
 #   is compared with the one in use first (scripts/evals/gate.py, #239).
@@ -62,7 +66,6 @@ import os
 import platform
 import re
 import shutil
-import string
 import subprocess
 import sys
 import tarfile
@@ -76,6 +79,11 @@ sys.path.insert(0, str(ROOT / "scripts" / "evals"))
 from feedback import PRIVATE
 
 GB = 1024**3
+IMAGE = "nettrades/training"
+# PyTorch's packages are for these. They bring CUDA 13, which needs this driver.
+PROCESSORS = ("x86_64", "aarch64")
+DRIVER = 580
+DOWNLOAD_GB, DISK_GB = 4, 9
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
@@ -118,14 +126,21 @@ def docker(*args, **more):
         ) from None
 
 
-def installed(tool):
-    done = docker("image", "inspect", tool["image"], capture_output=True)
-    return done.returncode == 0
+def image():
+    """The name of the image, with what it is made from."""
+    made_from = hashlib.sha256()
+    for name in ("Dockerfile", "requirements.txt", "licences.py"):
+        made_from.update((PROGRAMS / name).read_bytes())
+    return f"{IMAGE}:{made_from.hexdigest()[:16]}"
+
+
+def installed():
+    return docker("image", "inspect", image(), capture_output=True).returncode == 0
 
 
 def cards():
     """The NVIDIA cards: total and free memory in GB, and the driver."""
-    ask = "--query-gpu=name,memory.total,memory.free,driver_version"
+    ask = "--query-gpu=uuid,name,memory.total,memory.free,driver_version"
     try:
         out = subprocess.run(
             ["nvidia-smi", ask, "--format=csv,noheader,nounits"],
@@ -138,10 +153,11 @@ def cards():
     found = []
     for line in out.stdout.splitlines() if out.returncode == 0 else []:
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 4 and parts[1].isdigit() and parts[2].isdigit():
-            name, total, free, driver = parts
+        if len(parts) == 5 and parts[2].isdigit() and parts[3].isdigit():
+            uuid, name, total, free, driver = parts
             found.append(
                 {
+                    "uuid": uuid,
                     "name": name,
                     "total": int(total) / 1024,
                     "free": int(free) / 1024,
@@ -164,11 +180,14 @@ def needs_disk(place, gb, what):
         )
 
 
-def fits(tool, model, on_processor):
+def right_computer():
+    if platform.system() != "Linux" or platform.machine() not in PROCESSORS:
+        raise Refused(f"Training runs on Linux with {' or '.join(PROCESSORS)}.")
+
+
+def fits(model, on_processor):
     """Refuses a computer that can't do it. Returns the cards to use."""
-    processor = platform.machine()
-    if platform.system() != "Linux" or processor not in tool["processors"]:
-        raise Refused(f"{tool['name']} runs on Linux with {tool['processors']}.")
+    right_computer()
     if on_processor:
         if (free := memory_gb()) < model["memory_gb"]:
             raise Refused(
@@ -182,14 +201,16 @@ def fits(tool, model, on_processor):
             "No NVIDIA graphics card was found (nvidia-smi). To try it out with a"
             " small model, add --on-processor."
         )
-    if (driver := min(c["driver"] for c in there)) < tool["driver"]:
+    if (driver := min(c["driver"] for c in there)) < DRIVER:
         raise Refused(
-            f"{tool['name']} needs the NVIDIA driver {tool['driver']} or newer; this"
-            f" is {driver}."
+            f"Training needs the NVIDIA driver {DRIVER} or newer; this is {driver}."
         )
-    if tool["id"] == "unsloth":
-        there = [max(there, key=lambda c: c["free"])]
-    free = sum(c["free"] for c in there)
+    # One card is the quickest. Several share a model that is too big for one: they
+    # work one after the other, and each needs some room of its own.
+    best = max(there, key=lambda c: c["free"])
+    if best["free"] >= model["card_gb"]:
+        return [best]
+    free = sum(c["free"] for c in there) - (len(there) - 1)
     if free < model["card_gb"]:
         text = (
             f"Training {model['name']} needs about {model['card_gb']} GB of free"
@@ -365,40 +386,8 @@ def check(path):
 
 
 # ── Training ────────────────────────────────────────────────────────────────
-def axolotl_settings(s, n_cards):
-    """axolotl.yaml with the settings, without the blocks that don't fit."""
-    keep = {
-        "a card": n_cards > 0,
-        "no card": n_cards == 0,
-        "several cards": n_cards > 1,
-    }
-    lines, skipping = [], False
-    for line in (PROGRAMS / "axolotl.yaml").read_text(encoding="utf-8").splitlines():
-        mark = line.removeprefix("# ")
-        if line.startswith("# ") and mark in keep:
-            skipping = not keep[mark]
-        elif line == "# end":
-            skipping = False
-        elif not skipping:
-            lines.append(line)
-    return string.Template("\n".join(lines) + "\n").substitute(
-        ADAPTER="qlora" if n_cards else "lora",
-        RANK=s["rank"],
-        ALPHA=s["rank"] * 2,
-        LENGTH=s["length"],
-        BATCH=s["batch"],
-        ACCUMULATE=s["accumulate"],
-        EPOCHS=s["epochs"],
-        STEPS=s["steps"] or "",
-        RATE=s["rate"],
-        SEED=s["seed"],
-        SAVE_EVERY=s["save_every"],
-        RESUME=str(s["resume"]).lower(),
-    )
-
-
-def container(name, tool, home, mounts, command, use_cards, log):
-    """Runs one step in the container of the tool. The only way in and out are
+def container(name, home, mounts, command, use, log):
+    """Runs one step in the container. The only way in and out are
     the folders that are mounted."""
     args = ["run", "--rm", f"--name=nettrades-train-{name}", "--network=none"]
     args += ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only"]
@@ -411,26 +400,15 @@ def container(name, tool, home, mounts, command, use_cards, log):
         "HF_HOME=/tmp/hf",
         "HF_HUB_OFFLINE=1",
         "TOKENIZERS_PARALLELISM=false",
-        "AXOLOTL_DO_NOT_TRACK=1",
-        "WANDB_DISABLED=true",
     ):
         args.append(f"--env={setting}")
-    if use_cards:
-        args.append("--gpus=all")
-    else:
-        args.append("--env=UNSLOTH_SKIP_GPU_CHECK=1")
-    # Axolotl's image keeps its Python where only root can read it, so it is
-    # root in there. Of root's rights it has one, to read and write whatever the
-    # owner: give_back hands its files to the person who started it, and the
-    # next step has to read them. It reaches only the folders that are mounted.
-    if tool["id"] == "axolotl":
-        args += ["--user=0:0", "--cap-add=DAC_OVERRIDE"]
-    else:
-        args.append(f"--user={os.getuid()}:{os.getgid()}")
+    if use:  # Docker reads the value as CSV, so a list stands in quotes
+        args.append(f'--gpus="device={",".join(c["uuid"] for c in use)}"')
+    args.append(f"--user={os.getuid()}:{os.getgid()}")
     for inside, outside in mounts.items():
         args.append(f"--volume={outside}:{inside}:ro")
     args.append(f"--volume={home / 'out'}:/out")
-    args += [f"--entrypoint={command[0]}", tool["image"], *command[1:]]
+    args += [f"--entrypoint={command[0]}", image(), *command[1:]]
     with open(log, "ab") as f:
         running = None
         try:
@@ -447,31 +425,14 @@ def container(name, tool, home, mounts, command, use_cards, log):
             raise Refused(
                 "Stopped. The same command again goes on from the last checkpoint."
             ) from None
-        finally:
-            give_back(tool, home)
     return code
 
 
-def give_back(tool, home):
-    """What root wrote in Axolotl's container belongs to who started this."""
-    if tool["id"] != "axolotl" or os.getuid() == 0:
-        return
-    owner = f"{os.getuid()}:{os.getgid()}"
-    docker(
-        "run", "--rm", "--network=none", "--cap-drop=ALL", "--cap-add=CHOWN",
-        "--security-opt=no-new-privileges", "--read-only", "--user=0:0",
-        f"--volume={home / 'out'}:/out", "--entrypoint=chown", tool["image"],
-        "-R", "--no-dereference", owner, "/out",
-        check=True,
-    )  # fmt: skip
-
-
-def prepare(args, examples, tool, model, n_cards):
+def prepare(args, examples, model, n_cards):
     """The folder of this training. The same name again is the same training."""
     home = folder() / args.name
     settings = {
-        "tool": tool["id"],
-        "image": tool["image"],
+        "image": image(),
         "model": model["id"],
         "examples": hashlib.sha256("\n".join(examples).encode()).hexdigest(),
         "length": args.length,
@@ -500,37 +461,24 @@ def prepare(args, examples, tool, model, n_cards):
     settings["resume"] = any(checkpoints.glob("checkpoint-*"))
     (home / "examples").mkdir(parents=True, exist_ok=True)
     (home / "out").mkdir(exist_ok=True)
-    if tool["id"] == "axolotl":
-        (home / "out").chmod(0o777)  # the folder above it is only its owner's
     (home / "examples" / "examples.jsonl").write_text(
         "\n".join(examples) + "\n", encoding="utf-8"
     )
-    (home / "axolotl.yaml").write_text(axolotl_settings(settings, n_cards))
     noted.write_text(json.dumps(settings, indent=1) + "\n")
     return home
-
-
-def choose_tool(wanted):
-    if wanted:
-        tool = one_of("tools", wanted)
-        if not installed(tool):
-            raise Refused(
-                f"{tool['name']} isn't installed: nettrades train install {wanted}"
-            )
-        return tool
-    there = [t for t in catalogue()["tools"] if installed(t)]
-    if not there:
-        raise Refused("No tool is installed yet: nettrades train install unsloth")
-    return there[0]
 
 
 def run(args):
     if not NAME.fullmatch(args.name) or args.name in ("models", "llama.cpp"):
         raise Refused("The name may have small letters, digits, dots, - and _ only.")
     examples = check(args.examples)
-    tool = choose_tool(args.tool)
+    if not installed():
+        raise Refused(
+            "What trains models isn't installed, or an update has changed it:"
+            " nettrades train install"
+        )
     base, model = get_model(args.model)
-    use = fits(tool, model, args.on_processor)
+    use = fits(model, args.on_processor)
     size = sum(f["bytes"] for f in model.get("files", ())) / GB
     needs_disk(folder(), size * 3 + 2, "The training, with its model files,")
     download_model(model, base)
@@ -538,7 +486,7 @@ def run(args):
     if args.download_only:
         say("Everything that is needed is here.")
         return
-    home = prepare(args, examples, tool, model, len(use))
+    home = prepare(args, examples, model, len(use))
     result, log = home / "out" / f"{args.name}.gguf", home / "log.txt"
     if result.exists():
         say(f"This training is complete already: {result}")
@@ -548,13 +496,9 @@ def run(args):
         where = ", ".join(c["name"] for c in use) or "the processor"
         say(f"Training {model['name']} with {len(examples)} examples on {where} ...")
         mounts = {"/base": base, "/examples": home / "examples", "/program": PROGRAMS}
-        if tool["id"] == "unsloth":
-            mounts["/settings.json"] = home / "settings.json"
-            command = ["python", "/program/unsloth_train.py"]
-        else:
-            mounts["/axolotl.yaml"] = home / "axolotl.yaml"
-            command = ["axolotl", "train", "/axolotl.yaml"]
-        code = container(args.name, tool, home, mounts, command, use, log)
+        mounts["/settings.json"] = home / "settings.json"
+        command = ["python", "/program/train_adapter.py"]
+        code = container(args.name, home, mounts, command, use, log)
         if code:
             raise Refused(
                 f"The training ended with an error ({code}). The end of {log} says why."
@@ -564,7 +508,7 @@ def run(args):
     mounts = {"/base": base, "/program": PROGRAMS}
     mounts |= {"/llama.cpp": source, "/engine": programs}
     command = ["python", "/program/finish.py", args.name]
-    code = container(args.name, tool, home, mounts, command, [], log)
+    code = container(args.name, home, mounts, command, [], log)
     if code or not result.exists():
         raise Refused(
             f"The model file couldn't be made ({code}). See the end of {log}."
@@ -577,10 +521,8 @@ def run(args):
 
 # ── The other commands ──────────────────────────────────────────────────────
 def show():
-    say("Tools (nettrades train install NAME)")
-    for t in catalogue()["tools"]:
-        state = "installed" if installed(t) else f"{t['download_gb']} GB to download"
-        say(f"  {t['id']:<14} {t['name']}, for {t['for']}: {state}")
+    state = "installed" if installed() else "not installed (nettrades train install)"
+    say(f"What trains models: {state}")
     say("Models (--model NAME, or a folder of your own)")
     for m in catalogue()["models"]:
         here = (folder() / "models" / m["id"] / m["files"][0]["file"]).exists()
@@ -591,12 +533,16 @@ def show():
         say(f"Graphics card: {c['name']}, {c['free']:.1f} of {c['total']:.0f} GB free")
 
 
-def install(name):
-    tool = one_of("tools", name)
-    if platform.machine() not in tool["processors"]:
-        raise Refused(f"There is no {tool['name']} for this processor.")
-    if installed(tool):
-        say(f"{tool['name']} is installed already.")
+def images():
+    """Ours on this computer: this one, and those from before an update."""
+    ask = ("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", IMAGE)
+    return docker(*ask, capture_output=True, text=True).stdout.split()
+
+
+def install():
+    right_computer()
+    if installed():
+        say("It is installed already.")
         return
     done = docker(
         "info", "--format", "{{.DockerRootDir}}", capture_output=True, text=True
@@ -605,24 +551,30 @@ def install(name):
         raise Refused(f"Docker doesn't answer: {done.stderr.strip()}")
     root = Path(done.stdout.strip())
     place = root if root.is_dir() else folder()
-    needs_disk(place, tool["download_gb"] + tool["disk_gb"], tool["name"])
+    needs_disk(place, DOWNLOAD_GB + DISK_GB, "What trains models")
     say(
-        f"Getting {tool['name']} {tool['version']}: {tool['download_gb']} GB to"
-        f" download, {tool['disk_gb']} GB on the disk ..."
+        f"Building what trains models: {DOWNLOAD_GB} GB to download, {DISK_GB} GB on"
+        " the disk. NVIDIA's libraries are in it, under NVIDIA's own terms ..."
     )
-    if docker("pull", tool["image"]).returncode:
-        raise Refused("It couldn't be downloaded. What is there is kept: try again.")
-    say(f"{tool['name']} is installed.")
+    before = images()
+    if docker("build", f"--tag={image()}", str(PROGRAMS)).returncode:
+        raise Refused(
+            "It couldn't be built; the lines above say why. Nothing was changed: try"
+            " again."
+        )
+    for old in before:
+        docker("image", "rm", old, capture_output=True)
+    say("It is installed.")
 
 
-def remove(name):
-    tool = one_of("tools", name)
-    if not installed(tool):
-        say(f"{tool['name']} isn't installed.")
+def remove():
+    there = images()
+    if not there:
+        say("It isn't installed.")
         return
-    if docker("image", "rm", tool["image"]).returncode:
+    if docker("image", "rm", *there).returncode:
         raise Refused("It couldn't be removed, maybe because it trains at this moment.")
-    say(f"{tool['name']} is removed. Trainings, models and results stay in {folder()}.")
+    say(f"It is removed. Trainings, models and results stay in {folder()}.")
 
 
 @contextlib.contextmanager
@@ -639,14 +591,13 @@ def alone():
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nettrades train", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="the tools and the models")
-    for name, text in (("install", "get a tool"), ("remove", "delete a tool")):
-        commands.add_parser(name, help=text).add_argument("tool")
+    commands.add_parser("list", help="the models, and what is here")
+    commands.add_parser("install", help="get what trains models")
+    commands.add_parser("remove", help="delete it again")
     commands.add_parser("check", help="read examples").add_argument("examples")
     r = commands.add_parser("run", help="train a model")
     r.add_argument("name", help="a name for the new model")
     r.add_argument("examples", help="a file with one example in each line")
-    r.add_argument("--tool")
     r.add_argument("--model", default="qwen3-4b")
     r.add_argument("--epochs", type=int, default=3, help="how often all are read")
     r.add_argument("--rate", type=float, default=2e-4, help="how fast it learns")
@@ -669,7 +620,7 @@ def main(argv=None):
                 if args.command == "run":
                     run(args)
                 else:
-                    {"install": install, "remove": remove}[args.command](args.tool)
+                    {"install": install, "remove": remove}[args.command]()
     except Refused as e:
         print(e, file=sys.stderr)
         return 1
