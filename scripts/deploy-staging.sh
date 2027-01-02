@@ -85,15 +85,31 @@ diagnose() {
                 | awk '$2 != "running" {print $1}')
 }
 
-# Wait until no core service is starting or restarting, or WAIT_S passes.
+# What isn't ready yet, one name on each line: a subsystem that status.sh fails,
+# and a service that starts, starts again or doesn't answer. The backup isn't
+# among them: after a fresh install the gate makes the first one itself.
+not_ready() {
+    local said
+    said="$(bash "$SCRIPT_DIR/status.sh" 2>/dev/null)"
+    awk '$1 == "FAIL" && $2 != "backup" {print $2}' <<<"$said"
+    said="$(cd "$DEPLOY_DIR" && docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null)" \
+        || echo "docker"
+    awk '$2 == "restarting" || $3 == "starting" || $3 == "unhealthy" {print $1}' <<<"$said"
+}
+
+# Wait until everything is ready, or WAIT_S passes.
 wait_for_stack() {
-    local deadline=$(( $(date +%s) + WAIT_S ))
-    while (( $(date +%s) < deadline )); do
-        if bash "$SCRIPT_DIR/status.sh" >/dev/null 2>&1; then
+    local began waits=""
+    began=$(date +%s)
+    while (( $(date +%s) - began < WAIT_S )); do
+        waits="$(not_ready)"
+        if [[ -z "$waits" ]]; then
+            echo "ready after $(( $(date +%s) - began )) s"
             return 0
         fi
-        sleep 15
+        sleep "${LOOK_S:-15}"
     done
+    echo "not ready: ${waits//$'\n'/, }"
     return 1
 }
 
