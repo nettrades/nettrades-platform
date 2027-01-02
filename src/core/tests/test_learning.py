@@ -291,6 +291,10 @@ def test_a_file_says_who_may_use_what_learns_from_it(loop):
         order = loop.start(name)
         assert len(order["examples"].split("\n")) == len(screen.GOOD)
         screen.come(loop.dsn, result={"id": order["id"], "ok": True, "why": ""})
+    # Neither learned from the experts, so nothing that is for those holds for them.
+    seen = loop.client.get("/training", headers=loop.admin).json()
+    assert seen["learned"] == {}
+    assert [f["experts"] for f in seen["examples"]] == [False, False]
     try:
         run(loop.dsn, model_rules.refresh)
         assert model_rules.learned("ours") and not model_rules.learned("everybodys")

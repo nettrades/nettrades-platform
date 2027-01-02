@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS nettrades_training_example_item (
 CREATE TABLE IF NOT EXISTS nettrades_learned_model (
     name         TEXT        PRIMARY KEY,
     workspace_id TEXT        NOT NULL REFERENCES nettrades_workspace (workspace_id),
+    experts      BOOLEAN     NOT NULL, -- from their answers, and not from a file
     learned_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

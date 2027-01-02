@@ -222,8 +222,7 @@ async def overview(pool, may_change: bool) -> dict:
         "asked": await server_orders.shown(pool, row, "name", "model"),
         "examples": files,
         "workspaces": workspaces,
-        # Models of one workspace, and how many answers of experts that they learned
-        # from were taken back since.
+        # Models that learned from experts, and how many answers were taken back since.
         "learned": learned,
     }
 
@@ -302,7 +301,7 @@ async def ask(pool, what: Any, said: dict, *, changed_by: str) -> None:
             raise Conflict("the server has an order already")
         if why := _why_not(row["report"], what, name, said):
             raise Conflict(why)
-        if what == "start" and name in await learning.learned(cur):
+        if what == "start" and await learning.taken(cur, name):
             raise Conflict("a model with this name belongs to a workspace already")
         if what in ("go_on", "offer", "folder"):
             if back := (await learning.learned(cur)).get(name):

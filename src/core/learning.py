@@ -172,8 +172,8 @@ async def belongs(cur, examples_id: str, training: str) -> None:
     """The model of this training is only for the workspace of its examples.
     model_rules.py checks that whenever somebody asks a model."""
     await cur.execute(
-        "INSERT INTO nettrades_learned_model (name, workspace_id)"
-        " SELECT %s, workspace_id FROM nettrades_training_examples WHERE id = %s"
+        "INSERT INTO nettrades_learned_model (name, workspace_id, experts)"
+        " SELECT %s, workspace_id, content = '' FROM nettrades_training_examples WHERE id = %s"
         " ON CONFLICT (name) DO NOTHING",  # the server asks for an order again
         (training, examples_id),
     )
@@ -207,8 +207,14 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     return "\n".join(lines)
 
 
+async def taken(cur, name: str) -> bool:
+    """Whether a model with this name belongs to a workspace, or did once."""
+    await cur.execute("SELECT 1 FROM nettrades_learned_model WHERE name = %s", (name,))
+    return await cur.fetchone() is not None
+
+
 async def learned(cur) -> dict[str, int]:
-    """The models of one workspace, by name, and how many of the answers
+    """The models that learned from experts, by name, and how many of the answers
     that each learned from may not be learned from any more. Names stay after a
     training is deleted, because its model can be somewhere else."""
     await cur.execute(
@@ -216,6 +222,6 @@ async def learned(cur) -> dict[str, int]:
         " LEFT JOIN nettrades_learned_item l"
         " ON l.name = m.name AND l.learned"
         " LEFT JOIN nettrades_review_item i ON i.item_id = l.item_id"
-        f" AND ({ALLOWED}) IS NOT TRUE GROUP BY m.name"
+        f" AND ({ALLOWED}) IS NOT TRUE WHERE m.experts GROUP BY m.name"
     )
     return {row["name"]: row["back"] for row in await cur.fetchall()}
