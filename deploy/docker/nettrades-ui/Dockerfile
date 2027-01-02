@@ -24,6 +24,12 @@ COPY deploy/docker/nettrades-ui/static/ ./static/
 # and the other settings
 COPY launcher/dom.js ./static/
 COPY launcher/markdown.js ./static/
+COPY launcher/formulas.js ./static/
+COPY launcher/formulas.css ./static/
+COPY launcher/temml.js ./static/
+COPY launcher/stix-two-math.woff2 ./static/stix-two-math.woff2
+# The licences of temml.js and of the font go with them
+COPY launcher/licences/temml.txt launcher/licences/stix-two-math.txt ./licences/
 COPY launcher/confirm-person.js ./static/
 COPY launcher/confirm-person.css ./static/
 COPY launcher/mode-switch.js ./static/
@@ -55,6 +61,7 @@ COPY launcher/models-admin.js ./static/
 COPY launcher/speech-admin.js ./static/
 COPY launcher/services-admin.js ./static/
 COPY launcher/diagnosis-admin.js ./static/
+COPY launcher/support-file-admin.js ./static/
 COPY launcher/wireguard-admin.js ./static/
 COPY launcher/backups-admin.js ./static/
 COPY launcher/conversations-admin.js ./static/

@@ -58,6 +58,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `wireguard.computers` | Whether NODEs and GPU workers have [a private network of their own](wireguard.md#a-network-of-their-own-for-nodes-and-gpu-workers) | 0 (no) | 0–1 |
 | `computers.update_by_themselves` | Whether NETTRADES on people's computers [updates by itself](launcher-architecture.md#updates-in-an-organisation) | 1 (yes) | 0–1 |
 | `computers.update_wait_days` | How many days those computers wait with a new version after it came out | 0 | 0–30 |
+| `support.keep_days` | How many days the Coordinator keeps the last [support file](diagnosis.md#a-file-for-somebody-who-helps) | 14 | 1–365 |
 | `agents.stopped` | [All agents are stopped](building-agents.md#stopping-all-agents) | 0 (no) | 0–1 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.

@@ -318,6 +318,8 @@ class NodeClient {
     // The documents for the assistant (#647). file is a Buffer.
     documents() { return this._r('GET', '/v1/documents'); }
     documentAdd(name, file) { return this._r('POST', `/v1/documents?name=${encodeURIComponent(name)}`, file, 330000); } // the NODE reads for 5 minutes at most
+    /** What is in a file that goes with one question (#296): { parts }. The NODE keeps nothing of it. */
+    documentRead(name, file) { return this._r('POST', `/v1/documents/read?name=${encodeURIComponent(name)}`, file, 330000); }
     documentRemove(id) { return this._r('DELETE', `/v1/documents/${encodeURIComponent(id)}`, undefined, 30000); }
     documentPassage(id, number) { return this._r('GET', `/v1/documents/${encodeURIComponent(id)}/passages/${number}`); }
     meaningGet(site) { return this._r('POST', '/v1/documents/meaning', { site }, 30000); }

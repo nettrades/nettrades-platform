@@ -18,12 +18,14 @@ test('a message is the same after it was saved', () => {
     const answer = { role: 'assistant', content: '24 h', reasoning: 'Mars…', at, time: timeText(at), by: { model: 'Small' }, note: 'Stopped', speed: { tokens: 9, perSecond: 21.5 } };
     const wrong = { role: 'assistant', content: '❌ no', reasoning: '', at, time: timeText(at), isError: true };
     const question = { role: 'user', content: 'How long?', at, time: timeText(at) };
-    for (const m of [answer, wrong, question]) assert.deepStrictEqual(fromSaved(JSON.parse(JSON.stringify(toSave(m)))), m);
+    const withFiles = { role: 'user', content: '', at, time: timeText(at), files: [{ name: 'lease.pdf', text: 'Three months.' }], note: 'With: lease.pdf' };
+    for (const m of [answer, wrong, question, withFiles]) assert.deepStrictEqual(fromSaved(JSON.parse(JSON.stringify(toSave(m)))), m);
     assert.ok(!('time' in toSave(question)), 'the time as text is for the screen only');
 });
 
 test('the name of a chat is what was asked first', () => {
     assert.strictEqual(titleOf([{ role: 'user', content: '  How long\nis a day? ' }, { role: 'user', content: 'x' }]), 'How long is a day?');
+    assert.strictEqual(titleOf([{ role: 'user', content: '', files: [{ name: 'lease.pdf', text: 'x' }] }]), 'lease.pdf');
     const long = titleOf([{ role: 'user', content: 'word '.repeat(40) }]);
     assert.ok(long.length <= 61 && /word…$/.test(long), long);
     assert.strictEqual([...titleOf([{ role: 'user', content: '😀'.repeat(80) }])].length, 61, 'no half character');

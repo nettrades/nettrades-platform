@@ -2,15 +2,17 @@
 # FILE: src/core/server_console.py
 # PURPOSE:
 #   Where the programs of the server and the administration meet (#636, #617,
-#   #626, #778, #624).
+#   #626, #778, #624, #893).
 #   scripts/backup-console.py, model-console.py, service-console.py,
 #   wireguard-console.py and keycloak-mail-console.py start this in the
 #   Coordinator's container once a minute, with a report on standard input, and
-#   read the answer from standard output, both as JSON. What they mean: backups.py, model_store.py, service_desk.py,
-#   wireguard_peers.py and keycloak_mail.py.
+#   read the answer from standard output, both as JSON. What they mean:
+#   backups.py, model_store.py, service_desk.py, wireguard_peers.py and
+#   keycloak_mail.py. service-console.py also brings the support file, which is
+#   for support_files.py.
 #
-# USAGE:   python server_console.py backups|models|services|wireguard|keycloak-mail
-#              < report.json
+# USAGE:   python server_console.py backups|models|services|wireguard|
+#              keycloak-mail|support < report.json
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -29,6 +31,7 @@ import keycloak_mail
 import model_store
 import server_orders
 import service_desk
+import support_files
 import wireguard_peers
 
 PARTS = {
@@ -37,6 +40,7 @@ PARTS = {
     "services": service_desk,
     "wireguard": wireguard_peers,
     "keycloak-mail": keycloak_mail,
+    "support": support_files,
 }
 
 

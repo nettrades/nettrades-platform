@@ -7,7 +7,7 @@
 //   allows to every file: page (grantFileProtocolExtraPrivileges).
 //
 //   Only the files that index.html names are given out, and index.html itself:
-//   its scripts, styles and pictures. Nothing else of the Launcher, no other
+//   its scripts, styles and pictures, and the font that formulas.css names. Nothing else of the Launcher, no other
 //   host, and only to read.
 //
 //     register(protocol)   before the app is ready: what the scheme may do
@@ -23,7 +23,8 @@ const path = require('node:path');
 const SCHEME = 'app';
 const HOST = 'launcher';
 const PAGE_URL = `${SCHEME}://${HOST}/index.html`;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const FONT = 'stix-two-math.woff2';
 
 /** The files that a page names: src="..." and href="..." without an address in front. */
 function named(html) {
@@ -37,7 +38,7 @@ function answers(folder) {
         const url = new URL(request.url);
         const file = url.pathname.slice(1);
         if (request.method !== 'GET' || url.host !== HOST) return new Response(null, { status: 404 });
-        given ||= named(await fs.readFile(path.join(folder, 'index.html'), 'utf8')).add('index.html');
+        given ||= named(await fs.readFile(path.join(folder, 'index.html'), 'utf8')).add('index.html').add(FONT);
         if (!given.has(file)) return new Response(null, { status: 404 });
         return new Response(await fs.readFile(path.join(folder, file)), {
             headers: { 'Content-Type': `${TYPES[path.extname(file)]}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff' },

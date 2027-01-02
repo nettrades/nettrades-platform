@@ -34,6 +34,7 @@ const POLICY = [...policyText.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
 
 // The files the image takes from the Launcher (markdown.js and others).
 const SHARED = [...read(UI, 'Dockerfile').matchAll(/^COPY launcher\/(\S+) \.\/static\/$/gm)].map((m) => m[1]);
+SHARED.push('stix-two-math.woff2'); // it has a line of its own there
 
 /** Fills in a page as the app does: {% if name %} and {{ name }}. */
 function fill(name, values) {
@@ -60,7 +61,7 @@ async function webApp(pages, answer) {
             const name = path.basename(pathname);
             const file = SHARED.includes(name) ? path.join(LAUNCHER, name) : path.join(UI, 'static', name);
             if (!pathname.startsWith('/static/') || !fs.existsSync(file)) return send('text/plain', 'not found', 404);
-            return send({ '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' }[path.extname(name)] || 'text/javascript', fs.readFileSync(file));
+            return send({ '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' }[path.extname(name)] || 'text/javascript', fs.readFileSync(file));
         });
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));

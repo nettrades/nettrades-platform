@@ -45,6 +45,7 @@
     "test:model-rule": "electron test-e2e/model-rule.js",
     "test:sign-in": "electron test-e2e/sign-in.js",
     "test:chat-box": "electron test-e2e/chat-box.js",
+    "test:formulas": "electron test-e2e/formulas.js",
     "test:saved-chats": "electron test-e2e/saved-chats.js",
     "test:presets": "electron test-e2e/presets.js",
     "test:chat-rules": "electron test-e2e/chat-rules.js",
@@ -89,8 +90,10 @@
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
+    "@fontsource/stix-two-math": "5.3.1",
     "electron": "^45.8.2",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "temml": "0.14.1"
   },
   "dependencies": {
     "electron-updater": "^6.8.12"
@@ -116,8 +119,15 @@
       "connected-changes.js",
       "connected-tools.js",
       "organisation-chats.js",
+      "document-text.js",
       "question-files.js",
       "markdown.js",
+      "formulas.js",
+      "formulas.css",
+      "temml.js",
+      "stix-two-math.woff2",
+      "licences/temml.txt",
+      "licences/stix-two-math.txt",
       "node-daemon.js",
       "updater.js",
       "update-signature.js",
@@ -168,6 +178,7 @@
       "models-admin.js",
       "services-admin.js",
       "diagnosis-admin.js",
+      "support-file-admin.js",
       "wireguard-admin.js",
       "backups-admin.js",
       "conversations-admin.js",

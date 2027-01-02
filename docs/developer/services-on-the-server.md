@@ -48,7 +48,9 @@ interface nor the Coordinator has a way to it.
 Coordinator how the services are, and takes at most one order with it.
 
 - It also runs the [checks of the installation](diagnosis.md) every six hours, or
-  when somebody asked for them, and brings what they found.
+  when somebody asked for them, and brings what they found. When an administrator
+  ordered a [support file](diagnosis.md#a-file-for-somebody-who-helps), it makes and
+  brings that.
 - An order names one of three things to do and one service. The program looks up
   both again, and refuses what isn't possible at that moment. Nothing of an order
   becomes a command.

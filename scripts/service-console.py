@@ -21,6 +21,10 @@
 #   every six hours, and when somebody presses "Check now" on the page
 #   Diagnosis, and brings what they found with each report.
 #
+#   THE SUPPORT FILE (#893). When an administrator ordered one on that page, this
+#   program makes it with scripts/support-file.py and brings it. Once a minute it
+#   also deletes those on the server whose day has come.
+#
 #   AN INSTALLATION OR A BACKUP goes first: the order is not done, and the page
 #   says why.
 #
@@ -268,9 +272,9 @@ def report(result=None, checks=None):
     return {"services": services(), "result": result, "checks": checks}
 
 
-def ask(said):
+def ask(said, part="services"):
     """Gives the report to the Coordinator, and returns its answer."""
-    program = ("langgraph-server", "python", "server_console.py", "services")
+    program = ("langgraph-server", "python", "server_console.py", part)
     return json.loads(compose("exec", "-T", *program, given=json.dumps(said)))
 
 
@@ -299,26 +303,44 @@ def visit():
     if answer.get("order"):
         _keep(file, do(answer["order"]))
         return True  # the checks wait for the next minute
-    if not (answer.get("check") or _due(there)):
-        return False
     # Meanwhile much is switched off on purpose, and nothing of it is a fault.
     if _taken(ROOT / "scripts" / "nettrades-setup.sh"):
+        return False
+    if answer.get("support"):
+        ask(_support_file(answer["support"]), "support")
+    if not (answer.get("check") or _due(there)):
         return False
     _keep(checks, check())
     return True
 
 
-def _delete_support_files():
-    """Those whose day has come (scripts/support-file.py, #893)."""
-    folder = STATE.parent / "support"
-    if not folder.exists():
-        return
+def _support_program():
+    """scripts/support-file.py (#893)"""
     path = Path(__file__).resolve().with_name("support-file.py")
     spec = importlib.util.spec_from_file_location("support_file", path)
     program = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(program)
+    return program
+
+
+def _support_file(order):
+    """What an administrator ordered. text None: it couldn't be made. A part of
+    it that can't be read is no reason for that: the file says so itself."""
+    text = None
     try:
-        program.delete_old(folder)
+        text = _support_program().make(order.get("logs") is True)
+    except Exception as e:  # the order must have an end, whatever it was
+        print(f"service-console: the support file: {type(e).__name__}", file=sys.stderr)
+    return {"id": order.get("id"), "text": text}
+
+
+def _delete_support_files():
+    """Those on the server whose day has come."""
+    folder = STATE.parent / "support"
+    if not folder.exists():
+        return
+    try:
+        _support_program().delete_old(folder)
     except OSError as e:  # the report goes first
         print(f"service-console: old support files: {e.strerror}", file=sys.stderr)
 

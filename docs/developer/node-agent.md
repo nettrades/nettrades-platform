@@ -238,6 +238,8 @@ GET /v1/documents               {"documents", "available", "why", "kinds", "limi
                                 "meaning": {"state": "absent", "downloading" or "ready", "bytes",
                                 "downloaded_bytes", "waiting_passages", "why"}, or null: this NODE can't
 POST /v1/documents?name=lease.docx      the file is the body
+POST /v1/documents/read?name=lease.docx {"parts": [{"page", "heading", "text"}]}: what is in a file that goes
+                                with one question. Nothing is kept, and any file that is text is taken
 DELETE /v1/documents/{id}
 GET /v1/documents/{id}/passages/{number}
 POST /v1/documents/search       {"query", "limit"}: {"passages", the best first, "by_meaning"}

@@ -108,6 +108,7 @@ app.whenReady().then(async () => {
     checks.whoWroteIt = /^acme-assistant@v3 · 12 tokens · \d+\.\d s$/.test(await text(last('.message-meta')));
     checks.whatItThought = await text(last('details')) === 'ReasoningLet me see.';
     checks.answerIsText = await p.js(`${harmless} && ${last('.content')}.textContent.includes(${JSON.stringify(EVIL)})`);
+    checks.formulasCanBeDrawn = await p.js("(() => { const el = document.createElement('div'); el.className = 'md'; document.body.append(el); Markdown.show(el, '$$\\\\frac{1}{2}$$'); const drawn = !!el.querySelector('.md-math.drawn mfrac'); return document.fonts.load('16px Formulas').then((f) => { el.remove(); return drawn && f.length === 1; }); })()");
     checks.answerIsFormatted = await p.js("document.querySelectorAll('.message.assistant td').length === 2");
     checks.onlyWebLinks = await p.js("[...document.querySelectorAll('.message.assistant a')].map((a) => a.href).join() === 'http://pictures.example/x.png'");
     checks.questionIsText = await text("document.querySelector('.message.user .content')") === `What is ${EVIL}?`;

@@ -17,6 +17,9 @@
 //   Background jobs does, never for anything of its own. Before people notice
 //   anything it asks. It says "works" only when that operation said so.
 //
+//   Below the results an administrator can have the support file made (#893,
+//   support-file-admin.js).
+//
 //   It asks the Coordinator through call(method, path, body), as
 //   settings-list.js does, and looks as the connections do
 //   (connections-admin.css). The image of the web pages holds a copy of this
@@ -109,6 +112,7 @@
         let until = 0; // when the waiting ends
         let asking = null; // the item that somebody is asked about
         let doing = null; // what is done at the moment, as a sentence
+        const support = root.SupportFile ? root.SupportFile.part({ call, failure }) : null;
         const buttons = h('div', { class: 'connections-buttons' });
         const inside = h('div', {});
         const status = h('p', { class: 'connections-status', role: 'status' });
@@ -273,12 +277,13 @@
             asking = null;
             if (!doing) say('');
             await load();
+            if (support) await support.refresh(!!has && has.may_change);
         }
 
         const box = h('section', { class: 'connections-admin diagnosis-admin card' },
             h('h3', {}, 'Diagnosis'),
             h('p', { class: 'connections-hint' }, 'What works, what doesn\'t, and what to do about it. Opening this page changes nothing and asks no other system. “Check now” tests the connected systems and the installation on the server.'),
-            buttons, inside, status);
+            buttons, inside, status, support);
         box.refresh = refresh;
         return box;
     }

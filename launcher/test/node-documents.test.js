@@ -26,6 +26,7 @@ const now = { available: true, choose: [] };
 const client = {
     documents: () => ({ success: true, data: { available: now.available, why: 'not here', kinds: ['.txt'], limits: { file_bytes: 2 * 2 ** 20 }, documents: [] } }),
     documentAdd: (name, file) => { calls.push(['add', name, file.toString()]); return name === 'bad.txt' ? { success: false, error: 'there is no text in it' } : { success: true }; },
+    documentRead: (name, file) => { calls.push(['read', name, Buffer.isBuffer(file) && file.toString()]); return name === 'bad.bin' ? { success: false, status: 422, error: 'only text' } : { success: true, data: { parts: [{ page: 2, heading: 'Notice', text: 'Three months.' }, { text: 'End.' }] } }; },
     documentRemove: (id) => { calls.push(['remove', id]); return { success: true }; },
     meaningGet: (site) => { calls.push(['get', site]); return { success: true }; },
     meaningRemove: () => { calls.push(['forget']); return { success: true }; },
@@ -67,6 +68,19 @@ test('only a document and a passage go to the NODE', async () => {
     await handlers['node-document-remove'](ID);
     await handlers['node-document-passage'](ID, 2);
     assert.deepStrictEqual(calls, [['remove', ID], ['passage', ID, 2]]);
+});
+
+test('a file for one question is read by the NODE (#296)', async () => {
+    calls.length = 0;
+    const read = handlers['node-file-text'];
+    const bytes = new TextEncoder().encode('abc');
+    for (const wrong of [[], ['a.txt'], ['', bytes], ['a.txt', '/etc/passwd'], [{}, bytes]]) assert.deepStrictEqual(await read(...wrong), { success: false, error: 'this is not a file' });
+    assert.deepStrictEqual(calls, []);
+    const first = async (name) => (await read(name, bytes)).text.split('\n')[0];
+    assert.deepStrictEqual([await first('a.PDF'), await first('a.pptx'), await first('a.docx')], ['[Page 2: Notice]', '[Slide 2: Notice]', '[Notice]']);
+    assert.strictEqual((await read('a.docx', bytes.buffer)).text, '[Notice]\nThree months.\n\nEnd.');
+    assert.deepStrictEqual(calls[0], ['read', 'a.PDF', 'abc']);
+    assert.deepStrictEqual(await read('bad.bin', bytes), { success: false, status: 422, error: 'only text' });
 });
 
 test('the model that finds by meaning comes from a site that the NODE knows', async () => {

@@ -124,6 +124,26 @@ func TestAConversationIsThereAfterARestart(t *testing.T) {
 	}
 }
 
+// The text of a file is kept with its question, encrypted as it is (#296).
+func TestFilesAreKeptWithTheirQuestion(t *testing.T) {
+	s := start(t)
+	files := []File{{Name: "lease.pdf", Text: "three months before"}}
+	s.save(1, "Lease", 0, []Message{{Role: "user", Files: files}, {Role: "assistant", Content: "Soon"}})
+	s.restart()
+	if _, m, err := s.Get(ctx, id(1)); err != nil || len(m) != 2 || !reflect.DeepEqual(m[0].Files, files) || m[1].Files != nil {
+		t.Errorf("the files: %+v %v", m, err)
+	}
+	if s.inFiles([]byte("three months")) || s.inFiles([]byte("lease.pdf")) {
+		t.Error("a file can be read on the disk")
+	}
+	var invalid InvalidError
+	for name, m := range map[string]Message{"an answer": {Role: "assistant", Files: files}, "too many": {Role: "user", Files: make([]File, MaxFiles+1)}} {
+		if _, err := s.Save(ctx, id(2), "", 0, []Message{m}); !errors.As(err, &invalid) {
+			t.Errorf("%s with files: %v", name, err)
+		}
+	}
+}
+
 func TestAnEarlierMessageIsChanged(t *testing.T) {
 	s := start(t)
 	s.save(1, "a", 0, said("one", "two", "three", "four"))

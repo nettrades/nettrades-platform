@@ -15,13 +15,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- No website, no script or style in the page itself, no request: only the files beside it. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
     <title>NETTRADES</title>
     <!-- Named here so that the page may have it (page-protocol.js); page/shell.js shows it. -->
     <link rel="icon" href="mark.svg">
     <link rel="stylesheet" href="styles/base.css">
     <link rel="stylesheet" href="styles/shell.css">
     <link rel="stylesheet" href="styles/chat.css">
+    <link rel="stylesheet" href="formulas.css">
     <link rel="stylesheet" href="styles/screens.css">
     <link rel="stylesheet" href="models-view.css">
     <link rel="stylesheet" href="deploy-view.css">
@@ -71,6 +72,7 @@
     <script src="cluster-admin.js"></script>
     <script src="models-admin.js"></script>
     <script src="services-admin.js"></script>
+    <script src="support-file-admin.js"></script>
     <script src="diagnosis-admin.js"></script>
     <script src="wireguard-admin.js"></script>
     <script src="backups-admin.js"></script>
@@ -88,6 +90,8 @@
     <script src="models-store.js"></script>
     <script src="model-settings.js"></script>
     <script src="models-view.js"></script>
+    <script src="temml.js"></script>
+    <script src="formulas.js"></script>
     <script src="markdown.js"></script>
     <script src="deploy-view.js"></script>
 

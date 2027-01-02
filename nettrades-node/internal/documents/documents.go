@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -109,16 +110,36 @@ func clean(name string) string {
 	}, name))
 }
 
+func (s *Store) read(ctx context.Context, name string, file []byte) ([]Part, error) {
+	var pdf func([]byte) ([]Part, error)
+	if s.PDF != nil {
+		pdf = func(file []byte) ([]Part, error) { return s.PDF(ctx, file) }
+	}
+	return read(name, file, pdf)
+}
+
+// Parts gives the text of a file that goes with one question (#296), and keeps
+// nothing. A file with another ending, such as a program or a list of settings,
+// is taken when it is text.
+func (s *Store) Parts(ctx context.Context, name string, file []byte) ([]Part, error) {
+	if name = clean(name); name == "" {
+		return nil, unreadable("it has no name")
+	}
+	if !slices.Contains(Kinds, strings.ToLower(path.Ext(name))) {
+		if _, ok := Text(file); !ok {
+			return nil, unreadable("only PDF, office documents and text files can be read")
+		}
+		name += ".txt"
+	}
+	return s.read(ctx, name, file)
+}
+
 // Add reads a file and keeps its text.
 func (s *Store) Add(ctx context.Context, name string, file []byte) (Document, error) {
 	if name = clean(name); name == "" {
 		return Document{}, unreadable("it has no name")
 	}
-	var pdf func([]byte) ([]Part, error)
-	if s.PDF != nil {
-		pdf = func(file []byte) ([]Part, error) { return s.PDF(ctx, file) }
-	}
-	parts, err := read(name, file, pdf)
+	parts, err := s.read(ctx, name, file)
 	if err != nil {
 		return Document{}, err
 	}

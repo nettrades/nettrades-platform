@@ -83,6 +83,7 @@ _NETWORK = "Private network"
 _CONNECTIONS = "Connected systems"
 _FEEDBACK = "What people think of the answers"
 _COMPUTERS = "NETTRADES on people's computers"
+_HELP = "Help from outside"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -507,6 +508,18 @@ SETTINGS = {
             high=3650,
             hint="Only the person who approved a change sees its values. Who approved"
             " which change stays in the record of changes.",
+        ),
+        # support_files.py
+        Setting(
+            "support.keep_days",
+            _HELP,
+            "The support file that an administrator made under Diagnosis",
+            "days",
+            default=14,
+            low=1,
+            high=365,
+            hint="It is deleted after that. NETTRADES sends it nowhere. A copy that"
+            " somebody saved elsewhere stays there.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048
