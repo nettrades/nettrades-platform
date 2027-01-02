@@ -92,6 +92,13 @@ CAPABILITIES: dict[str, Capability] = {
         {"text": str, "id": int},
         ("id", "name", "customer", "description", "start", "end"),
     ),
+    # Not of a business system, and never offered to an agent: only the chat asks
+    # it, with what the person typed (src/core/web_search.py).
+    "web.search": Capability(
+        "Pages of the web",
+        {"text": str},
+        ("title", "address", "about"),
+    ),
     "data.views.list": Capability(
         "Which figures there are: the open views of a database and their columns",
         {"text": str},

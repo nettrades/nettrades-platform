@@ -44,6 +44,7 @@ import conversation_rules
 import conversations
 import files
 import projects
+import web_search
 from identity import access as identity_access
 from routes._shared import infra_pool
 from routes.files import workspace_of
@@ -57,6 +58,8 @@ _caller = identity_access.require_principal()
 
 def refusal(e: Exception) -> HTTPException:
     """The answer for what conversations.py raised."""
+    if isinstance(e, HTTPException):
+        return e
     if isinstance(e, (conversations.NotFound, projects.NotFound)):
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, conversations.NotAllowed):
@@ -139,6 +142,7 @@ class _Body(BaseModel):
 class New(_Body):
     title: str = Field(conversations.NEW, max_length=1000)
     project: Optional[str] = Field(None, max_length=40)
+    web: bool = False
 
 
 class InProject(_Body):
@@ -180,6 +184,19 @@ async def list_conversations(
     return {"conversations": found, "next": following}
 
 
+@router.get("/web")
+async def may_search_the_web(
+    request: Request,
+    _: str = Depends(person),
+    workspace_id: str = Depends(workspace_of),
+):
+    """Whether the person can begin a chat that searches the web here."""
+    try:
+        return {"allowed": await web_search.allowed(infra_pool(request), workspace_id)}
+    except Exception as e:
+        raise refusal(e) from None
+
+
 @router.post("", status_code=201)
 async def new_conversation(
     request: Request,
@@ -191,8 +208,13 @@ async def new_conversation(
     try:
         if body.project is not None:
             await projects.must_be_in(pool, principal_id, workspace_id, body.project)
+        if body.web and not await web_search.allowed(pool, workspace_id):
+            raise HTTPException(
+                status_code=403,
+                detail="searching the web isn't allowed in this workspace",
+            )
         return await conversations.create(
-            pool, principal_id, workspace_id, body.title, body.project
+            pool, principal_id, workspace_id, body.title, body.project, body.web
         )
     except Exception as e:
         raise refusal(e) from None

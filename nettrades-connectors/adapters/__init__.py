@@ -33,8 +33,12 @@ understand.
 from .odoo import Odoo
 from .smtp import Smtp
 from .sql import Sql
+from .web_search import Brave, SearXng
 
 ADAPTERS = {"odoo": Odoo, "postgresql": Sql}
+# What searches the web for the chat. Connected in the same place, and never
+# offered to an agent.
+ADAPTERS |= {"web-searxng": SearXng, "web-brave": Brave}
 # What the platform itself uses. Nobody can connect these as a business system,
 # and agents can't ask them.
 OWN = {"smtp": Smtp}

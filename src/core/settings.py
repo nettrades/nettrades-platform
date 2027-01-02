@@ -84,6 +84,7 @@ _CONNECTIONS = "Connected systems"
 _FEEDBACK = "What people think of the answers"
 _COMPUTERS = "NETTRADES on people's computers"
 _HELP = "Help from outside"
+_WEB = "The web"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -573,6 +574,21 @@ SETTINGS = {
             high=365,
             hint="It is deleted after that. NETTRADES sends it nowhere. A copy that"
             " somebody saved elsewhere stays there.",
+        ),
+        # web_search.py
+        Setting(
+            "web.search",
+            _WEB,
+            "People may begin chats that search the web",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="Needs a search service under Connections. Such a chat has no"
+            " documents, files, projects, memory or connected systems, and only the"
+            " question that the person typed is sent to the service. Agents don't"
+            " search. It works in every operational mode, also in 100% Sovereign AI:"
+            " leave it off if nothing at all may leave.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

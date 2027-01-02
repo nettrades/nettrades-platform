@@ -496,6 +496,8 @@ def test_the_routes_and_who_may_use_them(coordinator):
         == [
             "odoo",
             "postgresql",
+            "web-brave",
+            "web-searxng",
         ]
     )
     assert found["capabilities"][LEADS]["about"] == "Leads and opportunities"

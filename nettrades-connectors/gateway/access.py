@@ -151,8 +151,10 @@ class Connections:
             await self._forget(name)
             kind = access.get("kind")
             adapter = (ADAPTERS | OWN).get(kind)
-            # A mail server may know this computer without a password.
-            needed = ("endpoint",) if kind in OWN else ("endpoint", "api_key")
+            # A mail server may know this computer without a password, and a web
+            # search that the organisation runs itself needs none.
+            keyless = kind in OWN or str(kind).startswith("web-")
+            needed = ("endpoint",) if keyless else ("endpoint", "api_key")
             if adapter is None or not all(
                 isinstance(access.get(k), str) and access[k] for k in needed
             ):
