@@ -494,7 +494,37 @@ flowchart LR
   models. Pooling across organisations is opt-in.
 - **Models never change in place** (ADR-007): every fine-tune is a new named
   version.
-- **What exists today:** stage A. A person asks a colleague who knows the subject, answers can be rated and found again ([Questions to experts](expert-review.md)). The other stages aren't built.
+- **What exists today:** stage A: a person asks a colleague who knows the subject, answers can be rated and found again ([Questions to experts](expert-review.md)). Stage B: where who asked allows it, the answers of experts become examples, and a model learns from them (§10b). Of stage C the gate: experts compare the new model with the one in use without knowing which is which, and only a better one can be put among the models ([how it is decided](good-answer-fine-tuning-loop.md#compared-before-people-get-it)). An administrator then chooses it. Giving it a part of the questions first is [#972](https://github.com/nettrades/nettrades-platform/issues/972). An administrator can let training and comparing happen by themselves ([how](good-answer-fine-tuning-loop.md#by-itself)); choosing the model stays with a person. Stage D isn't built.
+
+## 10b. How a model is trained
+
+Training is optional, and nothing of it is on a server before an administrator adds it. It uses what is there: the examples and the orders are in `nettrades_infra`, the model goes to the same store as every other, and the engines that answer people are the ones of §6. [Training on the server](training-on-the-server.md) has the details.
+
+```mermaid
+flowchart LR
+    ADMIN(["Administrator"]) -->|"examples, Train"| C["Coordinator<br/>src/core/training.py"]
+    C --- DB[("nettrades_infra<br/>examples, orders, state")]
+    subgraph SERVER["The server"]
+        CON["training-console.py<br/>each minute: fetches one order,<br/>says how far it is"]
+        T["Training container<br/>deploy/training<br/>no network"]
+        DIR[("training-data<br/>base models, trainings")]
+    end
+    STORE[("The server's models")]
+    ENG["llama.cpp: one computer,<br/>or a cluster (§8)"]
+    DC["NVIDIA Dynamo, vLLM, SGLang<br/>in a data centre"]
+
+    CON -->|"asks for an order"| C
+    CON -->|"starts"| T
+    T --- DIR
+    DIR -->|"Put it among the models"| STORE
+    STORE --> ENG
+    DIR -.->|"as a folder that a<br/>person takes there"| DC
+```
+
+- **The Coordinator has no way to the server.** The server's own program comes for an order, as for updates and backups. An order names a model of the list and a training, never an address or a command.
+- **What trains has no network.** Base models are fetched and checked before.
+- **Nobody gets a new model by itself.** It answers only after an administrator chose it, and only the people who may know its examples.
+- **Our own program,** on PyTorch. Training on several different computers together is [#945](https://github.com/nettrades/nettrades-platform/issues/945).
 
 ## 11. Diagram 9 — Future federation (post-demo roadmap)
 
