@@ -12,11 +12,13 @@ FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
 # Only these versions, only ready-made packages, and each with its checksum.
-COPY requirements.txt /
-RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /requirements.txt
+# The folder's name stands in the name of each step. scripts/train.py finds them by
+# it when it empties Docker's build cache, which would keep 10 GB otherwise.
+COPY requirements.txt /nettrades-training/
+RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /nettrades-training/requirements.txt
 
 # No image without licences that were looked at.
-COPY licences.py /
-RUN python /licences.py
+COPY licences.py /nettrades-training/
+RUN python /nettrades-training/licences.py
 
 USER 65534

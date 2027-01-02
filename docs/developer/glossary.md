@@ -12,9 +12,6 @@ This page defines key terms and acronyms used throughout the NETTRADES.AI platfo
 ### Application key
 A NETTRADES API key (`ntk_…`), used by an editor, agent, script or app in place of a Claude or ChatGPT key. It has scopes, a quota and, on a Coordinator, a workspace; only its hash is stored (ADR-044).
 
-### Axolotl
-A multi-GPU fine-tuning framework that supports FSDP2, DeepSpeed, and sequence parallelism for fast, scalable training of large language models. It is used in NETTRADES for multi-GPU fine-tuning on company-internal trusted networks.
-
 ---
 
 ## B
@@ -109,9 +106,6 @@ The Odoo module that the [fairness checks](fairness.md) of the Coordinator repla
 ### FastAPI
 A modern Python web framework for building APIs. It is used in NETTRADES as the entry point for the LangGraph `/invoke` endpoint.
 
-### FSDP2
-**Fully Sharded Data Parallel version 2** – A PyTorch distributed training technique that shards model parameters, gradients, and optimizer states across GPUs. It is used by Axolotl for multi-GPU training.
-
 ---
 
 ## G
@@ -152,7 +146,7 @@ A CPU-only inference engine that runs quantised LLMs on CPU without GPU accelera
 A distributed block storage system for Kubernetes. It provides persistent volumes for stateful services like PostgreSQL and Valkey.
 
 ### LoRA
-**Low-Rank Adaptation** – A parameter-efficient fine-tuning technique that adds small trainable matrices to the model's weights. It is used by Unsloth and Axolotl in the NETTRADES fine-tuning pipeline.
+**Low-Rank Adaptation** – A parameter-efficient fine-tuning technique that adds small trainable matrices to the model's weights. NETTRADES trains with it ([how](../user/train-a-model.md)).
 
 ### Loop Module (`nettrades_loop`)
 The orchestrator of the self-improving system. It connects the Monitor, Analyze, Plan, and Execute phases of the MAPE loop, executing complete self-improvement cycles when triggers fire.
@@ -222,7 +216,7 @@ Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-cent
 ## Q
 
 ### QLoRA
-**Quantized LoRA** – LoRA combined with 4-bit quantization to reduce memory usage during fine-tuning. It is supported by Unsloth and Axolotl.
+**Quantized LoRA** – LoRA combined with 4-bit quantization to reduce memory usage during fine-tuning. NETTRADES uses it on a graphics card.
 
 ---
 
@@ -262,13 +256,6 @@ The Analyze phase of the self-improving MAPE loop. It detects conditions that sh
 
 ### Trigger Configuration (`trigger.config`)
 A configurable condition that, when met, initiates a self-improvement cycle. Trigger types include quality drop, success rate decline, data volume threshold, edge case detection, and manual trigger.
-
----
-
-## U
-
-### Unsloth
-A single-GPU fine-tuning library that is 2× faster and uses 70% less VRAM than standard fine-tuning. It is the default fine-tuning backend for NETTRADES, especially for freelancers and small companies.
 
 ---
 

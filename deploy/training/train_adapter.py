@@ -9,6 +9,11 @@
 #   bitsandbytes for the 4-bit numbers. Programs around those libraries exist, but
 #   their licences don't fit a product that customers train their own models with.
 #
+#   ON WHICH HARDWARE. The image has the PyTorch for NVIDIA's cards, and that is
+#   what was tried. Nothing below is made for one maker only: PyTorch for AMD's
+#   cards answers to torch.cuda as well, and bitsandbytes has code for both. Keep
+#   it so. What only one maker has may make something faster, but not be needed.
+#
 #   HOW: QLoRA. The base model stays as it is, in 4-bit numbers, which take a
 #   quarter of the memory. Beside each of its layers a small one is added, and only
 #   those learn. Together they are the "adapter": some megabytes, which finish.py
@@ -95,6 +100,10 @@ trainer = SFTTrainer(
         completion_only_loss=True,
         max_length=wanted["length"],
         per_device_train_batch_size=wanted["batch"],
+        # Examples of about the same length together. The shorter ones of a group are
+        # filled up to the longest, and that is work for nothing: with 320 mixed
+        # examples, a quarter of it with groups of 2, and half with groups of 8.
+        train_sampling_strategy="group_by_length",
         gradient_accumulation_steps=wanted["accumulate"],
         num_train_epochs=wanted["epochs"],
         max_steps=wanted["steps"] or -1,

@@ -51,7 +51,7 @@ For company GPU clusters:
 
     ./distributed-gpu/controller/install-gpustack-company.sh
 
-The design includes WireGuard isolation, GPUStack orchestration, Axolotl fine?tuning, and a complete Kubernetes?native monitoring stack.
+The design includes WireGuard isolation, GPUStack orchestration, and a complete Kubernetes?native monitoring stack.
 
 
 Repository Structure

@@ -83,7 +83,8 @@ IMAGE = "nettrades/training"
 # PyTorch's packages are for these. They bring CUDA 13, which needs this driver.
 PROCESSORS = ("x86_64", "aarch64")
 DRIVER = 580
-DOWNLOAD_GB, DISK_GB = 4, 9
+DOWNLOAD_GB = 4
+KEPT_GB, DISK_GB = 11, 21  # what stays, and what the build needs (measured)
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
@@ -539,6 +540,15 @@ def images():
     return docker(*ask, capture_output=True, text=True).stdout.split()
 
 
+def forget_steps():
+    """Deletes what Docker keeps of our own builds, and of no others. It is as large
+    as the image, and the next version has other libraries anyway."""
+    ours = "description~=nettrades-training"
+    docker(
+        "builder", "prune", "--all", "--force", "--filter", ours, capture_output=True
+    )
+
+
 def install():
     right_computer()
     if installed():
@@ -553,7 +563,7 @@ def install():
     place = root if root.is_dir() else folder()
     needs_disk(place, DOWNLOAD_GB + DISK_GB, "What trains models")
     say(
-        f"Building what trains models: {DOWNLOAD_GB} GB to download, {DISK_GB} GB on"
+        f"Building what trains models: {DOWNLOAD_GB} GB to download, {KEPT_GB} GB on"
         " the disk. NVIDIA's libraries are in it, under NVIDIA's own terms ..."
     )
     before = images()
@@ -564,6 +574,7 @@ def install():
         )
     for old in before:
         docker("image", "rm", old, capture_output=True)
+    forget_steps()
     say("It is installed.")
 
 
@@ -574,6 +585,7 @@ def remove():
         return
     if docker("image", "rm", *there).returncode:
         raise Refused("It couldn't be removed, maybe because it trains at this moment.")
+    forget_steps()
     say(f"It is removed. Trainings, models and results stay in {folder()}.")
 
 

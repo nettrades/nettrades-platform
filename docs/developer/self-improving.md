@@ -41,7 +41,7 @@ graph TB
     subgraph Plan["3. Plan (Training)"]
         C1["Data-Juicer Filtering"]
         C2["DEITA Scoring"]
-        C3["Unsloth/Axolotl Training"]
+        C3["Training with LoRA"]
         C4["A/B Testing"]
     end
 

@@ -215,11 +215,17 @@ def test_too_few_examples(computer):
 def test_it_is_installed_and_removed(computer):
     assert computer("install")[0] == 0
     assert "installed already" in computer("install")[1]
-    (built,) = computer.asked("build")
+    (built,) = computer.asked("build ")
     assert built.endswith(str(TRAINING)) and train.image() in built
     assert "What trains models: installed" in computer("list")[1]
     assert computer("remove")[0] == 0
     assert computer.images.read_text() == ""
+    # Docker keeps the steps of a build. Ours go too, both times, and no others.
+    (mark,) = set(computer.asked("builder"))
+    assert (
+        mark == "builder prune --all --force --filter description~=nettrades-training"
+    )
+    assert len(computer.asked("builder")) == 2
     assert "isn't installed" in computer("remove")[1]
 
 
@@ -252,7 +258,8 @@ def test_what_is_refused_before_anything_is_downloaded(computer, monkeypatch):
     monkeypatch.setattr(platform, "machine", lambda: "riscv64")
     code, said = computer("install")
     assert code == 1 and "x86_64 or aarch64" in said
-    assert computer.asked("build") == [] and computer.asked("run") == []
+    assert computer.train("--on-processor")[0] == 1
+    assert computer.asked("build ") == [] and computer.asked("run") == []
 
 
 # ── Licences ────────────────────────────────────────────────────────────────
@@ -312,10 +319,21 @@ def test_a_file_can_say_something_else_than_its_package(tmp_path):
     assert "AGPL-3.0-only" in found and "some1.py" in found
 
 
+def test_a_file_that_was_looked_at_counts_for_itself_only(tmp_path, monkeypatch):
+    odd = "# SPDX-License-Identifier: LicenseRef-Odd\n"
+    package = Package(tmp_path, files=[odd, odd], License_Expression="Apache-2.0")
+    monkeypatch.setattr(licences, "LOOKED_AT_FILES", {"some0.py": "Apache-2.0"})
+    (found,) = licences.problems([package])
+    assert found == "some: LicenseRef-Odd, in some1.py"
+
+
 def test_the_image_is_built_only_with_licences_that_were_looked_at():
     text = (TRAINING / "Dockerfile").read_text()
     assert "--require-hashes --only-binary=:all:" in text
-    assert text.index("pip install") < text.index("RUN python /licences.py")
+    assert text.index("pip install") < text.index("RUN python /nettrades-training/lic")
+    # scripts/train.py finds the steps by this name when it empties the build cache.
+    steps = re.findall(r"^(?:COPY|RUN) .*", text, re.M)
+    assert len(steps) == 4 and all("nettrades-training" in s for s in steps)
 
 
 # ── Is the computer good enough? ────────────────────────────────────────────

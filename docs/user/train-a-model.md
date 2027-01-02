@@ -15,23 +15,21 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 | `qwen3-0.6b` | 4 GB | 1.4 GB |
 | `qwen3-4b` | 10 GB | 7.5 GB |
 
-- Disk space: 36 GB for a tool, and about three times the size of the model.
+- The NVIDIA driver 580 or newer.
+- Disk space: @DISK@ GB for what trains models, and about three times the size of the model.
 - Examples. Some hundreds of good ones are better than thousands that nobody read.
 
 NETTRADES never stops the model that answers people to make room. If the card is full, the training says so and doesn't start. Use another computer, or a time when nobody needs the model.
 
-## 1. Install a tool
+## 1. Install what trains models
 
 ```bash
-./scripts/nettrades train install unsloth
+./scripts/nettrades train install
 ```
 
-| Tool | For | Driver |
-|---|---|---|
-| `unsloth` | One graphics card. The faster one | NVIDIA 570 or newer |
-| `axolotl` | Several cards in one computer, when the model is too big for one | NVIDIA 580 or newer, not on ARM |
+This downloads about @DOWN@ GB and builds it on your computer. It is a program of NETTRADES on open libraries (PyTorch and those of Hugging Face). All of them may be used in a company, for your own models and those that you sell, without paying anybody. The build checks that, and stops at a licence that nobody has looked at. NVIDIA's own libraries are among them, under NVIDIA's terms.
 
-Each is 9 GB to download. `./scripts/nettrades train remove unsloth` gives the space back.
+`./scripts/nettrades train remove` gives the space back. Trainings and models stay.
 
 ## 2. Write the examples
 
@@ -66,11 +64,12 @@ Stopped, or a power cut? The same command goes on from the last checkpoint. To c
 | `--rank` | 16 | How much can be learned in all |
 | `--length` | 2048 | The longest example, in tokens (a word is one or two) |
 | `--batch` | 2 | How many at the same time. Use 1 when the graphics memory is too small |
-| `--tool` | the one that is installed | |
 | `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
 | `--on-processor` | | Without a graphics card, to try it out with the smallest model |
 
 At the end there is one model file, `deploy/docker/training-data/our-answers/out/our-answers.gguf`, for llama.cpp.
+
+**Several cards in one computer?** The best one trains alone when the model fits on it. If it doesn't, the cards share the model, each with a part of its layers. Then they work one after the other: a larger model is possible, but it isn't faster.
 
 ## 4. Compare before people get it
 

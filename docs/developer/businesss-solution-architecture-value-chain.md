@@ -37,7 +37,7 @@ graph TB
         BC9[Review & Reputation Odoo]
         BC10[GPU Resource Marketplace Odoo]
         BC11[Expert Matching & Escrow Stripe]
-        BC12[Continuous AI Training Axolotl/Unsloth]
+        BC12[Continuous AI Training]
     end
 
     subgraph Outcomes[Business Outcomes]

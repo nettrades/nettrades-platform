@@ -339,3 +339,23 @@ accepted:
       developer's Mac must ask for them (NETTRADES_TEST_TUNNEL). The job "macos"
       in node-bundles.yml sets that, and scripts/check-macos-tunnel.sh checks the
       installed service there
+  - test: src/core/tests/test_train_script.py::test_a_tool_is_installed_and_removed
+    reason: &r32 >-
+      there is one training program of our own now, and no choice of tools
+      (#945). test_it_is_installed_and_removed and
+      test_an_update_builds_a_new_one check the installation
+  - test: src/core/tests/test_train_script.py::test_a_model_is_trained
+    reason: *r32
+  - test: src/core/tests/test_train_script.py::test_what_axolotl_wrote_as_root_is_given_back
+    reason: &r33 >-
+      one tool needed root in its container. Nothing does now (#945):
+      test_a_model_is_trained checks that it runs as the person, without added
+      rights, and test_somebody_stops_the_training what stopping leaves
+  - test: src/core/tests/test_train_script.py::test_axolotl_can_read_what_was_given_back
+    reason: *r33
+  - test: src/core/tests/test_train_script.py::test_it_is_given_back_too_when_somebody_stops_the_training
+    reason: *r33
+  - test: src/core/tests/test_train_script.py::test_the_settings_of_axolotl_fit_the_computer
+    reason: >-
+      the settings are in our own program now (#945). test_the_cards_that_are_used
+      checks which cards a training gets
