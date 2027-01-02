@@ -34,7 +34,7 @@ func keepReady(k *standby.Keeper, others *answering.Worker, link *coordlink.Hear
 		}
 		return link.Status().KeepsModel
 	}
-	k.Free, k.Loaded, k.Logf = others.Free, back.Loaded, logf
+	k.Free, k.Loaded, k.Logf = func() bool { return others.Free(0) }, back.Loaded, logf
 	k.Digest = func(ctx context.Context, name string) (string, error) {
 		path, err := eng.ModelPath(name)
 		if err != nil {

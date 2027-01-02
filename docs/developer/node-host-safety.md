@@ -301,7 +301,8 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
    - **Built:** the computer stays awake while the NODE works (section 8, [how](node-architecture.md#the-computer-stays-awake-173)).
    - **Built:** Pause, on the Launcher's Home ([how](node-architecture.md#pause-173)).
    - **Built:** the check of the engine after waking up (section 8, [how](node-architecture.md#a-model-gives-its-memory-back-173)). The next request loads a model that failed it.
-   - **Not built yet:** the modes and their signals, the temperature limit, "free GPU memory", "keep awake during quiet hours", and the status line.
+   - **Built:** whether somebody is signed in and the screen isn't locked (Linux and Windows), and several answers for others at the same time when nobody is there ([how](node-architecture.md#several-people-at-the-same-time-944)). Before an answer begins beside others it must fit into the engine's context.
+   - **Not built yet:** the other signals (idle time, an app that keeps the display on) and the modes for the person's own requests, the temperature limit, "free GPU memory", "keep awake during quiet hours", and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

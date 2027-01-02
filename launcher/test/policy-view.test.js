@@ -209,6 +209,9 @@ test('whether this computer answers for others, and what it does now (#611)', ()
     assert.deepStrictEqual(said('waiting', { answered: 3 }), { on: true, allowed: true, says: 'It is ready for a question. Answered since the NODE started: 3.' });
     for (const state of ['refused', 'no_model', 'not_ours', 'busy', 'waiting', 'answering', 'no_contact']) assert.match(said(state).says, /\.$/, state);
     assert.strictEqual(said('something new').says, '');
+    // Several people at the same time (#944); one reads as before.
+    assert.match(said('answering', { now: 3 }).says, /answering 3 people now/);
+    assert.match(said('answering', { now: 1 }).says, /answering a question now/);
     const off = othersView(ok({ answer_others: true }), { coordinator: { answers: false }, answers_others: { state: 'off', answered: 0 } });
     assert.match(off.says, /administrator hasn't turned this on/);
     // A computer that belongs to no organisation, and a NODE that doesn't know it yet: no line.

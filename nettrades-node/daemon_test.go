@@ -70,6 +70,32 @@ func TestMain(m *testing.M) {
 		fs.Parse(os.Args[1:])
 		mux := http.NewServeMux()
 		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
+		// How many answers the engine writes beside each other, and its context (#944).
+		mux.HandleFunc("/props", func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"total_slots":4,"default_generation_settings":{"n_ctx":32768}}`)
+		})
+		// A question with the word "together" is answered when a second one is
+		// there as well, and fails when none comes.
+		var waiting sync.Mutex
+		var first chan struct{}
+		together := func() bool {
+			waiting.Lock()
+			if first != nil {
+				close(first)
+				first = nil
+				waiting.Unlock()
+				return true
+			}
+			mine := make(chan struct{})
+			first = mine
+			waiting.Unlock()
+			select {
+			case <-mine:
+				return true
+			case <-time.After(15 * time.Second):
+				return false
+			}
+		}
 		mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(filepath.Base(*model), "endless") {
 				// A generation that never finishes: stream until the
@@ -86,6 +112,10 @@ func TestMain(m *testing.M) {
 					case <-time.After(50 * time.Millisecond):
 					}
 				}
+			}
+			if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), "together") && !together() {
+				http.Error(w, "nobody else came", http.StatusGatewayTimeout)
+				return
 			}
 			json.NewEncoder(w).Encode(map[string]string{"model_file": filepath.Base(*model)})
 		})

@@ -153,7 +153,9 @@ The model starts again with them at your next question. They count for every pro
 
 ## Answer for your organisation
 
-A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never takes the place of a model that you loaded.
+A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** while you are at the computer it answers one question at a time, and none while you use the model or have paused it. It never takes the place of a model that you loaded.
+
+When nobody is at the computer, because nobody is signed in or the screen is locked, a computer with a graphics card answers up to four people at the same time. It is back to one as soon as you unlock it; answers that are being written go on to their end. On macOS it stays one at a time. Whether somebody is at a computer stays on that computer: NETTRADES doesn't send it, show it or write it down.
 
 To refuse, turn off **Settings, Models, Answer questions of my organisation**. The same line says what the computer does now and how many questions it answered. You don't see the questions.
 

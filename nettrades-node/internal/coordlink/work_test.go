@@ -43,7 +43,7 @@ func TestAQuestionAndItsAnswerUseOneConnection(t *testing.T) {
 	ctx := context.Background()
 	for range 3 {
 		status = 200
-		q, err := w.Next(ctx, digest)
+		q, err := w.Next(ctx, digest, 0)
 		if err != nil || q.Job != "j1" || string(q.Request) != `{"model":"M","messages":[]}` {
 			t.Fatalf("%+v %v", q, err)
 		}
@@ -55,12 +55,12 @@ func TestAQuestionAndItsAnswerUseOneConnection(t *testing.T) {
 	if len(from) != 1 {
 		t.Errorf("%d connections: the answer has to reach the same replica", len(from))
 	}
-	if q, err := w.Next(ctx, digest); q != nil || err != nil {
+	if q, err := w.Next(ctx, digest, 0); q != nil || err != nil {
 		t.Errorf("no question: %v %v", q, err)
 	}
 	for code, want := range map[int]error{403: ErrNotAsked, 409: ErrNotOurs} {
 		status = code
-		if _, err := w.Next(ctx, digest); !errors.Is(err, want) {
+		if _, err := w.Next(ctx, digest, 0); !errors.Is(err, want) {
 			t.Errorf("%d: %v", code, err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestAQuestionAndItsAnswerUseOneConnection(t *testing.T) {
 		t.Error(err)
 	}
 	status = 500
-	if _, err := w.Next(ctx, digest); err == nil {
+	if _, err := w.Next(ctx, digest, 0); err == nil {
 		t.Error("HTTP 500 is no answer")
 	}
 }

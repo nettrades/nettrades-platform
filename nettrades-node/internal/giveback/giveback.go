@@ -326,8 +326,12 @@ func (w *Watch) unload(ctx context.Context, why string) {
 }
 
 // Busy reports whether a request is on its way.
-func (w *Watch) Busy() bool {
+func (w *Watch) Busy() bool { return w.Running() > 0 }
+
+// Running is how many requests are on their way: the person's, those of
+// programs, and those of others in the organisation.
+func (w *Watch) Running() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.running > 0
+	return w.running
 }
