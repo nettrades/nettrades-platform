@@ -88,6 +88,13 @@
 .chat-files .btn-plain { max-width: 220px; padding: 0 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-files[hidden] { display: none; }
 
+/* The instructions for a model (page/presets.js): the menu, and its dialog. */
+#chat-instructions { max-width: 200px; }
+.instructions-form { display: grid; gap: 6px; }
+.instructions-form label { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.instructions-form input, .instructions-form textarea { width: 100%; }
+.instructions-form textarea { resize: vertical; }
+
 .welcome-message { max-width: 500px; margin: auto; padding: 24px; text-align: center; color: var(--muted); }
 .welcome-message h3 { margin-bottom: 8px; font-size: 22px; color: var(--text); }
 .welcome-message button { margin-top: 18px; }

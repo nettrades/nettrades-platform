@@ -14,6 +14,7 @@
 //     id, saved  how many of its messages the NODE has as they are now
 //     unsaved    true when the person wants it to be kept nowhere
 //     elsewhere  true for one that the organisation answers
+//     instructions  what its model is told, { name, text } (presets.js)
 //     gone       true when it was deleted; failed: when it couldn't be saved
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -111,7 +112,7 @@
         const ready = messages.filter((m) => !m.writing);
         const news = ready.slice(talk.saved);
         if (!news.length) return;
-        const r = await ask('nodeConversationSave', talk.id, { from: talk.saved, title: talk.saved ? '' : titleOf(ready), messages: news.map(toSave) });
+        const r = await ask('nodeConversationSave', talk.id, { from: talk.saved, title: talk.saved ? '' : titleOf(ready), messages: news.map(toSave), instructions: talk.instructions || { name: '', text: '' } });
         if (r.success) {
             talk.saved = ready.length;
             talk.failed = false;
@@ -154,7 +155,7 @@
             if (r.status === 404) load();
             return;
         }
-        chat.show(r.data.messages.map(fromSaved), { id: c.id, saved: r.data.messages.length });
+        chat.show(r.data.messages.map(fromSaved), { id: c.id, saved: r.data.messages.length, instructions: r.data.conversation.instructions || null });
         draw();
     }
 

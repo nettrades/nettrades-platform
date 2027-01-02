@@ -344,6 +344,10 @@ class NodeClient {
     conversationSave(id, body) { return this._r('PUT', '/v1/conversations/' + encodeURIComponent(id), body); }
     conversationDelete(id) { return this._r('DELETE', '/v1/conversations/' + encodeURIComponent(id)); }
     conversationsDelete() { return this._r('DELETE', '/v1/conversations'); }
+    // The instructions that a person saved (#296): { name, text }.
+    presets() { return this._r('GET', '/v1/presets'); }
+    presetPut(id, what) { return this._r('PUT', '/v1/presets/' + encodeURIComponent(id), what); }
+    presetDelete(id) { return this._r('DELETE', '/v1/presets/' + encodeURIComponent(id)); }
     // Stop the loaded model and free its memory; the daemon keeps running.
     unloadModel() { return this._r('POST', '/v1/models/unload'); }
     // Whether this computer can be sold, and why not (#214). Read only.

@@ -11,9 +11,8 @@
 
 const { registerSafe } = require('./context');
 const { nodeCall } = require('./node');
+const { isId, isInstructions } = require('../saved-check');
 
-const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const isId = (id) => typeof id === 'string' && ID.test(id);
 const refused = { success: false, error: 'invalid conversation' };
 
 registerSafe('node-conversations', async (_, { before, id, limit } = {}) => {
@@ -26,7 +25,10 @@ registerSafe('node-conversation', async (_, id) => (isId(id) ? nodeCall((c) => c
 
 registerSafe('node-conversation-save', async (_, id, body) => {
     if (!isId(id) || !body || !Number.isInteger(body.from) || typeof body.title !== 'string' || !Array.isArray(body.messages)) return refused;
-    return nodeCall((c) => c.conversationSave(id, { from: body.from, title: body.title, messages: body.messages }));
+    // What the model is told in this chat (#296); left out, it stays as it is.
+    const { instructions } = body;
+    if (instructions !== undefined && !isInstructions(instructions)) return refused;
+    return nodeCall((c) => c.conversationSave(id, { from: body.from, title: body.title, messages: body.messages, ...(instructions && { instructions: { name: instructions.name, text: instructions.text } }) }));
 });
 
 registerSafe('node-conversation-delete', async (_, id) => (isId(id) ? nodeCall((c) => c.conversationDelete(id)) : refused));
