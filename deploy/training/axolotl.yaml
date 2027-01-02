@@ -62,6 +62,11 @@ lora_qkv_kernel: false
 lora_o_kernel: false
 lora_embedding_kernel: false
 optimizer: adamw_torch
+# A processor computes at full speed in this. The short numbers of graphics
+# cards it has to imitate: each step took seven times as long.
+bf16: false
+fp16: false
+float32: true
 # end
 
 # several cards
