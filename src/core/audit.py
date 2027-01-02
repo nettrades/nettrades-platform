@@ -53,6 +53,7 @@ DOMAINS = (
     "service",
     "setting",
     "tenancy",
+    "training",
     "update",
     "wireguard",
 )
