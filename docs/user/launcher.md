@@ -45,6 +45,7 @@ With **Instructions** above the chat you tell a model on this computer something
 
 Sign in to your organisation under **Settings, General**. Its models and agents are then in the **Model** menu of the chat, with 🏢 and 🤖 before their names, beside those on this computer (💻).
 
+- **Without a graphics card** that models can use, a new chat begins with your organisation's model, which answers faster there. The line below the message box says so. When you choose a model on this computer (💻), new chats begin here from then on.
 - **Your organisation keeps these chats,** not this computer. Go on with them here or in the browser, on any computer. The list beside the chat has them under **Organisation**; the field above it looks in everything that was said.
 - **What you delete there** is gone in the browser too. Your organisation may keep it for a time; the Launcher says so before.
 - **Going on with a chat at the other place:** choose another model and write on. When a chat that is only on this computer would go to your organisation, the Launcher asks first. The other way round, it goes on here, and a copy stays with your organisation.

@@ -6,7 +6,8 @@
 //   empty success. It replaces the chat's methods with fakes that answer
 //   like the main process:
 //     - nodeModelAdmission lists the models of NT_TEST_MODELS (names; one
-//       small model if it is not set), and nodePolicyGet says whether this
+//       small model if it is not set; NT_TEST_PROCESSOR_ONLY: without a
+//       graphics card), and nodePolicyGet says whether this
 //       computer belongs to a Coordinator (NT_TEST_ENROLLED);
 //     - nodeConversation… keep the saved chats, as the NODE does, for as long
 //       as the test runs: __chatSaved() gives them, and __chatRefuse(answer)
@@ -49,7 +50,9 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = emp
 // known.gguf thinks unless it is told not to; other.gguf can't be told.
 const THINKING = { 'known.gguf': 'on' };
 const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
-api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
+let staysHere = false;
+api.newChatsHere = (here) => { record('newChatsHere', [here]); staysHere = here; return Promise.resolve({ success: true }); };
+api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null, processorOnly: process.env.NT_TEST_PROCESSOR_ONLY === '1', newChatsHere: staysHere,
     models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf' })) });
 api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, answer_others: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
