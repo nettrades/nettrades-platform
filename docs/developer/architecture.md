@@ -262,7 +262,8 @@ Agents are written in code. A [workflow](workflows.md) is built by people, and t
 
 ```mermaid
 flowchart LR
-    P["A person<br/>begins a run"] --> API["routes/workflows.py"]
+    P["A person builds it in a picture<br/>and begins a run"] --> W["Launcher, admin console<br/>or the page /workflows"]
+    W -->|as this person| API["routes/workflows.py"]
     API --> Q["Background job<br/>workflows.run"]
     Q --> G["LangGraph<br/>one node for each step"]
     G -->|ask| R["AI Router"]
@@ -272,7 +273,7 @@ flowchart LR
     G -->|how far it is| CK[("checkpoints")]
 ```
 
-Every step has the rights of the person who began the run.
+Every step has the rights of the person who began the run. The page is our own ([how it is made](workflows.md#the-page)), and the server tells it which kinds of steps there are.
 
 ## 6. Diagram 4 — Which model answers, and where
 

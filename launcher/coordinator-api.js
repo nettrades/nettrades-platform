@@ -243,28 +243,47 @@ const PASSED_ON = Object.freeze([
     ['POST', 'inference/route-preview'],
 ]);
 
-// What somebody who is signed in asks about themselves, for their own keys
-// (KeysAdmin.mine, #369). In the web interface it is on the list of the page
-// /keys (deploy/docker/nettrades-ui/app/keys.py). The service key is nobody.
+// What somebody who is signed in asks for themselves: their own keys
+// (KeysAdmin.mine, #369) and their workflows (workflows-admin.js, #977). In the
+// web interface they are on the lists of the pages /keys and /workflows
+// (app/keys.py and app/workflows.py in deploy/docker/nettrades-ui). The service
+// key is nobody.
+const ASSISTANT = 'ast_[0-9A-Z]{26}';
 const OWN = Object.freeze([
     ['GET', 'identity/me'],
     ['GET', 'my-connections'],
     ['PUT', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['DELETE', 'my-connections/[a-z0-9][a-z0-9-]{0,62}'],
     ['GET', 'connected-changes'],
+    ['GET', 'v1/models'],
+    ['GET', 'studio/assistants'],
+    ['DELETE', `studio/assistants/${ASSISTANT}`],
+    ['PUT', `studio/assistants/${ASSISTANT}/sharing`],
+    ['GET', `studio/assistants/${ASSISTANT}/versions`],
+    ['GET', 'studio/workflows/steps'],
+    ['POST', 'studio/workflows/check'],
+    ['GET', 'studio/workflows'],
+    ['POST', 'studio/workflows'],
+    ['GET', `studio/workflows/${ASSISTANT}`],
+    ['PUT', `studio/workflows/${ASSISTANT}`],
+    ['POST', `studio/workflows/${ASSISTANT}/(publish|runs)`],
+    ['GET', 'studio/workflow-runs'],
+    ['GET', 'studio/workflow-runs/wfr_[0-9A-Z]{26}'],
+    ['POST', 'studio/workflow-runs/wfr_[0-9A-Z]{26}/stop'],
 ]);
 
-/** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */
-async function passOn(deps, { method, path, body } = {}) {
+/** A request of the page, { method, path, body, workspace }: the Coordinator's answer, as call() gives it. workspace: the one that it is about. */
+async function passOn(deps, { method, path, body, workspace } = {}) {
     // The address as the Coordinator will read it: "/a/../b" is "/b" here too,
     // and "//elsewhere/b" is on another computer.
     const url = URL.parse(String(path), 'http://coordinator');
-    const known = url && url.origin === 'http://coordinator'
-        && [...PASSED_ON, ...(deps.session ? OWN : [])].some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
-    if (!known) return { ok: false, error: 'The Launcher does not pass this request on.' };
+    const isOn = (list) => !!url && url.origin === 'http://coordinator' && list.some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
+    if (!deps.session && isOn(OWN)) return { ok: false, error: 'This belongs to a person. Sign in to your organisation first: Settings, General has the button.' };
+    if (!isOn([...PASSED_ON, ...OWN])) return { ok: false, error: 'The Launcher does not pass this request on.' };
     // A change of a cluster waits for the Coordinator's look at its engine.
     const waitMs = url.pathname.startsWith('/rpc-clusters/') ? 30_000 : deps.waitMs;
-    return call({ ...deps, waitMs }, method, url.pathname + url.search, body);
+    const headers = new RegExp(`^${WORKSPACE}$`).test(workspace) ? { ...deps.headers, 'X-NETTRADES-Workspace': workspace } : deps.headers;
+    return call({ ...deps, waitMs, headers }, method, url.pathname + url.search, body);
 }
 
 module.exports = { call, passOn, whoAsks, whoHeaders, leads };

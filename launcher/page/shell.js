@@ -41,6 +41,7 @@ const SCREENS = [
         { id: 'org-models', name: 'Models and mode', about: 'which model answers operational mode' },
         { id: 'org-store', name: 'Models on the server', about: 'download model gguf catalogue delete disk coordinator' },
         { id: 'org-training', name: 'Train a model', about: 'training fine-tuning lora examples adapter learn coordinator' },
+        { id: 'org-workflows', name: 'Workflows', about: 'steps automation automate agent studio langgraph builder picture' },
         { id: 'org-network', name: 'Private network', about: 'wireguard vpn peer device tunnel internet coordinator' },
         { id: 'org-people', name: 'People', about: 'invite roles accounts workspaces experts' },
         { id: 'org-keys', name: 'API keys', about: 'application keys machines' },

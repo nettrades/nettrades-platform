@@ -190,7 +190,7 @@
     // frame around its steps.
     // -------------------------------------------------------------------------
     const CARD = { w: 232, h: 72 };
-    const GAP = 76; // between two cards: room for the line and its +
+    const GAP = 68; // between two cards: room for the line and its +
     const FORK = 124; // from an "if" to its ways, and back together
     const LEVEL = 50; // how much of that is level, with room for a +
     const APART = 40; // between the two ways

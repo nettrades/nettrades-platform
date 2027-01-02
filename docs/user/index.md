@@ -29,6 +29,11 @@ Have idle GPU capacity? Share it and earn tokens. Need GPU power for inference o
 ### 🤖 AI-Powered Everything
 AI answers with models on your own computers. When an answer is not good enough, an expert in your organisation corrects it, and colleagues with a similar question find it.
 
+### 🔀 Workflows
+Work that comes again, in steps that you put together in a picture. The AI does them one after the other, with your rights.
+
+[Build a workflow →](workflows.md)
+
 ### ⚖️ Fairness & Bias Detection
 Each AI model on your organisation's computers is asked the same made-up questions about different people, for example a woman and a man. Administrators see when a model treats them differently, and decide what to do.
 

@@ -46,7 +46,7 @@ http:
 
     # The pages that people see.
     nettrades-ui:
-      rule: 'Host(`{{ env "DOMAIN" }}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/reading`) || Path(`/developer`) || Path(`/documents`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))'
+      rule: 'Host(`{{ env "DOMAIN" }}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/reading`) || Path(`/developer`) || Path(`/documents`) || Path(`/workflows`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))'
       priority: 100
       entryPoints: [websecure]
       tls: # as for the sign-in

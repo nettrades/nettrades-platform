@@ -70,7 +70,6 @@ def get(*requests, env=None):
         "PATH": "/usr/bin:/bin",
         "HOME": tempfile.gettempdir(),
         "SESSION_SECRET": "s" * 40,
-        "LANGGRAPH_STUDIO_URL": "",
         **(env or {}),
     }
     r = subprocess.run(
@@ -188,16 +187,14 @@ def test_the_app_has_no_page_about_its_own_api():
         assert status == 404
 
 
-def test_only_the_studio_that_was_set_up_may_be_shown_inside_the_console():
-    def frames(url):
-        ((_, headers, _),) = get(("/admin", ADMIN), env={"LANGGRAPH_STUDIO_URL": url})
-        return rules(headers).get("frame-src")
-
-    assert frames("http://localhost:2024/studio?graph=1") == ["http://localhost:2024"]
-    assert frames("") is None
-    # What isn't a web address adds nothing: not a rule of its own either.
-    for odd in ("javascript:alert(1)", "https://x; script-src *", "localhost:2024"):
-        assert frames(odd) is None, odd
+def test_no_other_page_may_be_shown_inside_ours(answers):
+    # A frame needs a rule that allows it, and there is none: default-src 'none'.
+    for name in ("chat", "admin"):
+        policy = rules(answers[name][1])
+        assert policy["default-src"] == ["'none'"]
+        assert not {"frame-src", "child-src"} & set(policy), name
+    for page in PAGES:
+        assert "<iframe" not in page.read_text(encoding="utf-8"), page.name
 
 
 def test_the_console_shows_each_role_what_it_can_use():
@@ -206,8 +203,8 @@ def test_the_console_shows_each_role_what_it_can_use():
     tabs = [set(re.findall(r'data-tab="(\w+)"', page)) for page in (admin, auditor)]
     # Who answers for a subject, and what this app does itself, such as a
     # backup, is for administrators.
-    assert tabs[0] - tabs[1] == {"backup", "experts", "studio", "voice"}
-    assert {"changes", "settings"} <= tabs[1]
+    assert tabs[0] - tabs[1] == {"backup", "experts", "voice"}
+    assert {"changes", "settings", "workflows"} <= tabs[1]
 
 
 def test_a_page_that_needs_a_person_leads_to_the_sign_in_and_back():
@@ -258,6 +255,7 @@ def test_there_are_pages_and_scripts_to_check():
         "keys.html",
         "reading.html",
         "signin.html",
+        "workflows.html",
         "workspaces.html",
     ]
     assert {"admin.js", "chat.js", "theme.js"} <= {p.name for p in SCRIPTS}
@@ -338,6 +336,14 @@ def test_the_image_shares_files_with_the_launcher():
         "speech-admin.js",
         "explain.js",
         "training-admin.js",
+        "workflow-outline.js",
+        "workflow-canvas.js",
+        "workflow-step.js",
+        "workflow-editor.js",
+        "workflow-run.js",
+        "workflows-admin.js",
+        "workflow-canvas.css",
+        "workflows-admin.css",
         "services-admin.js",
         "diagnosis-admin.js",
         "support-file-admin.js",

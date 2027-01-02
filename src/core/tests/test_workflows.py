@@ -21,6 +21,7 @@ import jobs
 import placement
 import test_conversations as conversations_test
 import test_files
+import workflow_examples
 import workflow_runs
 from identity import erasure
 from test_application_keys import execute, rows, run, sign_in
@@ -412,6 +413,7 @@ def test_an_editor_is_told_what_is_wrong(setup, mia):
     assert do(setup, hers, "POST", "/workflows/check", {"workflow": right})["right"]
     told = do(setup, hers, "GET", "/workflows/steps")
     assert told["systems"] == [] and len(told["kinds"]) == 5
+    assert len(told["examples"]) == len(workflow_examples.EXAMPLES)
 
 
 def test_the_list_of_runs_has_pages(setup, mia):

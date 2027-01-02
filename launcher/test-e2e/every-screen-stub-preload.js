@@ -23,6 +23,7 @@ const backupsStandIn = require('./backups-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
 const trainingStandIn = require('./training-stand-in');
+const workflows = require('./workflows-stand-in')('', true);
 const egressStandIn = require('./egress-stand-in');
 const wireguardStandIn = require('./wireguard-stand-in');
 const catalog = require('../model-catalog');
@@ -126,7 +127,8 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) {
 for (const name of ['onDeployEvent', 'onChatText', 'onNodeQuestions', 'onSignIn', 'onConfirmPerson', 'onUpdateStatus']) api[name] = () => () => {};
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
-    api.coordinatorRequest = async ({ method, path: address, body }) => {
+    api.coordinatorRequest = async ({ method, path: address, body, workspace }) => {
+        if (/^\/(studio|identity\/me|v1\/models)/.test(address)) return { ok: true, status: 200, data: workflows.answer(method, address, body, workspace)[0] };
         if (address === '/conversation-access') return { ok: true, status: 200, data: { access: [], max_days: 90, may_change: true } };
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };

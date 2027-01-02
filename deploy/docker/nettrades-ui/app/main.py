@@ -191,7 +191,7 @@ async def reject_oversized_uploads(request: Request, call_next):
 
 
 # Added last, so it is the outermost: every answer gets the headers.
-app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""))
+app.add_middleware(BrowserRules)
 
 
 # -----------------------------------------------------------------------------
@@ -206,11 +206,13 @@ from app.experts import router as experts_router
 from app.first import router as first_router
 from app.keys import router as keys_router
 from app.reading import router as reading_router
+from app.workflows import router as workflows_router
 from app.workspaces import router as workspaces_router
 
 app.include_router(admin_router)
 app.include_router(experts_router)
 app.include_router(first_router)
+app.include_router(workflows_router)
 app.include_router(workspaces_router)
 app.include_router(keys_router)
 app.include_router(reading_router)

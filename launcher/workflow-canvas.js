@@ -44,6 +44,13 @@
         for_each: 'M17 3l3 3-3 3 M4 11.5V10a4 4 0 0 1 4-4h12 M7 21l-3-3 3-3 M20 12.5V14a4 4 0 0 1-4 4H4',
         start: 'M8 5.5v13l10.5-6.5z',
         end: 'M5 12.5l4.5 4.5L19 7',
+        // The buttons below the picture.
+        smaller: 'M6 12h12',
+        larger: 'M6 12h12 M12 6v12',
+        fit: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5 M9 12h6 M12 9v6',
+        undo: 'M8 5L4 9l4 4 M4 9h10a5.5 5.5 0 0 1 0 11h-4',
+        redo: 'M16 5l4 4-4 4 M20 9H10a5.5 5.5 0 0 0 0 11h4',
+        whole: 'M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7',
         other: 'M9 9a3 3 0 1 1 4 2.8c-.8.3-1 .9-1 1.7v.5 M12 17.5v.1',
     };
     const SAYS = { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
@@ -76,7 +83,9 @@
         let shown = {};
         let places = []; // the + signs: { place, x, y, el }
         let zoomed = () => {};
-        let fitted = true; // until somebody moves around: then a new size of the window changes nothing
+        // How the picture fits into the window: 'begin' or 'all' (fit), until somebody
+        // moves around. Then neither a change nor a new size of the window moves it.
+        let fitted = 'begin';
 
         // ---- Moving around ---------------------------------------------------
         function turn() {
@@ -93,19 +102,19 @@
             look.x = x - (x - look.x) * (next / look.zoom);
             look.y = y - (y - look.y) * (next / look.zoom);
             look.zoom = next;
-            fitted = false;
+            fitted = '';
             turn();
         }
-        /** Everything in the window, and never larger than it is. */
-        function fit() {
+        /** Everything in the window, and never larger than it is. 'begin', as a workflow
+         *  is opened: a long one shows its beginning, large enough to read. */
+        function fit(how) {
             if (!plan || !view.clientWidth) return;
-            const room = 48;
+            const room = 28;
             const all = Math.min(1, (view.clientWidth - room * 2) / plan.w, (view.clientHeight - room * 2) / plan.h);
-            // A long workflow would become too small to read: then its beginning is shown.
-            look.zoom = Math.max(0.5, all);
+            look.zoom = how === 'begin' && all < 0.55 ? 0.75 : Math.max(LEAST, all);
             look.x = plan.w * look.zoom > view.clientWidth - room ? room : (view.clientWidth - plan.w * look.zoom) / 2;
             look.y = (view.clientHeight - plan.h * look.zoom) / 2;
-            fitted = true;
+            fitted = how;
             turn();
         }
         function show(card) {
@@ -126,7 +135,7 @@
             if (e.ctrlKey || e.metaKey) { zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.006), x, y); return; }
             look.x -= e.shiftKey ? e.deltaY : e.deltaX;
             look.y -= e.shiftKey ? 0 : e.deltaY;
-            fitted = false;
+            fitted = '';
             turn();
         }, { passive: false });
 
@@ -134,18 +143,24 @@
         const fingers = new Map();
         let drag = null; // { id, el, ghost, from, near }
 
+        // The window is listened to only while something is pressed: then a drag goes
+        // on outside the picture, and nothing stays behind when the page is gone.
+        const during = { pointermove: moved, pointerup: released, pointercancel: released };
+        const listen = (on) => { for (const [name, what] of Object.entries(during)) window[on ? 'addEventListener' : 'removeEventListener'](name, what); };
+
         view.addEventListener('pointerdown', (e) => {
             if (e.button > 1 || e.target.closest('.workflow-add, .workflow-end')) return;
             const point = here(e);
+            if (!fingers.size) listen(true);
             fingers.set(e.pointerId, point);
             const card = e.target.closest('[data-step]');
             if (card && e.button === 0 && !shown.locked && fingers.size === 1) drag = { id: card.dataset.step, el: card, from: point, near: null, ghost: null };
             else if (fingers.size > 1) letGo();
             if (!card) select(null);
         });
-        window.addEventListener('pointermove', (e) => {
+        function moved(e) {
             const before = fingers.get(e.pointerId);
-            if (!before || !view.isConnected) return;
+            if (!before) return;
             const point = here(e);
             if (drag) { dragged(point, e); fingers.set(e.pointerId, point); return; }
             if (fingers.size === 2) {
@@ -156,19 +171,18 @@
             look.x += (point.x - before.x) / fingers.size;
             look.y += (point.y - before.y) / fingers.size;
             fingers.set(e.pointerId, point);
-            fitted = false;
+            fitted = '';
             view.classList.add('moving');
             turn();
-        });
-        for (const over of ['pointerup', 'pointercancel']) {
-            window.addEventListener(over, (e) => {
-                fingers.delete(e.pointerId);
-                view.classList.remove('moving');
-                if (!drag) return;
-                const { id, near, ghost } = drag;
-                letGo();
-                if (over === 'pointerup' && ghost && near) move(id, near.place);
-            });
+        }
+        function released(e) {
+            fingers.delete(e.pointerId);
+            if (!fingers.size) listen(false);
+            view.classList.remove('moving');
+            if (!drag) return;
+            const { id, near, ghost } = drag;
+            letGo();
+            if (e.type === 'pointerup' && ghost && near) move(id, near.place);
         }
         function dragged(point, e) {
             if (!drag.ghost) {
@@ -195,6 +209,15 @@
                 drag.near = near;
             }
         }
+        /** The picture was drawn again during a drag: the drag goes on with the new elements. */
+        function again() {
+            const { ghost, near } = drag;
+            drag.el = world.querySelector(`[data-step="${CSS.escape(drag.id)}"]`);
+            if (!drag.el || shown.locked) { drag.el = drag.el || world; letGo(); return; }
+            if (ghost) drag.el.classList.add('left');
+            drag.near = near && (places.find((p) => p.x === near.x && p.y === near.y) || null);
+            if (drag.near) drag.near.el.classList.add('near');
+        }
         function letGo() {
             if (!drag) return;
             if (drag.ghost) drag.ghost.remove();
@@ -202,7 +225,11 @@
             drag.el.classList.remove('left');
             view.classList.remove('dragging');
             // The click that follows a drag isn't a choice.
-            if (drag.ghost) window.addEventListener('click', (e) => e.stopPropagation(), { capture: true, once: true });
+            if (drag.ghost) {
+                const no = (e) => e.stopPropagation();
+                window.addEventListener('click', no, { capture: true });
+                setTimeout(() => window.removeEventListener('click', no, { capture: true }));
+            }
             drag = null;
         }
 
@@ -266,7 +293,6 @@
         }
 
         function draw(workflow, now = {}) {
-            const first = !plan;
             const had = document.activeElement && view.contains(document.activeElement) && document.activeElement.dataset.step;
             shown = now;
             plan = WorkflowOutline.layout(workflow);
@@ -292,13 +318,15 @@
             Object.assign(world.style, { width: `${plan.w}px`, height: `${plan.h}px` });
             world.replaceChildren(svg, end('start', plan.ends.start, 'Start: what the workflow asks for'), outline(workflow.steps), end('end', plan.ends.end), ...signs);
             view.classList.toggle('locked', !!now.locked);
+            view.classList.toggle('ran', !!now.states);
             view.classList.toggle('running', Object.values(now.states || {}).some((s) => s.state === 'running'));
             if (had) { const el = world.querySelector(`[data-step="${CSS.escape(had)}"]`); if (el) el.focus({ preventScroll: true }); }
-            if (first || fitted) fit();
+            if (drag) again();
+            if (fitted) fit(fitted);
         }
 
-        new ResizeObserver(() => { if (fitted) fit(); }).observe(view);
-        return { el: view, draw, fit, focus, zoom, onZoom: (fn) => { zoomed = fn; } };
+        new ResizeObserver(() => { if (fitted) fit(fitted); }).observe(view);
+        return { el: view, draw, fit: () => fit('all'), focus, zoom, onZoom: (fn) => { zoomed = fn; } };
     }
 
     const api = { icon, make };

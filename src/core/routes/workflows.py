@@ -3,8 +3,9 @@
 """Workflows that people build without code (#977). assistants.py keeps them,
 workflow_format.py says what they are, and workflow_runs.py does them.
 
-  GET    /studio/workflows/steps            the kinds of steps there are, and what
-                                            the connected systems can be asked
+  GET    /studio/workflows/steps            the kinds of steps there are, what the
+                                            connected systems can be asked, and
+                                            examples to begin with
   POST   /studio/workflows/check            {"workflow"}: is it right? Nothing is kept
   GET    /studio/workflows                  one's own, the shared ones and those for
                                             everybody; limit, before
@@ -32,6 +33,7 @@ from pydantic import Field
 
 import assistants
 import connections
+import workflow_examples
 import workflow_format
 import workflow_runs
 from identity import access as identity_access
@@ -86,7 +88,8 @@ async def kinds_of_steps(
         "systems": [
             {"capability": name, "titles": titles, **(about.get(name) or {})}
             for name, titles in sorted(offered.items())
-        ]
+        ],
+        "examples": workflow_examples.EXAMPLES,
     }
 
 

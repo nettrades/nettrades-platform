@@ -67,6 +67,10 @@
 .workflow-card.frame .workflow-words { display: flex; align-items: baseline; gap: 8px; }
 .workflow-card.frame .workflow-words strong { flex: none; max-width: 60%; }
 
+.workflow-frame:has(+ .is-running) { border-color: var(--blue, #4a8aff); }
+.workflow-card.frame:is(.is-running, .is-failed, .wrong) { border-color: transparent; box-shadow: none; }
+.workflow-frame:has(+ :is(.is-failed, .wrong)) { border-color: var(--danger, #da3633); }
+
 /* Both ends */
 .workflow-end {
     position: absolute; z-index: 2; box-sizing: border-box; display: grid; place-items: center; width: 52px; height: 52px; margin: 0; padding: 0;
@@ -93,8 +97,8 @@ button.workflow-end:hover { background: color-mix(in srgb, var(--kind) 14%, var(
 
 /* A step that is dragged */
 .workflow-card.left { opacity: 0.35; }
-.workflow-ghost { position: fixed; z-index: 1000; height: 72px; pointer-events: none; rotate: -2deg; opacity: 0.94; box-shadow: 0 16px 40px rgb(0 0 0 / 35%); transition: none; }
-.workflow-ghost.frame { background: var(--panel, #1c2333); border-color: var(--kind); height: 46px; max-width: 260px; }
+.workflow-ghost { position: fixed; z-index: 1000; height: 72px; pointer-events: none; rotate: -2deg; opacity: 0.94; background: var(--panel, #1c2333); box-shadow: 0 16px 40px rgb(0 0 0 / 35%); transition: none; }
+.workflow-ghost.frame { border-color: var(--kind); height: 46px; max-width: 260px; }
 
 /* While it runs */
 .workflow-state {
@@ -107,7 +111,7 @@ button.workflow-end:hover { background: color-mix(in srgb, var(--kind) 14%, var(
 .workflow-card:is(.is-failed, .wrong) .workflow-state { background: var(--danger, #da3633); }
 .workflow-card.is-running { border-color: var(--blue, #4a8aff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue, #4a8aff) 25%, transparent), var(--workflow-shade); }
 .workflow-card.is-running .workflow-state { background: none; border: 3px solid color-mix(in srgb, var(--blue, #4a8aff) 30%, var(--bg, #14141f)); border-top-color: var(--blue, #4a8aff); width: 16px; height: 16px; animation: workflow-turns 0.9s linear infinite; }
-.workflow-card.is-waiting, .workflow-view.locked .workflow-card:not([class*="is-"]) { opacity: 0.55; }
+.workflow-card.is-waiting, .workflow-view.ran .workflow-card:not([class*="is-"]) { opacity: 0.55; }
 @keyframes workflow-turns { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) {
     .workflow-card, .workflow-add { transition: none; }

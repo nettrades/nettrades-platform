@@ -15,7 +15,8 @@
 #     (static/manifest.json). There is no service worker: a phone keeps
 #     nothing of what was asked or answered, and without a connection the
 #     browser says so itself.
-#   - Never show a page of ours inside a page of another site.
+#   - Never show a page of ours inside a page of another site, nor another
+#     page inside one of ours.
 #   - Keep no copy of a page or an answer on disk. Scripts and styles may be
 #     kept, but the browser asks each time whether they changed, so after an
 #     update nobody runs the old ones.
@@ -26,10 +27,6 @@
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
-import re
-from typing import Optional
-from urllib.parse import urlsplit
-
 from starlette.datastructures import MutableHeaders
 
 PAGE_POLICY = (
@@ -48,36 +45,14 @@ PAGE_POLICY = (
 )
 
 
-def web_origin(url: str) -> Optional[str]:
-    """``https://host:port`` of a web address, or None when it isn't one.
-
-    The result becomes part of the policy, so only a plain host name or
-    address is taken: a space or a semicolon would start another rule.
-    """
-    try:
-        parts = urlsplit(url.strip())
-        host, port = parts.hostname or "", parts.port
-    except ValueError:
-        return None
-    if parts.scheme not in ("http", "https"):
-        return None
-    if re.fullmatch(r"[0-9a-f:.]+", host) and ":" in host:
-        host = f"[{host}]"  # IPv6
-    elif not re.fullmatch(r"[a-z0-9.-]+", host):
-        return None
-    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
-
-
 class BrowserRules:
     """ASGI middleware that adds the headers. It never holds an answer back,
     so one that is written piece by piece still arrives that way."""
 
-    def __init__(self, app, studio_url: str = ""):
+    def __init__(self, app):
         self.app = app
-        studio = web_origin(studio_url)
         self.headers = {
-            "Content-Security-Policy": PAGE_POLICY
-            + (f"; frame-src {studio}" if studio else ""),
+            "Content-Security-Policy": PAGE_POLICY,
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "same-origin",

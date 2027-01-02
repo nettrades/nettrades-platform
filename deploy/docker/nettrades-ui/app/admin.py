@@ -3,7 +3,7 @@
 # =============================================================================
 # PURPOSE:
 #   Admin console router. Serves the multi-tab admin UI (Operational mode,
-#   AI models, Backup, Services, LangGraph Studio, Voice, Nodes, Cluster,
+#   AI models, Backup, Services, Workflows, Voice, Nodes, Cluster,
 #   Routing) and the JSON API behind it.
 #
 # AUTH:
@@ -41,7 +41,6 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 from . import coordinator
-from .headers import web_origin
 from .signin import ADMIN_ROLES, CONSOLE_ROLES, PEOPLE_ROLES
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -53,7 +52,6 @@ ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
 
 OWN_SPEECH = "http://asr:9000"  # the service of docker-compose.yaml
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", OWN_SPEECH)
-LANGGRAPH_STUDIO_URL = os.getenv("LANGGRAPH_STUDIO_URL", "")
 LANGGRAPH_URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
 LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
 
@@ -120,9 +118,6 @@ async def admin_index(request: Request, user=Depends(require_console)):
             "asr_service_url": ASR_SERVICE_URL,
             # Another service has a model of its own.
             "own_speech": ASR_SERVICE_URL == OWN_SPEECH,
-            "studio_url": (
-                LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
-            ),
         },
     )
 

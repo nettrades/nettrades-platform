@@ -28,6 +28,8 @@
     <link rel="stylesheet" href="/static/updates-admin.css">
     <link rel="stylesheet" href="/static/usage-view.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
+    <link rel="stylesheet" href="/static/workflow-canvas.css">
+    <link rel="stylesheet" href="/static/workflows-admin.css">
     <link rel="stylesheet" href="/static/bell.css">
     <link rel="stylesheet" href="/static/confirm-person.css">
     <script defer src="/static/dom.js"></script>
@@ -52,6 +54,13 @@
     <script defer src="/static/speech-admin.js"></script>
     <script defer src="/static/explain.js"></script>
     <script defer src="/static/training-admin.js"></script>
+    <script defer src="/static/workflow-outline.js"></script>
+    <script defer src="/static/workflow-canvas.js"></script>
+    <script defer src="/static/workflow-step.js"></script>
+    <script defer src="/static/workflow-editor.js"></script>
+    <script defer src="/static/workflow-run.js"></script>
+    <script defer src="/static/workflows-admin.js"></script>
+    <script defer src="/static/workflows.js"></script>
     <script defer src="/static/services-admin.js"></script>
     <script defer src="/static/support-file-admin.js"></script>
     <script defer src="/static/diagnosis-admin.js"></script>
@@ -86,6 +95,7 @@
         <button class="nav-item" data-tab="conversations">💬 Conversations</button>
         <button class="nav-item" data-tab="fairness">⚖️ Fairness</button>
         {% endif %}
+        <button class="nav-item" data-tab="workflows">🔀 Workflows</button>
         {% if is_admin %}
         <button class="nav-item" data-tab="experts">🙋 Experts</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
@@ -98,7 +108,6 @@
         <button class="nav-item" data-tab="jobs">⏱️ Background jobs</button>
         <button class="nav-item" data-tab="changes">📜 Changes</button>
         {% if is_admin %}
-        <button class="nav-item" data-tab="studio">🛠️ LangGraph Studio</button>
         <button class="nav-item" data-tab="voice">🎤 Voice &amp; Speech</button>
         {% endif %}
         <button class="nav-item" data-tab="updates">⬆️ Updates</button>
@@ -233,29 +242,8 @@
             <div id="audit-check"></div>
         </div>
 
-        <!-- ── LangGraph Studio ── -->
-        <div class="tab-content" id="tab-studio">
-            <div class="card">
-                <h3>🛠️ LangGraph Studio</h3>
-                {% if studio_url %}
-                <p class="hint">
-                    Studio is embedded below. If the frame is blank, open it directly:
-                    <a href="{{ studio_url }}" target="_blank" rel="noopener" class="link">{{ studio_url }}</a>
-                </p>
-                <iframe class="studio" src="{{ studio_url }}" title="LangGraph Studio"></iframe>
-                {% else %}
-                <p class="hint">
-                    LangGraph Studio is not configured. The official Studio is a desktop / dev-only tool and
-                    <strong>cannot be embedded</strong>.
-                </p>
-                <p class="hint">
-                    To visualise the graph in this console, set <code>LANGGRAPH_STUDIO_URL</code> in
-                    <code>.env</code> to a Studio instance reachable from the browser, e.g.
-                    <code>http://localhost:2024</code> when running <code>langgraph dev</code> on the host.
-                </p>
-                {% endif %}
-            </div>
-        </div>
+        <!-- ── Workflows (workflows-admin.js) ── -->
+        <div class="tab-content" id="tab-workflows"></div>
 
         <!-- ── Voice ── -->
         <div class="tab-content" id="tab-voice">

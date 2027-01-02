@@ -601,7 +601,6 @@ services:
       - ASR_SERVICE_URL=${ASR_SERVICE_URL:-http://asr:9000}
       # Which modules are on (deploy/docker/catalogue.json)
       - NETTRADES_MODULES=${COMPOSE_PROFILES-models,documents,speech,monitoring,cluster}
-      - LANGGRAPH_STUDIO_URL=${LANGGRAPH_STUDIO_URL:-}
     networks:
       - web
       - internal

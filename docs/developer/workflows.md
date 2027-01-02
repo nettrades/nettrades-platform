@@ -1,12 +1,13 @@
 # Workflows
 
-People build workflows without code (#977, ADR-042): look up the open leads, write a letter for each, and sum them up. LangGraph runs them, and it is the only engine.
+People build workflows without code (#977, ADR-042): look up the open leads, write a letter for each, and sum them up. LangGraph runs them, and it is the only engine. For those who build them there is a [guide](../user/workflows.md).
 
 | File in `src/core` | What it does |
 |---|---|
 | `workflow_format.py` | What a workflow is: its steps, what each may say, and how values go from one to the next |
 | `workflow_runs.py` | Makes a LangGraph graph of it, runs it in the background and keeps what each step gave |
 | `assistants.py` | Keeps the workflows: a workflow is an [assistant](agent-studio.md) with steps |
+| `workflow_examples.py` | Examples to begin with. The page offers what is in this list |
 | `routes/workflows.py` | The API |
 
 Migration 0091 has the tables.
@@ -54,7 +55,7 @@ Limits: 100 steps, 4 levels deep, 20 questions at the start, and 2,000 steps don
 ## The API
 
 ```
-GET    /studio/workflows/steps            the kinds of steps, and what the connected systems can be asked
+GET    /studio/workflows/steps            the kinds of steps, what the connected systems can be asked, and examples
 POST   /studio/workflows/check            {"workflow"}: is it right? If not, which step and why
 GET    /studio/workflows                  one's own, the shared ones and those for everybody; limit, before
 POST   /studio/workflows                  {"name", "about", "workflow", "shared"}
@@ -68,6 +69,28 @@ POST   /studio/workflow-runs/{run}/stop   it begins no further step
 ```
 
 Sharing a workflow, its versions, offering and deleting it are under `/studio/assistants/{id}`, as for every assistant.
+
+## The page
+
+It is our own, in plain JavaScript and SVG, without a library: nothing to license, to build or to keep up to date. The Launcher, the admin console and the web page `/workflows` show the same files.
+
+| File in `launcher` | What it does |
+|---|---|
+| `workflows-admin.js`, `.css` | The list, and what the parts share |
+| `workflow-editor.js` | Building one: changes, undo, saving, publishing |
+| `workflow-run.js` | Running one, and watching it |
+| `workflow-canvas.js`, `.css` | The picture: cards, lines, the mouse and the keyboard |
+| `workflow-step.js` | The settings of a step, and what a step gave |
+| `workflow-outline.js` | What a workflow is: moving, copying, undo, and where each card goes. Without a page, so tests can run it alone |
+
+- **The picture follows from the outline.** `layout()` computes every place, so nobody arranges cards, and the picture is never stored.
+- **The server says what there is.** `GET /studio/workflows/steps` names the kinds, their fields, and in `form` how each is asked for (`MAKE` in `workflow-step.js`). A new kind, field or example needs no change of the page. What the page doesn't know, it keeps and shows as it is.
+- **The server checks.** The page sends each change to `/check`, and marks the step that isn't right.
+- **Every card is a button in a list,** so the keyboard and a screen reader get along with it. The lines are only for the eye.
+- **Changes that aren't saved** stay in memory when another page of the Launcher is opened, and the list offers to go on with them. They are never written to the disk.
+- The web pages pass on only what is in `deploy/docker/nettrades-ui/app/workflows.py`, and the Launcher what is in `OWN` of `coordinator-api.js`: the same list, which a test compares.
+
+`launcher/test-e2e/web-workflows.js` does all of it in a real window. 100 steps, the most there can be, are drawn in about 20 ms.
 
 ## Whose rights a run has
 
@@ -99,7 +122,7 @@ When a [person's data are deleted](conversation-rules.md#deleting-a-persons-data
 
 What people built must open in every later release, so:
 
-1. **Add a field or a kind** to `KINDS` in `workflow_format.py`, with its work in `_WORK` of `workflow_runs.py`. An editor draws it from `GET /studio/workflows/steps`.
+1. **Add a field or a kind** to `KINDS` in `workflow_format.py`, with its work in `_WORK` of `workflow_runs.py`. The page draws it from `GET /studio/workflows/steps`. Give a new kind an icon and a colour in `workflow-canvas.js` and `.css`; without them it gets those of an unknown one.
 2. **Change what a step means** only as a new `v` of its kind. The old one stays.
 3. **Change the outline itself** only as a new `format`, with a function that turns the one before it into it.
 4. **Put an example** into `src/core/tests/workflows/`. Never change or delete one that is there.
@@ -112,4 +135,4 @@ Measured on one computer with a model that answers at once: a run of 201 steps t
 
 ## Not built yet
 
-The screens, a start at a set time, steps that wait for a person or change something, several steps at the same time, building one by describing it, and saving one as a file ([#977](https://github.com/nettrades/nettrades-platform/issues/977)).
+A start at a set time, steps that wait for a person or change something, several steps at the same time, building one by describing it, and saving one as a file ([#977](https://github.com/nettrades/nettrades-platform/issues/977)).
