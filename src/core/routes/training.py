@@ -145,10 +145,10 @@ async def add_expert_answers(
 ):
     """A set of examples from the answers of experts in one workspace, where
     everybody concerned allows it. agreed: the administrator confirms that everybody
-    in the workspace may know these answers: only they can ask the new model. Some questions are kept back to
-    ask the model afterwards (kept_back). left_out says what isn't used: private (it
-    looks like a key or a number of a person), twice, long, one_person (more than 100
-    questions of one person)."""
+    in the workspace may know these answers; only they can ask the new model. Some
+    questions are kept back to ask the model afterwards (kept_back). left_out says
+    what isn't used: private (it looks like a key or a number of a person), twice,
+    long, one_person (more than 100 questions of one person)."""
     pool, by = infra_pool(request), caller.changed_by
     added = await _done(
         training.add_set(

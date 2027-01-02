@@ -174,15 +174,16 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     if await _since(cur) is None:
         return None
     await cur.execute(
-        "SELECT i.item_id, i.question, i.ai_answer, i.answer, i.verdict"
+        "SELECT i.item_id, i.question, i.ai_answer, i.answer, i.verdict, e.learned"
         " FROM nettrades_training_example_item e"
         " JOIN nettrades_review_item i USING (item_id)"
-        f" WHERE e.examples_id = %s AND e.learned AND {ALLOWED}"
+        f" WHERE e.examples_id = %s AND {ALLOWED}"
         " ORDER BY i.item_id",
         (examples_id,),
     )
     items = await cur.fetchall()
-    if len(items) < training_examples.FEWEST:
+    lines = [_line(i) for i in items if i["learned"]]
+    if len(lines) < training_examples.FEWEST:
         return None
     await cur.execute(
         "INSERT INTO nettrades_learned_model (name, workspace_id)"
@@ -192,10 +193,11 @@ async def compose(cur, examples_id: str, training: str) -> Optional[str]:
     )
     await cur.execute("DELETE FROM nettrades_learned_item WHERE name = %s", (training,))
     await cur.executemany(
-        "INSERT INTO nettrades_learned_item (name, item_id) VALUES (%s, %s)",
-        [(training, i["item_id"]) for i in items],
+        "INSERT INTO nettrades_learned_item (name, item_id, learned)"
+        " VALUES (%s, %s, %s)",
+        [(training, i["item_id"], i["learned"]) for i in items],
     )
-    return "\n".join(map(_line, items))
+    return "\n".join(lines)
 
 
 async def learned(cur) -> dict[str, int]:
@@ -204,7 +206,8 @@ async def learned(cur) -> dict[str, int]:
     training is deleted, because its model can be somewhere else."""
     await cur.execute(
         "SELECT m.name, count(i.item_id) AS back FROM nettrades_learned_model m"
-        " LEFT JOIN nettrades_learned_item l USING (name)"
+        " LEFT JOIN nettrades_learned_item l"
+        " ON l.name = m.name AND l.learned"
         " LEFT JOIN nettrades_review_item i ON i.item_id = l.item_id"
         f" AND ({ALLOWED}) IS NOT TRUE GROUP BY m.name"
     )

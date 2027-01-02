@@ -10,7 +10,8 @@
 --                                src/core/model_rules.py). A name stays here for
 --                                good: nobody knows where its file was copied to
 --   nettrades_learned_item       from which answers, so that one that is taken
---                                back stops the model
+--                                back stops the model, and which questions were
+--                                kept back to ask it
 --
 -- Who takes a permission back, objects, or deletes a question changes one row of
 -- nettrades_review_item, and every later training is without it at once
@@ -39,8 +40,9 @@ CREATE TABLE IF NOT EXISTS nettrades_learned_model (
 );
 
 CREATE TABLE IF NOT EXISTS nettrades_learned_item (
-    name    TEXT NOT NULL REFERENCES nettrades_learned_model (name),
-    item_id TEXT NOT NULL REFERENCES nettrades_review_item (item_id),
+    name    TEXT    NOT NULL REFERENCES nettrades_learned_model (name),
+    item_id TEXT    NOT NULL REFERENCES nettrades_review_item (item_id),
+    learned BOOLEAN NOT NULL,
     PRIMARY KEY (name, item_id)
 );
 
