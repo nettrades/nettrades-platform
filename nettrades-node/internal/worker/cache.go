@@ -127,6 +127,12 @@ func OpenCache(home, knownIn string, limit int64, free func(string) (int64, erro
 		home: root, list: filepath.Join(knownIn, "rpc-cache.json"),
 		limit: limit, free: free, logf: logf, now: time.Now, whole: map[string]stamp{},
 	}
+	ready := false
+	defer func() {
+		if !ready {
+			c.Close()
+		}
+	}()
 	parts, err := c.parts()
 	if err != nil {
 		return nil, err
@@ -150,8 +156,12 @@ func OpenCache(home, knownIn string, limit int64, free func(string) (int64, erro
 			c.whole = map[string]stamp{}
 		}
 	}
+	ready = true
 	return c, nil
 }
+
+// Close lets go of the folder. Nothing may be called after it.
+func (c *Cache) Close() error { return c.home.Close() }
 
 // parts is what there is. Files with another name aren't rpc-server's.
 func (c *Cache) parts() ([]part, error) {
@@ -309,7 +319,7 @@ func (c *Cache) save() error {
 // isWhole reads a part and compares it with its name. A whole one is flushed to
 // the disk, so that it is still whole after a power cut.
 func (c *Cache) isWhole(ctx context.Context, name string) (bool, error) {
-	f, err := c.home.Open(partsIn + "/" + name)
+	f, err := c.home.OpenFile(partsIn+"/"+name, openToFlush, 0)
 	if err != nil {
 		return false, err
 	}
@@ -322,7 +332,11 @@ func (c *Cache) isWhole(ctx context.Context, name string) (bool, error) {
 	if err != nil || sum != want {
 		return false, err
 	}
-	return true, f.Sync()
+	// A disk that can't take the part doesn't hold a whole one.
+	if err := f.Sync(); err != nil {
+		return false, fmt.Errorf("worker: a part of a model can't be written to the disk: %w", err)
+	}
+	return true, nil
 }
 
 // fnv1a is the checksum that rpc-server uses (fnv_hash in ggml-rpc.cpp). The

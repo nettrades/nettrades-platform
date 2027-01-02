@@ -40,6 +40,7 @@ func (s *shelf) open(limit int64) *Cache {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	s.t.Cleanup(func() { c.Close() })
 	return c
 }
 
@@ -195,7 +196,9 @@ func TestNoCacheWithoutRoom(t *testing.T) {
 	if _, err := OpenCache(s.home, s.mine, 48<<30, free(cacheReserve+(23<<30)), t.Logf); err == nil || !strings.Contains(err.Error(), "no room") {
 		t.Errorf("%v", err)
 	}
-	if _, err := OpenCache(s.home, s.mine, 48<<30, free(cacheReserve+(24<<30)), t.Logf); err != nil {
+	if c, err := OpenCache(s.home, s.mine, 48<<30, free(cacheReserve+(24<<30)), t.Logf); err == nil {
+		c.Close()
+	} else {
 		t.Error(err)
 	}
 	if _, err := OpenCache(filepath.Join(s.home, "gone"), s.mine, 48<<30, free(plenty), t.Logf); err == nil {
