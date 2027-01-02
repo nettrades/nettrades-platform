@@ -325,6 +325,8 @@ PASSED_ON = [
     ("DELETE", r"training/orders"),
     ("POST", r"training/examples"),
     ("DELETE", r"training/examples/trx_[0-9a-f]{16}"),
+    ("GET", r"training/experts"),
+    ("POST", r"training/experts"),
     ("GET", r"service-desk"),
     ("POST", r"service-desk/orders"),
     ("DELETE", r"service-desk/orders"),

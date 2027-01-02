@@ -158,3 +158,23 @@ def test_the_launcher_passes_on_the_same_requests(what):
     )
     assert len(ours) >= 7
     assert [(m, re.sub(r"\{_([A-Z]+)\}", r"${\1}", p)) for m, p in ours] == theirs
+
+
+def test_every_request_of_the_training_page_is_passed_on():
+    """A new route of routes/training.py does nothing on a screen before it is in
+    both lists, and the screens' own tests have a stand-in for the Coordinator."""
+    routes = (REPO / "src/core/routes/training.py").read_text(encoding="utf-8")
+    found = re.findall(r'@router\.(\w+)\(\s*"([^"]*)"', routes)
+    lists = ("deploy/docker/nettrades-ui/app/admin.py", "launcher/coordinator-api.js")
+    assert len(found) >= 7
+    examples = {"{key}": "trx_0123456789abcdef", "{name}": "our-answers.2"}
+    for file in lists:
+        text = (REPO / file).read_text(encoding="utf-8")
+        allowed = re.findall(r"\W(\w+)\W, r?\W(training[^'\"]*)['\"]", text)
+        for method, path in found:
+            for part, value in examples.items():
+                path = path.replace(part, value)
+            assert any(
+                method.upper() == m and re.fullmatch(p, f"training{path}")
+                for m, p in allowed
+            ), f"{method.upper()} /training{path} isn't in {file}"
