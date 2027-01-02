@@ -375,7 +375,9 @@ detect_gpu_vendor() {
         echo "amd"
     elif command -v clinfo &>/dev/null && clinfo &>/dev/null; then
         # Check if Intel GPU
-        if clinfo 2>/dev/null | grep -qi "intel"; then
+        # Read whole first: grep stops at the first match, and a clinfo that is
+        # still writing then counts as a failure (pipefail).
+        if grep -qi "intel" <<<"$(clinfo 2>/dev/null)"; then
             echo "intel"
         else
             echo "other"
