@@ -163,7 +163,11 @@ jobs:
         working-directory: nettrades-node
         env:
           NETTRADES_TEST_TUNNEL: "1"
-        run: go test -count=1 -v -run 'Tunnel|WireGuard' ./internal/wgtunnel
+        shell: bash # with pipefail: a test that fails must not be hidden by tee
+        run: |
+          go test -count=1 -v -run 'Tunnel|WireGuard' ./internal/wgtunnel | tee "$RUNNER_TEMP/tunnel.log"
+          # They are skipped where nobody asks for them. Here that is a failure.
+          if grep -- '--- SKIP' "$RUNNER_TEMP/tunnel.log"; then exit 1; fi
       - name: The service of that connection is installed, runs, and is removed
         run: scripts/check-macos-tunnel.sh
 
