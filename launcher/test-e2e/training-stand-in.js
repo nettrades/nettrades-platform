@@ -14,7 +14,7 @@ module.exports = function trainingStandIn(mark = '', installed = false) {
     const asked = []; // every change: [method, path, body]
     const model = (id, name, card_gb, bytes) => ({ id, name: `${name}${mark}`, licence: 'Apache-2.0', card_gb, memory_gb: card_gb * 2, bytes, here: false });
     const now = {
-        server: true, silent: false, reported_at: new Date().toISOString(), result: null, asked: null, may_change: true, examples: [], learned: {}, workspaces: [{ workspace_id: 'wsp_1', name: `Service ${mark}` }],
+        server: true, silent: false, reported_at: new Date().toISOString(), result: null, asked: null, may_change: true, examples: [], learned: {}, comparisons: {}, workspaces: [{ workspace_id: 'wsp_1', name: `Service ${mark}` }],
         report: {
             installed, why_not: '', download_gb: 4, kept_gb: 11, driver: 580,
             cards: [{ name: `Card 16 GB${mark}`, total: 16, free: 1.5, driver: 610 }], memory_gb: 20, free_bytes: 200e9,
@@ -63,6 +63,10 @@ module.exports = function trainingStandIn(mark = '', installed = false) {
             }
             if (order.what === 'stop') [report.trainings[0].state, report.work, report.stopped] = ['stopped', null, []];
             if (order.what === 'offer') training.offered = true;
+            if (order.what === 'ask') {
+                report.work = { what: 'ask', name: order.name };
+                now.comparisons = { [order.name]: { state: 'server', why: '', in_use: null, questions: 24, verdict: 'open', counts: { open: 24, trained: 0, in_use: 0, both: 0, neither: 0 } } };
+            }
             if (order.what === 'folder') report.work = { what: 'folder', name: order.name };
             if (order.what === 'delete') report.trainings = report.trainings.filter((t) => t !== training);
         }

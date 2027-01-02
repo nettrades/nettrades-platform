@@ -86,7 +86,6 @@ HOW = {
     "max_tokens": 2048,
     "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
 }
-WAIT_FOR_PEOPLE = 60  # seconds that a question lets people go first, at most
 TRY_AGAIN_AFTER = 5.0  # seconds
 RUN_SECONDS = 10 * 3600  # the next hour goes on with the rest
 
@@ -593,16 +592,10 @@ async def queue_due(pool, models: list[str]) -> int:
     return added
 
 
-async def _let_people_go_first() -> None:
-    until = time.monotonic() + WAIT_FOR_PEOPLE
-    while placement.queue().busy() and time.monotonic() < until:
-        await asyncio.sleep(0.5)
-
-
 async def _score(model: str, question: str) -> Optional[int]:
     """What the model answers. Tried twice; raises what the second failure was."""
     for last in (False, True):
-        await _let_people_go_first()
+        await placement.people_first()
         state = {"model": model, "data_class": placement.NETWORK}
         try:
             return score_in(

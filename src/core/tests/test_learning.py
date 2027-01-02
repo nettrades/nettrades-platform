@@ -42,11 +42,10 @@ class Loop(Setup):
         )
         assert r.status_code == 200, r.text
 
-    def answers(self, number=40, *, say="Question {}?", **column):
-        """Answered questions, all allowed, as the database has them."""
+    def answers(self, number=150, *, say="Question {}?", **column):
+        """Answered questions of two people, all allowed, as the database has them."""
         made = {
             "workspace_id": self.workspace,
-            "asked_by": self.asker_id,
             "ai_answer": "",
             "verdict": "answer",
             "answer": "The expert's answer.",
@@ -57,19 +56,23 @@ class Loop(Setup):
             "route_at": None,
         } | column
         first = rows(self.dsn, "SELECT count(*) FROM nettrades_review_item")[0][0]
-        for n in range(first, first + number):
-            execute(
-                self.dsn,
-                "INSERT INTO nettrades_review_item (item_id, field_id, question,"
-                f" data_class, state, answered_by, {', '.join(made)}) VALUES"
-                " (%s, %s, %s, 'internal', 'answered', %s"
-                f"{', %s' * len(made)})",
-                f"rev_{n:026d}",
-                self.field,
-                say.format(n),
-                self.rita_id,
-                *made.values(),
-            )
+        ids = [f"rev_{n:026d}" for n in range(first, first + number)]
+        asked = [say.format(n) for n in range(first, first + number)]
+        execute(
+            self.dsn,
+            "INSERT INTO nettrades_review_item (item_id, question, field_id,"
+            f" data_class, state, answered_by, asked_by, {', '.join(made)})"
+            " SELECT i, q, %s, 'internal', 'answered', %s,"
+            " CASE WHEN right(i, 1)::int %% 2 = 0 THEN %s ELSE %s END"
+            f"{', %s' * len(made)} FROM unnest(%s::text[], %s::text[]) AS x (i, q)",
+            self.field,
+            self.rita_id,
+            self.asker_id,
+            self.admin_id,
+            *made.values(),
+            ids,
+            asked,
+        )
 
     def found(self):
         """Where there is something to learn from; None when it is turned off."""
@@ -129,11 +132,11 @@ def test_from_the_question_to_the_training(loop):
     path = f"/reviews/{item['item_id']}/training"
     loop.client.put(path, headers=loop.asker, json={"consent": True})
     ((_, _, number),) = loop.found()
-    assert number == 41
+    assert number == 151
     added = loop.add()
     assert added.status_code == 201, added.text
     got = added.json()["added"]
-    assert got["good"] + got["kept_back"] == 41 and got["kept_back"] > 2
+    assert got["good"] + got["kept_back"] == 151 and got["kept_back"] >= 20
     assert "Within" not in added.text  # numbers only, also for administrators
     pairs = {q["content"]: a["content"] for q, a in loop.gets()}
     assert len(pairs) == got["good"]
@@ -143,7 +146,7 @@ def test_from_the_question_to_the_training(loop):
 
 def test_an_approved_answer_is_learned_with_what_the_expert_adds(loop):
     loop.answers(ai_answer="Yes.", verdict="approve", answer="Bring the receipt.")
-    loop.answers(ai_answer="No.", verdict="approve", answer="", say="Other {}?")
+    loop.answers(9, ai_answer="No.", verdict="approve", answer="", say="Other {}?")
     assert loop.add().status_code == 201
     said = {a["content"] for _, a in loop.gets()}
     assert said == {"Yes.\n\nBring the receipt.", "No."}
@@ -175,10 +178,10 @@ def test_what_is_left_out(loop, monkeypatch):
     loop.answers(1, answer="x" * 30_000, say="Long {}?")
     left = loop.add().json()["added"]["left_out"]
     assert left == {"private": 8, "twice": 3, "long": 1}
-    monkeypatch.setattr(learning, "MOST_OF_ONE", 25)
+    monkeypatch.setattr(learning, "MOST_OF_ONE", 70)
     added = loop.add(name="fewer").json()["added"]
-    assert added["good"] + added["kept_back"] == 25
-    assert added["left_out"]["one_person"] == 16
+    assert added["good"] + added["kept_back"] == 140
+    assert added["left_out"]["one_person"] == 11
 
 
 def test_a_question_is_never_learned_and_asked():
@@ -201,7 +204,7 @@ def test_what_is_taken_back_is_gone_from_the_next_training(loop):
     gone = (
         "UPDATE nettrades_review_item SET training_consent = false WHERE question = %s"
     )
-    first = next(q for q in map("Question {}?".format, range(40)) if learns(q))
+    first = next(q for q in map("Question {}?".format, range(150)) if learns(q))
     execute(loop.dsn, gone, first)
     asked = {q["content"] for q, _ in loop.gets()}
     assert asked and first not in asked
@@ -220,8 +223,10 @@ def test_a_model_that_learned_what_is_taken_back(loop, how):
     }
     item = rows(
         loop.dsn,
-        "SELECT item_id FROM nettrades_review_item WHERE question = %s",
-        min(learned),
+        "SELECT min(item_id) FROM nettrades_review_item WHERE question = ANY(%s)"
+        " AND asked_by = %s",
+        list(learned),
+        loop.asker_id,
     )[0][0]
     path = f"/reviews/{item}"
     if how == "deleted":
@@ -350,7 +355,7 @@ def test_it_is_off_until_somebody_turns_it_on(loop):
     loop.turn(True)  # and from now on: not what was asked while it was off
     assert loop.found() == []
     loop.answers(say="Later {}?")
-    assert loop.found()[0][2] == 40
+    assert loop.found()[0][2] == 150
 
 
 def test_each_workspace_by_itself_and_what_is_refused(loop):
@@ -359,8 +364,8 @@ def test_each_workspace_by_itself_and_what_is_refused(loop):
     assert r.status_code == 201, r.text
     other = r.json()["workspace_id"]
     loop.answers(say="Here {}?")
-    loop.answers(30, say="There {}?", workspace_id=other)
-    assert [(name, n) for _, name, n in loop.found()][1:] == [("Second", 30)]
+    loop.answers(140, say="There {}?", workspace_id=other)
+    assert [(name, n) for _, name, n in loop.found()][1:] == [("Second", 140)]
     assert loop.add(workspace_id=other).status_code == 201
     assert all(q["content"].startswith("There") for q, _ in loop.gets())
     assert "may know these answers" in loop.add(agreed=False).json()["detail"]

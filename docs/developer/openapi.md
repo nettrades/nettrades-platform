@@ -8617,6 +8617,81 @@ Validation Error
 
 
 
+## GET /reviews/comparisons
+
+List Comparisons
+
+A model has learned from the experts' answers. For questions that this person
+answered: the right answer (theirs), and a and b, one of the new model and one of
+the model in use. Nothing says which is which. left: how many wait.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /reviews/comparisons/{name}/{item_id}
+
+Judge Comparison
+
+Which answer is better: a, b, both (they are equally good) or neither (both
+are wrong). It can't be changed later: the two texts are deleted with it.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| item_id | string | True |  |
+
+
+### Request Body
+
+[Judgement](#judgement)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /reviews/me
 
 My Availability
@@ -11824,6 +11899,15 @@ Where the answer is in the person's own conversations.
 | Field | Type | Description |
 |-------|------|-------------|
 | project |  |  |
+
+
+## Judgement
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| better | string |  |
 
 
 ## Look

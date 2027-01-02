@@ -53,6 +53,7 @@ import training_examples
 from server_orders import Conflict
 
 MOST_OF_ONE = 100  # questions of one person in a set
+KEPT_BACK = 20  # that the experts can compare at least (comparison.py)
 MOST = 5000  # in a set, the newest ones
 LONGEST = 20_000  # characters of a question and its answer: no model reads more
 
@@ -69,7 +70,7 @@ class Found(NamedTuple):
     left_out: dict[str, int]  # why, and how many
 
 
-def _right(item: dict) -> str:
+def right(item: dict) -> str:
     """The right answer. An expert who approves may add something to it."""
     approved = item["verdict"] == "approve"
     said = [item["ai_answer"] if approved else "", item["answer"]]
@@ -79,7 +80,7 @@ def _right(item: dict) -> str:
 def _line(item: dict) -> str:
     said = [
         {"role": "user", "content": item["question"]},
-        {"role": "assistant", "content": _right(item)},
+        {"role": "assistant", "content": right(item)},
     ]
     return json.dumps({"messages": said}, ensure_ascii=False)
 
@@ -90,7 +91,7 @@ def choose(items: Iterable[dict]) -> Found:
     seen, of = set(), Counter()
     for item in items:
         key = training_examples.question(item["question"])
-        text = f"{item['question']}\n{_right(item)}"
+        text = f"{item['question']}\n{right(item)}"
         if training_examples.PRIVATE.search(text):
             left_out["private"] += 1
         elif len(text) > LONGEST:
@@ -154,10 +155,12 @@ async def workspaces(pool) -> dict:
 async def fill(cur, examples_id: str, workspace_id: str) -> Found:
     """Puts them into a new set. The caller has made its row."""
     found = await _usable(cur, workspace_id)
-    if len(found.learn) < training_examples.FEWEST:
+    if len(found.keep_back) < KEPT_BACK:
+        answers = len(found.learn) + len(found.keep_back)
         raise Conflict(
-            f"{len(found.learn)} answers of experts can be learned from, and at least"
-            f" {training_examples.FEWEST} are needed"
+            f"{answers} answers of experts can be used, and about"
+            f" {round(KEPT_BACK / training_examples.HOLDOUT)} are needed: some hundreds"
+            f" teach a model something, and {KEPT_BACK} are kept back to compare it"
         )
     await cur.executemany(
         "INSERT INTO nettrades_training_example_item (examples_id, item_id, learned)"

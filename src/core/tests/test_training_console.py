@@ -48,6 +48,13 @@ if ends == "0" and sys.argv[1] == "folder":
     made = at / "training" / sys.argv[2] / "out" / sys.argv[2]
     made.mkdir()
     (made / "config.json").write_text("{}")
+if sys.argv[1] == "ask":
+    with open(at / "read", "a") as f:
+        f.write(pathlib.Path(sys.argv[3]).read_text())
+    out = at / "training" / sys.argv[2] / "out"
+    (out / "asked.json").write_text('{"step": 1, "steps": 2}')
+    if ends == "0":
+        (out / "answers.json").write_text('{"a": "Yes."}')
 if ends not in ("0", "waits"):
     print("first line\\nIt is too small.", file=sys.stderr)
     sys.exit(int(ends))
@@ -310,6 +317,51 @@ def test_the_folder_for_a_data_centre(server):
     for what, state in (("folder", "complete"), ("train", "runs")):
         work = SimpleNamespace(doing={"what": what, "name": "mine"})
         assert server.program.trainings(work)[0]["state"] == state
+
+
+def test_a_model_is_asked_questions(server):
+    """For the comparison with the model in use (src/core/comparison.py)."""
+    server.orders = [ORDER]
+    server.program.at_work()
+    texts = server.at / "state" / "questions.json"
+    out = server.at / "training" / "mine" / "out"
+    order = {"id": "2", "what": "ask", "name": "mine", "questions": {"a": "May we?"}}
+    (server.at / "ends").write_text("1")
+    server.orders = [order]
+    server.reports.clear()
+    server.program.at_work()
+    failed = last(server)["failed"]
+    assert (failed["what"], failed["why"]) == ("ask", "It is too small.")
+    assert not any(r["answers"] for r in server.reports)
+    (server.at / "ends").write_text("0")
+    server.orders = [order]
+    server.reports.clear()
+    server.did.clear()
+    server.program.at_work()
+    assert server.asked()[-1] == f"ask mine {texts}"
+    assert (server.at / "read").read_text().endswith('{"a": "May we?"}')
+    # They arrive once, and only when the Coordinator has them they are forgotten.
+    given = [r["answers"] for r in server.reports if r["answers"]]
+    assert given == [{"name": "mine", "answers": {"a": "Yes."}}]
+    assert last(server)["failed"] is None and last(server)["asked"] is None
+    assert server.did == []  # the model that people use goes on
+    for file in (texts, out / "answers.json", texts.with_name("answers.json")):
+        assert not file.exists()
+    work = SimpleNamespace(doing={"what": "ask", "name": "mine"})
+    assert server.program.asked(work) == {"step": 1, "steps": 2}
+
+
+def test_the_answers_wait_for_the_coordinator(server):
+    server.orders = [ORDER]
+    server.program.at_work()
+    order = {"id": "2", "what": "ask", "name": "mine", "questions": {"a": "May we?"}}
+    server.orders = [order]
+    server.each = lambda report: setattr(server, "away", 0 if report["answers"] else 2)
+    server.program.at_work()
+    server.each = lambda report: None
+    server.away = 0
+    server.program.at_work()
+    assert sum(bool(r["answers"]) for r in server.reports) == 1
 
 
 def test_what_this_server_does_not_know(server):

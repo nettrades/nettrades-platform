@@ -37,7 +37,8 @@ There are two ways to learn, and both begin with the same answer of an expert:
 | The approved answer is found with the next question | There, for the people of the workspace |
 | Examples from the answers of experts | There: below |
 | Training | There: [Training on the server](training-on-the-server.md) |
-| Compare the new model with the one in use | By hand: [Testing strategy](testing-strategy.md). On the screen: [#239](https://github.com/nettrades/nettrades-platform/issues/239) |
+| Compare the new model with the one in use | There: [below](#compared-before-people-get-it). For models that learned from a file of your own: [Testing strategy](testing-strategy.md) |
+| Look whether a model repeats private texts that it learned | [#239](https://github.com/nettrades/nettrades-platform/issues/239) |
 | Tell the administrators that there is enough to learn from | [#239](https://github.com/nettrades/nettrades-platform/issues/239) |
 
 ## Examples from the answers of experts
@@ -81,6 +82,37 @@ more. It can't forget one answer: train a new one without it, and delete the old
 also among the models. The copy of the
 texts on the server is deleted as soon as a training is complete.
 
+## Compared before people get it
+
+A model that learned from experts can't be put among the models, nor made for a data
+centre, before it was compared with the one in use. **Compare it with the model in use**
+on the page **Train a model** does that:
+
+1. The server asks the new model the questions that were kept back: on the processor,
+   so the model that answers people goes on.
+2. The Coordinator asks the model in use the same questions, in the background.
+3. Each expert sees the questions that they answered themselves, with their own answer
+   and the two new ones, under **Questions to experts → Which is better?** They choose
+   **A is better**, **B is better**, **Both are good** or **Both are wrong**. Which
+   model wrote which isn't said, and the order changes by chance.
+
+The new model is better when all of this is true:
+
+- At least 20 questions are judged. So a set needs about 100 answers, of which a fifth
+  is kept back. A comparison asks 60 at most.
+- More of its answers are better than worse, and chance alone would do that less than
+  once in 20 times. While some questions are still open it has to be clearer, once in
+  200 times: who looks after every answer would see chance win too often.
+- It hasn't lost what it knew. Both models get ten easy questions about other things,
+  and the new one may fail one more of them than the one in use.
+
+If it isn't better, the page says so and the model in use stays. There is no second
+comparison of the same model, only when the first one failed on the way: who repeats it
+until it ends well learns nothing. Train a new one, with more answers.
+
+Nobody reads a question for this who hasn't read it before. The administrator sees
+numbers only. The two new answers are deleted as soon as the expert has judged them.
+
 **Who sees what.** Administrators see numbers, not questions. Who made a set of which
 workspace is in the [record of changes](changes-and-audit.md).
 
@@ -92,5 +124,8 @@ what people wrote](../user/train-a-model.md#before-you-use-what-people-wrote).
 | `src/core/learning.py` | Which answers may be learned from, and their texts when a training starts |
 | `src/core/training.py` | The sets, the orders, and the refusal of a model that learned something taken back |
 | `src/core/model_rules.py` | Who may ask a model that learned from experts |
+| `src/core/comparison.py` | The comparison, and the rule for "better" |
+| `deploy/training/ask.py` | Asks the new model |
 | `src/core/training_examples.py` | What looks private, and which questions are kept back |
 | `src/core/tests/test_learning.py` | The way from the question to the training, and everything that must not get there |
+| `src/core/tests/test_comparison.py` | The whole circle, from the question to the new model that people can ask; and how often chance wins |

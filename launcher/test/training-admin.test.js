@@ -13,7 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { MAX_FILE, SETTINGS, freeName, kept, keptExperts, said, soon, where } = require('../training-admin');
+const { MAX_FILE, SETTINGS, compared, freeName, kept, keptExperts, said, soon, where } = require('../training-admin');
 
 const repo = (file) => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
 const card = (total, free = total, driver = 610) => ({ name: 'Card', total, free, driver });
@@ -57,6 +57,15 @@ test('what became of the answers of the experts', () => {
     const reasons = repo('src/core/learning.py').match(/left_out\["(\w+)"\]/g).map((m) => m.slice(10, -2));
     assert.equal(reasons.length, 4);
     for (const why of reasons) assert.doesNotMatch(keptExperts({ good: 40, kept_back: 9, left_out: { [why]: 3 } }), /undefined/, why);
+});
+
+test('how a new model compares', () => {
+    const counts = { open: 0, trained: 1, in_use: 2, both: 3, neither: 4 };
+    const say = (more) => compared({ state: 'experts', why: '', in_use: 'old', counts, ...more });
+    assert.match(compared(undefined), /compare it with the model in use/);
+    assert.match(say({ verdict: 'not_better' }), /Of 10 answers .* 1 is better than those of old, 2 worse, 3 equally good, and 4 of both wrong/);
+    for (const verdict of repo('src/core/comparison.py').match(/why = \{[^}]+\}/)[0].match(/^\s+"(\w+)":/gm)) assert.ok(say({ verdict: verdict.trim().slice(1, -2) }), verdict);
+    for (const state of ['server', 'coordinator', 'failed']) assert.ok(say({ state }), state);
 });
 
 test('names, and what the page says', () => {

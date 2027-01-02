@@ -523,6 +523,25 @@
         "title": "InProject",
         "type": "object"
       },
+      "Judgement": {
+        "properties": {
+          "better": {
+            "enum": [
+              "a",
+              "b",
+              "both",
+              "neither"
+            ],
+            "title": "Better",
+            "type": "string"
+          }
+        },
+        "required": [
+          "better"
+        ],
+        "title": "Judgement",
+        "type": "object"
+      },
       "Look": {
         "additionalProperties": false,
         "properties": {
@@ -12098,6 +12117,81 @@
           }
         },
         "summary": "Ask",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/comparisons": {
+      "get": {
+        "description": "A model has learned from the experts' answers. For questions that this person\nanswered: the right answer (theirs), and a and b, one of the new model and one of\nthe model in use. Nothing says which is which. left: how many wait.",
+        "operationId": "list_comparisons_reviews_comparisons_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Comparisons",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/comparisons/{name}/{item_id}": {
+      "post": {
+        "description": "Which answer is better: a, b, both (they are equally good) or neither (both\nare wrong). It can't be changed later: the two texts are deleted with it.",
+        "operationId": "judge_comparison_reviews_comparisons__name___item_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Judgement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Judge Comparison",
         "tags": [
           "reviews"
         ]

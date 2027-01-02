@@ -15,6 +15,8 @@
   GET    /reviews?list=asked            also: answered, assigned, waiting
   GET    /reviews/me                    a reviewer's own settings
   PUT    /reviews/me
+  GET    /reviews/comparisons           which answer of two is better (comparison.py)
+  POST   /reviews/comparisons/{model}/{id}
   GET    /reviews/{id}
   POST   /reviews/{id}/claim            take one that waits for somebody
   POST   /reviews/{id}/answer           approve, correct or answer
@@ -34,6 +36,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+import comparison
 import files
 import ratings
 import reviews
@@ -292,6 +295,34 @@ async def set_my_availability(
         return await reviews.availability(pool, person)
     except reviews.ReviewError as e:
         raise _refusal(e) from None
+
+
+@router.get("/reviews/comparisons")
+async def list_comparisons(request: Request, person: str = Depends(_person)):
+    """A model has learned from the experts' answers. For questions that this person
+    answered: the right answer (theirs), and a and b, one of the new model and one of
+    the model in use. Nothing says which is which. left: how many wait."""
+    return await comparison.mine(infra_pool(request), person)
+
+
+class Judgement(BaseModel):
+    better: Literal["a", "b", "both", "neither"]
+
+
+@router.post("/reviews/comparisons/{name}/{item_id}", status_code=204)
+async def judge_comparison(
+    name: str,
+    item_id: str,
+    body: Judgement,
+    request: Request,
+    person: str = Depends(_person),
+):
+    """Which answer is better: a, b, both (they are equally good) or neither (both
+    are wrong). It can't be changed later: the two texts are deleted with it."""
+    try:
+        await comparison.judge(infra_pool(request), person, name, item_id, body.better)
+    except comparison.Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
 
 
 @router.get("/reviews/{item_id}")

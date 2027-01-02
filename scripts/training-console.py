@@ -12,6 +12,8 @@
 #     stop                 end what is going on; the last checkpoint stays
 #     go_on                go on with a training that was stopped or failed
 #     delete               a training, with its examples and its result
+#     ask                  ask the result the questions that come with the order;
+#                          the next visit brings the answers (src/core/comparison.py)
 #     offer                put the result among the models of this server
 #     folder               the same as a folder, for NVIDIA Dynamo in a data centre
 #
@@ -162,6 +164,9 @@ class Work:
             said = self.home / "said.txt"
         elif doing["what"] == "folder":
             command, said = ["folder", doing["name"]], STATE / "said.txt"
+        elif doing["what"] == "ask":
+            command = ["ask", doing["name"], str(STATE / "questions.json")]
+            said = STATE / "said.txt"
         else:
             command = ["install" if doing["what"] == "install" else "remove"]
             said = STATE / "said.txt"
@@ -229,6 +234,13 @@ def ended(work):
             offer(train.folder() / doing["name"] / "out" / doing["name"])
         except (Failed, train.Refused, OSError) as e:
             why = str(e)
+    if doing["what"] == "ask":  # people wrote them: nothing of it stays here
+        made = train.folder() / doing["name"] / "out" / "answers.json"
+        if not why and not work.stopped:
+            answers = {"name": doing["name"], "answers": kept(made)}
+            keep(STATE / "answers.json", answers)
+        for file in (made, STATE / "questions.json"):
+            file.unlink(missing_ok=True)
     keep(STATE / "failed.json", {**doing, "why": why} if why else None)
 
 
@@ -287,6 +299,10 @@ def do(order, work):
             work = begin({**doing, "stop_model": order.get("stop_model", False)})
         elif what == "delete":
             shutil.rmtree(training_named(name))
+        elif what == "ask":
+            training_named(name)
+            keep(STATE / "questions.json", order["questions"])
+            work = begin({"what": "ask", "name": name})
         elif what == "folder":
             training_named(name)
             work = begin({"what": "folder", "name": name})
@@ -359,6 +375,13 @@ def trainings(work):
     return sorted(found, key=lambda t: t["at"] or "", reverse=True)[:SHOWN]
 
 
+def asked(work):
+    """How many questions a model has answered: {"step", "steps"}."""
+    if not work or work.doing["what"] != "ask":
+        return None
+    return kept(train.folder() / work.doing["name"] / "out" / "asked.json")
+
+
 def _refusal(look, *about):
     """What train.py says against it, or nothing."""
     try:
@@ -403,6 +426,7 @@ def report(work=None, result=None):
         ],
         "trainings": trainings(work),
         "work": work and {k: work.doing.get(k) for k in ("what", "name")},
+        "asked": asked(work),
         "failed": kept(STATE / "failed.json"),
         "result": result,
     }
@@ -412,10 +436,12 @@ def visit(work):
     """One visit to the Coordinator. Returns the work, and whether it ordered."""
     # What the last order did, if the Coordinator was away at its end. Else it
     # would give the same order again.
-    said = json.dumps(report(work, kept(STATE / "result.json")))
+    said = report(work, kept(STATE / "result.json"))
+    said = json.dumps({**said, "answers": kept(STATE / "answers.json")})
     program = ("langgraph-server", "python", "server_console.py", "training")
     order = json.loads(compose("exec", "-T", *program, given=said)).get("order")
     keep(STATE / "result.json", None)
+    keep(STATE / "answers.json", None)
     if not order:
         return work, False
     result, work = do(order, work)

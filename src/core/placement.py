@@ -115,6 +115,7 @@ DEFAULT_QUEUE_TARGET = 4
 DEFAULT_LOCAL_BASE = "http://llama-cpp:8080/v1"
 NETWORK = inference_providers.DATA_CLASSES[0]
 AUTO = router_policy.AUTO
+PEOPLE_FIRST_SECONDS = 60
 
 # The names of the NODEs and of the RPC cluster in the measurements, the
 # metrics and the preview. Provider names are lower case, so no provider can
@@ -1326,6 +1327,14 @@ def look(
 def _open(rule: dict) -> dict:
     """Without what the administrator chose, and with what nobody may ask."""
     return model_rules.OPEN | {"closed": rule.get("closed", frozenset())}
+
+
+async def people_first() -> None:
+    """Before a question that no person waits for: lets the others go first, for a
+    minute at most."""
+    until = time.monotonic() + PEOPLE_FIRST_SECONDS
+    while queue().busy() and time.monotonic() < until:
+        await asyncio.sleep(0.5)
 
 
 def own_models() -> list[str]:

@@ -58,6 +58,8 @@ case "$1" in
                     folder) mkdir "$out/${@: -2:1}" ;;
                     *) touch "$out/${!#}.gguf" ;;
                 esac ;;
+            *ask.py*) [ -e "$PLACE/ask-fails" ] && exit 1
+                echo '{"a": "Yes."}' > "$out/answers.json" ;;
             *) echo "learning"; mkdir -p "$out/checkpoints/checkpoint-50"
                 [ -e "$PLACE/training-fails" ] && exit 7
                 now="$(dirname "$out")/now.json"; cat "$now" >> "$PLACE/nows"
@@ -613,6 +615,30 @@ def test_the_model_for_the_folder_is_gone(computer):
     code, said = computer("folder", "mine")
     assert code == 1 and "isn't in" in said
     assert computer("folder", "../mine")[0] == 1
+
+
+def test_it_is_asked_questions(computer):
+    """The result, as a file, on the processor and without a network."""
+    questions = computer.place / "questions.json"
+    code, said = computer("ask", "mine", questions)
+    assert code == 1 and "no complete training 'mine'" in said
+    computer("install")
+    computer.train()
+    code, said = computer("ask", "mine", questions)
+    assert code == 1 and "can't be read" in said
+    questions.write_text('{"a": "May we?"}')
+    answers = computer.home / "mine" / "out" / "answers.json"
+    for _ in range(2):  # the second time these are new answers, not the old ones
+        code, said = computer("ask", "mine", questions)
+        assert code == 0 and f"Complete: {answers}" in said
+    asked = computer.asked("run")[-1]
+    assert "--network=none" in asked and "--gpus" not in asked
+    assert f"--volume={computer.home}/mine/out/mine.gguf:/model.gguf:ro" in asked
+    assert f"--volume={questions}:/questions.json:ro" in asked
+    (computer.place / "ask-fails").touch()
+    code, said = computer("ask", "mine", questions)
+    assert code == 1 and "gave no answers" in said and not answers.exists()
+    assert computer("ask", "../mine", questions)[0] == 1
 
 
 def test_a_model_of_ones_own(computer):

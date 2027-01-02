@@ -51,6 +51,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
 | `training.py`, `training_examples.py`, `routes/training.py` | Trainings on the server: the examples, the orders and how far they are (migration 0084). |
 | `learning.py` | The answers of experts as examples, whose they are, and who may ask a model that learned from them. |
+| `comparison.py` | A new model beside the one in use: experts judge, and only a better one goes on. |
 | `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |

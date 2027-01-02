@@ -16,6 +16,9 @@
 #                 --epochs, --rate, --rank, --length, --batch
 #                 --on-processor            without a graphics card, to try it out
 #                 --download-only           get what is needed, then stop
+#       train.py ask NAME FILE           ask a complete training questions: FILE has
+#                                        {"id": "question", ...}, and the answers are
+#                                        in out/answers.json
 #       train.py folder NAME             a complete training once more, as the folder
 #                                        that NVIDIA Dynamo, vLLM and SGLang load
 #
@@ -535,6 +538,31 @@ def make_folder(name):
     say(f"Complete: {result}")
 
 
+def ask(name, questions):
+    """Asks the model file of a complete training, on the processor (ask.py)."""
+    home, file = folder() / name, Path(questions).resolve()
+    result = home / "out" / f"{name}.gguf"
+    if not is_name(name) or not result.exists():
+        raise Refused(f"There is no complete training {name!r}.")
+    if not file.is_file():
+        raise Refused(f"{questions} can't be read.")
+    if not installed():
+        raise Refused(
+            "What trains models isn't installed, or an update has changed it:"
+            " nettrades train install"
+        )
+    _, programs = get_engine()
+    for old in ("answers.json", "asked.json"):
+        (home / "out" / old).unlink(missing_ok=True)
+    mounts = {"/engine": programs, "/program": PROGRAMS, "/questions.json": file}
+    mounts["/model.gguf"], log = result, home / "asked.txt"
+    say("Asking ...")
+    code = container(name, home, mounts, ["python", "/program/ask.py"], [], log)
+    if code:
+        raise Refused(f"The model gave no answers ({code}). See the end of {log}.")
+    say(f"Complete: {home / 'out' / 'answers.json'}")
+
+
 def run(args):
     if not is_name(args.name):
         raise Refused("The name may have small letters, digits, dots, - and _ only.")
@@ -676,6 +704,9 @@ def main(argv=None):
     r.add_argument("--batch", type=int, default=0, help="examples at once")
     r.add_argument("--on-processor", action="store_true")
     r.add_argument("--download-only", action="store_true")
+    a = commands.add_parser("ask", help="ask a complete training questions")
+    a.add_argument("name", help="a complete training")
+    a.add_argument("questions", help='a file with {"id": "question", ...}')
     f = commands.add_parser("folder", help="for NVIDIA Dynamo, vLLM and SGLang")
     f.add_argument("name", help="a complete training")
     args = parser.parse_args(argv)
@@ -692,6 +723,8 @@ def main(argv=None):
             with alone():
                 if args.command == "run":
                     run(args)
+                elif args.command == "ask":
+                    ask(args.name, args.questions)
                 elif args.command == "folder":
                     make_folder(args.name)
                 else:
