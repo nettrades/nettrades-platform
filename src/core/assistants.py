@@ -37,6 +37,11 @@
 #   answering, until all its checks have passed (checked_once). An answer to a
 #   check is made with the rights of the owner, so only the owner sees it.
 #
+#   A WORKFLOW (#977) is an assistant with steps: workflow_format.py says what
+#   they are, and workflow_runs.py does them. Everything above holds for it too,
+#   except that it isn't asked in a chat, and that a new version waits until its
+#   owner publishes it. A list has the one kind or the other.
+#
 #   ENCRYPTED, each version with a key of its own that comes from the files' key.
 #   What a list shows (the card) is apart from the instructions, so a list opens
 #   no long texts.
@@ -61,6 +66,7 @@ import file_store
 import files
 import grounding
 import tenancy
+import workflow_format
 
 MAX_NAME, MAX_ABOUT = 80, 300
 MAX_INSTRUCTIONS = 20_000
@@ -127,16 +133,28 @@ def checked(asked: dict) -> dict:
         checks = assistant_checks.checked(asked.get("checks") or [], bool(documents))
     except assistant_checks.Invalid as e:
         raise Invalid(str(e)) from None
+    workflow = asked.get("workflow")
+    if workflow is not None:
+        if documents is not None or checks or starters or model is not None:
+            raise Invalid("a workflow has its documents and models in its steps")
+        try:
+            workflow = workflow_format.checked(workflow)
+        except workflow_format.Invalid as e:
+            raise Invalid(str(e)) from None
     return {
         "name": _line(asked.get("name"), "name", MAX_NAME, 1),
         "about": _line(asked.get("about") or "", "about", MAX_ABOUT),
         "starters": [_line(s, "a starter", MAX_STARTER, 1) for s in starters],
         "model": None if model is None else _line(model, "model", MAX_MODEL, 1),
         "instructions": _text(
-            asked.get("instructions"), "instructions", MAX_INSTRUCTIONS, 1
+            asked.get("instructions") or "",
+            "instructions",
+            MAX_INSTRUCTIONS,
+            1 if workflow is None else 0,
         ),
         "documents": documents,
         "checks": checks,
+        "workflow": workflow,
     }
 
 
@@ -149,13 +167,13 @@ def _shared(value: Any) -> str:
 _CARD = ("name", "about", "starters", "model")
 
 
-class _Seal:
-    """What encrypts one version, and opens it again. Its text opens only in
-    its own place."""
+class Seal:
+    """What encrypts the parts of one thing, and opens them again. A text opens
+    only in its own place: place names the thing, such as a version of an
+    assistant or a run of a workflow."""
 
-    def __init__(self, data_key: bytes, assistant_id: str, version: int):
-        self._place = f"{assistant_id} {version}"
-        self._cipher = AESGCM(file_store.derived(data_key, f"assistant {self._place}"))
+    def __init__(self, data_key: bytes, place: str):
+        self._cipher = AESGCM(file_store.derived(data_key, place))
 
     def seal(self, part: str, value: dict) -> bytes:
         nonce, text = os.urandom(_NONCE), json.dumps(value).encode()
@@ -169,11 +187,15 @@ class _Seal:
             raise file_store.Damaged("a stored assistant is damaged") from None
 
 
+def _seal(data_key: bytes, assistant_id: str, version: int) -> Seal:
+    return Seal(data_key, f"assistant {assistant_id} {version}")
+
+
 # -----------------------------------------------------------------------------
 # The database
 # -----------------------------------------------------------------------------
 @contextlib.asynccontextmanager
-async def _here(pool, principal_id: str, workspace_id: str):
+async def inside(pool, principal_id: str, workspace_id: str):
     async with pool.connection() as conn, conn.transaction():
         async with tenancy.person_scope(conn, principal_id):
             async with tenancy.workspace_scope(conn, workspace_id):
@@ -196,7 +218,7 @@ async def _keys(pool, rows: list[dict]) -> dict[str, bytes]:
 
 async def _row(cur, assistant_id: str, lock: str = "") -> dict:
     await cur.execute(
-        "SELECT assistant_id, workspace_id, owner, shared, offered, version, created_at,"
+        "SELECT assistant_id, workspace_id, owner, shared, offered, version, steps, created_at,"
         f" changed_at FROM nettrades_assistant WHERE assistant_id = %s{lock}",
         (assistant_id,),
     )
@@ -242,7 +264,7 @@ async def _newest(cur, assistant_id: str) -> int:
 async def _version(
     cur, assistant_id, version, key_id, key, definition, by, *, counts=True
 ) -> None:
-    seal = _Seal(key, assistant_id, version)
+    seal = _seal(key, assistant_id, version)
     card = {k: definition[k] for k in _CARD}
     rest = {k: v for k, v in definition.items() if k not in _CARD}
     await cur.execute(
@@ -270,10 +292,12 @@ async def page(
     *,
     limit: int = 50,
     before: Optional[str] = None,
+    workflows: bool = False,
 ) -> tuple[list[dict], Optional[str]]:
     """(assistants, next): the person's own, the shared ones and those for
     everybody, the newest first, and what names the next page. here: whether it
-    belongs to this workspace; if not, the version is the offered one."""
+    belongs to this workspace; if not, the version is the offered one.
+    workflows: those with steps, instead of those that answer in a chat."""
     if before is not None and not tenancy.is_id(before, "ast"):
         raise Invalid("before must be the next of an earlier page")
     # Each of the three parts has an index that ends after one page.
@@ -281,7 +305,7 @@ async def page(
         "(SELECT assistant_id, owner, shared, offered, changed_at,"
         " workspace_id = %(ws)s AS here,"
         " CASE WHEN workspace_id = %(ws)s THEN version ELSE offered END AS version"
-        " FROM nettrades_assistant WHERE {which}"
+        " FROM nettrades_assistant WHERE steps = %(steps)s AND {which}"
         + (" AND assistant_id < %(before)s" if before else "")
         + " ORDER BY assistant_id DESC LIMIT %(limit)s)"
     )
@@ -293,7 +317,7 @@ async def page(
             "offered IS NOT NULL",
         )
     )
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         await cur.execute(
             "SELECT a.*, v.key_id, v.card, (SELECT max(n.version)"
             " FROM nettrades_assistant_version n"
@@ -305,6 +329,7 @@ async def page(
                 "ws": workspace_id,
                 "me": principal_id,
                 "before": before,
+                "steps": workflows,
                 "limit": limit + 1,
             },
             prepare=False,
@@ -312,7 +337,7 @@ async def page(
         rows = await cur.fetchall()
     found, keys = rows[:limit], await _keys(pool, rows[:limit])
     for r in found:
-        seal = _Seal(keys[r.pop("key_id")], r["assistant_id"], r["version"])
+        seal = _seal(keys[r.pop("key_id")], r["assistant_id"], r["version"])
         r |= seal.open("card", r.pop("card"))
         r["mine"] = r["owner"] == principal_id
     names = await tenancy.names_of(pool, {r["owner"] for r in found})
@@ -331,7 +356,7 @@ async def get(
     """One assistant with everything in it, as it is now or in a version. latest
     is the last version, and in_use the one that answers. In another workspace
     than its own there is only the version that is offered to everybody."""
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _row(cur, assistant_id)
         here = row["workspace_id"] == workspace_id
         in_use = row["version"] if here else row["offered"]
@@ -353,10 +378,11 @@ async def get(
         )
         outcomes = await cur.fetchall()
     key = (await _keys(pool, [kept]))[kept["key_id"]]
-    seal = _Seal(key, assistant_id, kept["version"])
+    seal = _seal(key, assistant_id, kept["version"])
     return (
         row
-        | {"checks": []}  # a version from before there were any
+        # A version from before there were any.
+        | {"checks": [], "workflow": None}
         | seal.open("card", kept["card"])
         | seal.open("definition", kept["definition"])
         | {
@@ -383,7 +409,7 @@ async def versions(
     pool, principal_id: str, workspace_id: str, assistant_id: str
 ) -> list[dict]:
     """Which versions there are, the newest first."""
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         await _row(cur, assistant_id)
         await cur.execute(
             "SELECT version, made_by, made_at, counts FROM nettrades_assistant_version"
@@ -397,7 +423,7 @@ async def saved_as_file(
     pool, principal_id: str, workspace_id: str, assistant: dict, *, by: str
 ) -> None:
     """The record says who took which version away as a file."""
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         detail = {"workspace_id": workspace_id, "version": assistant["version"]}
         await _record(cur, "save_as_file", assistant["assistant_id"], detail, by)
 
@@ -417,7 +443,7 @@ async def create(
     definition, shared = checked(asked), _shared(shared)
     key_id, key = await files.current().key_in_use(pool)
     assistant_id = tenancy.new_id("ast")
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         # One after the other, so that the limit holds.
         await cur.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -433,8 +459,14 @@ async def create(
         await _must_be_there(cur, definition["documents"])
         await cur.execute(
             "INSERT INTO nettrades_assistant (assistant_id, workspace_id, owner,"
-            " shared) VALUES (%s, %s, %s, %s)",
-            (assistant_id, workspace_id, principal_id, shared),
+            " shared, steps) VALUES (%s, %s, %s, %s, %s)",
+            (
+                assistant_id,
+                workspace_id,
+                principal_id,
+                shared,
+                definition["workflow"] is not None,
+            ),
         )
         await _version(cur, assistant_id, 1, key_id, key, definition, principal_id)
         detail = {"workspace_id": workspace_id, "shared": shared, "version": 1}
@@ -459,12 +491,16 @@ async def change(
 ) -> dict:
     """A new version. version: the last one, which the person had before them.
     With checks it waits for them, except when the person goes back to a version
-    that has been in use. Returns its number, and which one is in use."""
+    that has been in use. A workflow waits until it is published (publish).
+    Returns its number, and which one is in use."""
     definition = checked(asked)
     key_id, key = await files.current().key_in_use(pool)
-    counts = was_in_use or not definition["checks"]
-    async with _here(pool, principal_id, workspace_id) as cur:
+    steps = definition["workflow"] is not None
+    counts = was_in_use or not (definition["checks"] or steps)
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _own(cur, assistant_id, principal_id)
+        if row["steps"] != steps:
+            raise Invalid("an assistant stays one, and a workflow too: make a new one")
         if await _newest(cur, assistant_id) != version:
             raise Conflict("somebody changed this assistant in the meantime")
         if version >= MAX_VERSIONS:
@@ -487,13 +523,36 @@ async def change(
         if counts:
             await _use(cur, assistant_id, new)
         detail = {"workspace_id": workspace_id, "version": new}
-        if not counts:
+        if not counts and not steps:
             detail["waits_for_checks"] = len(definition["checks"])
         if back_to is not None:
             detail["back_to"] = back_to
         action = "change" if back_to is None else "go_back"
         await _record(cur, action, assistant_id, detail, by)
     return {"version": new, "in_use": new if counts else row["version"]}
+
+
+async def publish(
+    pool, principal_id: str, workspace_id: str, assistant_id: str, version: int, *, by
+) -> None:
+    """From now on this version of a workflow runs when somebody begins it. Runs
+    that have begun keep theirs. For its owner; it can be an earlier version."""
+    one = await get(pool, principal_id, workspace_id, assistant_id, version)
+    if one["workflow"] is None:
+        raise Invalid("only a workflow is published")
+    async with inside(pool, principal_id, workspace_id) as cur:
+        row = await _own(cur, assistant_id, principal_id)
+        if row["version"] == version:
+            return
+        await cur.execute(
+            "UPDATE nettrades_assistant_version SET counts = true"
+            " WHERE assistant_id = %s AND version = %s",
+            (assistant_id, version),
+        )
+        await _use(cur, assistant_id, version)
+        detail = {"workspace_id": workspace_id, "version": version}
+        detail["instead_of"] = row["version"]
+        await _record(cur, "publish", assistant_id, detail, by)
 
 
 async def _use(cur, assistant_id: str, version: int) -> None:
@@ -540,7 +599,7 @@ async def checked_once(
     assistant_id, version = one["assistant_id"], one["version"]
     wrong = assistant_checks.wrong_with(one["checks"][number - 1], answer, passages)
     outcome = {"wrong": wrong, "answer": answer[: assistant_checks.MAX_ANSWER]}
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         await cur.execute(
             "SELECT key_id FROM nettrades_assistant_version"
             " WHERE assistant_id = %s AND version = %s",
@@ -550,8 +609,8 @@ async def checked_once(
     if kept is None:
         raise NotFound("no such version")
     key = (await _keys(pool, [kept]))[kept["key_id"]]
-    sealed = _Seal(key, assistant_id, version).seal(_place_of(number), outcome)
-    async with _here(pool, principal_id, workspace_id) as cur:
+    sealed = _seal(key, assistant_id, version).seal(_place_of(number), outcome)
+    async with inside(pool, principal_id, workspace_id) as cur:
         # One after the other, so that the last of two at the same time sees both.
         row = await _own(cur, assistant_id, principal_id)
         await cur.execute(
@@ -620,7 +679,7 @@ async def share(
     """Who may use it, from now on. One that becomes private isn't for everybody
     any more either."""
     shared = _shared(shared)
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _own(cur, assistant_id, principal_id)
         if row["shared"] == shared:
             return
@@ -644,12 +703,14 @@ async def offer(
     one = await get(pool, principal_id, workspace_id, assistant_id, version)
     if not one["here"]:
         raise NotYours("offer it in the workspace that it belongs to")
-    if (one["documents"] or {}).get("file_ids"):
+    steps = (one["workflow"] or {}).get("steps", [])
+    searched = [one, *workflow_format.walk(steps)]
+    if any((s.get("documents") or {}).get("file_ids") for s in searched):
         raise Invalid(
             "it answers from chosen documents of this workspace, which people"
             " elsewhere can't read"
         )
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _row(cur, assistant_id, " FOR UPDATE")
         if row["shared"] != "workspace":
             raise Invalid("share it with its workspace first")
@@ -678,13 +739,13 @@ async def take_back(
 ) -> None:
     """Only its own workspace has it from now on. Its owner can do it, and an
     administrator from every workspace."""
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _row(cur, assistant_id)
     if row["owner"] != principal_id and not administrator:
         raise NotYours("only its owner or an administrator can take it back")
     # The database lets it be changed only in the workspace that it belongs to.
     home = row["workspace_id"]
-    async with _here(pool, principal_id, home) as cur:
+    async with inside(pool, principal_id, home) as cur:
         row = await _row(cur, assistant_id, " FOR UPDATE")
         if row["offered"] is None:
             return
@@ -706,7 +767,7 @@ async def delete(
     by: str,
 ) -> None:
     """It is gone, with all its versions. The conversations with it stay."""
-    async with _here(pool, principal_id, workspace_id) as cur:
+    async with inside(pool, principal_id, workspace_id) as cur:
         row = await _row(cur, assistant_id, " FOR UPDATE")
         if row["owner"] != principal_id and not administrator:
             raise NotYours("only its owner or an administrator can delete it")
@@ -768,6 +829,8 @@ async def of(
     """An assistant that this person can use here. version: one that isn't in
     use, for its checks."""
     now = await get(pool, principal_id, workspace_id, assistant_id, version)
+    if now["workflow"] is not None:
+        raise Invalid("this is a workflow: begin a run of it instead")
     return Asked(
         now["assistant_id"],
         now["version"],

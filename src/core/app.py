@@ -130,6 +130,7 @@ import rpc_scheduler
 import support_files
 import tenancy
 import usage
+import workflow_runs
 from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
@@ -195,6 +196,7 @@ from routes import (
     settings_router,
     sign_in_router,
     studio_router,
+    workflows_router,
     threads_router,
     training_router,
     updates_router,
@@ -383,6 +385,7 @@ JOB_MODULES = (
     key_files,
     support_files,
     learning_rounds,
+    workflow_runs,
 )
 
 
@@ -527,6 +530,8 @@ async def lifespan(app: FastAPI):
         # does not work: Pregel captures the checkpointer reference at
         # compile time. The correct pattern is to pass it to .compile().
 
+        # How far the runs of workflows are is kept there too.
+        workflow_runs.configure(checkpointer)
         graph = build_supervisor(checkpointer=checkpointer)
         ml_models["graph"] = graph
         logger.info("Supervisor graph compiled with async checkpointer")
@@ -773,6 +778,7 @@ app.include_router(conversations_router)
 # What the assistant remembers about a person (#282): likewise.
 app.include_router(memories_router)
 app.include_router(studio_router)
+app.include_router(workflows_router)
 # Projects, for the people who are in them (#281): likewise.
 app.include_router(projects_router)
 # How long they are kept, and holds (#622).

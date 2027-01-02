@@ -176,6 +176,16 @@ SETTINGS = {
             high=3650,
         ),
         Setting(
+            "retention.workflow_runs_days",
+            _KEEPING,
+            "Runs of workflows, with what each step gave",
+            "days",
+            default=30,
+            low=1,
+            high=3650,
+            hint="Encrypted. Only the person who began a run can read it.",
+        ),
+        Setting(
             "retention.job_runs_days",
             _KEEPING,
             "Runs of the background jobs",

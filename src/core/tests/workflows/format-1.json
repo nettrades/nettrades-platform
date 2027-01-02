@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "asks": [{"name": "customer", "label": "Which customer?", "needed": false}],
+  "steps": [
+    {"id": "leads", "kind": "system", "v": 1, "title": "Open leads", "capability": "crm.leads.search", "arguments": {"text": "{{input.customer}}", "open_only": true}},
+    {"id": "any", "kind": "if", "v": 1, "title": "Any?", "value": "{{leads.count}}", "is": "more", "than": "0",
+      "steps": [
+        {"id": "each", "kind": "for_each", "v": 1, "title": "Each lead", "list": "{{leads}}", "most": 10, "steps": [
+          {"id": "rules", "kind": "documents", "v": 1, "title": "Our rules", "question": "How do we write to {{item.company}}?", "documents": {"file_ids": null, "limit": 4}},
+          {"id": "letter", "kind": "ask", "v": 1, "title": "Write", "instructions": "Write a friendly reminder for {{item.name}}. Follow {{rules}}.", "gives": {"fields": {"subject": "of the letter", "text": "the letter"}, "list": false}}
+        ]},
+        {"id": "sum", "kind": "ask", "v": 1, "title": "Sum up", "instructions": "Sum up {{each}} in three lines."}
+      ],
+      "otherwise": [
+        {"id": "nothing", "kind": "ask", "v": 1, "title": "Say so", "instructions": "Say kindly that nothing is open."}
+      ]}
+  ]
+}

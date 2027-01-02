@@ -57,6 +57,7 @@ SCOPED_ROLE = "nettrades_workspace_scope"
 # prj: projects in a workspace (#281)
 PREFIXES = (
     "tnt",
+    "wfr",
     "wsp",
     "prn",
     "inv",

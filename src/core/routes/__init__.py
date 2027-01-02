@@ -52,6 +52,7 @@ from .threads import runs_router
 from .training import router as training_router
 from .updates import router as updates_router
 from .usage import router as usage_router
+from .workflows import router as workflows_router
 from .wireguard import router as wireguard_router
 from .working_hours import router as working_hours_router
 from .workspaces import router as workspaces_router
@@ -66,6 +67,7 @@ __all__ = [
     "metrics_router",
     "invoke_router",
     "studio_router",
+    "workflows_router",
     "threads_router",
     "runs_router",
     "assistants_router",
