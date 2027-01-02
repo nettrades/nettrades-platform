@@ -209,7 +209,9 @@ def do(order):
 def check():
     """Runs them: {"at", "complete", "passed", "found": [{"outcome", "text",
     "todo"}]}. complete is false when they didn't come to their end."""
-    began, done = now(), None
+    # To the millisecond: by it the Coordinator knows that these are new ones.
+    began = dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds")
+    done = None
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "results"
         # timeout ends what the script has started, too.

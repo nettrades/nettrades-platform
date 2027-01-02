@@ -2417,7 +2417,8 @@ Successful Response
 
 Check Again
 
-Test the connected systems now. "checking" is true until it is done.
+Test the connected systems and the installation on the server now.
+"checking" is true until both are done, ten minutes at most for the server.
 
 
 

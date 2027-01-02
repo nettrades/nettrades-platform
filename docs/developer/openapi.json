@@ -5650,7 +5650,7 @@
     },
     "/diagnosis/checks": {
       "post": {
-        "description": "Test the connected systems now. \"checking\" is true until it is done.",
+        "description": "Test the connected systems and the installation on the server now.\n\"checking\" is true until both are done, ten minutes at most for the server.",
         "operationId": "check_again_diagnosis_checks_post",
         "responses": {
           "202": {

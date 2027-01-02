@@ -47,9 +47,12 @@ GOOD = [
 ]
 
 
-def server_comes(
-    dsn, services=GOOD, made=None, next_at="2100-01-01T02:00:00+00:00", checks=None
-):
+CHECKED = {"at": "2027-01-01T00:00:00+00:00", "complete": True, "passed": 45}
+CHECKED["found"] = []
+TOMORROW = "2100-01-01T02:00:00+00:00"
+
+
+def server_comes(dsn, services=GOOD, made=None, next_at=TOMORROW, checks=CHECKED):
     """The three programs of the server bring their reports."""
     now = dt.datetime.now(dt.timezone.utc)
     report = service_desk.read_report(
@@ -132,6 +135,7 @@ def test_a_new_installation(infra):
         "models": "works",
         "server.programs": "not_known",
         "server.services": "not_known",
+        "server.installation": "not_known",
         "server.backups": "not_known",
         "server.updates": "not_used",
         "coordinator.jobs": "works",
@@ -307,7 +311,7 @@ def test_the_installation(infra):
     def found_here():
         return found(infra)["server.installation"]
 
-    server_comes(infra)  # by a program that is older, or hasn't looked yet
+    server_comes(infra, checks=None)  # by a program that is older, or hasn't looked yet
     assert found_here()["outcome"] == "not_known"
     good = checks(("warn", "a file is made later", ""))
     assert (good["outcome"], good["text"]) == ("works", "40 checks passed.")
@@ -328,6 +332,20 @@ def test_the_installation(infra):
     ]
     assert checks(("unknown", "x", ""))["outcome"] == "not_known"
     assert checks(complete=False, passed=3)["outcome"] == "not_known"
+
+
+def test_the_page_waits_for_the_server_until_it_has_looked(infra):
+    async def checking(pool):
+        return (await diagnosis.page(Pools(pool)))["checking"]
+
+    server_comes(infra)
+    assert run(infra, checking) is False
+    run(infra, service_desk.ask_for_checks)
+    assert run(infra, checking) is True
+    server_comes(infra)  # still with the old ones
+    assert run(infra, checking) is True
+    server_comes(infra, checks=CHECKED | {"at": "2027-01-01T00:00:00.500+00:00"})
+    assert run(infra, checking) is False
 
 
 def test_a_connected_system_says_what_to_do(infra, world):
