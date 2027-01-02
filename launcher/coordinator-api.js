@@ -204,6 +204,8 @@ const PASSED_ON = Object.freeze([
     ['DELETE', 'training/orders'],
     ['POST', 'training/examples'],
     ['DELETE', 'training/examples/trx_[0-9a-f]{16}'],
+    ['GET', 'training/experts'],
+    ['POST', 'training/experts'],
     ['GET', 'service-desk'],
     ['POST', 'service-desk/orders'],
     ['DELETE', 'service-desk/orders'],

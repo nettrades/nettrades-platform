@@ -359,6 +359,32 @@
         "title": "Example",
         "type": "object"
       },
+      "ExpertAnswers": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed": {
+            "default": false,
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 400,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_id": {
+            "maxLength": 40,
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "name"
+        ],
+        "title": "ExpertAnswers",
+        "type": "object"
+      },
       "FieldBody": {
         "properties": {
           "about": {
@@ -619,11 +645,24 @@
             "maxLength": 8388608,
             "title": "Text",
             "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
           }
         },
         "required": [
           "name",
-          "text"
+          "text",
+          "workspace_id"
         ],
         "title": "NewExamples",
         "type": "object"
@@ -13780,7 +13819,7 @@
     },
     "/training/examples": {
       "post": {
-        "description": "A file of examples, one in each line: {\"messages\": [{\"role\": \"user\",\n\"content\": \"...\"}, {\"role\": \"assistant\", \"content\": \"...\"}]}. Lines that seem\nto hold a key, a password, an e-mail address or a number of a person aren't\nstored. Names of people aren't found: read the file first.",
+        "description": "A file of examples, one in each line: {\"messages\": [{\"role\": \"user\",\n\"content\": \"...\"}, {\"role\": \"assistant\", \"content\": \"...\"}]}. Lines that seem\nto hold a key, a password, an e-mail address or a number of a person aren't\nstored. Names of people aren't found: read the file first. workspace_id: whose\npeople may use a model that learns from it, as it can repeat the examples; null:\neverybody in the organisation.",
         "operationId": "add_examples_training_examples_post",
         "requestBody": {
           "content": {
@@ -13854,6 +13893,64 @@
           }
         },
         "summary": "Delete Examples",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/training/experts": {
+      "get": {
+        "description": "The workspaces with answers of experts that a model may learn from, and how\nmany. Numbers only. on: whether the setting learning.experts is on.",
+        "operationId": "expert_answers_training_experts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Expert Answers",
+        "tags": [
+          "training"
+        ]
+      },
+      "post": {
+        "description": "A set of examples from the answers of experts in one workspace, where\neverybody concerned allows it. agreed: the administrator confirms that everybody\nin the workspace may know these answers; only they can ask the new model. Some\nquestions are kept back to ask the model afterwards (kept_back). left_out says\nwhat isn't used: private (it looks like a key or a number of a person), twice,\nlong, one_person (more than 100 questions of one person).",
+        "operationId": "add_expert_answers_training_experts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertAnswers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Expert Answers",
         "tags": [
           "training"
         ]

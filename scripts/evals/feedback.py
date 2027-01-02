@@ -57,22 +57,10 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "core"))
-from training_examples import PRIVATE
+from training_examples import PRIVATE, part_of, question
 
-HOLDOUT = 0.2
 RATINGS = ("bad", "fine", "good")
 SOURCES = ("session", "answer", "expert")
-
-
-def question(prompt: str) -> str:
-    """The question without what doesn't change it: case, spaces, punctuation."""
-    return " ".join(re.findall(r"\w+", prompt.casefold()))
-
-
-def part_of(prompt: str) -> str:
-    """'holdout' or 'training', from the question alone."""
-    digest = hashlib.sha256(question(prompt).encode()).digest()
-    return "holdout" if digest[0] / 256 < HOLDOUT else "training"
 
 
 def refused(record: dict) -> str | None:

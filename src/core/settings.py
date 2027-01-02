@@ -284,6 +284,20 @@ SETTINGS = {
             " nobody is offered it, and what was allowed before can't be read.",
         ),
         Setting(
+            "learning.experts",
+            _FEEDBACK,
+            "A model of your own can learn from the answers of your experts",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="Only from questions whose person said yes to it, only from what is"
+            " asked after you turn this on, and never what is marked as sensitive."
+            " Names of people aren't found by themselves. Look at the legal basis"
+            " first, and tell people. What was learned can't be taken out of a model"
+            " again: a new one is made without it.",
+        ),
+        Setting(
             "computers.update_by_themselves",
             _COMPUTERS,
             "NETTRADES on the computers of this organisation gets its updates by"

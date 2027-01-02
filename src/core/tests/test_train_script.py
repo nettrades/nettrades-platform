@@ -419,6 +419,7 @@ def test_a_model_is_trained(computer):
     assert "train_adapter.py" in learns and "finish.py" in makes
     assert '--gpus="device=GPU-1"' in learns and "--gpus" not in makes
     assert computer.home.stat().st_mode & 0o777 == 0o700
+    assert not (home / "examples").exists()  # people wrote them; it was a copy
     # Once more: nothing is left to do.
     before = len(runs)
     assert "complete already" in computer.train()[1]

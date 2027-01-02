@@ -10458,7 +10458,9 @@ Add Examples
 A file of examples, one in each line: {"messages": [{"role": "user",
 "content": "..."}, {"role": "assistant", "content": "..."}]}. Lines that seem
 to hold a key, a password, an e-mail address or a number of a person aren't
-stored. Names of people aren't found: read the file first.
+stored. Names of people aren't found: read the file first. workspace_id: whose
+people may use a model that learns from it, as it can repeat the examples; null:
+everybody in the organisation.
 
 
 
@@ -10519,6 +10521,82 @@ it is deleted too, and a model that learned from it knows it still.
 ### Responses
 
 #### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /training/experts
+
+Expert Answers
+
+The workspaces with answers of experts that a model may learn from, and how
+many. Numbers only. on: whether the setting learning.experts is on.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /training/experts
+
+Add Expert Answers
+
+A set of examples from the answers of experts in one workspace, where
+everybody concerned allows it. agreed: the administrator confirms that everybody
+in the workspace may know these answers; only they can ask the new model. Some
+questions are kept back to ask the model afterwards (kept_back). left_out says
+what isn't used: private (it looks like a key or a number of a person), twice,
+long, one_person (more than 100 questions of one person).
+
+
+
+
+### Request Body
+
+[ExpertAnswers](#expertanswers)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
 
 
 Successful Response
@@ -11685,6 +11763,17 @@ Where the answer is in the person's own conversations.
 | number | integer |  |
 
 
+## ExpertAnswers
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| agreed | boolean |  |
+| name | string |  |
+| workspace_id | string |  |
+
+
 ## FieldBody
 
 
@@ -11777,6 +11866,7 @@ Where the answer is in the person's own conversations.
 |-------|------|-------------|
 | name | string |  |
 | text | string |  |
+| workspace_id |  |  |
 
 
 ## PeerRequest

@@ -16,8 +16,11 @@ models stay.
 
 1. **Examples.** Add a file, or write some on the page. It says at once how many can
    be used. Lines that seem to hold a key, a password, an e-mail address or a number
-   of a person are never stored. Nobody gets the text of the examples back from the
-   page.
+   of a person are never stored. Choose who may use a model that learns from the file:
+   the people of one workspace, or everybody. A model can repeat its examples, so the
+   Coordinator lets nobody else ask it (`src/core/model_rules.py`). Nobody gets the text of the examples back from the
+   page. The [answers of your experts](good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts)
+   can be examples too, where who asked allows it.
 2. **Train.** A name, a file and a model are enough. The server picks its graphics
    cards itself, and the page says which. Every option has an explanation: move the
    mouse over its name, or press the **?** beside it.
@@ -75,10 +78,9 @@ installation can open. To turn the page's program off, run `sudo systemctl disab
 ## Limits
 
 - A file of examples has 8 MB at most, and there are 50 files at most.
-- It trains on the Coordinator's own server. Training on other computers, on several
-  together and with examples from the answers of experts are steps of
-  [#945](https://github.com/nettrades/nettrades-platform/issues/945) and
-  [#239](https://github.com/nettrades/nettrades-platform/issues/239).
+- It trains on the Coordinator's own server. Training on other computers and on
+  several together are steps of
+  [#945](https://github.com/nettrades/nettrades-platform/issues/945).
 
 ## Routes
 
@@ -87,5 +89,7 @@ installation can open. To turn the page's program off, run `sudo systemctl disab
 | `GET /training` | Whether the server can train, the files of examples, the trainings and how far they are, and what the last order did | admin, operator or auditor |
 | `POST /training/orders` | An order for the server's next visit: `{"what": "install"}`, `uninstall`, `stop`; `{"what": "start", "name": "<name>", "model": "<id>", "examples": "<id of a file>"}` with `epochs`, `batch`, `rank`, `length`, `rate`, `on_processor` and `stop_model` if wanted; `{"what": "go_on", "name": "<name>"}`, `delete`, `offer`, `folder`. `202`; `409` with the reason when it can't be done now | admin |
 | `DELETE /training/orders` | Take back an order that the server hasn't come for | admin |
-| `POST /training/examples` | Add a file: `{"name": "<name>", "text": "<one example in each line>"}`. `422` with the line that is wrong | admin |
+| `POST /training/examples` | Add a file: `{"name": "<name>", "text": "<one example in each line>", "workspace_id": "<whose people may use a model that learns from it>"}`, or `null` for everybody in the organisation. It has to be said. `422` with the line that is wrong | admin |
+| `GET /training/experts` | Whether a model may learn from the answers of experts, and in which workspaces there are how many | admin, operator or auditor |
+| `POST /training/experts` | Make examples of them: `{"workspace_id": "<id>", "name": "<name>", "agreed": true}`. `agreed` says that everybody in the workspace may know these answers. `409` when it is turned off or there are fewer than 10 | admin |
 | `DELETE /training/examples/{key}` | Delete a file | admin |

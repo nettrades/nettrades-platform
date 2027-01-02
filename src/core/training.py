@@ -21,6 +21,9 @@
 #   server, or for a cluster of several computers. With "folder" it comes there as
 #   the folder that NVIDIA Dynamo loads in a data centre.
 #
+#   THE ANSWERS OF EXPERTS are a set of examples too (learning.py). Their texts
+#   aren't copied here; they are read when the training starts.
+#
 #   THE SERVER'S OWN MODEL may be in the way: both need the graphics memory. It
 #   is stopped only when the administrator says so with the order, and the server
 #   starts it again at the end, whatever that end is.
@@ -36,6 +39,7 @@ from typing import Any, Optional
 from psycopg import errors
 from psycopg.rows import dict_row
 
+import learning
 import notifications
 import server_orders
 import tenancy
@@ -83,17 +87,35 @@ def read_report(raw: bytes) -> dict:
 # ── The examples ────────────────────────────────────────────────────────────
 async def _files(cur) -> list[dict]:
     await cur.execute(
-        "SELECT id, name, good, twice, private, added_by, added_at"
-        " FROM nettrades_training_examples ORDER BY added_at DESC, id"
+        "SELECT id, name, good, twice, private, workspace_id, added_by, added_at,"
+        " content = '' AS experts FROM nettrades_training_examples ORDER BY added_at DESC, id"
     )
     return await cur.fetchall()
 
 
-async def add_examples(pool, name: str, text: str, *, added_by: str) -> dict:
-    """Keeps a file of examples. Says what was left out of it."""
+async def _workspaces(cur) -> list[dict]:
+    """Whom a file can be for."""
+    await cur.execute(
+        "SELECT workspace_id, name FROM nettrades_workspace"
+        " WHERE archived_at IS NULL ORDER BY name, workspace_id"
+    )
+    return await cur.fetchall()
+
+
+def _file_name(name: str) -> str:
     name = " ".join(name.split())
     if not 1 <= len(name) <= MAX_FILE_NAME or not name.isprintable():
         raise Invalid(f"the name must be 1 to {MAX_FILE_NAME} characters")
+    return name
+
+
+async def add_examples(
+    pool, name: str, text: str, workspace_id: Optional[str], *, added_by: str
+) -> dict:
+    """Keeps a file of examples. Says what was left out of it. workspace_id: whose
+    people may use what learns from it, because a model can repeat its examples;
+    None: everybody in the organisation."""
+    name = _file_name(name)
     if "\0" in text or len(text.encode("utf-8", "replace")) > MAX_TEXT:
         raise Invalid(f"a file of examples is a text of at most {MAX_TEXT >> 20} MB")
     try:
@@ -107,25 +129,58 @@ async def add_examples(pool, name: str, text: str, *, added_by: str) -> dict:
             f" {training_examples.FEWEST} are needed; some hundreds are better"
             + (f". {left} seem to hold something private" if left else "")
         )
-    key = f"trx_{secrets.token_hex(8)}"
+    counts = (len(found.good), found.twice, len(found.private))
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
-        await _desk.row(cur, lock=True)  # one after another, so the limit holds
-        if len(await _files(cur)) >= MAX_FILES:
-            raise Conflict(f"there are {MAX_FILES} files already; delete one first")
-        counts = (len(found.good), found.twice, len(found.private))
-        try:
-            await cur.execute(
-                "INSERT INTO nettrades_training_examples"
-                " (id, name, content, good, twice, private, added_by)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (key, name, "\n".join(found.good), *counts, added_by),
-            )
-        except errors.UniqueViolation:
-            raise Conflict("there is a file with this name already") from None
+        key = await _new_file(
+            cur, name, "\n".join(found.good), *counts, workspace_id, added_by
+        )
         detail = {"examples": counts[0], "private_left_out": counts[2]}
+        detail["workspace_id"] = workspace_id
         await _desk.record(cur, "add_examples", name, detail, added_by)
     return {"id": key, "good": counts[0], "twice": counts[1], "private": counts[2]}
+
+
+async def _new_file(cur, name, content, good, twice, private, workspace_id, by) -> str:
+    await _desk.row(cur, lock=True)  # one after another, so the limit holds
+    if len(await _files(cur)) >= MAX_FILES:
+        raise Conflict(f"there are {MAX_FILES} files already; delete one first")
+    key = f"trx_{secrets.token_hex(8)}"
+    try:
+        await cur.execute(
+            "INSERT INTO nettrades_training_examples (id, name, content, good, twice,"
+            " private, workspace_id, added_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (key, name, content, good, twice, private, workspace_id, by),
+        )
+    except errors.UniqueViolation:
+        raise Conflict("there is a file with this name already") from None
+    except errors.ForeignKeyViolation:
+        raise Invalid("there is no workspace with this id") from None
+    return key
+
+
+async def add_set(
+    pool, workspace_id: str, name: str, *, agreed: bool, added_by: str
+) -> dict:
+    """The answers of experts as examples (learning.py), without their texts."""
+    name = _file_name(name)
+    if not agreed:
+        raise Invalid("confirm that everybody in this workspace may know these answers")
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        key = await _new_file(cur, name, "", 1, 0, 0, workspace_id, added_by)
+        found = await learning.fill(cur, key, workspace_id)
+        left = found.left_out
+        counts = (len(found.learn), left.get("twice", 0), left.get("private", 0))
+        await cur.execute(
+            "UPDATE nettrades_training_examples SET good = %s, twice = %s,"
+            " private = %s WHERE id = %s",
+            (*counts, key),
+        )
+        detail = {"workspace_id": workspace_id, "examples": counts[0]}
+        await _desk.record(cur, "add_expert_answers", name, detail, added_by)
+    kept_back = len(found.keep_back)
+    return {"id": key, "good": counts[0], "kept_back": kept_back, "left_out": left}
 
 
 async def delete_examples(pool, key: str, *, deleted_by: str) -> bool:
@@ -145,11 +200,14 @@ async def delete_examples(pool, key: str, *, deleted_by: str) -> bool:
 
 
 # ── The screen ──────────────────────────────────────────────────────────────
-async def overview(pool) -> dict:
-    """Everything the screen shows."""
+async def overview(pool, may_change: bool) -> dict:
+    """Everything the screen shows. Who may only look doesn't need the names of the
+    workspaces, and doesn't get them."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         row, files = await _desk.row(cur), await _files(cur)
+        learned = await learning.learned(cur)
+        workspaces = await _workspaces(cur) if may_change else []
     names = await tenancy.names_of(pool, {f["added_by"] for f in files})
     for f in files:
         f["added_by"] = names.get(f["added_by"]) or f["added_by"]
@@ -163,6 +221,9 @@ async def overview(pool) -> dict:
         "result": row["result"],
         "asked": await server_orders.shown(pool, row, "name", "model"),
         "examples": files,
+        "workspaces": workspaces,
+        # Models that learned from experts, and how many answers were taken back since.
+        "learned": learned,
     }
 
 
@@ -240,6 +301,14 @@ async def ask(pool, what: Any, said: dict, *, changed_by: str) -> None:
             raise Conflict("the server has an order already")
         if why := _why_not(row["report"], what, name, said):
             raise Conflict(why)
+        if what == "start" and await learning.taken(cur, name):
+            raise Conflict("a model with this name belongs to a workspace already")
+        if what in ("go_on", "offer", "folder"):
+            if back := (await learning.learned(cur)).get(name):
+                raise Conflict(
+                    f"{back} of the answers that it learned from were taken back:"
+                    " train a new one"
+                )
         if what in ("start", "go_on", "delete", "offer", "folder"):
             order["name"] = name
         detail: dict[str, Any] = {}
@@ -303,9 +372,30 @@ async def exchange(pool, report: dict) -> dict:
         await _tell(cur, row["report"], report)
         order = await _desk.order(cur)
         if order and order["what"] == "start":
-            await cur.execute(
-                "SELECT content FROM nettrades_training_examples WHERE id = %s",
-                (order["examples"],),
-            )
-            order = {**order, "examples": (await cur.fetchone())["content"]}
+            order = await _with_examples(cur, order)
     return {"order": order}
+
+
+async def _with_examples(cur, order: dict) -> Optional[dict]:
+    """The order with the texts. An order that can't be done any more, because the
+    answers of experts were taken back in the meantime, ends here."""
+    await cur.execute(
+        "SELECT content, workspace_id FROM nettrades_training_examples WHERE id = %s",
+        (order["examples"],),
+    )
+    file = await cur.fetchone()
+    text = file["content"]
+    if text and file["workspace_id"]:  # a file that is for one workspace
+        await learning.belongs(cur, order["examples"], order["name"])
+    elif not text:  # the answers of experts are put together only now
+        text = await learning.compose(cur, order["examples"], order["name"])
+        if text is None:
+            why = (
+                "Too many of these answers were taken back, or learning from experts"
+                " was turned off."
+            )
+            told = {k: order.get(k) for k in ("id", "what", "name")}
+            await _desk.result(cur, {**told, "ok": False, "why": why})
+            await _desk.done(cur)
+            return None
+    return {**order, "examples": text}

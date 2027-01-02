@@ -62,9 +62,38 @@ app.whenReady().then(async () => {
     // Examples.
     checks.nothingToStartWithout = await p.js(`${labelled('Start the training')}.disabled`);
     await p.js(`${box}.querySelector('summary').click(); ${box}.querySelector('input[type="text"]').value = 'Help desk'; ${box}.querySelector('textarea').value = 'x'; 0;`);
+    // Nothing is sent before it is said who may use what learns from it.
+    const sent = server.asked.length;
+    await press('Add these');
+    const whose = named('Who may use a model that learns from it?');
+    checks.asksWhoMayUseIt = server.asked.length === sent && await p.js(`${whose}.value === '' && ${box}.querySelector('input[type="file"]').disabled`);
+    await p.js(`${whose}.value = 'wsp_1'; ${whose}.dispatchEvent(new Event('change')); 0;`);
+    await picture('training-whose.png');
     await press('Add these');
     await p.until('the file', `${says('Help desk')} && ${says('3 left out as private')}`);
+    checks.sendsWhoseItIs = last() === JSON.stringify(['/examples', { name: 'Help desk', text: 'x', workspace_id: 'wsp_1' }]) && await p.js(says('only for Service'));
     checks.saysWhatItLeftOut = await p.js(`${says('240 examples can be used.')} && ${says('Names of people aren\'t found')}`);
+
+    // The answers of the experts: turned off, then nobody allowed it yet, then there are some.
+    const again = async () => { await p.js("document.querySelector('[data-tab=training]').click(); 0;"); };
+    await p.js(`[...${box}.querySelectorAll('summary')].find((s) => s.textContent === 'From the answers of your experts').click(); 0;`);
+    await p.until('that it is off', `${says('This is turned off.')} && !${says('Make examples of them')}`);
+    server.experts.on = true;
+    await again();
+    await p.until('that there are none', `${says('There are none yet.')} && !${says('Make examples of them')}`);
+    server.experts.workspaces = [{ workspace_id: 'wsp_1', name: `Service ${EVIL}`, answers: 120 }];
+    await again();
+    await p.until('the workspaces', `${says('Make examples of them')} && ${says('nobody objects')}`);
+    const before = server.asked.length;
+    await press('Make examples of them');
+    checks.asksWhoMayKnowIt = server.asked.length === before; // the tick is missing
+    const agreed = `[...${box}.querySelectorAll('.backups-tick')].find((l) => l.textContent.includes('may know these answers')).querySelector('input')`;
+    await p.js(`${agreed}.click(); ${agreed}.scrollIntoView({ block: "center" }); 0;`);
+    await picture('training-experts.png');
+    await press('Make examples of them');
+    await p.until('what came of it', `${says('92 answers can be learned from.')} && ${says('23 questions are kept back to ask the new model.')}`);
+    checks.sendsTheWorkspace = last() === JSON.stringify(['/experts', { workspace_id: 'wsp_1', name: 'Answers of our experts', agreed: true }]);
+    checks.saysWhoseTheyAre = await p.js(says('92 examples · from your experts · only for Service'));
 
     // The best model that fits is chosen, and where it trains is said.
     checks.choosesTheModel = await p.js(`${named('Which model learns from them?')}.value === 'middle'`);
@@ -98,7 +127,7 @@ app.whenReady().then(async () => {
     checks.everyOptionIsExplained = await p.js(`[...${box}.querySelectorAll('form:has(.explained) :is(input:not([type=checkbox]), select)')].every((i) => document.getElementById(i.getAttribute('aria-describedby'))?.textContent.length > 20)`);
 
     // Train. Only what was changed is sent.
-    await p.js(`${named('How often it reads all examples')}.value = 10; ${box}.querySelector('input[type=checkbox]').click(); 0;`);
+    await p.js(`${named('How often it reads all examples')}.value = 10; [...${box}.querySelectorAll('.backups-tick')].find((l) => l.textContent.includes('may stop until')).querySelector('input').click(); 0;`);
     await press('Start the training');
     await arrives('A training starts: our-answers-1');
     checks.sendsTheOrder = last() === JSON.stringify(['/orders', { what: 'start', name: 'our-answers-1', model: 'middle', examples: 'trx_0123456789abcdef', epochs: 10, stop_model: true }]);
@@ -135,6 +164,11 @@ app.whenReady().then(async () => {
     await comes('folder');
     await p.until('where it is', `${says('As a folder for NVIDIA Dynamo')} && !${labelled('For a data centre')}`);
     await picture('training-complete.png');
+
+    // Somebody takes back an answer that it learned from.
+    server.now.learned = { 'our-answers-1': 2 };
+    await again();
+    await p.until('that it may not be used', says('2 answers that it learned from may not be used any more. Train a new one without them, and delete this one, also among the models.'));
 
     // What can't be undone asks first.
     const inTheList = (text) => `[...${box}.querySelectorAll('li')].find((l) => l.textContent.includes('our-answers-1')).querySelectorAll('button')`;

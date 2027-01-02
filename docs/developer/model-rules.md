@@ -6,6 +6,8 @@ An organisation that needs consistent answers can answer everything with one mod
 
 There is one rule for the organisation. A workspace can have its own, which then counts in place of the organisation's. Application keys belong to a workspace, so they follow its rule.
 
+A model that [learned from the answers of a workspace's experts](good-answer-fine-tuning-loop.md#examples-from-the-answers-of-experts) answers only the people of that workspace. No rule changes that.
+
 ## Who chooses the model
 
 Three things decide, one after the other. Each can only narrow what the one before it allows:

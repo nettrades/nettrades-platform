@@ -221,6 +221,8 @@ def ended(work):
     if doing["what"] == "train":
         if work.home.exists():
             keep(work.home / "failed.json", {"why": why, "at": now()} if why else None)
+            if (work.home / "out" / f"{work.home.name}.gguf").exists():
+                (work.home / "given.jsonl").unlink(missing_ok=True)
         return
     if doing["what"] == "folder" and not why and not work.stopped:
         try:
@@ -275,7 +277,8 @@ def do(order, work):
             (home / "given.jsonl").write_text(order["examples"], encoding="utf-8")
             left = ("id", "what", "name", "examples", "stop_model")
             chosen = {k: v for k, v in order.items() if k not in left}
-            keep(home / "order.json", {**chosen, "at": now()})
+            number = len(order["examples"].splitlines())
+            keep(home / "order.json", {**chosen, "number": number, "at": now()})
             doing = {"what": "train", "name": name}
             work = begin({**doing, "stop_model": order.get("stop_model", False)})
         elif what == "go_on":
@@ -338,13 +341,11 @@ def trainings(work):
         state = "runs" if runs else "complete" if complete else "stopped"
         if failed and state == "stopped":
             state = "failed"
-        with open(home / "given.jsonl", encoding="utf-8") as f:
-            number = sum(1 for _ in f)
         found.append(
             {
                 "name": name,
                 "model": order.get("model"),
-                "examples": number,
+                "examples": order.get("number"),
                 "at": order.get("at"),
                 "state": state,
                 "phase": phase(home) if runs else None,

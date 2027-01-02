@@ -32,6 +32,8 @@ with open(at / "asked", "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
 ends = (at / "ends").read_text()
 if sys.argv[1] == "run":
+    with open(at / "read", "a") as f:
+        f.write(pathlib.Path(sys.argv[3]).read_text())
     out = at / "training" / sys.argv[2] / "out"
     out.mkdir(exist_ok=True)
     (out / "progress.json").write_text('{"step": 3, "steps": 12}')
@@ -153,7 +155,9 @@ def test_a_training_from_the_order_to_the_result(server):
     (asked,) = server.asked()
     home = server.at / "training" / "mine"
     assert asked == f"run mine {home}/given.jsonl --model smollm2-135m --epochs 5"
-    assert (home / "given.jsonl").read_text() == ORDER["examples"]
+    assert (server.at / "read").read_text() == ORDER["examples"]
+    # People wrote them, and nobody needs them any more.
+    assert not (home / "given.jsonl").exists()
     (found,) = last(server)["trainings"]
     assert (found["state"], found["examples"], found["bytes"]) == ("complete", 2, 4)
     assert server.did == []  # nobody said that the model may stop
