@@ -565,6 +565,9 @@ func (d *Downloader) Recover() {
 	}
 }
 
+// FreeBytes is the space on dir's drive that this user can fill.
+func FreeBytes(dir string) (int64, error) { return freeBytes(dir) }
+
 // Free reports the space left on the models drive, -1 when it isn't known.
 func (d *Downloader) Free() int64 {
 	n, err := d.FreeBytes(d.Dir)

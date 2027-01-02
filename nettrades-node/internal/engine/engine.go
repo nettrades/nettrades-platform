@@ -99,6 +99,8 @@ var (
 	// ErrModelInUse means another program has the file open (Windows).
 	ErrModelInUse = errors.New("engine: the model file is in use by another program")
 	ErrClosed     = errors.New("engine: shutting down")
+	// ErrTaken is returned by EnsureInstead when another model runs.
+	ErrTaken = errors.New("engine: another model is loaded")
 	// ErrEngineUnusable means llama-server cannot run on this machine at
 	// all (missing shared library, too-old C library, wrong architecture).
 	ErrEngineUnusable = errors.New("engine: llama-server cannot run on this machine")
@@ -496,6 +498,17 @@ func (m *Manager) Status() supervisor.Status {
 // served by the previous model (one model per Node at a time), so the API lets
 // a request for another model wait first (internal/turns).
 func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
+	return m.ensure(ctx, model, nil)
+}
+
+// EnsureInstead is Ensure for a model that nobody has asked for now: it doesn't
+// take the place of another one, unless that is instead.
+func (m *Manager) EnsureInstead(ctx context.Context, model, instead string) (string, error) {
+	return m.ensure(ctx, model, func(runs string) bool { return runs == model || runs == instead })
+}
+
+// ensure is Ensure; mayReplace, if set, is asked about the model that runs.
+func (m *Manager) ensure(ctx context.Context, model string, mayReplace func(string) bool) (string, error) {
 	path, err := m.ModelPath(model)
 	if err != nil {
 		return "", err
@@ -537,6 +550,9 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	m.mu.Unlock()
 
 	running := sup != nil && cur != "" && sup.Status().State == supervisor.StateRunning
+	if running && mayReplace != nil && !mayReplace(cur) {
+		return "", ErrTaken
+	}
 	if running && cur == model && slices.Equal(with, chosen) {
 		if err := waitReady(wctx, url, m.cfg.ReadyWithin, sup); err == nil {
 			return url, nil

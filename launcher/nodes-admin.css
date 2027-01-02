@@ -23,6 +23,7 @@
 .nodes-models { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; list-style: none; }
 .nodes-digest { font-family: ui-monospace, monospace; font-size: 11px !important; }
 .nodes-pick summary { font-size: 13px; cursor: pointer; }
+.nodes-answering select { display: block; box-sizing: border-box; width: auto; max-width: calc(100% - 24px); margin: 6px 0 0 24px; }
 .nodes-program { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .nodes-program code { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 [name="programs"] summary { font-size: 13px; cursor: pointer; }

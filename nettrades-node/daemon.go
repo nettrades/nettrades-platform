@@ -57,6 +57,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/standby"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
@@ -95,6 +96,7 @@ type options struct {
 	RPCPort    int
 	RPCBin     string
 	RPCAccount string
+	RPCCache   bool   // keep the parts of models on the disk (#943)
 	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
 	// DrainSeconds is how long a stopping worker keeps rpc-server running,
 	// after telling its Coordinator, for work already on it to finish
@@ -180,6 +182,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
 	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
+	fs.BoolVar(&o.RPCCache, "rpc-cache", true, "worker: keep the parts of models that this computer gets in the folder LLAMA_CACHE, so that the next start of the cluster needn't send them again; false: don't")
 	fs.IntVar(&o.DrainSeconds, "drain-seconds", DefaultDrainSeconds, fmt.Sprintf("worker: when stopping, how long rpc-server keeps running for work already on it, after the Coordinator is told (0 to %d)", MaxDrainSeconds))
 	fs.StringVar(&o.EngineSandbox, "engine-sandbox", "auto", "auto: run llama-server with reduced rights where the kernel allows it (Linux Landlock); off: without them")
 	if err := fs.Parse(args); err != nil {
@@ -566,6 +569,9 @@ func runDaemon(ctx context.Context, o options) error {
 			return fmt.Errorf("GPU worker: %w", err)
 		}
 		background.Go(func() { fwGuard.Run(workerCtx) })
+		if workers.Cache != nil {
+			background.Go(func() { workers.Cache.Run(workerCtx) })
+		}
 	}
 
 	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
@@ -611,7 +617,16 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	enrolled.Store(link != nil || linkErr != "")
 	background.Go(func() { own.enforce(runCtx, eng, logf) })
+	// The model that this computer keeps ready for others (#939). Its state is in
+	// each heartbeat, so it is there before the first one.
+	spare := &standby.Keeper{}
 	if link != nil {
+		beat := link.Body
+		link.Body = func(ctx context.Context) coordlink.Beat {
+			b := beat(ctx)
+			b.Standby = spare.State()
+			return b
+		}
 		// Models come from the Coordinator first (#617).
 		if shelf, err := coordlink.NewModels(link.Enrolment, link.Key); err == nil {
 			dl.Coordinator = shelf
@@ -648,6 +663,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		Unload: func(ctx context.Context) error { _, err := eng.Unload(ctx); return err },
 		After: func() time.Duration {
+			if spare.State() == standby.Ready {
+				return 0 // it waits for the questions of others
+			}
 			minutes := policy.DefaultUnloadMinutes
 			if pol != nil {
 				minutes = pol.Effective(time.Now()).UnloadAfterMinutes
@@ -709,6 +727,8 @@ func runDaemon(ctx context.Context, o options) error {
 				Logf: logf,
 			}
 			background.Go(func() { others.Run(runCtx) })
+			keepReady(spare, others, link, eng, dl, own, back, logf)
+			background.Go(func() { spare.Run(runCtx) })
 		}
 	}
 	handler := api.New(api.Deps{
@@ -772,12 +792,16 @@ func runDaemon(ctx context.Context, o options) error {
 			// heartbeat's result. No secrets.
 			if workers != nil {
 				m["worker"] = workers.Status()
+				if len(workers.Left) > 0 {
+					m["worker_cards_left"] = workers.Left // too little RAM for them
+				}
 				fw := fwGuard.Status()
 				fw["rpc_server_stopped"] = workers.Halted()
 				m["worker_firewall"] = fw
 			}
 			if others != nil {
 				m["answers_others"] = others.Status()
+				m["keeps_ready"] = spare.State()
 			}
 			if link != nil {
 				m["coordinator"] = link.Status()

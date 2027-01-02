@@ -154,11 +154,13 @@ The model starts again with them at your next question. They count for every pro
 
 ## Answer for your organisation
 
-A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never loads another model for that.
+A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never takes the place of a model that you loaded.
 
 To refuse, turn off **Settings, Models, Answer questions of my organisation**. The same line says what the computer does now and how many questions it answered. You don't see the questions.
 
-**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. For a computer that should always answer, choose *Never* under *Stop a model that nobody uses*.
+**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. 
+
+**A spare computer** can be ready with nobody at it: choose the **model that it keeps ready** beside its switch. It gets that model from the Coordinator, loads it, and does so again after a restart. When two computers keep the same model ready, one takes over when the other is switched off. Whoever sits down there still comes first: after they stopped a model, the computer waits ten minutes before it loads its own again.
 
 ## Spelling
 

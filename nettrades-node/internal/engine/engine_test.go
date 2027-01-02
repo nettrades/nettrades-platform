@@ -719,6 +719,22 @@ func TestUnloadStopsTheEngineAndTheNextChatReloads(t *testing.T) {
 	}
 }
 
+// A model that nobody has asked for doesn't push another one out (#939).
+func TestAModelThatNobodyAskedForTakesNoPlace(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	defer m.Close(ctx)
+	if _, err := m.EnsureInstead(ctx, "a.gguf", ""); err != nil {
+		t.Fatalf("nothing was loaded: %v", err)
+	}
+	if _, err := m.EnsureInstead(ctx, "b.gguf", ""); err != engine.ErrTaken || m.Current() != "a.gguf" {
+		t.Fatalf("%v, %q runs", err, m.Current())
+	}
+	if _, err := m.EnsureInstead(ctx, "b.gguf", "a.gguf"); err != nil || m.Current() != "b.gguf" {
+		t.Fatalf("%v, %q runs", err, m.Current())
+	}
+}
+
 // Try is how the NODE learns that a model doesn't answer after the computer slept.
 func TestTheModelIsAskedForAWord(t *testing.T) {
 	lost := filepath.Join(t.TempDir(), "lost")

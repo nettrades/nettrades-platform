@@ -192,7 +192,7 @@ A model can also ask the business systems that are connected on the Coordinator 
 - **The sign-in stays in the Launcher.** The NODE, the model and the page don't get it.
 - **Without a signed-in person there are none of these tools**, also with the Coordinator's own key.
 - **When the Coordinator can't be reached,** the page and the model are told, and the tools of the computer go on working.
-- One question can make 25 of these calls and take 10 minutes, as a run can.
+- One question can make 25 of these calls and take 10 minutes (30 on a slow computer), as a run can.
 - **A change needs the person's yes.** For a tool that changes something, the Launcher shows the record and each field before and after, among the questions of the NODE ([Changes](connector-architecture.md#changes)). The time while the person reads doesn't count.
 - A program that asks the NODE directly doesn't have them.
 
@@ -215,8 +215,10 @@ What stands in a file is given to the model as information. A file can still inf
 |---|---|---|---|
 | Calls of tools | 25 | `max_tool_calls` | `max_tool_calls` |
 | Tokens that the model writes | 32,000 | `max_output_tokens` | `max_output_tokens` |
-| Time | 10 minutes | | `max_time` |
+| Time | 10 minutes; 30 on a slow computer | | `max_time` |
 | What the model can hold | its context | | `max_context` |
+
+**A slow computer** is one where the model writes fewer than 10 tokens a second in this run, with what it reads counted as a twentieth of that. The time of the tools and of the person doesn't count. When 10 minutes are over, the run goes on for up to 20 more there (#934). The same model answers as well on a processor as on a graphics card, only later. While the engine reads a long question, the caller gets a comment line every 30 seconds, so it knows that the run goes on.
 
 A run that reaches one has the status `incomplete`, and what it had found so far. It stops at once when the caller closes the connection. When the tools are turned off, the next call isn't made.
 
