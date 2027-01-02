@@ -78,7 +78,7 @@ It isn't for WSL, where the desktop is that of Windows.
 When the worker and the Coordinator are not on the same private network, they connect with WireGuard. The daemon and Linux (5.6 or later) have it built in: no other program is installed.
 
 1. On the worker: `sudo ./scripts/install-node.sh --wireguard-key`. It shows the public key. The private key is made on this computer and never leaves it.
-2. The Coordinator's administrator [adds the worker](wireguard.md#a-node-on-linux) and gives you a configuration file.
+2. The Coordinator's administrator [adds the worker](wireguard.md#a-node-on-linux-or-a-mac) and gives you a configuration file.
 3. On the worker: `chmod 600` the file, then install with `--wireguard-config=FILE`. `--coordinator` is the Coordinator's address inside the private network.
 
 [What the connection does and how to look after it](node-architecture.md#wireguard).
@@ -122,9 +122,24 @@ Work still running after the 30 seconds is lost, and the person has to ask again
 
 If the Coordinator can't be reached, the daemon still waits, then stops. The Coordinator stops sending work once the heartbeats stop.
 
+## The parts of a model that a worker keeps
+
+When a worker leaves a cluster or comes back, the engine starts again and gives every worker its part of the model. A worker keeps the parts that it got in `/var/lib/nettrades/rpc-cache`. The next time the Coordinator sends only a checksum for each, and the worker reads the part from its own disk.
+
+- **What is kept:** parts over 10 MB. That is 85 % of a 12B model (7 GB), and little of a very small one.
+- **How much:** twice the memory of the worker's cards, and 10 GB of the disk always stay free. What no model used for 30 days is deleted, then what wasn't used longest. On a disk without room for one model that fills the cards nothing is kept, and the log says so.
+- **Only whole parts are used.** `rpc-server` itself doesn't check them. So the daemon reads every new part and compares its checksum, before `rpc-server` starts and while it runs. After a power cut or a full disk, what is damaged is deleted and sent again.
+- **To turn it off:** add `--rpc-cache=false` to `ExecStart` in `/etc/systemd/system/nettrades-node.service`, then run `systemctl daemon-reload` and restart the service.
+
+`nettrades-node/internal/worker/cache.go` explains how it works.
+
+## A computer with little memory of its own
+
+Each `rpc-server` also takes memory of the computer (RAM) for the driver of its card: about 1 GB for a compiled one, and we count half of that for the ready-made one. When there is too little for all cards, those with the least memory do nothing. The log names them, and so does `worker_cards_left` in `/health`. A computer with 8 GB uses up to eight cards with the ready-made `rpc-server`, and up to four with a compiled one.
+
 ## Not yet covered
 
 - **Computers without a graphics card:** they can run `rpc-server` on the processor, but a cluster doesn't use them yet.
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
 - **WireGuard without a file:** the administrator still passes the configuration on by hand.
-- **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.
+- **Number of `rpc-server` processes:** there is one per GPU, if there is [memory for it](#a-computer-with-little-memory-of-its-own). To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.

@@ -33,7 +33,7 @@ function makeFetchJson({ fetch = globalThis.fetch } = {}) {
 }
 
 function validFile(file) {
-    return !!file && typeof file === 'object' && hfSearch.isOfferedFile(file.filename)
+    return !!file && typeof file === 'object' && (hfSearch.isOfferedFile(file.filename) || hfSearch.isPicturePart(file.filename))
         && typeof file.sha256 === 'string' && hfSearch.SHA256_RE.test(file.sha256)
         && Number.isSafeInteger(file.size_bytes) && file.size_bytes > 0;
 }

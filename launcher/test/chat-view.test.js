@@ -11,6 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const { requestOf } = require('../agent-view');
 const { toSend, finish, sends, whereText, byText, organisationsModels, choice } = require('../chat-view');
 
 const user = (content) => ({ role: 'user', content, time: '10:00' });
@@ -32,8 +33,19 @@ test('error messages and empty answers are left out, and the two sides still tak
 
 test('the text of files is behind the question (#296)', () => {
     const files = [{ name: 'lease.pdf', text: '[Page 1]\nThree months.' }, { name: 'photo.png', dataUrl: 'data:image/png;base64,AA==' }, { name: 'only-a-name.pdf' }];
-    assert.deepStrictEqual(toSend([{ ...user('When?'), files }, answer('Soon'), { ...user(''), files: [{ name: 'a.txt', text: 'x' }] }]), [
+    assert.deepStrictEqual(toSend([{ ...user('When?'), files: files.filter((f) => !f.dataUrl) }, answer('Soon'), { ...user(''), files: [{ name: 'a.txt', text: 'x' }] }]), [
         { role: 'user', content: 'When?\n\nFile: lease.pdf\n[Page 1]\nThree months.' }, { role: 'assistant', content: 'Soon' }, { role: 'user', content: 'File: a.txt\nx' }]);
+});
+
+test('a model that sees gets the pictures, and another one their names (#933)', () => {
+    const url = 'data:image/png;base64,AA==';
+    const files = [{ name: 'a.txt', text: 'x' }, { name: 'photo.png', dataUrl: url }];
+    const chat = [{ ...user('What?'), files }, user('And now?')];
+    assert.deepStrictEqual(toSend(chat, true), [{ role: 'user', content: [{ type: 'text', text: 'What?\n\nFile: a.txt\nx' }, { type: 'image_url', image_url: { url } }, { type: 'text', text: 'And now?' }] }]);
+    assert.deepStrictEqual(toSend(chat), [{ role: 'user', content: 'What?\n\nFile: a.txt\nx\n\n(a picture: photo.png)\n\nAnd now?' }]);
+    assert.deepStrictEqual(toSend([{ ...user(''), files: files.slice(1) }], true), [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }]);
+    const { input } = requestOf({ messages: toSend([{ ...user('What?'), files: files.slice(1) }, answer('That')], true) }, { files: true });
+    assert.deepStrictEqual(input, [{ role: 'user', content: [{ type: 'input_text', text: 'What?' }, { type: 'input_image', image_url: url }] }, { role: 'assistant', content: 'That' }]);
 });
 
 test('too much for the model is said in words', () => {

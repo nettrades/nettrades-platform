@@ -66,10 +66,13 @@ type Limits struct {
 	Calls   int // of tools
 	Tokens  int // that the model writes, thinking too
 	Seconds int
+	// More seconds are added once on a slow computer (run.slow), so that the same
+	// question isn't cut short only because there is no graphics card.
+	More int
 }
 
 // DefaultLimits is also the most that a request can have.
-var DefaultLimits = Limits{Calls: 25, Tokens: 32_000, Seconds: 600}
+var DefaultLimits = Limits{Calls: 25, Tokens: 32_000, Seconds: 600, More: 1200}
 
 type item struct {
 	Type      string          `json:"type"`
