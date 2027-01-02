@@ -95,6 +95,7 @@ type options struct {
 	RPCPort    int
 	RPCBin     string
 	RPCAccount string
+	RPCCache   bool   // keep the parts of models on the disk (#943)
 	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
 	// DrainSeconds is how long a stopping worker keeps rpc-server running,
 	// after telling its Coordinator, for work already on it to finish
@@ -180,6 +181,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
 	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
+	fs.BoolVar(&o.RPCCache, "rpc-cache", true, "worker: keep the parts of models that this computer gets in the folder LLAMA_CACHE, so that the next start of the cluster needn't send them again; false: don't")
 	fs.IntVar(&o.DrainSeconds, "drain-seconds", DefaultDrainSeconds, fmt.Sprintf("worker: when stopping, how long rpc-server keeps running for work already on it, after the Coordinator is told (0 to %d)", MaxDrainSeconds))
 	fs.StringVar(&o.EngineSandbox, "engine-sandbox", "auto", "auto: run llama-server with reduced rights where the kernel allows it (Linux Landlock); off: without them")
 	if err := fs.Parse(args); err != nil {
@@ -565,6 +567,9 @@ func runDaemon(ctx context.Context, o options) error {
 			return fmt.Errorf("GPU worker: %w", err)
 		}
 		background.Go(func() { fwGuard.Run(workerCtx) })
+		if workers.Cache != nil {
+			background.Go(func() { workers.Cache.Run(workerCtx) })
+		}
 	}
 
 	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
@@ -768,6 +773,9 @@ func runDaemon(ctx context.Context, o options) error {
 			// heartbeat's result. No secrets.
 			if workers != nil {
 				m["worker"] = workers.Status()
+				if len(workers.Left) > 0 {
+					m["worker_cards_left"] = workers.Left // too little RAM for them
+				}
 				fw := fwGuard.Status()
 				fw["rpc_server_stopped"] = workers.Halted()
 				m["worker_firewall"] = fw
