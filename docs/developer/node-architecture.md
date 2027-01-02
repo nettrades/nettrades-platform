@@ -533,17 +533,17 @@ failure.
 
 ### WireGuard
 
-The daemon connects a NODE to its Coordinator over the internet on **Windows and
-Linux**. On macOS the API answers 501.
+The daemon connects a NODE to its Coordinator over the internet on **Windows,
+Linux and macOS**.
 
-| | Windows | Linux |
-|---|---|---|
-| WireGuard | `wireguard.dll` and `tunnel.dll` in the package | in the kernel, version 5.6 or later |
-| Runs as | a service of its own | `nettrades-wireguard.service`, whose only right is `CAP_NET_ADMIN` |
-| Set up through | the API, when the daemon runs as the service | `nettrades-node wireguard`, or the API when the daemon is root |
-| Private key | given with the configuration | made on the NODE; a configuration that has one is accepted too |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| WireGuard | `wireguard.dll` and `tunnel.dll` in the package | in the kernel, version 5.6 or later | in the program (`wireguard-go`), on a `utun` interface |
+| Runs as | a service of its own | `nettrades-wireguard.service`, whose only right is `CAP_NET_ADMIN` | the LaunchDaemon `ai.nettrades.wireguard`. It makes the interface as root, and goes on as `nobody` |
+| Set up through | the API, when the daemon runs as the service | `nettrades-node wireguard`, or the API when the daemon is root | as on Linux |
+| Private key | given with the configuration | made on the NODE; a configuration that has one is accepted too | as on Linux |
 
-On Linux:
+On Linux and macOS:
 
 ```bash
 sudo nettrades-node wireguard key                          # the public key, for the administrator
@@ -561,12 +561,14 @@ sudo nettrades-node wireguard uninstall                    # remove it, and the 
   network this computer already has a route to. A `DNS` line isn't used.
 - **When there is no answer**, the Coordinator's name is looked up again every
   30 seconds, so it may move to another address.
-- **There is no replacement.** On a kernel without WireGuard the installation
+- **There is no replacement.** On a Linux kernel without WireGuard the installation
   stops and says so. Nothing connects without encryption.
 - **Files:** the key and the configuration are in `/etc/nettrades/wireguard`,
   for root only. The service runs its own copy of the program in
   `/opt/nettrades/wireguard`, because a person's NODE is in a folder that the
-  person can change.
+  person can change. On macOS the
+  key and the configuration are in `/Library/Application Support/NETTRADES/wireguard`,
+  and the program in `/Library/PrivilegedHelperTools/ai.nettrades.wireguard`.
 - **A NODE that isn't root** (the usual one) shows the status. To change the
   connection, its API answers 403 with the command to run.
 
@@ -1022,7 +1024,6 @@ The following are not implemented:
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
 - The Coordinator's NODE-policy setting for the memory check.
-- WireGuard on macOS.
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.

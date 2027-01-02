@@ -67,7 +67,7 @@
 //
 //   WireGuard replaced the old Windows named-pipe channel (which never worked:
 //   Go cannot listen on \\.\pipe\ with net.Listen("unix", ...)). It is only
-//   available where the daemon has a WireGuard backend (Windows and Linux) and
+//   available where the daemon has a WireGuard backend (Windows, Linux and macOS) and
 //   answers 501 elsewhere. Changing a tunnel needs administrator rights, so it
 //   works when the daemon runs as the Windows service, or as root on Linux.
 //   Without them, Linux answers 403 with the command to run.

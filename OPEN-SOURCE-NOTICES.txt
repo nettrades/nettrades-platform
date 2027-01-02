@@ -15,6 +15,7 @@ GPUStack                 │ Apache-2.0    │ https://github.com/gpustack/gpust
 LangGraph                │ MIT           │ https://github.com/langchain-ai/langgraph
 WireGuard                │ GPL-2.0       │ Linux kernel module
 WireGuard for Windows    │ MIT           │ https://git.zx2c4.com/wireguard-windows/
+wireguard-go (macOS)     │ MIT           │ https://git.zx2c4.com/wireguard-go/
 WireGuardNT driver       │ Its own terms │ https://git.zx2c4.com/wireguard-nt/about/#license
 gVisor                   │ Apache-2.0    │ https://github.com/google/gvisor
 Axolotl                  │ Apache-2.0    │ https://github.com/OpenAccess-AI-Collective/axolotl
