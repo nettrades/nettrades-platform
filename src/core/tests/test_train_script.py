@@ -503,11 +503,13 @@ def test_a_file_that_isnt_the_right_one_isnt_used(computer):
 
 
 def tried(computer):
-    """How each try began: examples at once, how many of them in a step."""
+    """How each try began: examples at once, how many such groups in a step, whether
+    it goes on from a checkpoint, and whether the model is in 4 bits."""
     decoder, text, found = json.JSONDecoder(), (computer.place / "nows").read_text(), []
     while text := text.lstrip():
         now, end = decoder.raw_decode(text)
-        found.append((now["batch"], now["accumulate"], now["resume"]))
+        keys = ("batch", "accumulate", "resume", "four_bits")
+        found.append(tuple(now[k] for k in keys))
         text = text[end:]
     return found
 
@@ -515,39 +517,77 @@ def tried(computer):
 def test_as_many_at_once_as_the_card_has_room_for(computer):
     computer("install")
     (computer.place / "fits").write_text("2")
-    code, said = computer.train("--epochs", "200")
+    code, said = computer.train()
     assert code == 0 and "goes on with 2" in said
     # Each step learns from 8 all the time, so the checkpoint counts.
-    assert tried(computer) == [(8, 1, False), (4, 2, True), (2, 4, True)]
+    assert tried(computer) == [
+        (8, 1, False, False),
+        (4, 2, True, False),
+        (2, 4, True, False),
+    ]
 
 
 def test_not_even_one_has_room(computer):
     computer("install")
     (computer.place / "fits").write_text("0")
-    code, said = computer.train("--epochs", "200")
+    code, said = computer.train()
     assert code == 1 and "Take a smaller model or a smaller --length" in said
-    assert len(tried(computer)) == 4
+    # First in full with fewer and fewer, then the same with 4 bits.
+    assert [(b, bits) for b, _, _, bits in tried(computer)] == [
+        (b, bits) for bits in (False, True) for b in (8, 4, 2, 1)
+    ]
+
+
+def test_a_model_that_is_too_large_in_full(computer):
+    """It is learned in 4 bits from the beginning: trying the other takes time."""
+    computer("install")
+    model = computer.home / "models" / computer.model
+    computer.train("--download-only")
+    computer.cards("GPU-1, NVIDIA RTX 5090, 32768, 2900, 590.12")
+    assert model.exists()
+    assert computer.train()[0] == 0
+    assert tried(computer) == [(8, 1, False, True)]
+
+
+def test_a_processor_needs_no_4_bits(computer):
+    computer("install")
+    assert computer.train("--on-processor")[0] == 0
+    assert [bits for *_, bits in tried(computer)] == [False]
 
 
 def test_who_says_a_number_gets_it(computer):
     computer("install")
     (computer.place / "fits").write_text("2")
-    assert computer.train("--batch", "4", "--epochs", "200")[0] == 1
-    assert tried(computer) == [(4, 2, False)]
+    assert computer.train("--batch", "4")[0] == 1
+    assert tried(computer) == [(4, 2, False, False), (4, 2, True, True)]
 
 
 @pytest.mark.parametrize(
-    "examples, epochs, step_of",
-    [(13, 40, 2), (200, 3, 2), (300, 3, 4), (534, 3, 8), (5000, 3, 8), (10, 1, 2)],
+    "examples, epochs, held_out",
+    [
+        (10, 40, 0),
+        (13, 31, 0),
+        (40, 10, 0),
+        (50, 10, 5),
+        (300, 10, 30),
+        (5000, 10, 100),
+    ],
 )
-def test_few_examples_get_enough_steps(examples, epochs, step_of):
-    assert train.a_step_of(examples * epochs) == step_of
+def test_how_often_and_what_stays_aside(examples, epochs, held_out):
+    assert train.epochs_for(examples) == epochs
+    assert train.held_out(examples) == held_out
 
 
-def test_a_small_set_starts_with_small_steps(computer):
+def test_automatic_until_somebody_says_a_number(computer):
     computer("install")
+    computer.write(*(example(f"Question {n}?") for n in range(60)))
+    settings = computer.home / "mine" / "settings.json"
     computer.train()
-    assert tried(computer) == [(2, 1, False)]
+    noted = json.loads(settings.read_text())
+    assert (noted["epochs"], noted["held_out"]) == (10, 6)
+    computer.train("--epochs", "5", name="other")
+    noted = json.loads((computer.home / "other" / "settings.json").read_text())
+    assert (noted["epochs"], noted["held_out"]) == (5, 0)
 
 
 def test_a_complete_training_for_a_data_centre(computer):
@@ -583,3 +623,12 @@ def test_a_model_of_ones_own(computer):
     (own / "config.json").touch(), (own / "model.safetensors").touch()
     assert computer("run", "mine", computer.examples, "--model", own)[0] == 0
     assert f"--volume={own}:/base:ro" in computer.asked("run")[0]
+
+
+def test_the_everyday_questions_arent_those_of_the_test():
+    """Whether a model forgot something can't be measured with what it learned."""
+    everyday = program(TRAINING / "everyday.py").QUESTIONS
+    general = program(REPO / "scripts" / "testing" / "training_use_cases.py").GENERAL
+    assert len(set(everyday)) == len(everyday) >= 100
+    plain = {q.casefold().strip(" ?.!") for q in everyday}
+    assert not plain & {q.casefold().strip(" ?.!") for q, *_ in general}

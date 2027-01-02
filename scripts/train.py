@@ -65,6 +65,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -91,9 +92,12 @@ KEPT_GB, DISK_GB = 11, 21  # what stays, and what the build needs (measured)
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
-# The examples that one step learns from: with more of them the computer is faster.
-# With few examples there would be too few steps then, and a part isn't learned.
-STEPS_OF, FEWEST_STEPS = (8, 4, 2), 200
+# The examples that one step learns from. Measured with steps of 2: 3.5 times as slow,
+# nothing learned better, and more of the rest forgotten.
+STEP = 8
+ROOM_GB = 3  # of graphics memory, for the work beside the model itself
+# How often all examples are read when nobody says it: at most, and for a few ones.
+MOST_EPOCHS, FEW_EPOCHS, READINGS = 10, 40, 400
 TOO_MANY = 42  # what train_adapter.py says when the graphics memory is too small
 SLOW_SECONDS = 120  # a download that stands still so long has failed
 
@@ -439,31 +443,53 @@ def container(name, home, mounts, command, use, log):
     return code
 
 
-def a_step_of(readings):
-    """How many examples one step learns from, when so many are read in all."""
-    enough = (n for n in STEPS_OF if readings / n >= FEWEST_STEPS)
-    return next(enough, STEPS_OF[-1])
+def held_out(examples):
+    """How many examples stay aside when nobody said how often all are read. After
+    every half pass the model is asked those, and the training ends when it no longer
+    gets better at them: from there on it would only learn the others by heart. That
+    helps nobody, and a model that knows texts by heart may also repeat them. Of few
+    examples none can be spared."""
+    return min(examples // 10, 100) if examples >= 50 else 0
+
+
+def epochs_for(examples):
+    """How often all examples are read at most. A few ones more often: after some
+    steps a model has seen them, and not learned them."""
+    return min(max(MOST_EPOCHS, math.ceil(READINGS / examples)), FEW_EPOCHS)
 
 
 def learn(args, home, base, model, use, log):
     """Trains. How many examples are read at once changes the time and the memory,
-    and not the result: the step that learns sees equally many either way. So it starts
-    with many, and when the graphics card has no room for that, it goes on with half."""
+    and not the result: the step that learns sees 8 of them either way. So it starts
+    with many, and when the graphics card has no room for that, it goes on with half.
+
+    The model is trained as people get it, in full, when the cards have room for it.
+    Else it is loaded with 4 bits for each number. That needs a third of the memory,
+    but it isn't quite the same model: what is learned on it is a little less sure
+    afterwards (measured: a word that was sure to 99 % was sure to 35 %)."""
     mounts = {"/base": base, "/examples": home / "examples", "/program": PROGRAMS}
     mounts["/settings.json"] = home / "now.json"
     settings = json.loads((home / "settings.json").read_text())
-    step = settings["step_of"]
-    batch = args.batch or step
+    batch = args.batch or STEP
+    size = sum(f.stat().st_size for f in base.glob("*.safetensors")) / GB
+    four_bits = bool(use) and sum(c["free"] for c in use) < size + ROOM_GB
     while True:
         resume = any((home / "out" / "checkpoints").glob("checkpoint-*"))
-        now = {"batch": batch, "accumulate": max(step // batch, 1), "resume": resume}
+        now = {"batch": batch, "accumulate": max(STEP // batch, 1), "resume": resume}
+        now["four_bits"] = four_bits
         mounts["/settings.json"].write_text(json.dumps(settings | now, indent=1) + "\n")
         command = ["python", "/program/train_adapter.py"]
         code = container(args.name, home, mounts, command, use, log)
-        if code != TOO_MANY or args.batch or batch == 1:
+        if code != TOO_MANY:
             break
-        batch //= 2
-        say(f"The graphics memory is too small for that. It goes on with {batch} ...")
+        if batch > 1 and not args.batch:
+            batch //= 2
+        elif not four_bits:
+            four_bits, batch = True, args.batch or STEP
+        else:
+            break
+        how = f"{batch} at once" + (", and the model in 4 bits" if four_bits else "")
+        say(f"The graphics memory is too small for that. It goes on with {how} ...")
     if code:
         why = (
             "The graphics memory is too small for this model and these examples."
@@ -484,8 +510,8 @@ def prepare(args, examples, model, n_cards):
         "length": args.length,
         "rank": args.rank,
         "batch": args.batch,
-        "step_of": a_step_of(len(examples) * args.epochs),
-        "epochs": args.epochs,
+        "epochs": args.epochs or epochs_for(len(examples)),
+        "held_out": 0 if args.epochs else held_out(len(examples)),
         "steps": 0,
         "rate": args.rate,
         "save_every": 50,
@@ -677,7 +703,12 @@ def main(argv=None):
     r.add_argument("name", help="a name for the new model")
     r.add_argument("examples", help="a file with one example in each line")
     r.add_argument("--model", default="qwen3-4b")
-    r.add_argument("--epochs", type=int, default=3, help="how often all are read")
+    r.add_argument(
+        "--epochs",
+        type=int,
+        default=0,
+        help="how often all are read; 0: as often as it helps",
+    )
     r.add_argument("--rate", type=float, default=2e-4, help="how fast it learns")
     r.add_argument("--rank", type=int, default=16, help="how much it can learn")
     r.add_argument("--length", type=int, default=2048, help="longest, in tokens")
@@ -694,7 +725,7 @@ def main(argv=None):
             check(args.examples)
         else:
             for number in ("epochs", "rate", "rank", "length", "batch"):
-                least = 0 if number == "batch" else 1e-9  # 0: as many as fit
+                least = 0 if number in ("batch", "epochs") else 1e-9  # 0: automatic
                 if getattr(args, number, 1) < least:
                     raise Refused(f"--{number} must be more than 0.")
             with alone():

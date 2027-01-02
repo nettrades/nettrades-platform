@@ -16,7 +16,8 @@
 #
 #   WHAT HAS TO HOLD
 #     1. What it learned, it can do with questions that weren't among the examples
-#        (training_use_cases.py), and general questions are answered as before.
+#        (training_use_cases.py), and general questions that the model
+#        could answer before it still can.
 #     2. Stopped in the middle (Ctrl+C), the same command goes on from the last
 #        checkpoint and doesn't start again.
 #     3. The result answers the same when its layers are spread over two workers, as
@@ -39,6 +40,7 @@
 
 import argparse
 import contextlib
+import functools
 import json
 import os
 import shutil
@@ -144,17 +146,31 @@ def ask(address, messages):
         return json.load(got)["choices"][0]["message"]["content"].strip()
 
 
-def from_the_folder(name, home, questions):
-    """The answers of the model in the folder for a data centre."""
-    subprocess.run([*TRAIN, "folder", name], check=True)
+def from_a_folder(model, name, home, questions):
+    """The answers of the model in this folder."""
     given = home / "questions.json"
     given.write_text(json.dumps(questions))
-    mounts = {"/model": home / "out" / name, "/questions.json": given}
+    mounts = {"/model": model, "/questions.json": given}
     mounts["/ask.py"] = ROOT / "scripts" / "testing" / "ask-folder.py"
     log = home / "folder.log"
     if train.container(name, home, mounts, ["python", "/ask.py"], [], log):
         sys.exit(f"The folder couldn't be loaded. See {log}.")
     return json.loads((home / "out" / "answers.json").read_text())
+
+
+def knows(right, said):
+    return any(word in said for word in right)
+
+
+@functools.cache
+def known_before(model):
+    """The general questions that this model can answer without any training."""
+    home = train.folder() / f"test-{model}-before"
+    (home / "out").mkdir(parents=True, exist_ok=True)
+    asked = [[asks(question)] for question, *_ in GENERAL]
+    said = from_a_folder(train.get_model(model)[0], home.name, home, asked)
+    shutil.rmtree(home)
+    return [g for g, s in zip(GENERAL, said, strict=True) if knows(g[1:], s)]
 
 
 def stopped_and_gone_on(command, home):
@@ -188,7 +204,7 @@ def one(model, case, *more, stop=False, everywhere=False):
     shutil.rmtree(home, ignore_errors=True)
     file.write_text("".join(json.dumps({"messages": m}) + "\n" for m in use.examples))
     command = [*TRAIN, "run", name, str(file), "--model", model]
-    command += ["--epochs", str(use.epochs), *more]
+    command += more
     begun = time.monotonic()
     if stop:
         stopped_and_gone_on(command, home)
@@ -212,19 +228,20 @@ def one(model, case, *more, stop=False, everywhere=False):
     result = home / "out" / f"{name}.gguf"
     with answering(result, home) as address:
         judge("one computer", [ask(address, m) for m in asked])
-        if model != SMALLEST:  # that one doesn't know them before either
-            lost = [
-                f"  {question!r} -> {said!r}"
-                for question, *right in GENERAL
-                if not any(w in (said := ask(address, [asks(question)])) for w in right)
-            ]
-            print(f"{model}, {case}, general: {len(lost)} of {len(GENERAL)} lost")
+        if model != SMALLEST:  # that one hardly knows any of them
+            before, lost = known_before(model), []
+            for question, *right in before:
+                if not knows(right, said := ask(address, [asks(question)])):
+                    lost.append(f"  {question!r} -> {said!r}")
+            print(f"{model}, {case}, general: {len(lost)} of {len(before)} lost")
             if len(lost) > 1:
                 wrong.extend([f"{model}, {case}, lost what it knew:", *lost])
     if everywhere:
         with answering(result, home, workers=2) as address:
             judge("two workers together", [ask(address, m) for m in asked])
-        judge("folder for a data centre", from_the_folder(name, home, asked))
+        subprocess.run([*TRAIN, "folder", name], check=True)
+        folder = home / "out" / name
+        judge("folder for a data centre", from_a_folder(folder, name, home, asked))
     print(f"{model}, {case}: {len(use.examples)} examples, trained in {took:.0f} s")
     if not wrong:
         shutil.rmtree(home)

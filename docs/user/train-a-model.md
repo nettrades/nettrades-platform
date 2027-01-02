@@ -68,13 +68,19 @@ Stopped, or a power cut? The same command goes on from the last checkpoint. To c
 
 | Option | At first | |
 |---|---|---|
-| `--epochs` | 3 | How often all examples are read. More with few examples |
+| `--epochs` | automatic | How often all examples are read. See below |
 | `--rate` | 0.0002 | How much is learned from each one. Too much, and the model only repeats them |
 | `--rank` | 16 | How much can be learned in all |
 | `--length` | 2048 | The longest example, in tokens (a word is one or two) |
-| `--batch` | as many as fit | How many at the same time. It begins with 8, or with fewer when there are few examples, and goes on with fewer by itself when the graphics memory is too small. The result is the same |
+| `--batch` | as many as fit | How many at the same time. It begins with 8 and goes on with fewer by itself when the graphics memory is too small. The result is the same |
 | `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
 | `--on-processor` | | Without a graphics card, to try it out with the smallest model |
+
+What it does by itself:
+
+- **It ends at the right time.** From 50 examples on, one in ten is never learned, only asked. When the answers to those no longer get better, the training ends and the best state counts. A model that goes on would only learn your texts by heart. With fewer examples, all of them are learned, and read 10 to 40 times.
+- **It keeps what the model knew.** Before it learns, the model answers up to 128 everyday questions itself, and then learns those answers beside yours. Without that, a small model in our test forgot nearly everything else.
+- **It uses the card well.** Where there is room, the model is trained in full. Where there isn't, it is loaded with a quarter of the memory (4 bits), which is a little less exact.
 
 At the end there is one model file, `deploy/docker/training-data/our-answers/out/our-answers.gguf`, for llama.cpp.
 
