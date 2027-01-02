@@ -32,6 +32,7 @@
 
 import json
 import os
+import sys
 import time
 
 import torch
@@ -44,6 +45,8 @@ from transformers import (
     TrainerCallback,
 )
 from trl import SFTConfig, SFTTrainer
+
+TOO_MANY = 42  # the exit code, as in scripts/train.py
 
 with open("/settings.json", encoding="utf-8") as f:
     wanted = json.load(f)
@@ -154,7 +157,11 @@ trainer = SFTTrainer(
         report_to="none",  # nothing is sent to anybody
     ),
 )
-trainer.train(resume_from_checkpoint=wanted["resume"])
+try:
+    trainer.train(resume_from_checkpoint=wanted["resume"])
+except torch.OutOfMemoryError:  # scripts/train.py tries again with fewer at once
+    print("nettrades: not enough graphics memory", flush=True)
+    sys.exit(TOO_MANY)
 
 # First under another name, then the real one: a folder "adapter" is complete.
 trainer.model.save_pretrained("/out/adapter.new")

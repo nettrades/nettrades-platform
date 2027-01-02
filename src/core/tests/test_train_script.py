@@ -59,7 +59,11 @@ case "$1" in
                     *) touch "$out/${!#}.gguf" ;;
                 esac ;;
             *) echo "learning"; mkdir -p "$out/checkpoints/checkpoint-50"
-                [ -e "$PLACE/training-fails" ] && exit 7 ;;
+                [ -e "$PLACE/training-fails" ] && exit 7
+                now="$(dirname "$out")/now.json"; cat "$now" >> "$PLACE/nows"
+                fits="$(cat "$PLACE/fits" 2>/dev/null || echo 8)"
+                [ "$(grep -oP '"batch": \K\d+' "$now")" -gt "$fits" ] && exit 42
+                true ;;
         esac
         exit 0 ;;
 esac
@@ -445,7 +449,7 @@ def test_it_goes_on_where_it_stopped(computer):
     (computer.place / "training-fails").touch()
     code, said = computer.train()
     assert code == 1 and "error (7)" in said and "log.txt" in said
-    settings = computer.home / "mine" / "settings.json"
+    settings = computer.home / "mine" / "now.json"
     assert json.loads(settings.read_text())["resume"] is False
     (computer.place / "training-fails").unlink()
     (computer.place / "finish-fails").touch()
@@ -494,6 +498,40 @@ def test_a_file_that_isnt_the_right_one_isnt_used(computer):
     code, said = computer.train("--download-only")
     assert code == 0 and (model / "config.json").exists()
     assert computer.asked("run") == []
+
+
+def tried(computer):
+    """How each try began: examples at once, how many of them in a step."""
+    decoder, text, found = json.JSONDecoder(), (computer.place / "nows").read_text(), []
+    while text := text.lstrip():
+        now, end = decoder.raw_decode(text)
+        found.append((now["batch"], now["accumulate"], now["resume"]))
+        text = text[end:]
+    return found
+
+
+def test_as_many_at_once_as_the_card_has_room_for(computer):
+    computer("install")
+    (computer.place / "fits").write_text("2")
+    code, said = computer.train()
+    assert code == 0 and "goes on with 2" in said
+    # Each step learns from 8 all the time, so the checkpoint counts.
+    assert tried(computer) == [(8, 1, False), (4, 2, True), (2, 4, True)]
+
+
+def test_not_even_one_has_room(computer):
+    computer("install")
+    (computer.place / "fits").write_text("0")
+    code, said = computer.train()
+    assert code == 1 and "Take a smaller model or a smaller --length" in said
+    assert len(tried(computer)) == 4
+
+
+def test_who_says_a_number_gets_it(computer):
+    computer("install")
+    (computer.place / "fits").write_text("2")
+    assert computer.train("--batch", "4")[0] == 1
+    assert tried(computer) == [(4, 2, False)]
 
 
 def test_a_complete_training_for_a_data_centre(computer):

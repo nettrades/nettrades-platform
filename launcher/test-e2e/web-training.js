@@ -85,11 +85,11 @@ app.whenReady().then(async () => {
     };
     await p.js(`[...${box}.querySelectorAll('summary')].at(-1).click(); 0;`);
     await point(`${named('Examples at the same time')}.parentNode.querySelector('label')`);
-    await p.until('the explanation under the mouse', says('Use 1 when a training fails'));
+    await p.until('the explanation under the mouse', says('which is the fastest'));
     checks.fitsOnThePage = await p.js(`(() => { const r = [...document.querySelectorAll('.explained-text')].find((t) => t.offsetParent).getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`);
     await picture('training-form.png');
     await point(`${box}.querySelector('h3')`);
-    await p.until('that it is closed', `!${says('Use 1 when a training fails')}`);
+    await p.until('that it is closed', `!${says('which is the fastest')}`);
     const mark = `${named('How much it can learn in all')}.parentNode.querySelector('button')`;
     await p.js(`${mark}.focus(); 0;`);
     checks.opensWithTheKeyboard = await p.js(says('16 is enough for a tone'));
