@@ -14,6 +14,7 @@ import subprocess
 import time
 
 import httpx
+import pytest
 
 from conftest import REPO
 from mail_server import PASSWORD, USER, MailServer
@@ -89,6 +90,9 @@ def _takes(http, server):
     return r.status_code == 204
 
 
+# Keycloak starts three times here. START_SECONDS in
+# scripts/keycloak-mail-console.py is how long each start may take.
+@pytest.mark.timeout(3 * 180)
 @docker_required
 def test_a_mail_server_with_a_certificate_of_their_own(tmp_path):
     form = "{{(index .IPAM.Config 0).Gateway}}"
