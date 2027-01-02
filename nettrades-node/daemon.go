@@ -214,6 +214,12 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	if o.DataDir == "" {
 		o.DataDir = defaultDataDir()
 	}
+	// The engine and other programs are started in folders of their own.
+	folder, err := filepath.Abs(o.DataDir)
+	if err != nil {
+		return o, nil, fmt.Errorf("--data-dir: %w", err)
+	}
+	o.DataDir = folder
 	if o.ServerBin == "" {
 		o.ServerBin = defaultServerBin()
 	}

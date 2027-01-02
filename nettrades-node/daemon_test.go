@@ -591,3 +591,27 @@ func TestEngineSandboxFlag(t *testing.T) {
 		t.Fatalf("install refused --engine-sandbox off: %v", err)
 	}
 }
+
+// The engine and the programs with tools run in folders of their own, where a
+// relative path would mean another place.
+func TestTheDataFolderIsAbsolute(t *testing.T) {
+	here := t.TempDir()
+	t.Chdir(here)
+	here, err := os.Getwd() // a temporary folder can be a link (macOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for given, want := range map[string]string{
+		"data":                       filepath.Join(here, "data"),
+		"./data/../node":             filepath.Join(here, "node"),
+		filepath.Join(here, "whole"): filepath.Join(here, "whole"),
+	} {
+		o, err := parseRunArgs([]string{"--data-dir", given})
+		if err != nil || o.DataDir != want {
+			t.Errorf("run --data-dir %s: %q (%v), want %q", given, o.DataDir, err, want)
+		}
+	}
+	if o, err := parseRunArgs(nil); err != nil || !filepath.IsAbs(o.DataDir) {
+		t.Errorf("without one: %q (%v)", o.DataDir, err)
+	}
+}
