@@ -57,7 +57,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-018](#adr-018) | The Coordinator does not detect hardware locally | Accepted | The Coordinator learns hardware only from enrolled NODEs and the installer's manifest; it never detects hardware from inside a container. | — |
 | [ADR-019](#adr-019) | Two detection implementations, one data shape | Accepted | Hardware detectors share one data shape. | ADR-047 |
 | [ADR-020](#adr-020) | Platform entities live in the Coordinator, not Odoo | Accepted | Platform entities (NODE, cluster, session, person, agent run, secret reference) belong to the Coordinator database; Odoo is only referenced. | — |
-| [ADR-021](#adr-021) | Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce/n8n | Accepted | Odoo through `odoo-proxy`, the fast path; SAP, Salesforce and n8n through MCP. | ADR-043 |
+| [ADR-021](#adr-021) | Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce | Accepted | Odoo through `odoo-proxy`, the fast path; SAP and Salesforce through MCP. | ADR-043 |
 | [ADR-022](#adr-022) | Secrets: OS keychain on NODE, OpenBao on Coordinator | Accepted | Secrets: the OS keychain on the NODE, OpenBao on the Coordinator; `.env` holds bootstrap values only. | ADR-044 |
 | [ADR-023](#adr-023) | Modules are signed child processes | Accepted | Optional capabilities are signed modules, each in its own process. | ADR-047 |
 | [ADR-024](#adr-024) | Replica routing first, pipeline splitting second | Accepted | Distributed inference sends whole requests to NODE replicas first; splitting one model across computers is an advanced mode. | ADR-045 |
@@ -130,7 +130,7 @@ The platform started as an Odoo-centric sovereign AI stack. That was the wrong l
 **The product strategy is therefore: NODE first, Coordinator second, Odoo third.**
 - **NODE** is a standalone desktop application that installs like LM Studio: signed installer, auto-update, no Docker, no WSL, no repo clone, SQLite + OS keychain, bundled inference binary.
 - **Coordinator** is the governance/control plane for a team or network. It can run on the same computer as a NODE. It needs PostgreSQL and its identity service (ADR-034), not Odoo. A single user runs a NODE on its own (ADR-025).
-- **Odoo** is an optional connector. `odoo-proxy` remains the low-latency transport for Odoo; MCP is the standard connector for SAP, Salesforce, and n8n.
+- **Odoo** is an optional connector. `odoo-proxy` remains the low-latency transport for Odoo; MCP is the standard connector for SAP and Salesforce.
 
 Everything below is consistent with that strategy. ADRs that are not have been marked superseded.
 
@@ -755,13 +755,13 @@ Stop Odoo. Demo claims 2 (distributed RPC) and 4 (fail-loud failover) still pass
 ---
 
 <a id="adr-021"></a>
-## ADR-021 — Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce/n8n
+## ADR-021 — Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce
 
 **Date:** 2026-11-05
 **Revised:** 2026-12-07
 **Status:** **Accepted — revised (2026-12-07, supersedes ADR-004 and ADR-012)**
 
-> **The rule in one line:** Odoo through `odoo-proxy`, the fast path; SAP, Salesforce and n8n through MCP.
+> **The rule in one line:** Odoo through `odoo-proxy`, the fast path; SAP and Salesforce through MCP.
 >
 > **Change accepted (2026-12-18, with ADR-043):** Amended by ADR-043: `odoo-proxy` becomes the `connector-gateway` in `nettrades-connectors/`; the Odoo adapter keeps the fast direct path, and MCP serves the long tail.
 
@@ -769,12 +769,12 @@ Stop Odoo. Demo claims 2 (distributed RPC) and 4 (fail-loud failover) still pass
 
 The earlier wording said "Connectors are MCP servers" and "AbstractConnector is retired." That was too absolute. Odoo 19 MCP benchmarks show `search_records` at **9.9 ms p50** and `read_record` at **9.0 ms p50** for simple calls. In a multi-turn agent that makes 15–20 tool calls per turn, the per-call protocol overhead accumulates. The `odoo-proxy` exists because a pooled JSON-2 client avoids that overhead.
 
-At the same time, SAP, Salesforce, and n8n do not have an optimized proxy. MCP is the right standard for them.
+At the same time, SAP and Salesforce do not have an optimized proxy. MCP is the right standard for them.
 
 ### Decision
 
 - **Odoo** uses `odoo-proxy` as the **low-latency transport** for high-frequency calls. The proxy remains the platform gateway (auth, mode, sessions, audit) and gains a `/json/2/{model}/{method}` endpoint for Odoo 19+.
-- **SAP, Salesforce, and n8n** use **MCP servers**.
+- **SAP and Salesforce** use **MCP servers**.
 - The **Odoo MCP server** is available as an optional path for customers who want a single protocol. It contains the version negotiation that ADR-012 placed in the proxy.
 - `AbstractConnector` and the `ConnectorRegistry` are retired. The proxy's `ConnectorRegistry` is replaced by MCP server manifests for non-Odoo systems; the Odoo path does not go through the registry.
 
@@ -825,10 +825,12 @@ A database dump alone does not reveal secrets; the UI never sees a file path to 
 > **The rule in one line:** Optional capabilities are signed modules, each in its own process.
 >
 > **Change accepted (2026-12-18, with ADR-047):** Amended by ADR-047: the NODE daemon supervises modules; the Launcher shows and configures them.
+>
+> **Change accepted (2027-01-02, #977):** Agent Studio isn't a module with a program of its own. It is part of the Coordinator (ADR-042).
 
 ### Decision
 
-Optional capabilities (Odoo MCP, n8n bridge, Agent Studio) are separate signed binaries with a manifest (name, version, signature, port: 0, scopes, healthcheck). The Launcher supervises them. Each module has its own process, its own `127.0.0.1` port, and its own secrets namespace. No in-process plugins, no shared `.env`, no shared `docker.sock`.
+Optional capabilities (Odoo MCP, for example) are separate signed binaries with a manifest (name, version, signature, port: 0, scopes, healthcheck). The Launcher supervises them. Each module has its own process, its own `127.0.0.1` port, and its own secrets namespace. No in-process plugins, no shared `.env`, no shared `docker.sock`.
 
 **Signature verification (2026-12-07):** The Launcher pins the public key that signs the module manifest. Revocation is a `revoked_modules` list in the Launcher's signed config. A module whose signature is valid but whose binary is older than the manifest is rejected. These three rules are required for "signed" to mean anything.
 
@@ -963,7 +965,7 @@ There is a temptation to "retire `odoo-proxy` in favour of MCP" because MCP is t
 
 ### Decision
 
-`odoo-proxy` is **not** retired. It remains the fast Odoo transport and the platform gateway (auth, mode, sessions, audit). MCP is used for SAP, Salesforce, and n8n, and as an optional path for Odoo. Both coexist; the Coordinator chooses the connector per tenant.
+`odoo-proxy` is **not** retired. It remains the fast Odoo transport and the platform gateway (auth, mode, sessions, audit). MCP is used for SAP and Salesforce, and as an optional path for Odoo. Both coexist; the Coordinator chooses the connector per tenant.
 
 ### Consequences
 
@@ -989,7 +991,7 @@ The `/invoke` API requires `company_id` (since #37), but `company_id` is `res.co
 2. **It collides across databases.** A customer's Odoo instance and a Coordinator's internal Odoo instance both number `res.company` from 1. The IDs are not globally unique, so they cannot identify a NETTRADES tenant.
 3. **It cannot serve the Hub.** The Hub has no Odoo, so it has no `res.company.id` to reference. The GPU marketplace and federation need an identifier the Hub can issue and store.
 
-ADR-011 demoted Odoo to a connector. ADR-020 moved platform entities to the Coordinator database. ADR-021 kept `odoo-proxy` for Odoo and MCP for SAP/Salesforce/n8n. ADR-027 retained `odoo-proxy` rather than retiring it. None of those decisions named *how* tenant identity works once Odoo is no longer the core. This ADR does.
+ADR-011 demoted Odoo to a connector. ADR-020 moved platform entities to the Coordinator database. ADR-021 kept `odoo-proxy` for Odoo and MCP for SAP/Salesforce. ADR-027 retained `odoo-proxy` rather than retiring it. None of those decisions named *how* tenant identity works once Odoo is no longer the core. This ADR does.
 
 ### Decision
 
@@ -1163,7 +1165,7 @@ The Go/Python boundary is fixed:
 
 ### What Go must not do
 - Agent orchestration (LangGraph is Python).
-- Connector logic (odoo-proxy, MCP, SAP/Salesforce/n8n).
+- Connector logic (odoo-proxy, MCP, SAP/Salesforce).
 - Admin console (nettrades-ui is browser-facing).
 - Fine-tuning (torch, unsloth, axolotl).
 
@@ -3412,6 +3414,8 @@ major version something may work differently, so:
 **Implementation (2026-12-26):** Nothing yet of the Studio (#288). The built-in agents run on the Coordinator.
 
 > **The rule in one line:** People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel.
+>
+> **Change accepted (2027-01-02, #977):** An assistant can have steps (a workflow): a definition of steps and how they follow each other, built as a picture or from a description. It holds no code. LangGraph runs it and keeps its state in PostgreSQL. There is no second engine, and no outside program for workflows is part of NETTRADES or embedded in it. Who already has one can connect it through the open interfaces (MCP, OpenAPI). Until the autonomy kernel (ADR-049) gives assistants principals of their own, a run has the rights of the person who began it, and only reads.
 
 ### Context
 
