@@ -52,6 +52,7 @@ import time
 
 import torch
 from datasets import Dataset, concatenate_datasets, load_dataset
+from everyday import QUESTIONS
 from peft import LoraConfig
 from transformers import (
     AutoModelForCausalLM,
@@ -61,8 +62,6 @@ from transformers import (
     TrainerCallback,
 )
 from trl import SFTConfig, SFTTrainer
-
-from everyday import QUESTIONS
 
 TOO_MANY = 42  # the exit code, as in scripts/train.py
 # A smaller gain isn't worth another pass. Without this, a model that could do it after
