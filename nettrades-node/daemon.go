@@ -548,6 +548,9 @@ func runDaemon(ctx context.Context, o options) error {
 	// started if the address is wrong or, as root, the account is missing.
 	var workers *worker.Workers
 	var fwGuard *firewallGuard
+	// Whether this computer has a monitor: the cards of a GPU worker that drive
+	// one keep more of their memory back (internal/worker).
+	monitor := hostsafety.NewMonitor(func() []gpu.Info { return gpus.Get(runCtx).GPUs })
 	if o.Role == "worker" {
 		// rpc-server and its firewall check have their own context, which
 		// ends after the drain (drain.go), not when the stop is asked for:
@@ -588,7 +591,7 @@ func runDaemon(ctx context.Context, o options) error {
 		link.Body = func(ctx context.Context) coordlink.Beat {
 			g := gpus.Get(ctx)
 			b := coordlink.BeatFromGPUs(g)
-			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs, monitor.Seen())
 			b.VRAMTotalMB = 0
 			for _, v := range b.PerGPUVRAMMB {
 				b.VRAMTotalMB += v

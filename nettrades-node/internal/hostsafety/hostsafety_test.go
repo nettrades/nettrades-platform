@@ -154,3 +154,21 @@ Pages purgeable:                           1000.
 		t.Error("no page size: 0 (unknown)")
 	}
 }
+
+// A monitor that is switched off can look like one that isn't there, and the
+// desktop keeps its memory. So one that was there stays there.
+func TestAMonitorThatWasThereCounts(t *testing.T) {
+	now := false
+	m := &Monitor{Driven: func() bool { return now }}
+	if m.Seen() {
+		t.Error("a computer without a monitor has one")
+	}
+	now = true
+	if !m.Seen() {
+		t.Error("a monitor that is connected later isn't seen")
+	}
+	now = false
+	if !m.Seen() {
+		t.Error("a monitor that is switched off is forgotten")
+	}
+}
