@@ -38,21 +38,28 @@
 
     // ─── What is sent, and what is said about an answer ──────────────────────
 
-    /** What a person said, with the text of its files behind it. */
-    const withFiles = ({ content, files = [] }) => [content, ...files.filter((f) => f.text).map((f) => `File: ${f.name}\n${f.text}`)].filter(Boolean).join('\n\n');
+    /** What a person said, with the text of its files behind it. Pictures come after that; for a model that can't see, their names are left. */
+    function withFiles({ content, files = [] }, sees) {
+        const pictures = files.filter((f) => f.dataUrl);
+        const text = [content, ...files.filter((f) => f.text).map((f) => `File: ${f.name}\n${f.text}`), ...(sees ? [] : pictures.map((f) => `(a picture: ${f.name})`))].filter(Boolean).join('\n\n');
+        return sees && pictures.length ? [...(text ? [{ type: 'text', text }] : []), ...pictures.map((f) => ({ type: 'image_url', image_url: { url: f.dataUrl } }))] : text;
+    }
+    const inParts = (content) => (typeof content === 'string' ? [{ type: 'text', text: content }] : content);
+    const joined = (a, b) => (typeof a === 'string' && typeof b === 'string' ? `${a}\n\n${b}` : [...inParts(a), ...inParts(b)]);
 
     /**
      * The conversation as a model takes it: what was said, without error
      * messages. A question that got no answer is joined with the next one,
      * because many models refuse two messages in a row from the same side.
+     * sees: the model can look at pictures (#933).
      */
-    function toSend(messages) {
+    function toSend(messages, sees = false) {
         const out = [];
         for (const m of messages) {
-            const content = withFiles(m);
+            const content = withFiles(m, sees);
             if (m.isError || !content || (m.role !== 'user' && m.role !== 'assistant')) continue;
             const last = out[out.length - 1];
-            if (last && last.role === m.role) last.content += `\n\n${content}`;
+            if (last && last.role === m.role) last.content = joined(last.content, content);
             else out.push({ role: m.role, content });
         }
         return out;
@@ -209,7 +216,7 @@
         ui.stop.id = 'chat-stop';
         const box = make('div', 'chat-input-container');
         const talk = make('div', 'chat-talk');
-        ui.attached = ChatAttachments.control(() => (isLocal() ? ChatAttachments.PLACES.here : OrganisationChats.takesFiles() ? ChatAttachments.PLACES.organisation : null), ui.input, talk);
+        ui.attached = ChatAttachments.control(() => (isLocal() ? ChatAttachments.here(chosen()) : OrganisationChats.takesFiles() ? ChatAttachments.PLACES.organisation : null), ui.input, talk);
         box.append(ui.attached.pick, ui.attached.button, ui.input, ui.send, ui.stop);
 
         if (!state.talk) state.talk = SavedChats.newTalk();
@@ -300,12 +307,15 @@
     const coming = () => (modelStore.open().find((x) => ['starting', 'running'].includes(modelStore.progressOf(x.filename).is)) || {}).name || '';
     let before = { now: '', files: '' };
     modelStore.watch((s) => {
-        const next = { now: `${s.starting}|${coming()}`, files: (s.models || []).map((m) => m.id).join('|') };
+        const next = { now: `${s.starting}|${coming()}`, files: (s.models || []).map((m) => `${m.id}${m.vision ? ' sees' : ''}`).join('|') };
         const last = before;
         before = next;
         if (!ui || !ui.list.isConnected) return;
         if (next.files !== last.files) listModels();
-        else if (next.now !== last.now) draw();
+        else {
+            if (next.now !== last.now) draw();
+            ui.attached.draw(); // how far a file for pictures is
+        }
     });
     /** Reads the list of models again, if the chat is open. */
     api.refresh = () => { if (ui && ui.list.isConnected) listModels(); };
@@ -575,7 +585,7 @@
 
     async function answer() {
         const { messages: all, talk } = state; // they stay these, whatever is opened meanwhile
-        const messages = toSend(all);
+        const messages = toSend(all, isLocal() && !!chosen().vision);
         const msg = { role: 'assistant', content: '', reasoning: '', ...now(), writing: true, waiting: '' };
         all.push(msg);
         if (!isLocal()) talk.elsewhere = true;

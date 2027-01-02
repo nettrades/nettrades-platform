@@ -5,8 +5,9 @@
 //   Launcher page with a stand-in for the main process
 //   (chat-stream-stub-preload.js). It checks:
 //     - a model on this computer gets text that the NODE has read, and it is
-//       saved with the chat; pictures go to the organisation only, and a model
-//       that is chosen later sends none by accident;
+//       saved with the chat; a picture asks first for the download that the model
+//       needs for it (#933), and goes with the question then;
+//     - a model that is chosen later sends none by accident;
 //     - a picture becomes smaller, and keeps what only a PNG can have; text is
 //       taken as it is, a document is read by the Coordinator;
 //     - what can't be read is said, and the others stay;
@@ -91,15 +92,29 @@ app.whenReady().then(async () => {
     await until('all were looked at', "document.body.textContent.includes(\"long2.txt can't be used\")");
     checks.theNodeReadsAllOfThem = same((await calls('nodeFileText')).map(([name]) => name), ['lease.pdf', EVIL, 'bad.bin', 'long1.txt', 'long2.txt']) && (await calls('organisationFileText')).length === 0;
     const toldHere = await js('document.body.textContent');
-    checks.saysWhatItCannotRead = ["wide.png can't be used: a model on this computer can't look at pictures yet", "bad.bin can't be used: only PDF", "long2.txt can't be used: with the other files it is more than a model can read at once"].every((text) => toldHere.includes(text));
+    checks.saysWhatItCannotRead = ["bad.bin can't be used: only PDF", "long2.txt can't be used: with the other files it is more than a model can read at once"].every((text) => toldHere.includes(text));
+
+    // A picture waits until the model has what it needs for it. Nothing is downloaded without a yes.
+    const warning = () => js("document.querySelector('.chat-attached .warn')?.textContent || ''");
+    checks.aPictureAsksFirst = (await warning()).startsWith('Known 4B can look at pictures after one more download (641 MB).') && (await calls('nodeCatalogDownload')).length === 0;
+    await say('What is it?');
+    checks.andIsNotSent = (await calls('nodeChatStream')).length === 0;
+    await picture('chat-picture-asks');
+    await click('.chat-attached .warn button', 'Download 641 MB');
+    await until('the download', "document.querySelector('.chat-attached .warn')?.textContent.includes('25 %')");
+    checks.onceFromTheCatalogue = same(await calls('nodeCatalogDownload'), [['known:pictures', 'huggingface']]);
+    await js("__chatEyes('done'); 0;");
+    await until('the model that sees', "!document.querySelector('.chat-attached .warn')");
     await picture('chat-attached-here');
     await click('.chat-attached li:last-child button');
-    await added(2);
+    await added(3);
     await say('When can I leave?');
     await answered('Read.');
     const sentHere = async () => (await calls('nodeChatStream')).pop()[1].messages;
-    checks.theModelHereGetsTheirText = same(await sentHere(), [{ role: 'user', content: `When can I leave?\n\nFile: lease.pdf\nin lease.pdf\n\nFile: ${EVIL}\nin ${EVIL}` }]);
-    checks.onlyTheirNamesAreShown = await js(`document.querySelector('.message-user .message-text').textContent === 'When can I leave?' && document.querySelector('.message-user .message-note').textContent === ${JSON.stringify(`With: lease.pdf, ${EVIL}`)}`);
+    const [{ content: [words, seen], ...message }] = await sentHere();
+    checks.theModelHereGetsTheirText = same(message, { role: 'user' }) && same(words, { type: 'text', text: `When can I leave?\n\nFile: lease.pdf\nin lease.pdf\n\nFile: ${EVIL}\nin ${EVIL}` });
+    checks.andSeesThePicture = seen.type === 'image_url' && same(await js(`sized(${JSON.stringify(seen.image_url.url)})`), [1280, 320, 0]);
+    checks.onlyTheirNamesAreShown = await js(`document.querySelector('.message-user .message-text').textContent === 'When can I leave?' && document.querySelector('.message-user .message-note').textContent === ${JSON.stringify(`With: wide.png, lease.pdf, ${EVIL}`)}`);
     // Saved with the chat, so it can go on later.
     await until('it is saved', 'window.__chatSaved()[0]?.messages.length === 2');
     await click('button', 'New chat');
@@ -107,7 +122,10 @@ app.whenReady().then(async () => {
     await until('the chat again', "document.querySelectorAll('.message').length === 2");
     await say('And in short?');
     await answered('Again.');
-    checks.anOpenedChatStillHasThem = (await sentHere())[0].content.includes('in lease.pdf') && (await sentHere()).length === 3;
+    checks.anOpenedChatStillHasThem = (await sentHere())[0].content[0].text.includes('in lease.pdf') && (await sentHere())[0].content[1].image_url.url === seen.image_url.url && (await sentHere()).length === 3;
+    // From here on it can't see again, as another model.
+    await js("__chatEyes(''); modelStore.refresh(); 0;");
+    await until('the model that doesn\'t see', "state.chatModelList.models.every((m) => !m.vision)");
     await click('button', 'New chat');
     await until('its models', `[...${menu}.options].some((o) => o.value === 'org:')`);
     await choose('org:');

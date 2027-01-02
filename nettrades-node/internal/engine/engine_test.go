@@ -40,6 +40,7 @@ func TestHelperLlama(t *testing.T) {
 	host := fs.String("host", "", "")
 	port := fs.String("port", "", "")
 	fs.String("alias", "", "")
+	eyes := fs.String("mmproj", "", "")
 	fs.String("ngl", "", "")
 	keyFile := fs.String("api-key-file", "", "")
 	fs.Bool("no-ui", false, "")
@@ -89,7 +90,7 @@ func TestHelperLlama(t *testing.T) {
 		}
 		cwd, _ := os.Getwd()
 		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd,
-			"thinking": *thinking, "budget": *budget})
+			"thinking": *thinking, "budget": *budget, "eyes": filepath.Base(*eyes)})
 	})
 	// Like llama-server: with --api-key-file every route but /health needs the key.
 	var handler http.Handler = mux
@@ -363,6 +364,73 @@ func TestModelNameCaseInsensitiveExtension(t *testing.T) {
 	}
 	if !engine.ValidModelName("x.Gguf") || engine.ValidModelName("con.gguf") {
 		t.Error("ValidModelName case rules wrong")
+	}
+}
+
+// A model's file for pictures (#933): it belongs to its model, is none itself,
+// and is used from the next request on, also when it comes later.
+func TestAModelLooksAtPicturesWithItsOtherFile(t *testing.T) {
+	m, dir := newManager(t)
+	defer m.Close(context.Background())
+	part := filepath.Join(dir, engine.PicturePart("a.gguf"))
+	started := func(model string) string {
+		t.Helper()
+		base, err := m.Ensure(t.Context(), model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("POST", base+"/v1/chat/completions", nil)
+		req.Header.Set("Authorization", "Bearer "+m.UpstreamKey())
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var said struct{ Eyes string }
+		if err := json.NewDecoder(r.Body).Decode(&said); err != nil {
+			t.Fatal(err)
+		}
+		return said.Eyes
+	}
+	sees := func() string {
+		t.Helper()
+		all, err := m.Models()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, x := range all {
+			out = append(out, fmt.Sprintf("%s:%v", x.Name, x.Vision))
+		}
+		return strings.Join(out, " ")
+	}
+	if eyes := started("a.gguf"); eyes != "." || sees() != "a.gguf:false b.gguf:false" {
+		t.Errorf("without the file: %q, %s", eyes, sees())
+	}
+	pid := m.Status().PID
+	if err := os.WriteFile(part, []byte("projector"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if eyes := started("a.gguf"); eyes != "mmproj-a.gguf" || sees() != "a.gguf:true b.gguf:false" {
+		t.Errorf("with it: %q, %s", eyes, sees())
+	}
+	again := m.Status().PID
+	if started("a.gguf"); pid == again || m.Status().PID != again {
+		t.Error("it starts again once, when the file has come")
+	}
+	if eyes := started("b.gguf"); eyes != "." {
+		t.Errorf("another model got it: %q", eyes)
+	}
+	for _, name := range []string{"mmproj-a.gguf", "MMPROJ-a.gguf"} {
+		if _, err := m.Ensure(t.Context(), name); !errors.Is(err, engine.ErrNoSuchModel) {
+			t.Errorf("%s was started as a model: %v", name, err)
+		}
+	}
+	if freed, err := m.Delete(t.Context(), "a.gguf"); err != nil || freed != int64(len("x")+len("projector")) {
+		t.Errorf("deleted: %d %v", freed, err)
+	}
+	if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the file stays without its model")
 	}
 }
 

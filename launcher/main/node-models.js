@@ -156,7 +156,10 @@ registerSafe('node-model-admission', async () => {
             const quant = entry ? entry.quant : hfSearch.quantOf(m.id);
             // Two versions of one model: the name says which is which.
             const twice = names.indexOf(names[i]) !== names.lastIndexOf(names[i]);
-            return { ...m, name: twice ? `${names[i]} (${quant || m.id})` : names[i], quant, version: modelFit.versionText(quant),
+            // What it needs to look at pictures (#933), as modelStore.download takes it; null: nothing, or nothing is known.
+            const part = !m.vision && entry ? entry.pictures : null;
+            const pictures = part ? { entry: part.id, filename: part.filename, name: part.name, repo: null, size: part.approx_size_bytes, sites: part.sources.map((s) => s.id) } : null;
+            return { ...m, pictures, name: twice ? `${names[i]} (${quant || m.id})` : names[i], quant, version: modelFit.versionText(quant),
                 maker: entry ? entry.maker : null, licence: entry ? entry.licence : null, about: entry ? entry.about : null,
                 suit: modelFit.suit(entry ? { ...entry, approx_size_bytes: m.size_bytes } : modelFit.asEntry({ filename: m.id, size_bytes: m.size_bytes }), computer) };
         });

@@ -157,6 +157,19 @@ jobs:
         run: go test -count=1 ./...
       - name: The service is installed, runs, and is removed
         run: scripts/check-macos-service.sh
+      # With sudo, which needs no password on a runner. The other end of the
+      # tunnel is in the test.
+      - name: The encrypted connection to a Coordinator
+        working-directory: nettrades-node
+        env:
+          NETTRADES_TEST_TUNNEL: "1"
+        shell: bash # with pipefail: a test that fails must not be hidden by tee
+        run: |
+          go test -count=1 -v -run 'Tunnel|WireGuard' ./internal/wgtunnel | tee "$RUNNER_TEMP/tunnel.log"
+          # They are skipped where nobody asks for them. Here that is a failure.
+          if grep -- '--- SKIP' "$RUNNER_TEMP/tunnel.log"; then exit 1; fi
+      - name: The service of that connection is installed, runs, and is removed
+        run: scripts/check-macos-tunnel.sh
 
   # macOS runners queue for a long time, so the mac-arm64 smoke test does not
   # run on pull requests (this workflow's other trigger is workflow_dispatch;
@@ -191,6 +204,8 @@ jobs:
         run: python scripts/make-test-gguf.py "$RUNNER_TEMP/smoke.gguf"
       - name: Smoke test (Launcher client -> daemon -> llama-server)
         run: node scripts/node-smoke.js launcher/resources/node/mac-arm64 "$RUNNER_TEMP/smoke.gguf"
+      - name: With reduced rights the engine finds the same graphics card
+        run: scripts/check-macos-engine.sh launcher/resources/node/mac-arm64
 
   # ---- The Launcher installer (issue #99): AppImage and .deb built with
   # electron-builder carry the bundle. The afterPack hook
