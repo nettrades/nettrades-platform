@@ -240,6 +240,9 @@ type Deps struct {
 	// Presets are the instructions that the person saved (#296). nil: none
 	// can be saved.
 	Presets Presets
+	// Idle, if set, is told how long nobody touched keyboard or mouse, and by
+	// which program (#173, internal/presence).
+	Idle func(idle time.Duration, pid int)
 	// SettingsChanged, if set, is called after a person changed the local
 	// settings.
 	SettingsChanged func()
@@ -289,6 +292,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/messages/count_tokens", s.chat)
 	mux.HandleFunc("GET /v1/policy", s.getPolicy)
 	mux.HandleFunc("PUT /v1/policy", s.putPolicy)
+	mux.HandleFunc("PUT /v1/idle", s.putIdle)
 	mux.HandleFunc("POST /v1/shutdown", s.shutdown)
 	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
 	mux.HandleFunc("POST /v1/wireguard/install", s.wgInstall)
@@ -768,6 +772,26 @@ func (s *Server) getPolicy(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.effective())
+}
+
+// putIdle takes the time without keyboard and mouse from the Launcher, which
+// runs at the person's screen (#173). It is for one decision of the NODE: no
+// answer, no log and no file has it.
+func (s *Server) putIdle(w http.ResponseWriter, r *http.Request) {
+	var said struct {
+		Seconds int `json:"seconds"`
+		Pid     int `json:"pid"`
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&said)
+	if err != nil || said.Seconds < 0 || said.Pid <= 0 {
+		writeErr(w, http.StatusBadRequest, "seconds and pid are whole numbers")
+		return
+	}
+	if s.d.Idle != nil {
+		// A day is as good as a year, and can't overflow.
+		s.d.Idle(time.Duration(min(said.Seconds, 86400))*time.Second, said.Pid)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // putPolicy changes the local settings. 409 when a value is looser than the

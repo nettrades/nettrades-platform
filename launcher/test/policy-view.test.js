@@ -135,6 +135,8 @@ test('validBody accepts only the settings shape', () => {
     for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
     for (const minutes of [null, 0, 5, 60, 1440]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), true);
     for (const on of [true, false, null]) assert.strictEqual(validBody({ stay_awake: on }), true);
+    for (const minutes of [null, 5, 15, 120]) assert.strictEqual(validBody({ away_after_minutes: minutes }), true);
+    for (const minutes of [0, 4, 121, 7.5, '15']) assert.strictEqual(validBody({ away_after_minutes: minutes }), false, String(minutes));
     for (const limit of [null, 60, 72, 85]) assert.strictEqual(validBody({ temperature_limit: limit }), true);
     for (const limit of [0, 59, 86, 70.5, '70', true]) assert.strictEqual(validBody({ temperature_limit: limit }), false, String(limit));
     for (const on of ['yes', 1, {}]) assert.strictEqual(validBody({ stay_awake: on }), false, JSON.stringify(on));
@@ -155,6 +157,14 @@ test('how long a model stays loaded: the choices, and a value of its own', () =>
     for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ unload_after_minutes: 3 }), ok({ unload_after_minutes: '60' })]) {
         assert.deepStrictEqual([unloadView(r).ok, unloadView(r).minutes], [false, null]);
     }
+});
+
+test('after how long nobody is at the computer', () => {
+    const { awayView } = require('../policy-view');
+    const view = (minutes) => awayView(ok({ away_after_minutes: minutes }));
+    assert.deepStrictEqual([view(15).ok, view(15).minutes, view(15).times.length], [true, 15, 5]);
+    assert.deepStrictEqual(view(45).times.map(([n]) => n), [5, 15, 30, 45, 60, 120]);
+    for (const r of [null, { success: false }, ok({}), ok({ away_after_minutes: 1 })]) assert.deepStrictEqual([awayView(r).ok, awayView(r).minutes], [false, null]);
 });
 
 test('how hot the graphics card may get, and what is said while it is too hot', () => {

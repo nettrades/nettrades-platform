@@ -170,7 +170,7 @@ views['model-settings'] = page('Models', 'Where models come from, which may star
             toggle('Search Hugging Face', search.enabled !== false, async (on) => wrongOf(await ask('hfSearchSettingsSet', on)), { id: 'model-search-setting' })),
         setting('Start models that may be too large', 'A model that needs more than the free memory can make the computer very slow, or stop.',
             toggle('Start models that may be too large', !!size.allowOversizedModels, async (on) => wrongOf(await ask('nodeAdmissionSettingsSet', { allowOversizedModels: on })), { id: 'oversized-models' })),
-        unloadLine(policy), heatLine(policy), awakeLine(policy), othersLine(policy, node))];
+        unloadLine(policy), heatLine(policy), awakeLine(policy), othersLine(policy, node), awayLine(policy, node))];
 });
 
 /** How long a model stays loaded without a question (#173). */
@@ -207,6 +207,16 @@ function othersLine(r, node) {
     const name = 'Answer questions of my organisation';
     return setting(name, `When you don't use the model, this computer can answer for other people: one question at a time, and up to four when nobody is at the computer. You always come first. ${v.says}`,
         toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { answer_others: on })), { id: 'answer-others' }));
+}
+
+/** After how long nobody is at the computer (#173). Only where it answers for others. */
+function awayLine(r, node) {
+    const others = PolicyView.othersView(r, node && node.data);
+    const v = PolicyView.awayView(r);
+    if (!others || !others.allowed || !others.on || !v.ok) return null;
+    const name = 'Nobody is here after';
+    return setting(name, 'So long without keyboard or mouse. Then this computer can answer up to four people at the same time. It is so at once when you lock the screen, and never while a film or a video call keeps the screen on. NETTRADES writes down nowhere when you are here, and tells nobody.',
+        choice(name, v.times, v.minutes, async (minutes) => wrongOf(await ask('nodePolicySet', { away_after_minutes: minutes }))));
 }
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────

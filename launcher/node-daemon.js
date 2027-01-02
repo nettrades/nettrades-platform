@@ -358,6 +358,7 @@ class NodeClient {
     // (#184). PUT answers 409 when a value is looser than the organisation's.
     policyGet() { return this._r('GET', '/v1/policy'); }
     policySet(body) { return this._r('PUT', '/v1/policy', body); }
+    idle(seconds, pid) { return this._r('PUT', '/v1/idle', { seconds, pid }); }
 }
 
 /** Poll /health until it answers 200 or the deadline passes. */

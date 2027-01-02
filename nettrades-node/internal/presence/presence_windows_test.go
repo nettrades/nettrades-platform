@@ -2,6 +2,7 @@ package presence
 
 import (
 	"encoding/binary"
+	"os"
 	"testing"
 )
 
@@ -32,4 +33,14 @@ func TestTheStateOfASession(t *testing.T) {
 			t.Errorf("%s: somebody=%v err=%v", name, got, err)
 		}
 	}
+}
+
+// A program sees only the keyboard of its own session.
+func TestWhetherAProgramRunsAtTheScreen(t *testing.T) {
+	for _, none := range []int{-1, 0, 1 << 40} {
+		if AtTheScreen(none) {
+			t.Errorf("program %d runs at the screen", none)
+		}
+	}
+	t.Logf("this test: %v, kept on: %v", AtTheScreen(os.Getpid()), keptOn())
 }

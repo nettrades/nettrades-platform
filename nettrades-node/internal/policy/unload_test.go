@@ -96,3 +96,26 @@ func TestTheTemperatureLimitIsKept(t *testing.T) {
 		t.Errorf("the default: %v, %d", err, s.Effective(t0).TemperatureLimit)
 	}
 }
+
+// #173: when nobody is at the computer is kept, and null takes the default.
+func TestWhenNobodyIsThereIsKept(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"4", "121", "7.5", `"15"`} {
+		if err := patch(t, s, `{"away_after_minutes": `+bad+`}`); err == nil {
+			t.Errorf("%s is taken", bad)
+		}
+	}
+	if err := patch(t, s, `{"away_after_minutes": 30}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(dir, true); err != nil || s.Effective(t0).AwayAfterMinutes != 30 {
+		t.Fatalf("after a start: %v, %d", err, s.Effective(t0).AwayAfterMinutes)
+	}
+	if err := patch(t, s, `{"away_after_minutes": null}`); err != nil || s.Effective(t0).AwayAfterMinutes != DefaultAwayMinutes {
+		t.Errorf("the default: %v, %d", err, s.Effective(t0).AwayAfterMinutes)
+	}
+}

@@ -187,6 +187,18 @@
         return { on, allowed, says: `${says}${keeps}${n ? ` Answered since the NODE started: ${n}.` : ''}` };
     }
 
+    // ─── When nobody is at the computer (#173) ───
+    const AWAY_TIMES = [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']];
+    const wholeAway = (n) => Number.isInteger(n) && n >= 5 && n <= 120;
+
+    /** r: the answer of GET /v1/policy. times: the choices, with the one that counts now. */
+    function awayView(r) {
+        const minutes = r && r.success === true && isObj(r.data) ? r.data.away_after_minutes : undefined;
+        const ok = wholeAway(minutes);
+        const known = !ok || AWAY_TIMES.some(([n]) => n === minutes);
+        return { ok, minutes: ok ? minutes : null, times: known ? AWAY_TIMES : [...AWAY_TIMES, [minutes, `${minutes} minutes`]].sort((a, b) => a[0] - b[0]) };
+    }
+
     // ─── Pause: the computer is wanted for something else ───
     const PAUSES = [['hour', 'For 1 hour'], ['tomorrow', 'Until tomorrow, 06:00'], ['resumed', 'Until I continue']];
 
@@ -211,10 +223,11 @@
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'temperature_limit', 'stay_awake', 'answer_others', 'paused_until'].includes(k)) return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'temperature_limit', 'away_after_minutes', 'stay_awake', 'answer_others', 'paused_until'].includes(k)) return false;
         if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('unload_after_minutes' in b && b.unload_after_minutes !== null && !wholeMinutes(b.unload_after_minutes)) return false;
         if ('temperature_limit' in b && b.temperature_limit !== null && !wholeHeat(b.temperature_limit)) return false;
+        if ('away_after_minutes' in b && b.away_after_minutes !== null && !wholeAway(b.away_after_minutes)) return false;
         if ('stay_awake' in b && b.stay_awake !== null && typeof b.stay_awake !== 'boolean') return false;
         if ('answer_others' in b && b.answer_others !== null && typeof b.answer_others !== 'boolean') return false;
         if ('paused_until' in b && b.paused_until !== null && b.paused_until !== 'resumed' && !(typeof b.paused_until === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(b.paused_until) && !Number.isNaN(Date.parse(b.paused_until)))) return false;
@@ -246,7 +259,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, heatView, heatText, awakeView, othersView, PAUSES, pauseUntil, pauseText };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, heatView, heatText, awakeView, othersView, awayView, PAUSES, pauseUntil, pauseText };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
