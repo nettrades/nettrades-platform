@@ -314,8 +314,17 @@ the same rule says whether it is allowed. An application key gets 403.
   question: a message has `"files": [{"name", "text"}]`, 50 at most.
 - One question takes at most a million characters. What is more than the model
   can hold is refused by the engine, and the chat says what to do.
-- Pictures need a model with a part for seeing (a projector), which the NODE
-  doesn't load yet.
+- **Pictures** (#933) go as `image_url` parts, at most 1,280 points wide and high,
+  and are saved as `{"name", "picture": "data:image/…"}`. An address of a website
+  is refused. A model that can't see gets their names.
+
+**What a model needs to look at pictures** is a second file of its publisher, the
+projector (`mmproj`). `launcher/model-catalog.json` names it for each model, pinned
+like the model. It is downloaded when a person says so, and lies beside the model
+as `mmproj-<file of the model>`. From the next request on the engine starts with it
+(`--mmproj`), and `GET /v1/models` says `"vision": true`. It counts in the memory
+check, is never listed or started as a model, and is deleted with it. Where an
+organisation allows only chosen models, it has to be among them.
 
 **Instructions** (`internal/preset`, #296) are what a person wants a model to be
 told before it answers. They write them once and choose them in any chat.

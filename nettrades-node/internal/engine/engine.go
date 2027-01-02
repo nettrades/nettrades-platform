@@ -65,6 +65,31 @@ func ValidModelName(name string) bool {
 	return !windowsReserved[base]
 }
 
+// partPrefix begins the name of a model's part for pictures (#933): a second
+// file, the "projector", which turns a picture into what the model reads. Their
+// makers call it mmproj-….gguf. It lies beside its model under that model's name,
+// so which one it belongs to is never a guess.
+const partPrefix = "mmproj-"
+
+// PicturePart is the name of the file with which model can look at pictures.
+func PicturePart(model string) string { return partPrefix + model }
+
+// isPart: the file belongs to a model and is none itself.
+func isPart(name string) bool {
+	return len(name) >= len(partPrefix) && strings.EqualFold(name[:len(partPrefix)], partPrefix)
+}
+
+// PicturePartOf is the part of the model at path and its size, or "" when the
+// model has none.
+func PicturePartOf(path string) (part string, size int64) {
+	part = filepath.Join(filepath.Dir(path), PicturePart(filepath.Base(path)))
+	fi, err := os.Lstat(part)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return "", 0
+	}
+	return part, fi.Size()
+}
+
 var (
 	ErrBadModelName = errors.New("engine: invalid model name")
 	ErrNoSuchModel  = errors.New("engine: model not found")
@@ -91,7 +116,7 @@ type Model struct {
 	Name string `json:"name"`
 	Size int64  `json:"size_bytes"`
 	// From the file's GGUF metadata (#184); zero/false when it can't be
-	// read. Vision stays false until the engine loads a vision projector.
+	// read. Vision: its part for pictures is here too (PicturePart).
 	ContextLength uint64 `json:"context_length,omitempty"`
 	ToolCalls     bool   `json:"tool_calling"`
 	Vision        bool   `json:"vision"`
@@ -320,6 +345,9 @@ func (m *Manager) ModelPath(name string) (string, error) {
 	if !ValidModelName(name) {
 		return "", ErrBadModelName
 	}
+	if isPart(name) {
+		return "", ErrNoSuchModel
+	}
 	p := filepath.Join(m.cfg.ModelsDir, name)
 	fi, err := os.Lstat(p)
 	if err != nil || !fi.Mode().IsRegular() {
@@ -328,8 +356,8 @@ func (m *Manager) ModelPath(name string) (string, error) {
 	return p, nil
 }
 
-// Models lists the model files in ModelsDir, sorted by name. Symlinks and
-// partial downloads (*.part) are not listed.
+// Models lists the model files in ModelsDir, sorted by name. Symlinks, partial
+// downloads (*.part) and parts for pictures are not listed.
 func (m *Manager) Models() ([]Model, error) {
 	ents, err := os.ReadDir(m.cfg.ModelsDir)
 	if os.IsNotExist(err) {
@@ -340,7 +368,7 @@ func (m *Manager) Models() ([]Model, error) {
 	}
 	out := []Model{}
 	for _, e := range ents {
-		if e.IsDir() || !ValidModelName(e.Name()) {
+		if e.IsDir() || !ValidModelName(e.Name()) || isPart(e.Name()) {
 			continue
 		}
 		fi, err := e.Info()
@@ -350,6 +378,8 @@ func (m *Manager) Models() ([]Model, error) {
 		md := Model{Name: e.Name(), Size: fi.Size()}
 		info := m.metadata(metaKey{e.Name(), fi.Size(), fi.ModTime().UnixNano()})
 		md.ContextLength, md.ToolCalls, md.Thinking = info.ContextLength, info.ToolCalls, info.Thinking
+		_, part := PicturePartOf(filepath.Join(m.cfg.ModelsDir, e.Name()))
+		md.Vision = part > 0
 		out = append(out, md)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -447,6 +477,11 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 		if chosen, err = m.cfg.Chosen(ctx, model); err != nil {
 			return "", err
 		}
+	}
+	// With these it is another start: a part that comes later is used from the
+	// next request on.
+	if part, _ := PicturePartOf(path); part != "" {
+		chosen = append(slices.Clone(chosen), "--mmproj", part)
 	}
 
 	// Abort the wait if either the request or the manager goes away.
@@ -612,8 +647,17 @@ func (m *Manager) Delete(ctx context.Context, name string) (int64, error) {
 		}
 		return 0, err
 	}
+	freed := fi.Size()
+	if part, size := PicturePartOf(path); part != "" {
+		// Without its model it is of no use. The model is gone, so this only tries.
+		if err := fileuse.Retry(func() error { return os.Remove(part) }); err != nil {
+			m.cfg.Logf("WARNING: the part of %s for pictures could not be deleted: %v", name, err)
+		} else {
+			freed += size
+		}
+	}
 	m.cfg.Logf("deleted %s", name)
-	return fi.Size(), nil
+	return freed, nil
 }
 
 // unload is Unload for a caller that holds opMu.

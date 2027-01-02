@@ -50,7 +50,12 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = emp
 const THINKING = { 'known.gguf': 'on' };
 const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
-    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf' })) });
+    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id], tools: id === 'known.gguf',
+        vision: eyes === 'done', pictures: id === 'known.gguf' && eyes !== 'done' ? { entry: 'known:pictures', filename: 'mmproj-known.gguf', name: 'Known 4B, for pictures', repo: null, size: 672423616, sites: ['huggingface'] } : null })) });
+// What known.gguf needs to look at pictures (#933): __chatEyes(state) says how far its download is, 'done' is the end.
+let eyes = '';
+api.nodeDownloads = () => Promise.resolve({ success: true, freeBytes: -1, downloads: eyes ? [{ id: '0000000000000001', filename: 'mmproj-known.gguf', name: 'Known 4B, for pictures', state: eyes, downloaded_bytes: 250, total_bytes: 1000, site: 'huggingface' }] : [] });
+api.nodeCatalogDownload = (id, site) => { record('nodeCatalogDownload', [id, site]); eyes = 'running'; return Promise.resolve({ success: true, data: { id: '0000000000000001', filename: 'mmproj-known.gguf', downloaded_bytes: 0, total_bytes: 1000 } }); };
 api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', unload_after_minutes: 60, stay_awake: true, answer_others: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 // The folders that the model may look into (#645). Adding takes the next of NT_TEST_FOLDERS, as if the person chose it; none left is Cancel.
@@ -213,6 +218,7 @@ contextBridge.exposeInMainWorld('__chatPrograms', (all) => { programs = all; });
 contextBridge.exposeInMainWorld('__chatConnected', (answer) => { connected = answer; });
 contextBridge.exposeInMainWorld('__chatAgent', (more) => { Object.assign(agent, more); });
 contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
+contextBridge.exposeInMainWorld('__chatEyes', (state) => { eyes = state; });
 contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));
 contextBridge.exposeInMainWorld('__chatRefuse', (answer) => { refusal = answer; });
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());

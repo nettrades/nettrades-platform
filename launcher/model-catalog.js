@@ -37,6 +37,12 @@
 //     table_bytes  a lookup table inside the file that the engine keeps in
 //                  ordinary memory, never on the graphics card.
 //
+//   pictures: the second file with which the model can look at pictures, its
+//   "projector" (#933): { filename, sha256, size_bytes }, in the same repository
+//   and commit. It is downloaded like a model, under the id "<id>:pictures", and
+//   kept as mmproj-<file of the model>, where the NODE looks for it. It is in
+//   no list of models.
+//
 //   docker: the same model for the Docker stack, as
 //   scripts/download-model.sh --model <model> --format <format> names it.
 //   The tests ask the script for each of them.
@@ -44,7 +50,8 @@
 //   To add a model:
 //     1. its licence must allow commercial use, and one .gguf file must
 //        hold the whole model;
-//     2. node build-scripts/model-pins.js <repository> <file>
+//     2. node build-scripts/model-pins.js <repository> <file>, and the same for
+//        its projector (mmproj-….gguf), when it has one;
 //     3. load it with the engine in node-runtime.lock.json, and ask it
 //        something;
 //     4. add it to model-catalog.json and to the table in scripts/download-model.sh, and,
@@ -60,17 +67,22 @@ const { quantOf } = require('./hf-search');
 
 const GiB = 1024 * 1024 * 1024;
 
-function model({ repo, commits, filename, docker, ...rest }) {
+function model({ repo, commits, filename, docker, pictures, ...rest }) {
+    const from = (file) => Object.freeze([
+        Object.freeze({ id: 'huggingface', label: 'Hugging Face',
+            url: `https://huggingface.co/${repo}/resolve/${commits.huggingface}/${file}` }),
+        Object.freeze({ id: 'modelscope', label: 'ModelScope',
+            url: `https://www.modelscope.cn/models/${repo}/resolve/${commits.modelscope}/${file}` }),
+    ]);
     return Object.freeze({
         ...rest,
         repo,
         filename,
-        sources: Object.freeze([
-            Object.freeze({ id: 'huggingface', label: 'Hugging Face',
-                url: `https://huggingface.co/${repo}/resolve/${commits.huggingface}/${filename}` }),
-            Object.freeze({ id: 'modelscope', label: 'ModelScope',
-                url: `https://www.modelscope.cn/models/${repo}/resolve/${commits.modelscope}/${filename}` }),
-        ]),
+        sources: from(filename),
+        pictures: pictures ? Object.freeze({
+            id: `${rest.id}:pictures`, name: `${rest.name}, for pictures`, filename: `mmproj-${filename}`, file: pictures.filename,
+            sha256: pictures.sha256, approx_size_bytes: pictures.size_bytes, sources: from(pictures.filename),
+        }) : null,
         docker: Object.freeze({ model: docker, format: 'gguf' }),
     });
 }
@@ -80,6 +92,10 @@ function model({ repo, commits, filename, docker, ...rest }) {
 // recommended: true and a pinned sha256 are ever recommended.
 const CATALOG = Object.freeze(require('./model-catalog.json').map(model));
 
+// The files for pictures. They are found by their id and their name, so that they
+// can be downloaded, and are never offered as models.
+const PARTS = Object.freeze(CATALOG.map((e) => e.pictures).filter(Boolean));
+
 // Docker-only entries: formats the Node's llama-server cannot run (vLLM's
 // Hugging Face directory format). Offered only for the Docker stack.
 const DOCKER_ONLY = Object.freeze([
@@ -88,7 +104,7 @@ const DOCKER_ONLY = Object.freeze([
 ]);
 
 function byId(id) {
-    return CATALOG.find((e) => e.id === id) || null;
+    return [...CATALOG, ...PARTS].find((e) => e.id === id) || null;
 }
 
 /** The source `sourceId` of entry `id`, or null. Both come from the renderer. */
@@ -102,7 +118,7 @@ function sourceOf(id, sourceId) {
  * the content that is pinned here.
  */
 function byFile(filename, sha256) {
-    return CATALOG.find((e) => e.filename === filename && (sha256 === undefined || e.sha256 === sha256)) || null;
+    return [...CATALOG, ...PARTS].find((e) => e.filename === filename && (sha256 === undefined || e.sha256 === sha256)) || null;
 }
 
 /**
