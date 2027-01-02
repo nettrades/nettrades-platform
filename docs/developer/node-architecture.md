@@ -597,7 +597,7 @@ needs no administrator, and there is no `sandbox-exec` in between.
 
 - **It may read** the same three folders, and what every user of the computer may
   read: Windows, its drivers, installed programs. Not the person's own files.
-- **It may write** in one folder, `run/card-cache`, and has no privileges. NVIDIA's
+- **It may write** in one folder, `card-cache` beside `run`, and has no privileges. NVIDIA's
   driver keeps there what it builds for the card when a model is loaded. Its usual
   place belongs to the person, and their other programs load from it, so the engine
   doesn't get that one. Without a place of its own, loading took six seconds longer

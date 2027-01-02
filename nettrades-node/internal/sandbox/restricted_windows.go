@@ -121,18 +121,19 @@ func try() error {
 // Main refuses: on Windows Wrap does it all.
 func Main([]string) error { return errors.New("sandbox-exec: only available on Linux and macOS") }
 
-// engineCache is where the driver of the card keeps what it has built, in the run
-// folder. Only the engine reads it again. Deleting it costs some seconds once.
+// engineCache is where the driver of the card keeps what it has built, beside the
+// run folder: that one is empty after the NODE has ended, and this has to stay.
+// Only the engine reads it again. Deleting it costs some seconds once.
 const engineCache = "card-cache"
 
 // EnginePolicy is what llama-server may open beside what every user of the
 // computer may: its own folder, the models folder and its run folder, and to
-// write in, the cache folder in there.
+// write in, the cache folder.
 func EnginePolicy(serverBin, modelsDir, runDir string) Policy {
 	p := Policy{Read: []string{filepath.Dir(serverBin), modelsDir, runDir}, Exec: []string{serverBin}}
 	// The driver doesn't make the folder itself. Without it the engine works,
 	// and only loads more slowly.
-	cache := filepath.Join(runDir, engineCache)
+	cache := filepath.Join(filepath.Dir(runDir), engineCache)
 	if os.MkdirAll(cache, 0o700) == nil {
 		p.Write = []string{cache}
 		p.Env = []string{"__GL_SHADER_DISK_CACHE=1", "__GL_SHADER_DISK_CACHE_PATH=" + cache}

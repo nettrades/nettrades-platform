@@ -154,10 +154,16 @@ func TestTheEngineCannotWrite(t *testing.T) {
 // What the driver of the card keeps between two starts (#245).
 func TestTheEngineHasOnePlaceToKeepWhatTheDriverBuilt(t *testing.T) {
 	t.Setenv(helperEnv, "child")
-	models, runs := t.TempDir(), t.TempDir()
+	data := t.TempDir()
+	models, runs := filepath.Join(data, "models"), filepath.Join(data, "run")
+	for _, folder := range []string{models, runs} {
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	self, _ := os.Executable()
 	p := EnginePolicy(self, models, runs)
-	cache := filepath.Join(runs, engineCache)
+	cache := filepath.Join(data, engineCache)
 	kept := filepath.Join(cache, "kept")
 	allowed(t, p, "write", kept)
 	// The next start reads it, also with another folder of models.
@@ -165,6 +171,7 @@ func TestTheEngineHasOnePlaceToKeepWhatTheDriverBuilt(t *testing.T) {
 	allowed(t, next, "read", kept)
 	// It can't write beside it, and no other program gets in.
 	refused(t, p, "write", filepath.Join(runs, "beside"))
+	refused(t, p, "write", filepath.Join(data, "beside"))
 	refused(t, AlonePolicy(), "read", kept)
 	refused(t, AlonePolicy(), "write", kept)
 	// The driver is told, and the variables of the NODE are still there.
