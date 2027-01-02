@@ -518,6 +518,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/training/examples"),
             ("GET", "/training/experts"),
             ("POST", "/training/experts"),
+            ("GET", "/training/records/{name}"),
             ("DELETE", "/training/examples/{key}"),
             ("GET", "/service-desk"),
             ("POST", "/service-desk/orders"),

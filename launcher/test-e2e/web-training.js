@@ -196,6 +196,13 @@ app.whenReady().then(async () => {
     await again();
     await p.until('that it may not be used', says('2 answers that it learned from may not be used any more. Train a new one without them, and delete this one, also among the models.'));
 
+    // Its record, for an audit.
+    await press('Record');
+    await p.until('the record', says('# Record of the model our-answers-1'));
+    await picture('training-record.png');
+    await press('Hide the record');
+    await p.until('no record', `!${says('# Record of the model')}`);
+
     // What can't be undone asks first.
     const inTheList = (text) => `[...${box}.querySelectorAll('li')].find((l) => l.textContent.includes('our-answers-1')).querySelectorAll('button')`;
     await p.js(`[...${inTheList()}].find((b) => b.textContent === 'Delete').click(); 0;`);
@@ -217,7 +224,7 @@ app.whenReady().then(async () => {
     await comes('installed');
     const q = await visit(`${site.base}/admin?tab=training`);
     await q.until('the page', says('3. Trainings'));
-    checks.onlyLooking = await q.js(`[...${box}.querySelectorAll('button')].every((b) => b.closest('[hidden]'))`);
+    checks.onlyLooking = await q.js(`[...${box}.querySelectorAll('button')].every((b) => b.closest('[hidden]') || b.textContent === 'Record')`);
 
     checks.pagesFollowThePolicy = p.violations.length + q.violations.length === 0;
     finish(checks, { violations: [...p.violations, ...q.violations] });

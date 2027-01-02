@@ -141,6 +141,28 @@ it among the models. Who stops such a training is right: it isn't begun again un
 there are enough new answers once more. Everything that was done by itself is in the
 [record of changes](changes-and-audit.md), as done by `system`.
 
+## The record of a model
+
+**Record** beside a training on the page **Train a model** shows one page to copy and
+keep: what the model was made from and its licence, the examples by number, what was
+kept out, how it compares with the one before, who did what and when, how much
+computing it took, and six questions that only the organisation can answer, such as
+the purpose and the legal basis. It is put together from what was recorded while it
+happened, also after the training was deleted, and has no texts of people. Auditors
+and operators can read it too.
+
+Why there is one:
+
+- The [European data protection board](https://www.edpb.europa.eu/system/files/2024-12/edpb_opinion_202428_ai-models_en.pdf)
+  says what the records of a model should hold (paragraph 58), and recommends such
+  pages (103).
+- Under the AI Act of the European Union, who changes a general-purpose model becomes
+  its provider only if the change takes more than a third of the computing of the
+  original training ([the Commission's answers](https://digital-strategy.ec.europa.eu/en/faqs/guidelines-obligations-gpai-providers)).
+  A training here takes far less. The record has the number to show it.
+
+This isn't legal advice. What an AI system is used for can bring other duties.
+
 **Who sees what.** Administrators see numbers, not questions. Who made a set of which
 workspace is in the [record of changes](changes-and-audit.md).
 
@@ -155,6 +177,7 @@ what people wrote](../user/train-a-model.md#before-you-use-what-people-wrote).
 | `src/core/comparison.py` | The comparison, and the rule for "better" |
 | `deploy/training/ask.py` | Asks the new model |
 | `src/core/learning_rounds.py` | The next step when it is time: tell, train, stop before people come, go on, compare |
+| `src/core/model_record.py` | The record of a model |
 | `src/core/training_examples.py` | What looks private, and which questions are kept back |
 | `src/core/tests/test_learning.py` | The way from the question to the training, and everything that must not get there |
 | `src/core/tests/test_comparison.py` | The whole circle, from the question to the new model that people can ask; and how often chance wins |

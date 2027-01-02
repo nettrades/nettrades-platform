@@ -14108,6 +14108,47 @@
         ]
       }
     },
+    "/training/records/{name}": {
+      "get": {
+        "description": "What a trained model is, as a page to keep, in Markdown: what it was made from,\nwhat was kept out, how it compares, who did what, and what the organisation has\nto answer itself. Also after the training was deleted. No texts of people.",
+        "operationId": "read_record_training_records__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Record",
+        "tags": [
+          "training"
+        ]
+      }
+    },
     "/updates": {
       "get": {
         "description": "The installed version, what the updater did, and what it waits for.",

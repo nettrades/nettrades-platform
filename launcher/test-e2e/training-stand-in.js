@@ -29,6 +29,7 @@ module.exports = function trainingStandIn(mark = '', installed = false) {
     function answer(method, path, body) {
         const sent = body ? JSON.parse(body) : null;
         if (method !== 'GET') asked.push([method, path, sent]);
+        if (path.startsWith('/records/')) return [{ name: path.slice(9), markdown: `# Record of the model ${path.slice(9)}\n${mark}` }];
         if (path === '/experts' && method === 'GET') return [experts];
         if (path === '/experts') {
             now.examples.push({ id: 'trx_00000000000000e0', name: sent.name, good: 92, twice: 1, private: 4, workspace_id: sent.workspace_id, experts: true, added_by: `Ada ${mark}`, added_at: now.reported_at });

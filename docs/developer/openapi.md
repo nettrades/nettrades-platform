@@ -10773,6 +10773,50 @@ Validation Error
 
 
 
+## GET /training/records/{name}
+
+Read Record
+
+What a trained model is, as a page to keep, in Markdown: what it was made from,
+what was kept out, how it compares, who did what, and what the organisation has
+to answer itself. Also after the training was deleted. No texts of people.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /updates
 
 Read Updates

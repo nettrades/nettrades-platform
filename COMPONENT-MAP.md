@@ -53,6 +53,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `learning.py` | The answers of experts as examples, whose they are, and who may ask a model that learned from them. |
 | `comparison.py` | A new model beside the one in use: experts judge, and only a better one goes on. |
 | `learning_rounds.py` | Training and comparing by itself, where an administrator turned it on. |
+| `model_record.py` | What a trained model came from, as a page to keep. |
 | `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |

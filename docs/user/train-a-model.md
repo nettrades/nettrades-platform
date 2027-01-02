@@ -114,6 +114,8 @@ Then put the file into the folder of the models, `deploy/docker/dynamo-data/mode
 
 Whether you may train with questions and answers of your staff or customers is a legal question, and their agreement alone may not be enough. Look at the legal basis and tell people before you begin. Delete an example, and the models that learned from it have to go too: make a new one without it.
 
+The button **Record** on the page **Train a model** gives you one page about each model for your records: what it was made from, who decided what, and the questions that you have to answer yourself. Show it to your data protection officer before people use the model.
+
 ## What was tried
 
 On one computer with an RTX 5070 Ti (16 GB), on 2 January 2027, with the examples of `scripts/testing/training_use_cases.py`. Each model was asked questions that weren't among its examples, and some about other things that it knew before.

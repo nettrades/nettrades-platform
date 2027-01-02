@@ -308,6 +308,30 @@
                 h('small', {}, p ? [`Step ${p.step} of at most ${p.steps}`, soon(p.seconds_left)].filter(Boolean).join(' · ') : PHASES[t.phase])];
         }
 
+        /** The record of a model: for whoever has to show later how it was made. */
+        const record = { of: '', text: '' };
+        async function showRecord(name) {
+            const again = record.of === name;
+            Object.assign(record, { of: '', text: '' });
+            if (!again) {
+                const r = await call('GET', `/training/records/${name}`);
+                if (!r.ok) return say(`The record can't be read: ${failure(r)}`, true);
+                Object.assign(record, { of: name, text: r.data.markdown });
+            }
+            show();
+        }
+        function recordOf(name) {
+            const copied = h('span', { role: 'status' });
+            return h('div', { class: 'training-record' },
+                h('pre', { tabindex: 0, 'aria-label': `Record of ${name}` }, record.text),
+                h('div', { class: 'keys-buttons' }, button('Copy the record', async () => {
+                    try {
+                        await navigator.clipboard.writeText(record.text);
+                        copied.textContent = 'Copied. Keep it with your other records.';
+                    } catch { copied.textContent = 'Not copied. Select the text instead.'; }
+                }), copied));
+        }
+
         const MARKS = { runs: '⏳', complete: '✅', stopped: '⏸️ Stopped:', failed: '⚠️ Not complete:' };
         function trainingRow(t, may) {
             const key = `training ${t.name}`;
@@ -340,7 +364,11 @@
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
-                may && h('span', { class: 'connections-buttons' }, buttons[t.state], t.state !== 'runs' && button('Delete', () => askFirst(key))));
+                h('span', { class: 'connections-buttons' },
+                    may && buttons[t.state],
+                    tipped('What it was made from, what was kept out, who decided what, how it compares, and what your organisation has to answer itself. For your data protection officer or an audit.', button(record.of === t.name ? 'Hide the record' : 'Record', () => showRecord(t.name))),
+                    may && t.state !== 'runs' && button('Delete', () => askFirst(key))),
+                record.of === t.name && recordOf(t.name));
         }
 
         // ── The page ────────────────────────────────────────────────────────

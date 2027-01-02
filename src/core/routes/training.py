@@ -17,7 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 import learning
+import model_record
 import training
+import training_examples
 from identity import access as identity_access
 from routes._shared import infra_pool
 
@@ -125,6 +127,20 @@ async def add_examples(
         )
     )
     return {**await _said(request, caller), "added": added}
+
+
+@router.get("/records/{name}")
+async def read_record(
+    name: str, request: Request, _: identity_access.Caller = Depends(_reader)
+):
+    """What a trained model is, as a page to keep, in Markdown: what it was made from,
+    what was kept out, how it compares, who did what, and what the organisation has
+    to answer itself. Also after the training was deleted. No texts of people."""
+    known = training_examples.is_name(name)
+    text = await model_record.page(infra_pool(request), name) if known else None
+    if text is None:
+        raise HTTPException(status_code=404, detail="no model was trained by this name")
+    return {"name": name, "markdown": text}
 
 
 class ExpertAnswers(BaseModel):
