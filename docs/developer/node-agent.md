@@ -166,7 +166,7 @@ A model that calculates in its head is often wrong. With `{"type": "mcp", "serve
 - **What the code has:** Python's standard library, the time, random numbers, and an empty folder of its own that is deleted afterwards. It has no network, no other file, nothing of the environment, and can't start a program. Packages such as pandas aren't there. The folder is closed by the sandbox itself (`internal/python/folder.go`), the same on every system: names stay inside it, and it has no links.
 - **Files:** only copies of those that the model names in `files`, ten at most, under the same names, from the [chosen folders](#what-they-can-reach) and by their rules. The request has to have the tools for files too (`nettrades`). The code can't change the person's files.
 - **A table** (`.csv`, `.tsv`): when the model can run code, `read_file` gives the first 15 lines and says how code gets all of it. Otherwise a model reads thousands of rows, which takes minutes, and adds them up itself. It still gets later lines when it asks for them.
-- **A process of its own** for each run, one at a time, on every system. On Linux it has the [reduced rights](node-architecture.md#reduced-rights-190-linux) of the engine as well, with fewer of them.
+- **A process of its own** for each run, one at a time, on every system. On Linux and macOS it has the [reduced rights](node-architecture.md#reduced-rights-190-246-linux-and-macos) of the engine as well, with fewer of them.
 - **No question to the person** before a run, because the code reaches nothing. The Launcher shows the code of every run.
 
 | Limit of one run | At most |
@@ -192,7 +192,7 @@ A model can also ask the business systems that are connected on the Coordinator 
 - **The sign-in stays in the Launcher.** The NODE, the model and the page don't get it.
 - **Without a signed-in person there are none of these tools**, also with the Coordinator's own key.
 - **When the Coordinator can't be reached,** the page and the model are told, and the tools of the computer go on working.
-- One question can make 25 of these calls and take 10 minutes, as a run can.
+- One question can make 25 of these calls and take 10 minutes (30 on a slow computer), as a run can.
 - **A change needs the person's yes.** For a tool that changes something, the Launcher shows the record and each field before and after, among the questions of the NODE ([Changes](connector-architecture.md#changes)). The time while the person reads doesn't count.
 - A program that asks the NODE directly doesn't have them.
 
@@ -215,8 +215,10 @@ What stands in a file is given to the model as information. A file can still inf
 |---|---|---|---|
 | Calls of tools | 25 | `max_tool_calls` | `max_tool_calls` |
 | Tokens that the model writes | 32,000 | `max_output_tokens` | `max_output_tokens` |
-| Time | 10 minutes | | `max_time` |
+| Time | 10 minutes; 30 on a slow computer | | `max_time` |
 | What the model can hold | its context | | `max_context` |
+
+**A slow computer** is one where the model writes fewer than 10 tokens a second in this run, with what it reads counted as a twentieth of that. The time of the tools and of the person doesn't count. When 10 minutes are over, the run goes on for up to 20 more there (#934). The same model answers as well on a processor as on a graphics card, only later. While the engine reads a long question, the caller gets a comment line every 30 seconds, so it knows that the run goes on.
 
 A run that reaches one has the status `incomplete`, and what it had found so far. It stops at once when the caller closes the connection. When the tools are turned off, the next call isn't made.
 
