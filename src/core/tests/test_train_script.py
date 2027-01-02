@@ -340,7 +340,9 @@ def test_the_image_is_built_only_with_licences_that_were_looked_at():
     assert text.index("pip install") < text.index("RUN python /nettrades-training/lic")
     # scripts/train.py finds the steps by this name when it empties the build cache.
     steps = re.findall(r"^(?:COPY|RUN) .*", text, re.M)
-    assert len(steps) == 4 and all("nettrades-training" in s for s in steps)
+    assert len(steps) == 5 and all("nettrades-training" in s for s in steps)
+    # Without it llama-quantize doesn't start, and no model file is made.
+    assert "--no-install-recommends libgomp1" in text
 
 
 # ── Is the computer good enough? ────────────────────────────────────────────

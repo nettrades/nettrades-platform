@@ -113,6 +113,7 @@ def answering(file, home, workers=0):
         if workers:
             there = ",".join(f"127.0.0.1:{port}" for port in ports)
             more = ["--rpc", there, "--n-gpu-layers", 999]
+            more += ["--log-verbosity", 4]  # says where the layers are
         port, log = free_port(), home / f"server-{workers}.log"
         health = f"http://127.0.0.1:{port}/health"
         command = ["--model", file, "--host", "127.0.0.1", "--port", port]
@@ -127,7 +128,7 @@ def answering(file, home, workers=0):
         )
         said = log.read_text(errors="replace")
         for port_ in ports:  # each worker has a part of the model, or it is no test
-            if f"127.0.0.1:{port_}" not in said:
+            if f"[127.0.0.1:{port_}] model buffer size" not in said:
                 sys.exit(f"The worker {port_} got nothing to do. See {log}.")
         yield f"http://127.0.0.1:{port}/v1/chat/completions"
 
