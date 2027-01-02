@@ -16,7 +16,8 @@
 #   nettrades_install_backup_timer <install dir> <user>
 #       writes the units of the nightly backup and of the administrator's pages
 #       (scripts/backup-console.py, #636, model-console.py, #617,
-#       service-console.py, #778, wireguard-console.py, #626) and for Keycloak
+#       service-console.py, #778, wireguard-console.py, #626,
+#       training-console.py, #945) and for Keycloak
 #       (keycloak-mail-console.py, #624) to
 #       /etc/systemd/system, only when
 #       they differ from what is there, reloads systemd only then, and enables and starts the
@@ -39,7 +40,8 @@ NETTRADES_BACKUP_UNITS=(nettrades-backup.service nettrades-backup.timer nettrade
     nettrades-model-console.service nettrades-model-console.timer
     nettrades-service-console.service nettrades-service-console.timer
     nettrades-wireguard-console.service nettrades-wireguard-console.timer
-    nettrades-keycloak-mail-console.service nettrades-keycloak-mail-console.timer)
+    nettrades-keycloak-mail-console.service nettrades-keycloak-mail-console.timer
+    nettrades-training-console.service nettrades-training-console.timer)
 
 nettrades_render_backup_unit() {
     local template="$1" install_dir="$2" user="$3"
@@ -82,14 +84,14 @@ nettrades_install_backup_timer() {
     if [[ "$changed" == true ]]; then
         sudo systemctl daemon-reload || return 1
     fi
-    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer nettrades-model-console.timer nettrades-service-console.timer nettrades-wireguard-console.timer nettrades-keycloak-mail-console.timer || return 1
+    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer nettrades-model-console.timer nettrades-service-console.timer nettrades-wireguard-console.timer nettrades-keycloak-mail-console.timer nettrades-training-console.timer || return 1
     echo "Nightly backups: nettrades-backup.timer runs backup.sh every night at 02:00 (systemctl list-timers nettrades-backup.timer)."
 }
 
 # _nettrades_crontab_without_backup <install dir>: the current crontab with
 # every line that runs this installation's backup.sh or one of the consoles left out.
 _nettrades_crontab_without_backup() {
-    (crontab -l 2>/dev/null || true) | grep -vF -e "$1/scripts/backup.sh" -e "$1/scripts/backup-console.py" -e "$1/scripts/model-console.py" -e "$1/scripts/service-console.py" -e "$1/scripts/keycloak-mail-console.py" || true
+    (crontab -l 2>/dev/null || true) | grep -vF -e "$1/scripts/backup.sh" -e "$1/scripts/backup-console.py" -e "$1/scripts/model-console.py" -e "$1/scripts/service-console.py" -e "$1/scripts/keycloak-mail-console.py" -e "$1/scripts/training-console.py" || true
 }
 
 nettrades_schedule_backups() {
@@ -122,6 +124,7 @@ nettrades_schedule_backups() {
         printf '* * * * * %s/scripts/model-console.py >/dev/null 2>&1\n' "$install_dir"
         printf '* * * * * %s/scripts/service-console.py >/dev/null 2>&1\n' "$install_dir"
         printf '* * * * * %s/scripts/keycloak-mail-console.py >/dev/null 2>&1\n' "$install_dir"
+        printf '* * * * * %s/scripts/training-console.py >/dev/null 2>&1\n' "$install_dir"
     } > "$table"
     crontab "$table" || { rm -f "$table"; return 1; }
     rm -f "$table"

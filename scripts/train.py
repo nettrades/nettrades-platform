@@ -75,8 +75,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAMS = ROOT / "deploy" / "training"
-sys.path.insert(0, str(ROOT / "scripts" / "evals"))
-from feedback import PRIVATE
+sys.path.insert(0, str(ROOT / "src" / "core"))
+from training_examples import FEWEST, Wrong, is_name, read
 
 GB = 1024**3
 IMAGE = "nettrades/training"
@@ -85,9 +85,6 @@ PROCESSORS = ("x86_64", "aarch64")
 DRIVER = 580
 DOWNLOAD_GB = 4
 KEPT_GB, DISK_GB = 11, 21  # what stays, and what the build needs (measured)
-FEWEST = 10  # with fewer examples nothing useful is learned
-ROLES = ("system", "user", "assistant")
-NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
 SLOW_SECONDS = 120  # a download that stands still so long has failed
 
 
@@ -321,50 +318,14 @@ def download_model(model, place):
 
 
 # ── Examples ────────────────────────────────────────────────────────────────
-def wrong(line):
-    """Why this isn't an example, or None."""
-    try:
-        messages = json.loads(line)["messages"]
-        roles = [m["role"] for m in messages]
-        texts = [m["content"] for m in messages]
-    except (ValueError, KeyError, TypeError):
-        return 'no {"messages": [{"role", "content"}, ...]}'
-    if not all(isinstance(t, str) and t.strip() for t in texts):
-        return "a message without text"
-    if not set(roles) <= set(ROLES):
-        return f"a role other than {', '.join(ROLES)}"
-    talk = [r for r in roles if r != "system"]
-    if "system" in roles[1:] or talk != ["user", "assistant"] * (len(talk) // 2):
-        return "user and assistant must take turns, and the assistant comes last"
-    return None if talk else "no question and answer"
-
-
 def read_examples(path):
     """The examples that can be used, and why the others can't."""
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        return read(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as e:
         raise Refused(f"{path} can't be read: {e}") from None
-    good, seen, double, private = [], set(), 0, []
-    for number, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
-        why = wrong(line)
-        if why:
-            raise Refused(f"Line {number} of {path}: {why}.")
-        messages = [
-            {"role": m["role"], "content": m["content"]}
-            for m in json.loads(line)["messages"]
-        ]
-        clean = json.dumps({"messages": messages}, ensure_ascii=False)
-        if any(PRIVATE.search(m["content"]) for m in messages):
-            private.append(number)
-        elif clean in seen:
-            double += 1
-        else:
-            seen.add(clean)
-            good.append(clean)
-    return good, double, private
+    except Wrong as e:
+        raise Refused(f"Line {e.line} of {path}: {e.why}.") from None
 
 
 def check(path):
@@ -410,6 +371,9 @@ def container(name, home, mounts, command, use, log):
         args.append(f"--volume={outside}:{inside}:ro")
     args.append(f"--volume={home / 'out'}:/out")
     args += [f"--entrypoint={command[0]}", image(), *command[1:]]
+    # One that was left when this program was killed: only one training at a time is
+    # allowed (alone), so nobody uses it.
+    docker("rm", "--force", f"nettrades-train-{name}", capture_output=True)
     with open(log, "ab") as f:
         running = None
         try:
@@ -470,7 +434,7 @@ def prepare(args, examples, model, n_cards):
 
 
 def run(args):
-    if not NAME.fullmatch(args.name) or args.name in ("models", "llama.cpp"):
+    if not is_name(args.name):
         raise Refused("The name may have small letters, digits, dots, - and _ only.")
     examples = check(args.examples)
     if not installed():

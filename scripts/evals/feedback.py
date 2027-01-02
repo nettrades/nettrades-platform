@@ -56,18 +56,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "core"))
+from training_examples import PRIVATE
+
 HOLDOUT = 0.2
 RATINGS = ("bad", "fine", "good")
 SOURCES = ("session", "answer", "expert")
-PRIVATE = re.compile(
-    r"[\w.+-]+@[\w-]+\.[\w.]+"  # e-mail address
-    r"|\b(?:ntk|sk|ghp|hf|xox[bp])[-_][\w-]{12,}"  # keys of well-known forms
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY"
-    r"|\b(?:password|passwort|secret|api[ _-]?key)\s*[:=]\s*\S+"
-    # telephone, card and account numbers, but not a date like 2026-12-25
-    r"|(?<![\d-])(?!\d{4}-\d\d-\d\d(?!\d))\+?\d[\d ()-]{8,}\d",
-    re.IGNORECASE,
-)
 
 
 def question(prompt: str) -> str:

@@ -71,6 +71,7 @@ KINDS = (
     "alert",
     "alert_over",
     "join_asked",
+    "training",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
