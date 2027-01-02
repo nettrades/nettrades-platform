@@ -122,6 +122,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
+**A new password on the server** (`src/core/new_password.py`): `nettrades new-password [address] [--second-factor] [--yes]` is for the only owner, who can't ask anybody. It runs in the Coordinator's container and uses the same code as **New password** under People. Without an address it takes the only owner; when there are several, it lists them. It is in the record of changes as done by `server`, and the owners and administrators hear of it under the bell. Whoever can use Docker on the server can run it; there is no way to it over the network.
+
 ## Forgot password
 
 Keycloak sends its own mails through the [mail server of the notifications](notifications.md#by-e-mail) (#624). For people: [the guide](../user/notifications-by-email.md#forgot-password-on-the-sign-in-page).

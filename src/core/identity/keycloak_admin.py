@@ -93,6 +93,14 @@ MCP_REDIRECTS = [
     for path in ("", "callback", "oauth/callback")
 ]
 
+# The credentials that people have beside their password.
+SECOND_FACTORS = (
+    "otp",
+    "webauthn",
+    "webauthn-passwordless",
+    "recovery-authn-codes",
+)
+
 PASSWORD_POLICY = (
     "length(12) and maxLength(128) and notUsername and notEmail and passwordHistory(5)"
 )
@@ -909,14 +917,25 @@ class KeycloakAdmin:
 
     def set_first_password(self, user_id: str, password: str) -> None:
         """A password that has to be changed at the next sign-in. Sessions with
-        the old one end."""
+        the old one end. It works at once, also after many wrong tries: the
+        wait that Keycloak puts after them ends with the old password."""
         self._call(
             "PUT",
             f"/realms/{REALM}/users/{quote(user_id)}/reset-password",
             json={"type": "password", "value": password, "temporary": True},
         )
+        tries = f"/realms/{REALM}/attack-detection/brute-force/users/{quote(user_id)}"
+        self._call("DELETE", tries, ok=(200, 204, 404))
         self._mark_password(user_id)
         self.end_sessions(user_id)
+
+    def remove_second_factors(self, user_id: str) -> None:
+        """Every credential but the password: codes of a phone, security keys
+        and recovery codes."""
+        path = f"/realms/{REALM}/users/{quote(user_id)}/credentials"
+        for c in self._call("GET", path).json():
+            if c["type"] in SECOND_FACTORS:
+                self._call("DELETE", f"{path}/{quote(c['id'])}", ok=(200, 204, 404))
 
     def end_sessions(self, user_id: str) -> None:
         self._call("POST", f"/realms/{REALM}/users/{quote(user_id)}/logout")

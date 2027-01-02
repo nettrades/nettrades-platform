@@ -189,6 +189,8 @@ Every adapter uses the same kinds, so nobody has to know a vendor's error codes:
 | `unknown` | A change was sent, and no answer came back | Look in the system first |
 | `unavailable` | The gateway or OpenBao isn't ready | Later |
 
+**How far the connection came.** An error can have a `step` beside its kind, the first one that failed: `name`, `address`, `port`, `encryption`, `certificate`, `answer`, `sign_in` or `rights`. The steps before it work, and nobody knows about the later ones. An adapter gets the step with `gateway/steps.py`, which looks through all the causes of an error, because the libraries wrap them. What people read about each step is in `src/core/connection_steps.py`. The Coordinator keeps the step of the last test (`last_test_step`), and `GET /connections` and `GET /mail` have it as `problem`. Somebody who asks a question never gets it: they hear that the system can't be reached.
+
 ## Security and privacy
 
 - **A credential goes one way.** The Coordinator writes it to OpenBao and can't read it again. Only the gateway can. It is in no table, answer or log.
@@ -252,7 +254,8 @@ For the many others, an adapter that speaks MCP can be added: it is one more kin
 1. Write a module in `nettrades-connectors/adapters/` with `test()`, `call(capability, arguments)` and `close()`. `adapters/__init__.py` says what each returns, and which three more an adapter has that can change something. Use `gateway/web.py` for HTTP: it has the limits for time, size and redirects.
 2. Add it to `ADAPTERS` in `adapters/__init__.py`. The gateway names it from then on, and the screen offers it.
 3. Give it a name for people under `KINDS` in `launcher/connections-admin.js`.
-4. Record real answers and test against them, as `src/core/tests/test_connector_gateway.py` does for Odoo.
+4. Give an error that isn't a question's own the `step` that it belongs to.
+5. Record real answers and test against them, as `src/core/tests/test_connector_gateway.py` does for Odoo.
 
 Nothing in `src/core/` changes, unless the system has no web address: then its scheme and port go into `_PORTS` in `src/core/connections.py`.
 

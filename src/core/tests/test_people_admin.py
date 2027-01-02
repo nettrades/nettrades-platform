@@ -68,6 +68,10 @@ class Keycloak:
     def set_first_password(self, sub, password):
         self.users[sub].update(password=password, sessions=0)
 
+    def remove_second_factors(self, sub):
+        self._there()
+        self.users[sub].pop("codes", None)
+
     def set_enabled(self, sub, enabled):
         self._there()
         self.users[sub].update(enabled=enabled, sessions=0)

@@ -110,7 +110,7 @@ What the model looks up goes to your organisation, and the answer stays in the c
 | On | The AI can ask it |
 | Switched off | It stays connected, and nothing is asked |
 | Nothing may be asked yet | Press **Change** and tick something |
-| Doesn't answer | The reason is next to it. Press **Test** to try again |
+| Doesn't answer | The reason is below it: how far the connection came, from the name of the system to the rights of the account, and what to do. Press **Test** to try again |
 | Nothing may be asked yet, for a database | Press **Change** and open a view |
 | Its key ends in … days | Make a new key in that system, then press **New key** |
 

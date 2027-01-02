@@ -160,6 +160,20 @@ async def _new_password(user: dict) -> Made:
     return Made(state, password if state == "ready" else None)
 
 
+async def remove_second_factor(pool, issuer: str, principal_id: str) -> str:
+    """Takes away what the person needs beside the password. "done", also when
+    there was none, or why it isn't. Their password stays."""
+    subject = await people.subject_of(pool, issuer, principal_id)
+    if subject is None:
+        return "elsewhere"
+
+    def work(k: KeycloakAdmin) -> str:
+        k.remove_second_factors(subject)
+        return "done"
+
+    return await _ask(work)
+
+
 async def set_open(pool, issuer: str, principal_id: str, is_open: bool) -> str:
     """Let the person sign in or not. "done", or why it isn't. The Coordinator
     refuses a closed account in any case."""

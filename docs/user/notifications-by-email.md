@@ -51,6 +51,8 @@ A line under your mail server says how this is. After a change it takes a minute
 
 ## When it doesn't work
 
+Under the mail server you see how far the connection came, from its name to the sign-in, and what to do.
+
 | You see | What to do |
 |---|---|
 | The mail server refuses the user name or the password | Many providers need a password made only for programs. Look for "app password" there |
