@@ -1,5 +1,5 @@
 -- =============================================================================
--- FILE: deploy/docker/migrations/nettrades_infra/0087_learn_by_itself.sql
+-- FILE: deploy/docker/migrations/nettrades_infra/0088_learn_by_itself.sql
 -- PURPOSE:
 --   The loop goes round by itself (#239, ADR-039; src/core/learning_rounds.py): the
 --   administrators hear when a workspace has enough new answers of experts, and, if

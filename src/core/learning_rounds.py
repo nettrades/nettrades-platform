@@ -2,7 +2,7 @@
 # FILE: src/core/learning_rounds.py
 # PURPOSE:
 #   The loop goes round without somebody thinking of it (#239, ADR-039, on the table
-#   of migration 0087). learning.py says which answers of experts may be learned
+#   of migration 0088). learning.py says which answers of experts may be learned
 #   from, training.py trains, comparison.py compares. This is the job that takes the
 #   next step when it is time:
 #

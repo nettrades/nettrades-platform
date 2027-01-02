@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0086_compare_models.sql - a new model against the one in use (#239, ADR-039)
+-- 0087_compare_models.sql - a new model against the one in use (#239, ADR-039)
 -- =============================================================================
 --   nettrades_comparison         one for each model that learned from experts: how
 --                                far it is, and which model it is compared with
