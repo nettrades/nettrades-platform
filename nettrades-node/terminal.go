@@ -257,6 +257,7 @@ func (t *terminal) status(ctx context.Context) error {
 	var h struct {
 		Version string `json:"version"`
 		Model   string `json:"model"`
+		NotUsed string `json:"card_not_used"`
 	}
 	if err := t.read(ctx, http.MethodGet, "/health", nil, &h); err != nil {
 		return err
@@ -279,6 +280,9 @@ func (t *terminal) status(ctx context.Context) error {
 	}
 	for tool, e := range g.Errors {
 		fmt.Fprintf(t.out, "Graphics card not read (%s): %s\n", tool, e)
+	}
+	if h.NotUsed != "" {
+		fmt.Fprintln(t.out, h.NotUsed)
 	}
 	if h.Model == "" {
 		h.Model = "none"

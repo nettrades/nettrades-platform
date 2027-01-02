@@ -61,6 +61,10 @@ func TestHelperLlama(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
 		os.Exit(0)
 	}
+	if len(args) == 1 && args[0] == "--list-devices" {
+		fmt.Println(os.Getenv("NT_FAKE_DEVICES"))
+		os.Exit(0)
+	}
 	fs.Parse(args)
 	mux := http.NewServeMux()
 	started := time.Now()
@@ -507,6 +511,25 @@ func TestPreflightOK(t *testing.T) {
 	c := m.Preflight(context.Background())
 	if !c.Done || !c.OK || c.Version != "1.1.1-fake (build 1)" {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestTheCardsThatTheEngineCanUse(t *testing.T) {
+	for said, want := range map[string]string{
+		"Available devices:\n  Vulkan0: NVIDIA GeForce RTX 5070 Ti (16303 MiB, 15000 MiB free)\n  Vulkan1: Intel(R) UHD Graphics (TGL GT1) (7000 MiB, 1 MiB free)": "[NVIDIA GeForce RTX 5070 Ti Intel(R) UHD Graphics (TGL GT1)]",
+		"ggml_vulkan: No devices found.\nAvailable devices:\n  (none)":                                                                                             "[]",
+		"something else": "error",
+	} {
+		m, _ := newManagerEnv(t, "NT_FAKE_DEVICES="+said)
+		cards, err := m.Cards(t.Context())
+		got := fmt.Sprint(cards)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("%q: %s", said, got)
+		}
+		m.Close(t.Context())
 	}
 }
 
