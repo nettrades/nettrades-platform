@@ -824,7 +824,8 @@ together are one engine, "Computers".
   nothing until the administrator has turned it on.
 
 **The person at the computer comes first.** It takes no question while they use
-the model or have paused it, and one at a time. The NODE never changes the model
+the model or have paused it, and one at a time while somebody is at the computer
+([several when nobody is](#several-people-at-the-same-time-944)). The NODE never changes the model
 that they loaded, and loads one for others only when an administrator named it
 ([below](#a-model-that-is-kept-ready-939)). A question of
 others counts as a use, so the model isn't stopped
@@ -852,7 +853,7 @@ Until the first piece of an answer has come, another computer is asked when one
 goes away. After that, the caller gets a message that says so, and asks again.
 
 `/health` says `answers_others`: how many questions were answered since the
-start, and `state`:
+start, how many are being answered now (`now`), and `state`:
 
 | `state` | |
 |---|---|
@@ -862,8 +863,40 @@ start, and `state`:
 | `not_ours` | The model that is loaded isn't in the Coordinator's folder |
 | `busy` | The person uses the model, or has paused it |
 | `waiting` | Ready for a question |
-| `answering` | Answering one |
+| `answering` | Answering one, or several |
 | `no_contact` | The Coordinator can't be reached |
+
+#### Several people at the same time (#944)
+
+A computer with a graphics card that nobody sits at answers up to four questions
+beside each other, at most as many as its engine has places.
+
+- **Is somebody there?** (`internal/presence`) Signed in at the computer's own
+  screen, and not locked: logind on Linux, the console session on Windows. What
+  can't be read counts as somebody, and so do macOS and WSL. It is asked every two
+  seconds at most while answers are being written, is used for that one decision,
+  and is in no log, no file and no message.
+- **Somebody comes back:** what is being written goes on to its end. After that it
+  is one at a time.
+- **The person, or a program on this computer, asks the model:** nothing of others
+  begins. A question that comes in the same moment is given back, for another
+  computer.
+- **Room.** All answers share the engine's context, and a full context ends all of
+  them. So another question begins only when it fits beside the others
+  (`internal/answering/room.go`): its own length, and the limit of its answer, or a
+  quarter of the context when it names none (4,096 tokens at least). It waits for 20
+  seconds for that, and then another computer is asked. With a small context it is
+  one at a time by itself.
+- **Shared out evenly.** A computer has one offer open at a time. It opens the next
+  one when a question has its place, and says in the header `X-NETTRADES-Busy` how
+  many answers it writes. The Coordinator asks the one with the fewest, so each
+  person has a computer for themselves as long as there are enough.
+
+Measured with the pinned engine on a processor and a small model: four short
+questions took 2.1 seconds together instead of 7.6 one after the other. Four
+conversations of 900 words in a context of 2,816 tokens came one after the other,
+and all four were answered whole; begun together without the rule above, all of them
+had ended with an error.
 
 #### A model that is kept ready (#939)
 

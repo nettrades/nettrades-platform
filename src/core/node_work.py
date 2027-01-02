@@ -27,6 +27,12 @@
 #     E  the end
 #   A frame has at most FRAME_MAX bytes.
 #
+#   WHICH NODE. The one that writes the fewest answers now, and of those the one
+#   that waits longest. So everybody has a computer for themselves as long as
+#   there are enough. A NODE that nobody sits at can write several answers beside
+#   each other (#944). It has one offer open at a time, and the header
+#   X-NETTRADES-Busy says how many it writes already, also for other replicas.
+#
 #   The NODE sends both requests on one connection. So the answer comes to the
 #   replica where the question waits, however many replicas there are and
 #   whatever shares the connections out among them. Each replica uses the NODEs
@@ -77,6 +83,7 @@ KNOWN_SECONDS = 60.0  # a model counts as there so long after a NODE had it
 TRIES = 3
 FRAME_MAX = 1 << 16
 HELD = 64  # pieces that wait for a slow reader
+BUSIEST = 8  # with more answers than this, a NODE counts as this busy
 
 
 class NobodyWaits(Exception):
@@ -110,8 +117,9 @@ class Computers:
     """The NODEs that wait at this process, and the questions they answer."""
 
     def __init__(self) -> None:
-        # model -> the NODEs that are free, the one that waits longest first
-        self._free: dict[str, OrderedDict[asyncio.Future, str]] = {}
+        # model -> how many answers a NODE writes -> those that can take one
+        # more, the one that waits longest first
+        self._free: dict[str, dict[int, OrderedDict[asyncio.Future, str]]] = {}
         self._wanted: dict[str, deque[asyncio.Future]] = {}
         self._jobs: dict[str, Job] = {}
         self._works: Counter[str] = Counter()  # by model
@@ -130,13 +138,16 @@ class Computers:
 
     # --- what the router asks ------------------------------------------------
     def places(self) -> dict[str, int]:
-        """The models that computers have, and how many of them there are for
-        each: free, or answering."""
+        """The models that computers have, and how many answers each can have
+        now: those that are being written, and one for each NODE that waits."""
         now = time.monotonic()
         for model in [m for m, at in self._known.items() if now - at > KNOWN_SECONDS]:
             if not self._works[model] and not self._free.get(model):
                 del self._known[model]
-        return {m: len(self._free.get(m, ())) + self._works[m] for m in self._known}
+        return {
+            m: sum(map(len, self._free.get(m, {}).values())) + self._works[m]
+            for m in self._known
+        }
 
     # --- a NODE ----------------------------------------------------------------
     async def offer(
@@ -145,9 +156,11 @@ class Computers:
         model: str,
         gone: Callable[[], Awaitable],
         wait: float = 0.0,
+        busy: int = 0,
     ) -> Optional[Job]:
         """The next question for this NODE, or None when none came in time.
-        ``gone()`` ends when the NODE's request does."""
+        ``gone()`` ends when the NODE's request does; ``busy`` is how many
+        answers it writes now."""
         if self._closed:
             return None
         self._known[model] = time.monotonic()
@@ -159,7 +172,9 @@ class Computers:
                 first.set_result((place, node_key))
                 break
         else:
-            self._free.setdefault(model, OrderedDict())[place] = node_key
+            level = max(0, min(busy, BUSIEST))
+            levels = self._free.setdefault(model, {})
+            levels.setdefault(level, OrderedDict())[place] = node_key
         left = asyncio.ensure_future(gone())
         try:
             await asyncio.wait(
@@ -175,9 +190,7 @@ class Computers:
         finally:
             left.cancel()
             place.cancel()  # who chose this NODE sees it, and takes another one
-            self._free.get(model, {}).pop(place, None)
-            if not self._free.get(model, True):
-                del self._free[model]
+            self._not_free(model, place)
             self._known[model] = time.monotonic()
 
     async def take(self, job_id: str, pieces: AsyncIterator[bytes]) -> None:
@@ -232,10 +245,19 @@ class Computers:
             put.cancel()
             raise NobodyWaits
 
+    def _not_free(self, model: str, place: asyncio.Future) -> None:
+        levels = self._free.get(model, {})
+        for level in list(levels):
+            levels[level].pop(place, None)
+            if not levels[level]:
+                del levels[level]
+        if not levels:
+            self._free.pop(model, None)
+
     def forget(self, node_key: Optional[str]) -> None:
         """This NODE may not answer any more (None: ask each one again). What
         it is writing ends."""
-        for free in list(self._free.values()):
+        for free in [f for levels in self._free.values() for f in levels.values()]:
             for place, key in list(free.items()):
                 if node_key in (None, key):
                     if not place.done():
@@ -249,11 +271,11 @@ class Computers:
 
     # --- a question --------------------------------------------------------------
     async def _place(self, model: str) -> tuple[asyncio.Future, str]:
-        free = self._free.get(model)
-        while free:
-            place, node_key = free.popitem(last=False)
-            if not place.done():
-                return place, node_key
+        for _, free in sorted(self._free.get(model, {}).items()):
+            while free:
+                place, node_key = free.popitem(last=False)
+                if not place.done():
+                    return place, node_key
         mine = asyncio.get_running_loop().create_future()
         queue = self._wanted.setdefault(model, deque())
         queue.append(mine)

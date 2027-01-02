@@ -180,7 +180,7 @@
         }
         const box = h('section', { class: 'nodes-answering' },
             h('h4', {}, 'Computers that answer for other people'),
-            h('p', { class: 'nodes-hint' }, 'A computer whose model is loaded can answer questions of your whole organisation, one at a time. Its own person comes first, and can refuse. People choose the model by its name, as every other one.'),
+            h('p', { class: 'nodes-hint' }, 'A computer whose model is loaded can answer questions of your whole organisation: one at a time while somebody is at it, up to four at the same time when nobody is. Its own person comes first, and can refuse. People choose the model by its name, as every other one.'),
             h('p', { class: 'nodes-hint' }, 'For a spare computer, choose the model that it keeps ready. It then loads that one by itself, also after a restart.'),
             ready, second, list, asking, status);
         box.refresh = refresh;

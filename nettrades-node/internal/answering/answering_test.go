@@ -27,7 +27,7 @@ type office struct {
 	offers    atomic.Int64
 }
 
-func (o *office) Next(ctx context.Context, sha256 string) (*coordlink.Question, error) {
+func (o *office) Next(ctx context.Context, sha256 string, busy int) (*coordlink.Question, error) {
 	o.offers.Add(1)
 	if o.next != nil {
 		return o.next(ctx, sha256)
@@ -101,7 +101,7 @@ func aComputer(t *testing.T, o *office, handler http.HandlerFunc) *computer {
 	c.Worker = &Worker{
 		Coordinator: o,
 		Asked:       c.asked.Load, Wanted: c.wanted.Load,
-		Free: func() bool { return !c.person.Load() },
+		Free: func(ours int) bool { return !c.person.Load() && c.running.Load() <= int64(ours) },
 		Model: func(context.Context) (string, string) {
 			m := c.model.Load().(string)
 			if m == "" {

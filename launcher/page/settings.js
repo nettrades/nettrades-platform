@@ -196,7 +196,7 @@ function othersLine(r, node) {
     const v = PolicyView.othersView(r, node && node.data);
     if (!v) return null;
     const name = 'Answer questions of my organisation';
-    return setting(name, `When you don't use the model, this computer can answer for other people, one question at a time. You always come first. ${v.says}`,
+    return setting(name, `When you don't use the model, this computer can answer for other people: one question at a time, and up to four when nobody is at the computer. You always come first. ${v.says}`,
         toggle(name, v.on, async (on) => wrongOf(await ask('nodePolicySet', { answer_others: on })), { id: 'answer-others' }));
 }
 

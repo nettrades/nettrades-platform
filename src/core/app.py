@@ -1256,8 +1256,10 @@ async def node_work_offer(
     req: _NodeWorkRequest,
     request: Request,
     authorization: Optional[str] = Header(None),
+    x_nettrades_busy: int = Header(0, ge=0, le=1000),
 ):
-    """The next question for this NODE, which has loaded the model."""
+    """The next question for this NODE, which has loaded the model. The header
+    X-NETTRADES-Busy says how many answers it writes already."""
     node_key, _ = await _signed_node(request, authorization)
     pool = _require_infra_pool()
     model = await node_models.shelf.asked_as(pool, req.sha256)
@@ -1272,7 +1274,9 @@ async def node_work_offer(
         raise HTTPException(
             status_code=409, detail="the Coordinator has no such model for this NODE"
         )
-    job = await node_work.computers.offer(node_key, model, lambda: _has_gone(request))
+    job = await node_work.computers.offer(
+        node_key, model, lambda: _has_gone(request), busy=x_nettrades_busy
+    )
     if job is None:
         return Response(status_code=204)
     return {"job": job.id, "request": job.request}

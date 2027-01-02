@@ -161,7 +161,7 @@
         if (!isObj(now) || typeof on !== 'boolean') return null;
         const allowed = Boolean(health.coordinator && health.coordinator.answers);
         const says = !allowed ? 'Your administrator hasn\'t turned this on for this computer, so it answers nobody else.'
-            : { refused: 'It answers nobody else.', no_model: 'No model is loaded, so it doesn\'t answer now.', not_ours: 'The model that is loaded isn\'t one of your organisation\'s, so it doesn\'t answer now.', busy: 'You use the model or have paused it, so it takes no question now.', waiting: 'It is ready for a question.', answering: 'It is answering a question now.', no_contact: 'The Coordinator can\'t be reached now.' }[now.state] || '';
+            : { refused: 'It answers nobody else.', no_model: 'No model is loaded, so it doesn\'t answer now.', not_ours: 'The model that is loaded isn\'t one of your organisation\'s, so it doesn\'t answer now.', busy: 'You use the model or have paused it, so it takes no question now.', waiting: 'It is ready for a question.', answering: now.now > 1 ? `It is answering ${now.now} people now.` : 'It is answering a question now.', no_contact: 'The Coordinator can\'t be reached now.' }[now.state] || '';
         // The administrator named a model that is loaded here with nobody at it (#939).
         const keeps = allowed && on && health.keeps_ready ? ' Your administrator has this computer keep a model ready, when you use none.' : '';
         const n = Number.isInteger(now.answered) ? now.answered : 0;

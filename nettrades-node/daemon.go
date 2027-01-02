@@ -52,6 +52,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/presence"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
@@ -75,6 +76,9 @@ type options struct {
 	LogFile   string
 	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
 	Service   bool
+	// presence says whether somebody is at the computer; nil asks the system.
+	// Tests have their own.
+	presence func(context.Context) (bool, error)
 	// ExitWithParent: stop when stdin closes (the spawning Launcher has gone).
 	ExitWithParent bool
 	// ReadyWithin bounds a model load (default 120s). Tests shorten it.
@@ -689,6 +693,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// Questions of other people in the organisation (#611). Not on a GPU worker,
 	// whose memory belongs to the cluster.
 	var others *answering.Worker
+	people := &presence.Watch{Look: o.presence}
 	if link != nil && workers == nil && pol != nil {
 		if work, err := coordlink.NewWork(link.Enrolment, link.Key); err != nil {
 			logf("WARNING: this computer can't answer for the organisation: %v", err)
@@ -697,7 +702,25 @@ func runDaemon(ctx context.Context, o options) error {
 				Coordinator: work,
 				Asked:       func() bool { return link.Status().Answers },
 				Wanted:      func() bool { return pol.Effective(time.Now()).AnswerOthers },
-				Free:        func() bool { return !paused() && !back.Busy() },
+				Free:        func(ours int) bool { return !paused() && back.Running() <= ours },
+				// Several at once (#944): a connection for each, only on a graphics
+				// card, and only while nobody is at the computer.
+				More: func() (answering.Coordinator, error) {
+					return coordlink.NewWork(link.Enrolment, link.Key)
+				},
+				Alone: func(ctx context.Context) bool {
+					return gpus.Get(ctx).HasOffloadGPU() && !people.Somebody(ctx)
+				},
+				Size: func(ctx context.Context, model string) answering.Size {
+					if back.Loaded() != model {
+						return answering.Size{Places: 1}
+					}
+					base, err := eng.EnsureInstead(ctx, model, model)
+					if err != nil {
+						return answering.Size{Places: 1}
+					}
+					return answering.EngineSize(ctx, base, eng.UpstreamKey())
+				},
 				Model: func(ctx context.Context) (string, string) {
 					model := back.Loaded()
 					path, err := eng.ModelPath(model)
