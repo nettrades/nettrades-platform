@@ -191,6 +191,8 @@ jobs:
         run: python scripts/make-test-gguf.py "$RUNNER_TEMP/smoke.gguf"
       - name: Smoke test (Launcher client -> daemon -> llama-server)
         run: node scripts/node-smoke.js launcher/resources/node/mac-arm64 "$RUNNER_TEMP/smoke.gguf"
+      - name: With reduced rights the engine finds the same graphics card
+        run: scripts/check-macos-engine.sh launcher/resources/node/mac-arm64
 
   # ---- The Launcher installer (issue #99): AppImage and .deb built with
   # electron-builder carry the bundle. The afterPack hook
