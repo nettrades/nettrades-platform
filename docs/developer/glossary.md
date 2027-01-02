@@ -216,7 +216,7 @@ Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-cent
 ## Q
 
 ### QLoRA
-**Quantized LoRA** – LoRA combined with 4-bit quantization to reduce memory usage during fine-tuning. NETTRADES uses it on a graphics card.
+**Quantized LoRA** – LoRA combined with 4-bit quantization to reduce memory usage during fine-tuning. NETTRADES uses it when the graphics card has no room for the whole model, and plain LoRA otherwise.
 
 ---
 

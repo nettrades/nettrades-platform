@@ -1,6 +1,6 @@
 # Train a model with your own examples
 
-A model can learn how your organisation answers: its tone, its form, its usual wording. This is an optional part of NETTRADES. Nothing of it is downloaded before you ask for it, and everything happens on your own computer.
+A model can learn how your organisation answers: its tone, its form, its usual wording. This is an optional part of NETTRADES, and many never need it. Nothing of it is downloaded before you ask for it. You can add it at any time, and remove it again. Everything happens on your own computer.
 
 **Is it what you need?** For facts, use [documents and answers of experts](ask-someone.md) instead. The model looks them up, you can change them at any time, and the answer can say where it is from. Models learn new facts poorly, and then invent others. Train when the facts are right and the way of answering isn't.
 
@@ -9,6 +9,15 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 An administrator opens **Train a model** in the admin console, or in the Launcher under **Organisation**, and presses **Add training**. Then add a file of examples, choose it, and press **Start the training**. The page says what the server needs and how long it takes, picks the graphics card itself, and explains each option when the mouse is over it. At the end, **Put it among the models** makes the result ready to be chosen. [How this works](../developer/training-on-the-server.md).
 
 The rest of this page says what is behind it, and how to do the same with commands on the server.
+
+**What it is good for.** These are the use cases that we test every version with, each with questions that weren't among the examples:
+
+| Use case | For example | Examples |
+|---|---|---|
+| Sort | A request gets one of your own codes, such as `HB-DEVICE` | 120 |
+| Fill in a form | "Bitte 12 lamps in den Raum B4 bringen" becomes `{"stueck": 12, "sache": "lamps", "ort": "B4"}`, in three languages | 168 |
+| Your style | Every answer opens and closes as you want it, whatever the question is | 60 |
+| Fixed sentences | An answer that has to be given word for word | 13, each read about 30 times |
 
 ## What you need
 
@@ -22,7 +31,7 @@ The rest of this page says what is behind it, and how to do the same with comman
 | `qwen3-4b` | 10 GB | 7.5 GB |
 
 - The NVIDIA driver 580 or newer.
-- Disk space: @DISK@ GB for what trains models, and about three times the size of the model.
+- Disk space: 25 GB while it is installed, 11 GB afterwards, for what trains models, and about three times the size of the model.
 - Examples. Some hundreds of good ones are better than thousands that nobody read.
 
 The model that answers people is never stopped unless you say so: the page asks whether it may rest until the training ends. The command doesn't stop it. If the card is full, it says so and doesn't start.
@@ -33,7 +42,7 @@ The model that answers people is never stopped unless you say so: the page asks 
 ./scripts/nettrades train install
 ```
 
-This downloads about @DOWN@ GB and builds it on your computer. It is a program of NETTRADES on open libraries (PyTorch and those of Hugging Face). All of them may be used in a company, for your own models and those that you sell, without paying anybody. The build checks that, and stops at a licence that nobody has looked at. NVIDIA's own libraries are among them, under NVIDIA's terms.
+This downloads about 4 GB and builds it on your computer, which takes 10 to 30 minutes. It is a program of NETTRADES on open libraries (PyTorch and those of Hugging Face). All of them may be used in a company, for your own models and those that you sell, without paying anybody. The build checks that, and stops at a licence that nobody has looked at. NVIDIA's own libraries are among them, under NVIDIA's terms.
 
 `./scripts/nettrades train remove` gives the space back. Trainings and models stay.
 
@@ -67,13 +76,19 @@ Stopped, or a power cut? The same command goes on from the last checkpoint. To c
 
 | Option | At first | |
 |---|---|---|
-| `--epochs` | 3 | How often all examples are read. More with few examples |
+| `--epochs` | automatic | How often all examples are read. See below |
 | `--rate` | 0.0002 | How much is learned from each one. Too much, and the model only repeats them |
 | `--rank` | 16 | How much can be learned in all |
 | `--length` | 2048 | The longest example, in tokens (a word is one or two) |
-| `--batch` | 2 | How many at the same time. Use 1 when the graphics memory is too small |
+| `--batch` | as many as fit | How many at the same time. It begins with 8 and goes on with fewer by itself when the graphics memory is too small. The result is the same |
 | `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
 | `--on-processor` | | Without a graphics card, to try it out with the smallest model |
+
+What it does by itself:
+
+- **It ends at the right time.** From 50 examples on, one in ten is never learned, only asked. When the answers to those no longer get better, the training ends and the best state counts. A model that goes on would only learn your texts by heart. With fewer examples, all of them are learned, and read 10 to 40 times.
+- **It keeps what the model knew.** Before it learns, the model answers up to 128 everyday questions itself, and then learns those answers beside yours. Without that, a small model in our test forgot nearly everything else.
+- **It uses the card well.** Where there is room, the model is trained in full. Where there isn't, it is loaded with a quarter of the memory (4 bits), which is a little less exact.
 
 At the end there is one model file, `deploy/docker/training-data/our-answers/out/our-answers.gguf`, for llama.cpp.
 
@@ -83,12 +98,18 @@ At the end there is one model file, `deploy/docker/training-data/our-answers/out
 
 A model that learned something can have lost something else. Ask both models questions that were **not** among the examples, and compare. Developers find a program for that in the [testing strategy](../developer/testing-strategy.md). Keep the model that is in use now, so that you can go back.
 
-Then put the file into the folder of the models, as with [any other one](../developer/model-rules.md).
+Then put the file into the folder of the models, `deploy/docker/dynamo-data/models`, as with [any other one](../developer/models-on-the-server.md).
+
+## 5. Use it
+
+| Where | How |
+|---|---|
+| On one computer | The model file, as any other model |
+| On several different computers together | The same file. Choose it for a [cluster](../developer/rpc-clusters.md): each computer gets as many layers as it has room for |
+| In a data centre, with NVIDIA Dynamo, vLLM or SGLang | `./scripts/nettrades train folder our-answers` makes the whole model as a folder, `out/our-answers`. Nothing is trained again. Give that folder to them as the model |
 
 ## Before you use what people wrote
 
 Whether you may train with questions and answers of your staff or customers is a legal question, and their agreement alone may not be enough. Look at the legal basis and tell people before you begin. Delete an example, and the models that learned from it have to go too: make a new one without it.
 
-## What was tried
-
-Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took about two minutes with Unsloth and four with Axolotl. Training on a graphics card was not tried with this version yet.
+@TRIED@
