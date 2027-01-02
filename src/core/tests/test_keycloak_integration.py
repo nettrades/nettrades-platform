@@ -498,6 +498,14 @@ class _Browser:
         raise AssertionError(f"too many pages: {seen}")
 
 
+def _said(page):
+    """What one of Keycloak's pages tells the person: for the message of a test."""
+    alerts = re.findall(r"(?:alert__title|error-text|input-error)[^>]*>([^<]*)", page)
+    title = re.search(r'id="kc-page-title"[^>]*>([^<]*)', page)
+    said = [" ".join(html.unescape(a).split()) for a in alerts]
+    return f"{title and title[1].strip()!r} says {[s for s in said if s] or 'nothing'}"
+
+
 @docker_required
 def test_the_first_administrator_signs_in_to_the_web_interface(
     configured, monkeypatch, pg_database, tmp_path

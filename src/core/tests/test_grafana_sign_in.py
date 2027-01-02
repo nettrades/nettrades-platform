@@ -241,7 +241,7 @@ def _enters(here, kc, who):
     assert asked["code_challenge_method"] == ["S256"] and asked["scope"] == ["openid"]
     answer = {"username": f"{who}@example.org", "password": kc[who][1]}
     back, _ = real._Browser().go(r.headers["location"], [answer])
-    assert back.startswith(here), back[-500:]
+    assert back.startswith(here), (who, real._said(back))
     browser.get(back)
     return browser
 
