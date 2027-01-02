@@ -20,7 +20,7 @@ module.exports = function diagnosisStandIn(mark = '') {
     const checks = () => [
         check('coordinator.database', 'Database', 'works', 'It answers.'),
         check('models', 'Models', 'works', `team/own${mark} can answer.`),
-        check('server.programs', 'Programs on the server', 'fails', 'None of them comes any more.', { todo: 'On the server, run: systemctl list-timers \'nettrades-*\'', at: at(30) }),
+        check('server.programs', 'Programs on the server', 'fails', 'None of them comes any more.', { todo: 'On the server, run: systemctl list-timers \'nettrades-*\'', at: at(30), items: [{ title: '', text: `A check ${mark}`, todo: 'On the server: do this' }] }),
         check('server.backups', 'Backups', 'not_known', '', { because: 'server.programs' }),
         check('server.services', 'Services', 'limited', '1 of 12 need you.', { todo: 'Open Services.', items: [{ title: 'asr', text: 'It doesn\'t answer.', outcome: 'fails', button: { do: 'restart', name: 'asr' } }] }),
         now.works ? check('connections', 'Connected systems', 'works', '2 systems, and all of them answered.')

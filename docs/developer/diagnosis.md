@@ -12,7 +12,8 @@ console, and in the Launcher under **Organisation**.
   every part that needs it.
 - **Not known** is neither good nor bad: nobody could look. Each line says when it
   was looked at.
-- **Check now** tests the connected systems again. The rest is as of this moment
+- **Check now** tests the connected systems and the installation on the server again.
+  The server comes for it within a minute and needs some time for it. The rest is as of this moment
   each time the page opens.
 - **A button beside a result** does what helps most often, without a way to another
   page: **Start** or **Restart** a service, **Test again** for a connected system,
@@ -44,6 +45,7 @@ The IDs never change. Other programs name a check by them.
 | `models` | At least one engine can answer | the [AI Router](ai-router.md); this computer's own engine is asked at that moment |
 | `server.programs` | The programs of the server come once a minute | their last visit |
 | `server.services` | Every [service](services-on-the-server.md) runs | the server's last report |
+| `server.installation` | The checks of `nettrades doctor`: databases and their rights, the safe for keys, ports, what is left of older versions. A service that is away has its line under Services only | the server runs them every six hours and after **Check now** |
 | `server.backups` | There is a [backup](backup-and-restore.md) of the last 36 hours, and a timer for the next one | the server's last report |
 | `server.updates` | The [updater](coordinator-updates.md) comes, and the last update worked | its last report |
 | `coordinator.jobs` | The [background jobs](background-jobs.md) start in time and work | their last runs |
@@ -78,6 +80,13 @@ for both the admin console and the Launcher.
   For a service there is only what the server offers. An order for a service says
   for which check it was, and the [record of changes](changes-and-audit.md) has that
   and how it went.
+- **The installation on the server** is looked at there, because the Coordinator
+  has no way to it. `scripts/verify-deployment.sh` is the one place for these
+  checks. With `RESULTS_TO=<file>` it also writes each result as a line for a
+  program; what it prints and its exit code stay the same.
+  `scripts/service-console.py` runs it and brings what didn't pass with its
+  [report](services-on-the-server.md). It takes five minutes at most, never runs
+  during an installation or an update, and an order for a service goes first.
 - **Any number of replicas.** **Check now** puts one run into the queue of the
   background jobs, however often it is pressed.
 - **Nothing that another system wrote** is on the page, and no password or key. The

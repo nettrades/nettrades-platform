@@ -205,6 +205,11 @@ def test_the_record_says_for_which_check_and_how_it_went(console):
         b'{"services": [{"service": 1, "state": "", "health": "", "may": []}]}',
         b'{"services": [{"service": "x", "state": "", "health": "", "may": "stop"}]}',
         b'{"services": [], "result": {}}',
+        b'{"services": [], "checks": {}}',
+        b'{"services": [], "checks": {"at": "2026-01-01", "complete": true,'
+        b' "passed": 1, "found": []}}',
+        b'{"services": [], "checks": {"at": "2026-01-01T00:00:00+00:00",'
+        b' "complete": true, "passed": 1, "found": [{"outcome": "x"}]}}',
         b" " * (server_orders.MAX_REPORT + 1),
     ],
 )

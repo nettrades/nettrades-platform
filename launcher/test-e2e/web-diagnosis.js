@@ -50,6 +50,7 @@ app.whenReady().then(async () => {
     checks.oneCauseIsOneLine = await p.js(`!${row('server.backups')} && ${row('server.programs')}.textContent.includes('nobody can say how these are: Backups.')`);
     checks.saysWhatToDo = await p.js(`${row('server.programs')}.textContent.includes('What to do: On the server, run: systemctl') && ${row('connections')}.textContent.includes('Give it a new key under Connections.')`);
     checks.saysWhatItMeans = await p.js(`${row('connections')}.textContent.includes('What it means: Without Connected systems')`);
+    checks.itemWithoutATitle = await p.js(`${row('server.programs')}.querySelector('li').textContent.startsWith('A check <img')`);
     checks.saysWhen = await p.js(`${row('connections')}.textContent.includes('Checked 2 hours ago')`);
     checks.saysHowManyMore = await p.js(`/and 1.020 more/.test(${row('connections')}.textContent)`);
     checks.servicesHaveTheirNames = await p.js(`${row('server.services')}.textContent.includes("Speech to text: It doesn't answer.")`);
@@ -70,7 +71,7 @@ app.whenReady().then(async () => {
 
     // The connected systems are tested, and the page looks until that is done.
     await press(button('Check now'));
-    await p.until('that it looks', says('The connected systems are tested…'));
+    await p.until('that it looks', says('The connected systems and the server are checked.'));
     checks.onceAtATime = await p.js(`!${button('Check now')}`);
     stand.done();
     await p.until('the new result', `${says('1 doesn\'t work, and 2 work with a limit.')} && !!${button('Check now')}`);

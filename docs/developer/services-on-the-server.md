@@ -47,6 +47,8 @@ interface nor the Coordinator has a way to it.
 (`nettrades-service-console.timer`, or cron without systemd), tells the
 Coordinator how the services are, and takes at most one order with it.
 
+- It also runs the [checks of the installation](diagnosis.md) every six hours, or
+  when somebody asked for them, and brings what they found.
 - An order names one of three things to do and one service. The program looks up
   both again, and refuses what isn't possible at that moment. Nothing of an order
   becomes a command.

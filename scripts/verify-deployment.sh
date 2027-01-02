@@ -11,6 +11,13 @@
 #   ./scripts/verify-deployment.sh --verbose   # show full pass/fail detail
 #   DOCTOR=1 ./scripts/verify-deployment.sh    # also print a fix under each failure
 #                                              # (what `nettrades doctor` runs)
+#   RESULTS_TO=<file> ./scripts/verify-deployment.sh
+#                                              # also write the results for a program:
+#                                              # one line for each check, with tabs
+#                                              # between outcome (pass, warn, fail,
+#                                              # unknown), text and fix. What is
+#                                              # printed and the exit code stay the
+#                                              # same (service-console.py reads it)
 #
 # EXITS:
 #   0 - all checks pass
@@ -45,18 +52,25 @@ RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC
 PASS=0; FAIL=0; WARN=0; UNKNOWN=0
 VERBOSE="${1:-}"
 
+# One result for a program. Never what a command answered, only our own words.
+result() {
+    [[ -n "${RESULTS_TO:-}" ]] || return 0
+    printf '%s\t%s\t%s\n' "$1" "${2//[$'\t\n']/ }" "${3:-}" >> "$RESULTS_TO"
+}
+
 section() { echo; echo -e "${BLUE}═══ $* ═══${NC}"; }
-pass()    { PASS=$((PASS+1)); echo -e "  ${GREEN}✓${NC} $*"; }
+pass()    { PASS=$((PASS+1)); result pass "$*"; echo -e "  ${GREEN}✓${NC} $*"; }
 fail()    {
-    FAIL=$((FAIL+1)); echo -e "  ${RED}✗${NC} $*"
+    FAIL=$((FAIL+1)); result fail "$*" "$(doctor_hint "$*")"
+    echo -e "  ${RED}✗${NC} $*"
     # `nettrades doctor` (DOCTOR=1): the remediation step for this failure.
     # Output only; the count and the exit code are the same either way.
     [[ "${DOCTOR:-}" == "1" ]] && echo -e "      ${YELLOW}Fix:${NC} $(doctor_hint "$*")"
     return 0
 }
 # A check that couldn't look: neither passed nor failed, and not healthy.
-unknown() { UNKNOWN=$((UNKNOWN+1)); echo -e "  ${YELLOW}?${NC} not known: $*"; }
-warn()    { WARN=$((WARN+1)); echo -e "  ${YELLOW}⚠${NC} $*"; }
+unknown() { UNKNOWN=$((UNKNOWN+1)); result unknown "$*"; echo -e "  ${YELLOW}?${NC} not known: $*"; }
+warn()    { WARN=$((WARN+1)); result warn "$*"; echo -e "  ${YELLOW}⚠${NC} $*"; }
 
 run_check() {
     local description="$1"; shift
