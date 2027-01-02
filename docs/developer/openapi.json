@@ -607,6 +607,27 @@
         "title": "ModelOrder",
         "type": "object"
       },
+      "NewExamples": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 400,
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 8388608,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "title": "NewExamples",
+        "type": "object"
+      },
       "PeerRequest": {
         "additionalProperties": false,
         "description": "A new peer: a person's device (principal_id) or a NODE (node_key),\nexactly one of the two.",
@@ -1064,6 +1085,122 @@
           }
         },
         "title": "TrainingBody",
+        "type": "object"
+      },
+      "TrainingOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
+          "epochs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epochs"
+          },
+          "examples": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examples"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "on_processor": {
+            "default": false,
+            "title": "On Processor",
+            "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
+          "stop_model": {
+            "default": false,
+            "title": "Stop Model",
+            "type": "boolean"
+          },
+          "what": {
+            "maxLength": 20,
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "title": "TrainingOrder",
         "type": "object"
       },
       "Upload": {
@@ -3596,6 +3733,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
@@ -3867,6 +4005,7 @@
                     "service",
                     "setting",
                     "tenancy",
+                    "training",
                     "update",
                     "wireguard"
                   ],
@@ -13616,6 +13755,165 @@
         "summary": "Get Thread State",
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/training": {
+      "get": {
+        "description": "Whether a model can be trained on the server, the files of examples, the\ntrainings and how far they are, and what the last order did.",
+        "operationId": "read_training_training_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Training",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/training/examples": {
+      "post": {
+        "description": "A file of examples, one in each line: {\"messages\": [{\"role\": \"user\",\n\"content\": \"...\"}, {\"role\": \"assistant\", \"content\": \"...\"}]}. Lines that seem\nto hold a key, a password, an e-mail address or a number of a person aren't\nstored. Names of people aren't found: read the file first.",
+        "operationId": "add_examples_training_examples_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewExamples"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Examples",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/training/examples/{key}": {
+      "delete": {
+        "description": "Deletes a file of examples. A training that used it keeps its own copy until\nit is deleted too, and a model that learned from it knows it still.",
+        "operationId": "delete_examples_training_examples__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Examples",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/training/orders": {
+      "delete": {
+        "description": "Takes an order back that the server hasn't come for.",
+        "operationId": "take_back_training_orders_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Take Back",
+        "tags": [
+          "training"
+        ]
+      },
+      "post": {
+        "description": "An order for the server's next visit, within a minute. install and\nuninstall need nothing more; start a name, a model of the list and the id of a\nfile of examples; go_on, delete, offer and folder the name of a training; stop ends what\nis going on and keeps the last checkpoint. offer puts the result among the\nmodels of the server, for this server and for clusters; folder puts it there as\nthe folder that NVIDIA Dynamo, vLLM and SGLang load. stop_model: the server's own model makes room while it\ntrains, and nobody gets answers from it until the end.",
+        "operationId": "order_training_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order",
+        "tags": [
+          "training"
         ]
       }
     },

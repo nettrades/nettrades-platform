@@ -117,6 +117,24 @@ def test_the_server_reports_its_models(target):
     assert installed in [model["file"] for model in said["report"]["models"]]
 
 
+@pytest.mark.scenario("host.training")
+def test_training_is_offered_and_not_installed(target):
+    """Training is optional: a new installation says what it needs, or why this
+    server can't, and has nothing of it."""
+    for _ in range(50):
+        said = target.service_api("GET", "/training").json()
+        if said["server"] and not said["silent"]:
+            break
+        time.sleep(3)
+    assert said["server"] and not said["silent"], "the server doesn't report"
+    report = said["report"]
+    assert report["models"] and report["download_gb"] > 0
+    assert report["work"] is None and report["stopped"] == []
+    if not report["installed"]:  # a person may have added it since
+        images = target.run("docker", "image", "ls", "-q", "nettrades/training")
+        assert images.stdout.strip() == "" or report["why_not"]
+
+
 @pytest.mark.scenario("host.firewall")
 def test_the_firewall_is_on(target):
     if target.run("sudo", "-n", "true", check=False).returncode:

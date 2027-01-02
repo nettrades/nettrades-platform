@@ -161,6 +161,7 @@ nav:
       - Data-centre Inference Providers: developer/inference-providers.md
       - RPC Clusters: developer/rpc-clusters.md
       - Models on the Server: developer/models-on-the-server.md
+      - Training on the Server: developer/training-on-the-server.md
       - Services on the Server: developer/services-on-the-server.md
       - Diagnosis: developer/diagnosis.md
       - Identity and Sign-in: developer/identity.md

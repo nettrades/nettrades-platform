@@ -1,0 +1,164 @@
+// =============================================================================
+// FILE: launcher/test-e2e/web-training.js
+// PURPOSE:
+//   Training a model (#945, training-admin.js) in a real window of the console,
+//   from a server without it to a trained model among the others: add training,
+//   add examples, train, stop, go on, fail, complete, put it among the models,
+//   delete, and remove training again. And the explanations beside the options
+//   (explain.js), with the mouse and with the keyboard. The server's visits come
+//   when the test says so.
+//
+//   Run: npm run test:web-training   (needs a display). test/screens.test.js runs
+//   it with the others.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, visit, finish } = require('./screen');
+const { webApp, EVIL } = require('./web-app');
+
+const server = require('./training-stand-in')(EVIL);
+const BASE = '/admin/api/coordinator/training';
+
+function answer({ method, pathname, body, json }) {
+    if (pathname.startsWith('/ui/notifications')) return json({ notifications: [], unread: 0, again_in: 60 });
+    if (!pathname.startsWith(BASE)) return false;
+    return json(...server.answer(method, pathname.slice(BASE.length), body));
+}
+
+app.whenReady().then(async () => {
+    const site = await webApp({ '/admin': ['admin.html', { user_name: 'ada', is_admin: 'yes', sees_people: 'yes' }] }, answer);
+    const checks = {};
+    const p = await visit(`${site.base}/admin?tab=training`);
+    const box = "document.querySelector('.training-admin')";
+    const labelled = (text) => `[...${box}.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(text)})`;
+    const press = (text) => p.js(`${labelled(text)}.click(); 0;`);
+    const says = (text) => `${box}?.innerText.includes(${JSON.stringify(text)})`; // what can be seen
+    const named = (text) => `${box}.querySelector('#' + [...${box}.querySelectorAll('label')].find((l) => l.textContent === ${JSON.stringify(text)}).htmlFor)`;
+    const picture = async (name) => {
+        if (!process.env.SHOTS) return;
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        fs.writeFileSync(path.join(process.env.SHOTS, name), (await p.win.webContents.capturePage()).toPNG());
+    };
+    const last = () => JSON.stringify(server.asked.at(-1).slice(1));
+    // The server's visit. The page looks every 5 seconds; opening it again looks at once.
+    const comes = async (change) => { server.come(change); await p.js("document.querySelector('[data-tab=training]').click(); 0;"); };
+    const arrives = (what) => p.until('the order', says(what));
+
+    // Optional: a page that explains, and one button.
+    await p.until('the offer', says('Training is optional'));
+    checks.saysWhatItNeeds = await p.js(`${says('downloads about 4 GB and keeps 11 GB')} && !${says('1. Examples')}`);
+    await picture('training-offer.png');
+    await press('Add training');
+    await arrives('Training is being added. Asked for by Ada');
+    checks.oneOrderAtATime = await p.js(`!${labelled('Add training')}`);
+    await comes();
+    await p.until('that it is being added', says('You can leave this page.'));
+    await comes('installed');
+    await p.until('the page', `${says('1. Examples')} && ${says('2. Train')} && ${says('3. Trainings')}`);
+
+    // Examples.
+    checks.nothingToStartWithout = await p.js(`${labelled('Start the training')}.disabled`);
+    await p.js(`${box}.querySelector('summary').click(); ${box}.querySelector('input[type="text"]').value = 'Help desk'; ${box}.querySelector('textarea').value = 'x'; 0;`);
+    await press('Add these');
+    await p.until('the file', `${says('Help desk')} && ${says('3 left out as private')}`);
+    checks.saysWhatItLeftOut = await p.js(`${says('240 examples can be used.')} && ${says('Names of people aren\'t found')}`);
+
+    // The best model that fits is chosen, and where it trains is said.
+    checks.choosesTheModel = await p.js(`${named('Which model learns from them?')}.value === 'middle'`);
+    checks.choosesAName = await p.js(`${named('What should it be called?')}.value === 'our-answers-1'`);
+    checks.asksBeforeTheModelStops = await p.js(`${says('Automatic: On the graphics card of this server')} && ${says('may stop until the training ends')} && ${labelled('Start the training')}.disabled`);
+    const choose = (id) => p.js(`{ const s = ${named('Which model learns from them?')}; s.value = '${id}'; s.dispatchEvent(new Event('change')); } 0;`);
+    await choose('huge');
+    checks.tooLargeIsSaid = await p.js(`${says('This model needs 48 GB of free graphics memory')} && !${says('may stop until the training ends')}`);
+    await choose('tiny');
+    checks.smallNeedsNoRoom = await p.js(`!${says('may stop until the training ends')} && !${labelled('Start the training')}.disabled`);
+    await choose('middle');
+
+    // An explanation opens under the mouse and with the keyboard. Escape closes it.
+    const point = async (selector, x = 5) => {
+        await p.js(`${selector}.scrollIntoView({ block: 'center' }); 0;`);
+        const at = await p.js(`(() => { const r = ${selector}.getBoundingClientRect(); return [r.x, r.y + r.height / 2]; })()`);
+        p.win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(at[0] + x), y: Math.round(at[1]) });
+    };
+    await p.js(`[...${box}.querySelectorAll('summary')].at(-1).click(); 0;`);
+    await point(`${named('Examples at the same time')}.parentNode.querySelector('label')`);
+    await p.until('the explanation under the mouse', says('which is the fastest'));
+    checks.fitsOnThePage = await p.js(`(() => { const r = [...document.querySelectorAll('.explained-text')].find((t) => t.offsetParent).getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`);
+    await picture('training-form.png');
+    await point(`${box}.querySelector('h3')`);
+    await p.until('that it is closed', `!${says('which is the fastest')}`);
+    const mark = `${named('How much it can learn in all')}.parentNode.querySelector('button')`;
+    await p.js(`${mark}.focus(); 0;`);
+    checks.opensWithTheKeyboard = await p.js(says('16 is enough for a tone'));
+    await p.js(`${mark}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 0;`);
+    checks.escapeClosesIt = await p.js(`!${says('16 is enough for a tone')}`);
+    checks.everyOptionIsExplained = await p.js(`[...${box}.querySelectorAll('form:has(.explained) :is(input:not([type=checkbox]), select)')].every((i) => document.getElementById(i.getAttribute('aria-describedby'))?.textContent.length > 20)`);
+
+    // Train. Only what was changed is sent.
+    await p.js(`${named('How often it reads all examples')}.value = 10; ${box}.querySelector('input[type=checkbox]').click(); 0;`);
+    await press('Start the training');
+    await arrives('A training starts: our-answers-1');
+    checks.sendsTheOrder = last() === JSON.stringify(['/orders', { what: 'start', name: 'our-answers-1', model: 'middle', examples: 'trx_0123456789abcdef', epochs: 10, stop_model: true }]);
+    await comes();
+    await p.until('that it prepares', `${says('and prepares it')} && ${says('is stopped while the training runs')}`);
+    checks.onlyOneAtATime = await p.js(`${labelled('Start the training')}.disabled && !${labelled('Remove training from this server')}`);
+    await comes({ phase: 'trains', progress: { step: 30, steps: 120, loss: 2, seconds_left: 1500, too_long: 3 } });
+    await p.until('how far it is', `${says('Step 30 of at most 120 · about 25 min left')} && ${box}.querySelector('li progress').value === 25`);
+    checks.saysWhatWasLeftOut = await p.js(says('3 examples left out'));
+    await picture('training-runs.png');
+    await press('Stop');
+    await arrives('It stops');
+    await comes();
+    await p.until('that it is stopped', says('⏸️ Stopped: our-answers-1'));
+    await press('Go on');
+    await arrives('A training goes on: our-answers-1');
+    checks.goesOnInTheSameWay = last() === JSON.stringify(['/orders', { what: 'go_on', name: 'our-answers-1', stop_model: true }]);
+    await comes({ state: 'failed', phase: null, why: `The memory was too small. ${EVIL}` });
+    await p.until('why it failed', says('The memory was too small.'));
+    await press('Go on');
+    await arrives('A training goes on');
+    await comes();
+    await p.until('that it runs', says('⏳ our-answers-1'));
+    await comes({ state: 'complete', phase: null, bytes: 2.5e9 });
+    await p.until('that it is complete', says('✅ our-answers-1'));
+    await press('Put it among the models');
+    await arrives('It puts this among the models: our-answers-1');
+    await comes();
+    await p.until('that it is there', says('before people get it'));
+    await press('For a data centre');
+    await arrives('It makes the folder for a data centre: our-answers-1');
+    await comes();
+    await p.until('that it is being made', says('⏳ The folder for a data centre is being made'));
+    await comes('folder');
+    await p.until('where it is', `${says('As a folder for NVIDIA Dynamo')} && !${labelled('For a data centre')}`);
+    await picture('training-complete.png');
+
+    // What can't be undone asks first.
+    const inTheList = (text) => `[...${box}.querySelectorAll('li')].find((l) => l.textContent.includes('our-answers-1')).querySelectorAll('button')`;
+    await p.js(`[...${inTheList()}].find((b) => b.textContent === 'Delete').click(); 0;`);
+    checks.deletingAsksFirst = await p.js(`${says('Its examples and its result go with it. The copy among the models stays')} && document.activeElement === ${labelled('Keep it')}`);
+    await press('Delete it');
+    await arrives('It deletes our-answers-1');
+    await comes();
+    await p.until('that it is deleted', says('our-answers-1 is deleted.'));
+    await press('Remove training from this server');
+    checks.removingAsksFirst = await p.js(says('Examples, trainings and models stay, and you can add it again.'));
+    await press('Remove it');
+    await arrives('Training is being removed');
+    await comes();
+    await p.until('the offer again', `${says('Training is optional')} && ${labelled('Add training')} !== undefined`);
+    checks.isText = await p.js("document.title !== 'owned' && !document.querySelector('.training-admin img')");
+
+    // Who may only look has no buttons.
+    Object.assign(server.now, { may_change: false });
+    await comes('installed');
+    const q = await visit(`${site.base}/admin?tab=training`);
+    await q.until('the page', says('3. Trainings'));
+    checks.onlyLooking = await q.js(`[...${box}.querySelectorAll('button')].every((b) => b.closest('[hidden]'))`);
+
+    checks.pagesFollowThePolicy = p.violations.length + q.violations.length === 0;
+    finish(checks, { violations: [...p.violations, ...q.violations] });
+});

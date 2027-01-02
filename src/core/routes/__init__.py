@@ -49,6 +49,7 @@ from .sign_in import router as sign_in_router
 from .studio import router as studio_router
 from .threads import router as threads_router
 from .threads import runs_router
+from .training import router as training_router
 from .updates import router as updates_router
 from .usage import router as usage_router
 from .wireguard import router as wireguard_router
@@ -102,6 +103,7 @@ __all__ = [
     "settings_router",
     "sign_in_router",
     "service_accounts_router",
+    "training_router",
     "updates_router",
     "usage_router",
     "working_hours_router",

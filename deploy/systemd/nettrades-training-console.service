@@ -1,0 +1,31 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-training-console.service
+# PURPOSE:
+#   The server's side of the administrator's page "Train a model" (#945):
+#   scripts/training-console.py tells the Coordinator what can be trained here and
+#   trains a model when an administrator asked for it. Started by
+#   nettrades-training-console.timer. To turn the page off:
+#   `sudo systemctl disable --now nettrades-training-console.timer`.
+#
+#   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/backup-timer.sh.
+#   The deploy user runs it, as the nightly backup.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES training page
+Documentation=file://@INSTALL_DIR@/docs/developer/training-on-the-server.md
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/training-console.py
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+# A training takes as long as it takes. It can be stopped on the page.
+TimeoutStartSec=infinity

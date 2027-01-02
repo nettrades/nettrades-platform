@@ -4,6 +4,12 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 
 **Is it what you need?** For facts, use [documents and answers of experts](ask-someone.md) instead. The model looks them up, you can change them at any time, and the answer can say where it is from. Models learn new facts poorly, and then invent others. Train when the facts are right and the way of answering isn't.
 
+## The easiest way: on the screen
+
+An administrator opens **Train a model** in the admin console, or in the Launcher under **Organisation**, and presses **Add training**. Then add a file of examples, choose it, and press **Start the training**. The page says what the server needs and how long it takes, picks the graphics card itself, and explains each option when the mouse is over it. At the end, **Put it among the models** makes the result ready to be chosen. [How this works](../developer/training-on-the-server.md).
+
+The rest of this page says what is behind it, and how to do the same with commands on the server.
+
 **What it is good for.** These are the use cases that we test every version with, each with questions that weren't among the examples:
 
 | Use case | For example | Examples |
@@ -28,7 +34,7 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 - Disk space: 25 GB while it is installed, 11 GB afterwards, for what trains models, and about three times the size of the model.
 - Examples. Some hundreds of good ones are better than thousands that nobody read.
 
-NETTRADES never stops the model that answers people to make room. If the card is full, the training says so and doesn't start. Use another computer, or a time when nobody needs the model.
+The model that answers people is never stopped unless you say so: the page asks whether it may rest until the training ends. The command doesn't stop it. If the card is full, it says so and doesn't start.
 
 ## 1. Install what trains models
 

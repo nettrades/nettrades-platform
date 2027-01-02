@@ -10427,6 +10427,199 @@ Validation Error
 
 
 
+## GET /training
+
+Read Training
+
+Whether a model can be trained on the server, the files of examples, the
+trainings and how far they are, and what the last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /training/examples
+
+Add Examples
+
+A file of examples, one in each line: {"messages": [{"role": "user",
+"content": "..."}, {"role": "assistant", "content": "..."}]}. Lines that seem
+to hold a key, a password, an e-mail address or a number of a person aren't
+stored. Names of people aren't found: read the file first.
+
+
+
+
+### Request Body
+
+[NewExamples](#newexamples)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /training/examples/{key}
+
+Delete Examples
+
+Deletes a file of examples. A training that used it keeps its own copy until
+it is deleted too, and a model that learned from it knows it still.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| key | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /training/orders
+
+Take Back
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /training/orders
+
+Order
+
+An order for the server's next visit, within a minute. install and
+uninstall need nothing more; start a name, a model of the list and the id of a
+file of examples; go_on, delete, offer and folder the name of a training; stop ends what
+is going on and keeps the last checkpoint. offer puts the result among the
+models of the server, for this server and for clusters; folder puts it there as
+the folder that NVIDIA Dynamo, vLLM and SGLang load. stop_model: the server's own model makes room while it
+trains, and nobody gets answers from it until the end.
+
+
+
+
+### Request Body
+
+[TrainingOrder](#trainingorder)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /updates
 
 Read Updates
@@ -11576,6 +11769,16 @@ Where the answer is in the person's own conversations.
 | words |  |  |
 
 
+## NewExamples
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| text | string |  |
+
+
 ## PeerRequest
 
 
@@ -11734,6 +11937,25 @@ null: as a wider rule says.
 |-------|------|-------------|
 | consent |  |  |
 | objects | boolean |  |
+
+
+## TrainingOrder
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| batch |  |  |
+| epochs |  |  |
+| examples |  |  |
+| length |  |  |
+| model |  |  |
+| name |  |  |
+| on_processor | boolean |  |
+| rank |  |  |
+| rate |  |  |
+| stop_model | boolean |  |
+| what | string |  |
 
 
 ## Upload

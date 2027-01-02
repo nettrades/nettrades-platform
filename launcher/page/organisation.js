@@ -8,7 +8,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, views, head, empty, ask, reason, operationalMode, webInstead, problem, switchTab,
-   ModelRule, PeopleAdmin, GroupsAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, ProvidersAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, HoursAdmin, SettingsList, ConversationsAccess, ConversationsAdmin, DiagnosisAdmin, EgressView, NodesAdmin, UpdatesAdmin */
+   ModelRule, PeopleAdmin, GroupsAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, MailAdmin, ProvidersAdmin, BackupsAdmin, UsageView, FairnessAdmin, FirstPage, HoursAdmin, SettingsList, ConversationsAccess, ConversationsAdmin, DiagnosisAdmin, EgressView, NodesAdmin, TrainingAdmin, UpdatesAdmin */
 
 async function callCoordinator(method, path, body) {
     const r = await ask('coordinatorRequest', { method, path, body });
@@ -39,6 +39,7 @@ const organisation = (title, about, panels, top = null) => function () {
 views['org-diagnosis'] = organisation('Diagnosis', 'What works, what doesn’t, and what to do about it.', () => [DiagnosisAdmin]);
 views['org-models'] = organisation('Models and mode', 'Where questions may go, and which model answers them.', () => [ModelRule, EgressView], () => operationalMode('organisation'));
 views['org-store'] = organisation('Models on the server', 'What a cluster and the server’s own engine can load. Models on this computer are under Models.', () => [ModelsAdmin]);
+views['org-training'] = organisation('Train a model', 'Teach a model how your organisation answers. Optional: add it when you need it.', () => [TrainingAdmin]);
 views['org-network'] = organisation('Private network', 'Devices and NODEs that reach the Coordinator over the internet, through an encrypted network of their own.', () => [WireGuardAdmin]);
 views['org-people'] = organisation('People', 'Who is in your organisation, the groups of its departments, how they sign in, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, GroupsAdmin, ProvidersAdmin, WorkspacesAdmin, ExpertsAdmin]);
 views['org-keys'] = organisation('API keys', 'Programs use your AI with a key. Each belongs to a person or to a machine.', () => [KeysAdmin]);

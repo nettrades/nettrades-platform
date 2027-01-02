@@ -77,6 +77,7 @@ def test_the_service_runs_the_backup_as_the_deploy_user_at_low_priority():
         "service-console",
         "wireguard-console",
         "keycloak-mail-console",
+        "training-console",
     ],
 )
 def test_the_page_of_the_administrator_is_asked_every_minute(console):
@@ -205,7 +206,8 @@ def test_install_writes_both_units_and_enables_the_timer(tmp_path):
         "daemon-reload",
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
         " nettrades-model-console.timer nettrades-service-console.timer"
-        " nettrades-wireguard-console.timer nettrades-keycloak-mail-console.timer",
+        " nettrades-wireguard-console.timer nettrades-keycloak-mail-console.timer"
+        " nettrades-training-console.timer",
     ]
 
 
@@ -223,6 +225,7 @@ def test_install_twice_changes_nothing_the_second_time(tmp_path):
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
         " nettrades-model-console.timer nettrades-service-console.timer"
         " nettrades-wireguard-console.timer nettrades-keycloak-mail-console.timer"
+        " nettrades-training-console.timer"
     ]
 
 
@@ -264,6 +267,7 @@ def test_without_systemd_a_cron_line_runs_the_backup_unattended(tmp_path):
         f"* * * * * {REPO}/scripts/model-console.py >/dev/null 2>&1",
         f"* * * * * {REPO}/scripts/service-console.py >/dev/null 2>&1",
         f"* * * * * {REPO}/scripts/keycloak-mail-console.py >/dev/null 2>&1",
+        f"* * * * * {REPO}/scripts/training-console.py >/dev/null 2>&1",
     ]
     assert list(unit_dir.iterdir()) == [] and calls == []
 

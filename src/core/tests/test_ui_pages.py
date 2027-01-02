@@ -336,6 +336,8 @@ def test_the_image_shares_files_with_the_launcher():
         "cluster-admin.js",
         "models-admin.js",
         "speech-admin.js",
+        "explain.js",
+        "training-admin.js",
         "services-admin.js",
         "diagnosis-admin.js",
         "support-file-admin.js",

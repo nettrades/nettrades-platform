@@ -92,3 +92,16 @@
 /* The support file (support-file-admin.js) */
 .support-file { margin-top: 22px; }
 .support-file pre { max-height: 360px; overflow: auto; padding: 10px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border, rgba(255, 255, 255, 0.12)); border-radius: 8px; }
+/* An explanation beside an option (explain.js) */
+.explained { position: relative; display: flex; align-items: center; gap: 6px; }
+.explained-mark {
+    display: grid; place-items: center; width: 24px; height: 24px; margin: -4px 0; padding: 0; font: inherit; font-size: 12px; line-height: 1;
+    color: var(--muted, #8a9bb5); background: none; border: 1px solid var(--border, rgba(255, 255, 255, 0.3)); border-radius: 50%; cursor: help;
+}
+.explained-text {
+    position: absolute; z-index: 20; inset-block-end: 100%; inset-inline-start: 0; display: none; box-sizing: border-box; width: max-content; max-width: min(28em, 100%);
+    padding: 8px 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.3)); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.explained:is(:hover, :focus-within):not(.explained-closed) > .explained-text { display: block; }
+.training-admin progress:not([value]) { accent-color: var(--blue, #4a8aff); }

@@ -93,6 +93,7 @@ api:
   /settings: [use.settings]
   /studio: [person.assistant]
   /threads: "untested: unit tests"
+  /training: [host.training]
   /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
   /usage: [use.usage]
   /working-hours: [use.settings]

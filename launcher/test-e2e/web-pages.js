@@ -38,6 +38,7 @@ const backupsStandIn = require('./backups-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
+const trainingStandIn = require('./training-stand-in');
 const servicesStandIn = require('./services-stand-in');
 const diagnosisStandIn = require('./diagnosis-stand-in');
 const egressStandIn = require('./egress-stand-in');
@@ -65,6 +66,7 @@ const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
     ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
     '/admin/api/coordinator/model-store': modelsStandIn(EVIL).answer('GET')[0],
+    '/admin/api/coordinator/training': trainingStandIn(EVIL, true).answer('GET', '')[0],
     '/admin/api/coordinator/diagnosis': diagnosisStandIn(EVIL).answer('GET', '/diagnosis')[0],
     '/admin/api/coordinator/service-desk': servicesStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/api/wireguard/screen': wireguardStandIn(EVIL).answer('GET', '/api/wireguard/screen')[0],
@@ -511,6 +513,7 @@ app.whenReady().then(async () => {
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",
         models: "document.querySelectorAll('.model-rule-card').length === 4",
         store: "document.querySelector('.models-admin').textContent.includes('team/own<img')",
+        training: "document.querySelector('.training-admin').textContent.includes('Middle 4B<img')",
         network: "document.querySelector('.wireguard-admin').textContent.includes('Laptop <img')",
         backup: "document.querySelector('.backups-admin').textContent.includes('nettrades-backup-1 <img')",
     };

@@ -195,6 +195,7 @@ from routes import (
     sign_in_router,
     studio_router,
     threads_router,
+    training_router,
     updates_router,
     usage_router,
     wireguard_router,
@@ -752,6 +753,9 @@ app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(backups_router)
 app.include_router(model_store_router)
+
+# Training a model with the organisation's own examples (#945).
+app.include_router(training_router)
 app.include_router(service_desk_router)
 app.include_router(diagnosis_router)
 app.include_router(settings_router)
