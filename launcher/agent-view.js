@@ -29,10 +29,14 @@
      * The request for a chat with tools: { model, messages, ... } as the
      * Responses API has it. use: { files } for the NODE's own, { documents } for
      * the person's documents, { code } for the sandbox, { programs } the names
-     * of others.
+     * of others. A first message from the system is what the person wants the
+     * model to be told (page/presets.js): the NODE puts its own words about the
+     * tools behind it.
      */
-    function requestOf({ messages, ...rest }, { files, documents, code, programs = [] }) {
-        return { ...rest, input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [CODE] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
+    function requestOf({ messages: all, ...rest }, { files, documents, code, programs = [] }) {
+        const told = all.length > 0 && all[0].role === 'system';
+        const messages = told ? all.slice(1) : all;
+        return { ...rest, ...(told && { instructions: all[0].content }), input: messages, tools: [...(files ? [LABEL] : []), ...(documents ? [DOCUMENTS] : []), ...(code ? [CODE] : []), ...programs].map((name) => ({ type: 'mcp', server_label: name })) };
     }
 
     /** The passages that a search gave the model: where they are, and not what they say. */

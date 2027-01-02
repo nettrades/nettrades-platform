@@ -89,6 +89,14 @@ The Coordinator makes the account in Keycloak and answers with a `first_password
 | `unavailable` | Keycloak didn't answer. The invitation counts; `POST /identity/invitations/{id}/password` makes the password later |
 | `not_set_up` | There is no `nettrades-people` client secret yet: run `scripts/init-keycloak.sh` |
 
+**By e-mail (#624).** With `"mail": true`, and with `POST /identity/invitations/{id}/mail` for one that is open, Keycloak mails the person a link where they choose their password.
+
+- `mailed` in the answer says whether the mail server took the mail. Then `first_password` is null: nobody has one to pass on. When it is false, also because nobody knows, the answer has the first password, so the administrator can go on.
+- `can_mail` in `GET /identity/invitations` says whether Keycloak has a mail server ([Forgot password](#forgot-password)).
+- The link is Keycloak's own (`execute-actions-email`). It works once and until the invitation ends, for three days at most. It leads to a page with a button, so a program that opens the links of a mail uses nothing up.
+- The mail is sent during the request and not by a background job: the administrator hears at once whether it went. The words are in `deploy/docker/keycloak/themes/nettrades/email`.
+- It is for an account with a password in Keycloak. Somebody with the organisation's own sign-in gets a link from the administrator, as below.
+
 The invited person signs in through Keycloak. On their first request, a matching **verified** e-mail address uses the invitation, unless it has a link. A single transaction then:
 - creates the principal;
 - links the identity;
@@ -122,6 +130,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
+**A new password on the server** (`src/core/new_password.py`): `nettrades new-password [address] [--second-factor] [--yes]` is for the only owner, who can't ask anybody. It runs in the Coordinator's container and uses the same code as **New password** under People. Without an address it takes the only owner; when there are several, it lists them. It is in the record of changes as done by `server`, and the owners and administrators hear of it under the bell. Whoever can use Docker on the server can run it; there is no way to it over the network.
+
 ## Forgot password
 
 Keycloak sends its own mails through the [mail server of the notifications](notifications.md#by-e-mail) (#624). For people: [the guide](../user/notifications-by-email.md#forgot-password-on-the-sign-in-page).
@@ -144,9 +154,13 @@ After a failure it tries again in ten minutes. Once a day it hands the settings 
 
 Keycloak sends the same person another mail only after a pause. What it sends isn't in the [record of what leaves](one-way-out.md), which is the Coordinator's own.
 
-**Not yet:** a mail server whose certificate comes from the organisation's own authority. Then Keycloak gets no mail server, and the page of the administrator says so.
+**A mail server with a certificate of the organisation's own authority** ([#901](https://github.com/nettrades/nettrades-platform/issues/901)). Keycloak reads the folder `deploy/docker/keycloak/truststores` only when it starts, so the program puts the certificate of the authority there, starts Keycloak again and waits until it is ready. Nobody can sign in for about a minute; whoever is signed in stays so.
 
-**Tests** with a real Keycloak: `test_keycloak_forgot_password.py`.
+- It does this only when the certificate has changed, and when it goes: another password, or the settings once a day, start nothing.
+- When Keycloak doesn't start with the certificate, the program takes it away and starts Keycloak without it. Keycloak then gets no mail server, and the page of the administrator says so. The program tries again the next day, or when somebody enters the mail server again.
+- Keycloak then trusts this authority for everything that it connects to, also for the organisation's own sign-in provider. It is the administrator's choice whom to trust, so enter only an authority of your own.
+
+**Tests** with a real Keycloak: `test_keycloak_forgot_password.py` and `test_keycloak_own_authority.py`.
 
 ## The organisation's own sign-in
 
@@ -214,7 +228,7 @@ Keycloak puts the provider into the access token (`identity_provider`, from the 
 | `GET /identity/providers` | yes | admin or auditor |
 | `PUT`/`DELETE /identity/providers/{kind}`, `PUT /identity/providers/{kind}/state`, `PUT /identity/providers/{kind}/joining`, `POST /identity/join-requests/decide` | yes | admin |
 | `GET /identity/join-requests` | yes | admin or auditor |
-| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
+| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password`, `/mail` and `/link`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
 | `POST /identity/invitations/accept` | no (401) | nobody needs a role: a valid sign-in and the link |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |

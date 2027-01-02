@@ -10,6 +10,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 )
 
 // #102: the daemon's memory check reads the engine arguments, the GPUs,
@@ -95,4 +96,44 @@ func TestTheDaemonsCheckUsesTheRealFigures(t *testing.T) {
 	if r := c.result(context.Background(), filepath.Join(dir, "missing.gguf"), ""); r.Verdict != admission.NotChecked {
 		t.Fatalf("missing file: %+v", r)
 	}
+}
+
+// #296: the check counts with what the person chose for the model. A context
+// that was chosen isn't shortened, and a model that is kept off the graphics
+// card needs system memory for all of it.
+func TestTheCheckCountsWithWhatWasChosen(t *testing.T) {
+	path := writeModel(t, t.TempDir(), "m.gguf", 2<<30)
+	set := modelset.Settings{}
+	c := &memoryCheck{
+		gpus: func(context.Context) gpu.Result {
+			return gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "RTX", VRAMFreeMiB: 3072}}}
+		},
+		setting: func() string { return admission.Balanced }, offload: true, reserve: 1024,
+		available: func() uint64 { return 1 << 30 }, capBytes: 8 << 30,
+		// 512 MiB of KV cache for each 4,096 tokens.
+		info: func(string) (gguf.Info, error) {
+			return gguf.Info{BlockCount: 32, EmbeddingLength: 4096, HeadCount: 32, HeadCountKV: 8, ContextLength: 32768}, nil
+		},
+		chosen: func(_ context.Context, model string) (modelset.Settings, error) {
+			if model != "m.gguf" {
+				t.Errorf("asked for %q", model)
+			}
+			return set, nil
+		},
+	}
+	check := func(want string, needed uint64) {
+		t.Helper()
+		// 2 GiB on the card and 1 GiB beside it.
+		if r := c.result(t.Context(), path, ""); r.Verdict != want || r.NeededBytes != needed {
+			t.Fatalf("%+v, want %s with %d", r, want, needed)
+		}
+	}
+	check(admission.ShorterContext, 2<<30+512<<20)
+	short, long := 8192, 32768
+	set.ContextLength = &short
+	check(admission.Fits, 3<<30)
+	set.ContextLength = &long // it would be started with all of it
+	check(admission.Refused, 6<<30)
+	set = modelset.Settings{GraphicsCard: modelset.CardOff}
+	check(admission.Refused, 2<<30+512<<20)
 }

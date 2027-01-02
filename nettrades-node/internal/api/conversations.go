@@ -8,6 +8,9 @@
 //
 //	PUT /v1/conversations/{id} sends the messages from a place on:
 //	  {"title": "...", "from": 0, "messages": [{"role": "user", "content": "..."}]}
+//	"instructions": {"name", "text"} are what the model is told in this
+//	conversation (#296); with both empty it has none any more, and left out
+//	they stay as they are.
 //	The id is a UUID that the caller makes. Sending the same again changes
 //	nothing, so a caller that got no answer can repeat it.
 //
@@ -31,13 +34,14 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 )
 
 const maxConversationBody = 16 << 20
 
 // Conversations is what the API needs from internal/history.
 type Conversations interface {
-	Save(ctx context.Context, id, title string, from int, messages []history.Message) (history.Conversation, error)
+	SaveWith(ctx context.Context, id, title string, from int, messages []history.Message, told *preset.Instructions) (history.Conversation, error)
 	List(ctx context.Context, before *history.Conversation, limit int) ([]history.Conversation, error)
 	Get(ctx context.Context, id string) (history.Conversation, []history.Message, error)
 	Delete(ctx context.Context, id string) (kept bool, err error)
@@ -57,7 +61,7 @@ func conversationErr(w http.ResponseWriter, err error) {
 	var invalid history.InvalidError
 	code := http.StatusInternalServerError
 	switch {
-	case errors.As(err, &invalid):
+	case errors.As(err, &invalid), errors.Is(err, preset.ErrInvalid):
 		code = http.StatusUnprocessableEntity
 	case errors.Is(err, history.ErrNotFound):
 		code = http.StatusNotFound
@@ -124,9 +128,10 @@ func (s *Server) saveConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title    string            `json:"title"`
-		From     int               `json:"from"`
-		Messages []history.Message `json:"messages"`
+		Title        string               `json:"title"`
+		From         int                  `json:"from"`
+		Messages     []history.Message    `json:"messages"`
+		Instructions *preset.Instructions `json:"instructions"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxConversationBody))
 	dec.DisallowUnknownFields()
@@ -139,7 +144,7 @@ func (s *Server) saveConversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	saved, err := c.Save(r.Context(), r.PathValue("id"), body.Title, body.From, body.Messages)
+	saved, err := c.SaveWith(r.Context(), r.PathValue("id"), body.Title, body.From, body.Messages, body.Instructions)
 	if err != nil {
 		conversationErr(w, err)
 		return

@@ -10,7 +10,9 @@
 #   The Coordinator may do neither. So scripts/keycloak-mail-console.py comes
 #   once a minute, as the other programs of the server do (server_console.py).
 #   It hears here what Keycloak should have, and hands it over when it changed.
-#   The answer names the mail server, and never holds its password.
+#   The answer names the mail server, and never holds its password. The program
+#   also gives Keycloak the certificate of the organisation's own authority,
+#   when the mail server has one of it (#901).
 #
 #   WHAT KEYCLOAK SHOULD HAVE is one version of the settings, or "off": without
 #   a mail server, when it is switched off, when the operational mode doesn't
@@ -44,8 +46,9 @@ AWAY = dt.timedelta(minutes=5)  # the program on the server doesn't come
 
 # What the program can say went wrong, and what the screen says about it.
 WHY = {
-    "own_ca": "The mail server has a certificate of your own authority, and the"
-    " sign-in service can't check that yet. Notifications do work.",
+    "certificate": "The sign-in service didn't start with the certificate of"
+    " your own authority, and goes on without it. Notifications do work. Check the"
+    " certificate, and enter the mail server again.",
     "changing": "The mail server is being changed. It goes on by itself.",
     "vault": "The program on the server couldn't read the vault.",
     "keycloak": "The sign-in service didn't take the settings.",

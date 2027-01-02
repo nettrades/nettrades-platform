@@ -271,5 +271,14 @@ func (s *Store) keepReplaced(ctx context.Context, tx *sql.Tx, seal cipher.AEAD, 
 		" VALUES (?, ?, ?, ?, ?, ?)", copied, sealed, organisation, created, changed, s.now().UnixMilli()); err != nil {
 		return err
 	}
+	told, err := toldIn(ctx, tx, seal, id)
+	if err != nil {
+		return err
+	}
+	if told != nil {
+		if err := tell(ctx, tx, seal, copied, *told); err != nil {
+			return err
+		}
+	}
 	return write(ctx, tx, seal, copied, 0, old)
 }

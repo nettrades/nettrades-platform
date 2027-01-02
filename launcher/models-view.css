@@ -103,3 +103,13 @@
 .bar-ready { flex: 1; justify-content: flex-end; }
 .bar-text { margin-inline-end: auto; font-size: 13px; color: var(--good); }
 .bar-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ─── The settings of a model (model-settings.js) ─── */
+.model-settings { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.model-settings-title { margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.model-setting { margin-bottom: 14px; }
+.model-setting label { display: block; margin-bottom: 6px; font-size: 13px; }
+.model-setting select { width: 100%; max-width: 420px; }
+.model-setting .models-hint { margin: 6px 0 0; }
+.model-setting-said { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--text); }
+.model-setting-said:empty { display: none; }

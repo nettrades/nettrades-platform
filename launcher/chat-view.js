@@ -29,7 +29,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, AgentView */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, Presets, AgentView */
 (function (root) {
     'use strict';
 
@@ -168,7 +168,7 @@
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             workspace: OrganisationChats.control(anotherWorkspace),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
-            think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools), organisation: ChatOrganisation.control(() => chosen().tools, () => draw()),
+            presets: Presets.control(() => state.talk, isLocal), think: thinkFirst(), files: ChatFiles.control(() => chosen().tools), documents: Documents.control(() => chosen().tools), code: ChatCode.control(() => chosen().tools), programs: Programs.control(() => chosen().tools), organisation: ChatOrganisation.control(() => chosen().tools, () => draw()),
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
@@ -176,7 +176,7 @@
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, ui.workspace.el, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, ui.organisation.el, temperature(), ui.clear);
+        controls.append(model, ui.workspace.el, ui.presets.el, ui.think, ui.files.el, ui.documents.el, ui.code.el, ui.programs.el, ui.organisation.el, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -321,7 +321,7 @@
         drawTools();
     }
 
-    const drawTools = () => [ui.files, ui.documents, ui.code, ui.programs, ui.organisation, ui.workspace, ui.attached].forEach((x) => x.draw());
+    const drawTools = () => [ui.presets, ui.files, ui.documents, ui.code, ui.programs, ui.organisation, ui.workspace, ui.attached].forEach((x) => x.draw());
 
     function drawThinking() {
         const m = chosen();
@@ -518,6 +518,7 @@
             drawModels(state.chatModelList);
         }
         OrganisationChats.opened(talk);
+        ui.presets.draw();
         draw({ toEnd: true });
         ui.input.focus();
     }
@@ -577,7 +578,7 @@
         // The driver of a graphics card prepares itself for each new model,
         // up to half a minute in all, and keeps that for the next time.
         const slow = list.loaded === model && setTimeout(() => { msg.waiting = 'Getting ready. The first answers of a new model take longer, only once…'; draw(); }, SLOW_MS);
-        const body = { model, messages };
+        const body = { model, messages: Presets.withInstructions(messages, state.talk.instructions) };
         if (state.temperature !== null) body.temperature = state.temperature;
         if (ui.files.on()) body.files = true;
         if (ui.documents.on()) body.documents = true;

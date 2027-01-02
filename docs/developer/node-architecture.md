@@ -87,6 +87,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
   On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
+- `GET /v1/model-settings/{name}`, `PUT /v1/model-settings/{name}` — what the person chose for one model (#296; see "Settings for each model").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
 - `GET /v1/models/download` — every download with its progress and speed, and the space left on the models drive. `POST /v1/models/download/{id}/pause` and `/resume` stop and continue one; `DELETE /v1/models/download/{id}` stops it and deletes what has arrived (see "Downloads" below).
 - `DELETE /v1/models/{name}` — delete a downloaded model. The loaded model is stopped first.
@@ -119,6 +120,24 @@ Installer registers the service. Uninstaller removes it.
 - **A NODE on its own:** the person at the computer chooses, from the in-app catalogue.
 - **A NODE with a Coordinator:** the person still chooses the model of the chat on this computer. For everything that goes through the Coordinator, the administrator's [rule](model-rules.md) counts.
 - **A computer in an RPC cluster:** its graphics card works for the cluster's one model, which the administrator chooses for everyone ([RPC clusters](rpc-clusters.md)).
+
+### Settings for each model
+
+On the Models screen of the Launcher, under **Details** and **Settings**, a person can choose three things for a model (#296, `internal/modelset`):
+
+| Setting | Without a choice | Argument of `llama-server` |
+|---|---|---|
+| `context_length`, from 4,096 to the model's own | As much as fits (`--fit`) | `--ctx-size` |
+| `graphics_card`: `"off"` | As much of the model as fits | `--n-gpu-layers 0` |
+| `temperature`, from 0 to 2 | As the model's maker chose | `--temp` |
+
+- **The context is what counts for the memory.** Measured with a model of 0.6 GB on a processor: 8.1 GB of memory with its own context of 65,536 tokens, and 1.7 GB with 8,192.
+- **Where they are:** in `node.db`, one row for each model. They go when the model is deleted.
+- **For whom:** everybody who uses the model on this computer, other programs and the Coordinator too. Only the Launcher can change them, not an application key. A request that names its own temperature keeps it.
+- **When:** from the next question on. The model is started again then, which ends an answer that is being written for somebody else, as a change to another model does.
+- **The memory check** counts with them. `--fit` doesn't shorten a context that was chosen, so a model can be refused with it that loads without.
+- **No number of layers.** `--fit` keeps the reserve on the graphics card free only while it may choose the number itself ([safety limits](node-host-safety.md)).
+- `PUT` replaces all three; `null` and `""` go back to automatic. `GET /v1/models` names the context in force.
 
 The reasons, and what vLLM, SGLang and NVIDIA Dynamo allow, are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
@@ -192,7 +211,7 @@ is correct for the current code.
 | Windows service | SCM name `NETTRADESNode`, display name "NETTRADES Node". |
 | Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\NODE` (Windows service). Not `~/.nettrades/bin`. |
 | Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
-| SQLite `node.db` | Built (#9): conversations and application keys. See [What the NODE saves](#what-the-node-saves-9). |
+| SQLite `node.db` | Built (#9): conversations, saved instructions and application keys. See [What the NODE saves](#what-the-node-saves-9). |
 | API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
 
 ### API
@@ -277,13 +296,36 @@ on this computer. Nothing sends them anywhere.
 ```
 GET    /v1/conversations?limit=&before=&id=   the last changed first; before and id are those of the last one known
 GET    /v1/conversations/{id}                 one with its messages
-PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...]}: its messages from a place on
+PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...], "instructions": {"name", "text"}}: its messages from a place on
 DELETE /v1/conversations/{id}                 204: for good; 200 {"kept": true}: off the list, kept for the organisation; 403: not allowed
 DELETE /v1/conversations                      {"deleted", "kept", "refused"}: how many of each
 ```
 
 They need the Launcher's token; an application key gets 403. Saving to a
 conversation that was deleted is 404, so a late answer doesn't bring it back.
+
+**Instructions** (`internal/preset`, #296) are what a person wants a model to be
+told before it answers. They write them once and choose them in any chat.
+
+- Names and texts are encrypted with the same key as the conversations.
+- A chat has its own copy, which is saved with it. So it goes on as it began
+  when the saved ones are changed or deleted. Where the organisation keeps
+  chats, the copy for it has the instructions of that time.
+- In `PUT /v1/conversations/{id}`, `instructions` left out stay as they are, and
+  with an empty name and text there are none any more.
+- At most 200 of them, each with a name of 80 and a text of 20,000 characters.
+- The Launcher (`page/presets.js`) sends them as the first message, from
+  `system`. For a chat with tools they become `instructions` of the request, and
+  the NODE puts its own words about the tools behind them. They aren't sent to
+  the Coordinator.
+
+```
+GET    /v1/presets        {"presets": [{"id", "name", "text", "changed_at"}]}
+PUT    /v1/presets/{id}   {"name", "text"}; the caller makes the ID, a UUID, so a repeated request makes no second one
+DELETE /v1/presets/{id}   204
+```
+
+These need the Launcher's token too.
 
 ### Token
 

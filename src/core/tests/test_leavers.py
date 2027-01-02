@@ -202,7 +202,7 @@ def test_the_administration_says_which_provider_is_on(org, monkeypatch):
     from test_providers import ENTRA, Keycloak
 
     k = Keycloak()
-    monkeypatch.setattr(accounts, "_keycloak", lambda: k)
+    monkeypatch.setattr(accounts, "_keycloak", lambda *_: k)
     monkeypatch.setattr(providers, "_keycloak", lambda: k)
     k.used.add("own-entra")
     k.users["olga"] = {"id": "olga", "enabled": True, "password": True}

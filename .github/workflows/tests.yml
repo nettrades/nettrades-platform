@@ -39,11 +39,14 @@ jobs:
           pip install -r src/core/requirements.txt
           pip install -r requirements/requirements-dev.txt
           pip install shellcheck-py
-      - name: Install OpenBao (init-openbao.sh is tested against a real server)
+      # init-openbao.sh is tested against a real server: the one of
+      # docker-compose.yaml, taken out of its image, which is pinned by digest.
+      - name: Install the platform's OpenBao
         run: |
-          curl -sSL -o bao.tgz https://github.com/openbao/openbao/releases/download/v2.5.0/bao_2.5.0_Linux_x86_64.tar.gz
-          echo "ec664e934bf77a8dfc389b92605c6fa420216e696bf865daff9a5a356af388d3  bao.tgz" | sha256sum -c -
-          tar -xzf bao.tgz bao
+          image=$(grep -oP '(?<=image: )ghcr.io/openbao/openbao:\S+' deploy/docker/docker-compose.yaml | sort -u)
+          container=$(docker create "$image")
+          docker cp "$container:/usr/bin/bao" bao
+          docker rm "$container"
           sudo install -m 0755 bao /usr/local/bin/bao
           bao version
       # The image of docker-compose.yaml, so the tests run on the database that is

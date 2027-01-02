@@ -30,6 +30,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,6 +130,11 @@ type Config struct {
 	// already: an error (ErrNotAllowed) refuses it (#616). nil: every model
 	// is allowed.
 	Allowed func(ctx context.Context, path string) error
+	// Chosen gives the arguments for what the person chose for this model
+	// (#296, internal/modelset). They come after ExtraArgs, and the last one
+	// counts in llama-server. It is asked for every request: a model that
+	// runs with others is started again first. nil: nothing is chosen.
+	Chosen func(ctx context.Context, model string) ([]string, error)
 }
 
 // Manager locking:
@@ -146,6 +152,7 @@ type Manager struct {
 	sup    *supervisor.Supervisor
 	cur    string
 	url    string
+	chosen []string // what Config.Chosen gave when cur was started
 	closed bool
 
 	closeCtx context.Context
@@ -434,6 +441,12 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 			return "", err
 		}
 	}
+	var chosen []string
+	if m.cfg.Chosen != nil {
+		if chosen, err = m.cfg.Chosen(ctx, model); err != nil {
+			return "", err
+		}
+	}
 
 	// Abort the wait if either the request or the manager goes away.
 	wctx, cancel := context.WithCancel(ctx)
@@ -446,18 +459,18 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 		m.mu.Unlock()
 		return "", ErrClosed
 	}
-	sup, cur, url := m.sup, m.cur, m.url
+	sup, cur, url, with := m.sup, m.cur, m.url, m.chosen
 	m.mu.Unlock()
 
 	running := sup != nil && cur != "" && sup.Status().State == supervisor.StateRunning
-	if running && cur == model {
+	if running && cur == model && slices.Equal(with, chosen) {
 		if err := waitReady(wctx, url, m.cfg.ReadyWithin, sup); err == nil {
 			return url, nil
 		}
 	}
 	if m.cfg.Admit != nil {
 		releasing := ""
-		if running && cur != model {
+		if running && (cur != model || !slices.Equal(with, chosen)) {
 			if p, err := m.ModelPath(cur); err == nil {
 				releasing = p
 			}
@@ -485,6 +498,7 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 		"--no-ui",
 	}, m.thinkingArgs(path)...)
 	args = append(args, m.cfg.ExtraArgs...)
+	args = append(args, chosen...)
 
 	if sup == nil {
 		sc := m.cfg.Super
@@ -510,7 +524,7 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	}
 	newURL := "http://127.0.0.1:" + strconv.Itoa(port)
 	m.mu.Lock()
-	m.sup, m.cur, m.url = sup, model, newURL
+	m.sup, m.cur, m.url, m.chosen = sup, model, newURL, chosen
 	closed := m.closed
 	m.mu.Unlock()
 	if closed { // Close() ran while we were starting: do not leave a child behind

@@ -69,7 +69,9 @@ PURPOSE:
 
 ## NETTRADES - THE FUTURE OF WORK
 
-**The Nettrades Platform is designed to build the Sovereign AI Infrastructure of the Autonomous Enterprises of the future.**
+**NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people stay in control of every change.**
+
+**Your data, your computers, your AI.**
 
 **NETTRADES™ Sovereign AI builds the entire Sovereign AI Infrastructure of an organisation, to allows people to work with AI agents.** 
 
@@ -113,7 +115,8 @@ The control plane for organisational AI.
 - **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
 - **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
 - **Connectors:** the Connector Gateway asks the organisation's business
-  systems. Odoo 18, 19 and 20 are supported, for reading. See
+  systems. Odoo 18, 19 and 20 and PostgreSQL databases are supported. In Odoo
+  the AI can also propose a change, and a person approves each one. See
   [`connector-architecture.md`](docs/developer/connector-architecture.md).
 - Optional: **Federate with Hub** for marketplace participation.
 - *Perfect for: enterprises requiring strict data sovereignty, compliance,
@@ -423,7 +426,7 @@ To change the code, work on a branch of your own and open a pull request against
 
 | Benefit | What It Means for You |
 |---------|----------------------|
-| **Data Sovereignty** | Your data never leaves your network. |
+| **Data Sovereignty** | In 100% Sovereign AI mode, the default, every AI request is answered on your own computers. Data goes to an outside system only if your administrator connects one or chooses a looser [mode](#-operational-modes). |
 | **Complete Control** | You own the infrastructure, the data, and the AI models. |
 | **No Vendor Lock-in** | Dual-licensed: **NETTRADES Source-Available 1.0** (`LicenseRef-NETTRADES-SourceAvailable-1.0`) or **Commercial** (`LicenseRef-NETTRADES-Commercial`). Inspect the code and run it independently under the source-available terms. |
 | **Cost Predictability** | Flat licensing fee. No per-token charges. No cloud egress fees. |
@@ -471,7 +474,7 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | **🌐 Computers join with a token** | A one-time token connects a computer's graphics cards to the Coordinator, encrypted. |
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Through connectors to the systems the organisation has, such as Odoo |
-| **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Asks the systems that an administrator connects. Odoo 18, 19 and 20 today, for reading; others need an adapter. |
+| **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Asks the systems that an administrator connects. Odoo 18, 19 and 20 and PostgreSQL databases today; others need an adapter. In Odoo the AI can also [propose a change](docs/user/business-systems.md#let-the-ai-propose-changes), which a person approves or refuses. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/building-agents.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
 | **🙋 [Ask an expert](docs/user/ask-someone.md)** | A colleague who knows the subject checks an answer of the AI, or answers instead. It works from the chat, without the internet and without leaving your organisation. |

@@ -172,10 +172,11 @@ const ok = (data) => ({ success: true, status: 200, data });
 stored('nodeConversations', ({ before, limit }) => ok({ conversations: [...saved.values()].filter((c) => !before || c.changed_at < before)
     .sort((a, b) => (a.changed_at < b.changed_at ? 1 : -1)).slice(0, limit).map(about) }));
 stored('nodeConversation', (id) => saved.has(id) && ok({ conversation: about(saved.get(id)), messages: saved.get(id).messages }));
-stored('nodeConversationSave', (id, { title, from, messages }) => {
+stored('nodeConversationSave', (id, { title, from, messages, instructions }) => {
     const c = saved.get(id) || (from === 0 && { id, title, own: true, created_at: new Date().toISOString(), messages: [] });
     if (!c) return null;
     Object.assign(c, { title: title || c.title, changed_at: new Date().toISOString(), messages: [...c.messages.slice(0, from), ...messages] });
+    if (instructions) c.instructions = instructions.text ? instructions : undefined; // both empty: none any more
     saved.set(id, c);
     return ok({ conversation: about(c) });
 });
@@ -190,6 +191,17 @@ stored('nodeConversationsDelete', () => {
     for (const c of [...saved.values()]) counts[drop(c)] += 1;
     return ok(counts);
 });
+
+// The instructions that a person saved (#296), as the NODE keeps them.
+const presets = new Map();
+const noText = { success: false, status: 422, data: { error: { message: 'instructions need a name and a text' } } };
+stored('nodePresets', () => ok({ presets: [...presets.values()].sort((a, b) => a.name.localeCompare(b.name)) }));
+stored('nodePresetSave', (id, { name, text }) => {
+    if (!name.trim() || !text.trim()) return noText;
+    presets.set(id, { id, name: name.trim(), text: text.trim(), changed_at: new Date().toISOString() });
+    return ok({ preset: presets.get(id) });
+});
+stored('nodePresetDelete', (id) => presets.delete(id) && ok(null));
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);

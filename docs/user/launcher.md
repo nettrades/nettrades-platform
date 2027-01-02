@@ -32,6 +32,15 @@ They are saved on this computer only, encrypted, so that you can go on later.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
 
+### Tell a model how to answer
+
+With **Instructions** above the chat you tell a model on this computer something that counts for the whole chat, such as “Answer in short sentences” or “You help me with letters to customers”.
+
+1. Choose **New…**, give them a name, write what the model should know, and press **Save**.
+2. In any other chat, choose them by their name. They count from your next question. **None** takes them away.
+
+**Edit** changes or deletes them. A chat that has them already keeps what it had, and the menu then says *only in this chat*. They are saved on this computer, encrypted, and aren't used with your organisation's models.
+
 ## Chat with your organisation's models
 
 Sign in to your organisation under **Settings, General**. Its models and agents are then in the **Model** menu of the chat, with 🏢 and 🤖 before their names, beside those on this computer (💻).
@@ -130,6 +139,16 @@ Your next question starts the model again, which can take up to a minute.
 **To play a game or do other heavy work,** choose **Pause NETTRADES…** on **Home**: for an hour, until tomorrow, or until you continue. The model stops within some seconds. Other programs that use NETTRADES get no answers meanwhile, and a Coordinator sends no work. You can still ask in the chat; the model starts for that, and stops a minute after the answer. Downloads go on.
 
 **While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
+
+## Settings of a model
+
+Every model works without them. To change something, open **Models**, then **Details** and **Settings** of a model on this computer:
+
+- **Context length:** how much of a conversation and its documents the model sees at once. Shorter needs much less memory, so a large model may fit, or other programs have more room. Longer helps with long documents.
+- **Graphics card:** choose *Don't use it* to keep its memory free, for example for a game. Answers are then much slower.
+- **Temperature:** how freely the model writes. 0 is best for facts and code, 1 for ideas and stories.
+
+The model starts again with them at your next question. They count for every program that uses this model on this computer. *Automatic* brings back what it was.
 
 ## Answer for your organisation
 
