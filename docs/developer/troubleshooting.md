@@ -2,7 +2,7 @@
 
 This document lists common issues and their solutions for the NETTRADES.AI platform, along with a comprehensive set of diagnostic commands for operators and developers.
 
-**Look at the page 🩺 Diagnosis first**, in the admin console or in the Launcher under Organisation. It says what doesn't work, why, and what to do ([how it works](diagnosis.md)). Does the page itself not open? Then run `./scripts/nettrades doctor` on the server.
+**Look at the page 🩺 Diagnosis first**, in the admin console or in the Launcher under Organisation. It says what doesn't work, why, and what to do ([how it works](diagnosis.md)). Does the page itself not open? Then run `./scripts/nettrades doctor` on the server. To ask somebody outside for help, make [one file for them](diagnosis.md#a-file-for-somebody-who-helps) with `./scripts/nettrades support-file`.
 
 
 ## Overview
