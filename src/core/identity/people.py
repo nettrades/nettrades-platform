@@ -343,9 +343,13 @@ async def reopen(pool, principal_id: str, *, by_owner: bool, changed_by: str) ->
         )
 
 
-async def record_first_password(pool, target: str, *, changed_by: str) -> None:
+async def record_first_password(
+    pool, target: str, *, changed_by: str, detail: Optional[dict] = None
+) -> None:
     """That somebody got a new first password. target: a principal, or an
     invitation. The password itself is recorded nowhere."""
     async with pool.connection() as conn, conn.transaction():
         async with conn.cursor() as cur:
-            await tenancy.record_change(cur, "first_password", target, {}, changed_by)
+            await tenancy.record_change(
+                cur, "first_password", target, detail or {}, changed_by
+            )

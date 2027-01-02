@@ -67,6 +67,11 @@ answer('nodeDownloadPause', (id) => change(id, (j) => { j.state = 'paused'; dele
 answer('nodeDownloadResume', (id) => change(id, (j) => { j.state = 'running'; j.phase = 'downloading'; delete j.error; }));
 answer('nodeDownloadRemove', (id) => { node.jobs = node.jobs.filter((j) => j.id !== id); return yes(); });
 answer('nodeModelDelete', (file) => { node.files.delete(file); if (node.loaded === file) node.loaded = ''; return yes({ data: { deleted: file } }); });
+// Like internal/modelset: a model with a context of 131,072 tokens of its own.
+const settings = new Map();
+const settingsOf = (file) => ({ model: file, settings: settings.get(file) || { context_length: null, graphics_card: '', temperature: null }, context: { min: 4096, max: 131072 }, loaded: node.loaded === file });
+answer('nodeModelSettings', (file) => (node.settingsError ? no(node.settingsError) : yes({ data: settingsOf(file) })));
+answer('nodeModelSettingsSave', (file, chosen) => { if (node.settingsError) return no(node.settingsError); settings.set(file, chosen); return yes({ data: settingsOf(file) }); });
 answer('nodeLoadModel', (file) => { if (node.startError) return no(node.startError); node.loaded = file; return yes(); });
 answer('nodeUnloadModel', () => { node.loaded = ''; return yes(); });
 answer('nodeStatus', () => yes({ data: { paused_until: node.paused || '' }, address: '127.0.0.1:47800' }));
