@@ -167,7 +167,7 @@
             return [h('span', {}, h('strong', {}, question), h('small', {}, about)),
                 h('span', { class: 'connections-buttons' }, button('Keep it', no), button(yes, act, 'danger'))];
         }
-        function ask(key) {
+        function askFirst(key) {
             asking = key;
             show();
             [...box.querySelectorAll('button')].find((b) => b.textContent === 'Keep it').focus();
@@ -214,7 +214,7 @@
             const left = [f.private && `${f.private} left out as private`, f.twice && `${f.twice} were there twice`].filter(Boolean);
             return h('li', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), f.experts && 'from your experts', whoseIs(f.workspace_id), ...left, `added by ${f.added_by}`].filter(Boolean).join(' · '))),
-                may && button('Delete', () => ask(key)));
+                may && button('Delete', () => askFirst(key)));
         }
 
         // ── The answers of the experts ──────────────────────────────────────
@@ -367,7 +367,7 @@
                 h('span', { class: 'connections-buttons' },
                     may && buttons[t.state],
                     tipped('What it was made from, what was kept out, who decided what, how it compares, and what your organisation has to answer itself. For your data protection officer or an audit.', button(record.of === t.name ? 'Hide the record' : 'Record', () => showRecord(t.name))),
-                    may && t.state !== 'runs' && button('Delete', () => ask(key))),
+                    may && t.state !== 'runs' && button('Delete', () => askFirst(key))),
                 record.of === t.name && recordOf(t.name));
         }
 
@@ -417,7 +417,7 @@
                 report.trainings.length ? h('ul', { class: 'connections-list' }, report.trainings.map((t) => trainingRow(t, may && (free || t.state === 'runs')))) : h('p', { class: 'connections-hint' }, 'None yet.'));
             end.replaceChildren(...(!free ? [] : asking === 'remove'
                 ? [h('div', { class: 'connections-row' }, sure('remove', 'Remove training from this server?', `That frees ${report.kept_gb} GB. Examples, trainings and models stay, and you can add it again.`, 'Remove it', () => order({ what: 'uninstall' })))]
-                : [button('Remove training from this server', () => ask('remove'))]));
+                : [button('Remove training from this server', () => askFirst('remove'))]));
         }
 
         function take(data) {
