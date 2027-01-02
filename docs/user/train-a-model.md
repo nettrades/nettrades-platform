@@ -89,6 +89,8 @@ Then put the file into the folder of the models, as with [any other one](../deve
 
 Whether you may train with questions and answers of your staff or customers is a legal question, and their agreement alone may not be enough. Look at the legal basis and tell people before you begin. Delete an example, and the models that learned from it have to go too: make a new one without it.
 
+The button **Record** on the page **Train a model** gives you one page about each model for your records: what it was made from, who decided what, and the questions that you have to answer yourself. Show it to your data protection officer before people use the model.
+
 ## What was tried
 
 Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took about two minutes with Unsloth and four with Axolotl. Training on a graphics card was not tried with this version yet.

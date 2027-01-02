@@ -90,4 +90,5 @@ installation can open. To turn the page's program off, run `sudo systemctl disab
 | `POST /training/examples` | Add a file: `{"name": "<name>", "text": "<one example in each line>"}`. `422` with the line that is wrong | admin |
 | `GET /training/experts` | Whether a model may learn from the answers of experts, and in which workspaces there are how many | admin, operator or auditor |
 | `POST /training/experts` | Make examples of them: `{"workspace_id": "<id>", "name": "<name>", "agreed": true}`. `agreed` says that everybody in the workspace may know these answers. `409` when it is turned off or there are fewer than 10 | admin |
+| `GET /training/records/{name}` | [The record of a model](good-answer-fine-tuning-loop.md#the-record-of-a-model) as Markdown, also of a deleted training | admin, operator or auditor |
 | `DELETE /training/examples/{key}` | Delete a file | admin |

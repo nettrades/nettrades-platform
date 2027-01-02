@@ -105,6 +105,7 @@ class Progress(TrainerCallback):
         if "loss" not in (logs or {}):
             return
         now = {"step": state.global_step, "steps": state.max_steps}
+        now["flops"] = state.total_flos  # for the record of the model
         each = (time.monotonic() - self.since) / max(now["step"] - self.first, 1)
         now["seconds_left"] = round(each * (now["steps"] - now["step"]))
         with open("/out/progress.new", "w", encoding="utf-8") as f:

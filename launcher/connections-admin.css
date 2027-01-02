@@ -105,3 +105,7 @@
 }
 .explained:is(:hover, :focus-within):not(.explained-closed) > .explained-text { display: block; }
 .training-admin progress:not([value]) { accent-color: var(--blue, #4a8aff); }
+
+/* The record of a model that was trained (training-admin.js): a page to read and copy. */
+.training-record { flex: 1 1 100%; min-width: 0; }
+.training-record pre { max-height: 28em; overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
