@@ -24,6 +24,7 @@ type nodeStub struct {
 	loaded  string
 	stream  string // the answer to a chat
 	refuse  string // why a download is refused
+	notUsed string // what /health says of a graphics card that can't be used
 	asked   map[string]any
 	wanted  models.Request
 	states  []models.Job // what GET /v1/models/download/{id} answers, in order
@@ -37,7 +38,7 @@ func stub(t *testing.T) *nodeStub {
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"status": "ok", "version": "1.2.3", "model": s.loaded})
+		reply(w, map[string]any{"status": "ok", "version": "1.2.3", "model": s.loaded, "card_not_used": s.notUsed})
 	})
 	mux.HandleFunc("GET /v1/gpus", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"gpus":[{"vendor":"nvidia","index":0,"name":"A card","vram_total_mib":8192,"vram_free_mib":8192}]}`)
@@ -112,6 +113,21 @@ func TestGetTakesTheBestModelForThisComputer(t *testing.T) {
 	}
 	if !strings.Contains(say, "Qwen3.5 9B") || !strings.Contains(say, "graphics memory") || !strings.Contains(say, "is ready") {
 		t.Errorf("said %q", say)
+	}
+}
+
+// A card that is there and can't be used is as good as none (#934). Which model
+// it is then depends on the memory of the computer that the test runs on.
+func TestGetCountsACardThatCantBeUsedAsNone(t *testing.T) {
+	s := stub(t)
+	s.notUsed = "Models run on the processor"
+	s.states = []models.Job{{ID: "j1", State: models.StateDone}}
+	_, say, err := at(s, context.Background(), "", "get", nil, "huggingface", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.wanted.Filename == "" || s.wanted.Filename == "Qwen3.5-9B-Q4_K_M.gguf" || !strings.Contains(say, "this computer's processor") {
+		t.Errorf("asked for %q, said %q", s.wanted.Filename, say)
 	}
 }
 

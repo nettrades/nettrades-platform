@@ -135,6 +135,8 @@ test('validBody accepts only the settings shape', () => {
     for (const days of [null, 0, 30, 36500]) assert.strictEqual(validBody({ chat_delete_days: days }), true);
     for (const minutes of [null, 0, 5, 60, 1440]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), true);
     for (const on of [true, false, null]) assert.strictEqual(validBody({ stay_awake: on }), true);
+    for (const limit of [null, 60, 72, 85]) assert.strictEqual(validBody({ temperature_limit: limit }), true);
+    for (const limit of [0, 59, 86, 70.5, '70', true]) assert.strictEqual(validBody({ temperature_limit: limit }), false, String(limit));
     for (const on of ['yes', 1, {}]) assert.strictEqual(validBody({ stay_awake: on }), false, JSON.stringify(on));
     for (const minutes of [-1, 1, 4, 5.5, 1441, '60', true]) assert.strictEqual(validBody({ unload_after_minutes: minutes }), false, String(minutes));
     for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
@@ -153,6 +155,21 @@ test('how long a model stays loaded: the choices, and a value of its own', () =>
     for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ unload_after_minutes: 3 }), ok({ unload_after_minutes: '60' })]) {
         assert.deepStrictEqual([unloadView(r).ok, unloadView(r).minutes], [false, null]);
     }
+});
+
+test('how hot the graphics card may get, and what is said while it is too hot', () => {
+    const { heatView, heatText, othersView } = require('../policy-view');
+    const view = (limit) => heatView(ok({ temperature_limit: limit }));
+    assert.deepStrictEqual([view(85).ok, view(85).limit, view(85).limits.length, view(85).limits.at(-1)], [true, 85, 6, [85, '85 °C']]);
+    assert.deepStrictEqual(view(72).limits.map(([n]) => n), [60, 65, 70, 72, 75, 80, 85]);
+    for (const r of [null, { success: false, error: 'down' }, ok({}), ok({ temperature_limit: 90 }), ok({ temperature_limit: '85' })]) {
+        assert.deepStrictEqual([heatView(r).ok, heatView(r).limit], [false, null]);
+    }
+    assert.match(heatText({ too_hot: { degrees: 87, limit: 85 } }), /is at 87 °C, and the limit is 85 °C\. .* at 75 °C\./);
+    for (const none of [null, {}, { too_hot: null }, { too_hot: { degrees: 'x', limit: 85 } }]) assert.strictEqual(heatText(none), '');
+    const busy = { coordinator: { answers: true }, answers_others: { state: 'busy' } };
+    assert.match(othersView(ok({ answer_others: true }), { ...busy, too_hot: { degrees: 87, limit: 85 } }).says, /too hot/);
+    assert.match(othersView(ok({ answer_others: true }), busy).says, /You use the model/);
 });
 
 test('whether the computer stays awake: nothing is shown as chosen when the NODE doesn\'t say', () => {
@@ -209,9 +226,15 @@ test('whether this computer answers for others, and what it does now (#611)', ()
     assert.deepStrictEqual(said('waiting', { answered: 3 }), { on: true, allowed: true, says: 'It is ready for a question. Answered since the NODE started: 3.' });
     for (const state of ['refused', 'no_model', 'not_ours', 'busy', 'waiting', 'answering', 'no_contact']) assert.match(said(state).says, /\.$/, state);
     assert.strictEqual(said('something new').says, '');
+    // Several people at the same time (#944); one reads as before.
+    assert.match(said('answering', { now: 3 }).says, /answering 3 people now/);
+    assert.match(said('answering', { now: 1 }).says, /answering a question now/);
     const off = othersView(ok({ answer_others: true }), { coordinator: { answers: false }, answers_others: { state: 'off', answered: 0 } });
     assert.match(off.says, /administrator hasn't turned this on/);
     // A computer that belongs to no organisation, and a NODE that doesn't know it yet: no line.
+    const keeps = (state) => othersView(ok({ answer_others: true }), { coordinator: { answers: true }, keeps_ready: state, answers_others: { state: 'waiting', answered: 2 } }).says;
+    assert.match(keeps('ready'), /ready for a question\. Your administrator has this computer keep a model ready, when you use none\. Answered/);
+    assert.doesNotMatch(keeps(''), /administrator/);
     for (const health of [undefined, {}, { answers_others: null }]) assert.strictEqual(othersView(ok({ answer_others: true }), health), null);
     for (const r of [null, { success: false }, ok({})]) assert.strictEqual(othersView(r, { answers_others: { state: 'off', answered: 0 } }), null);
     for (const on of [true, false, null]) assert.strictEqual(validBody({ answer_others: on }), true);

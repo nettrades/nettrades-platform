@@ -27,6 +27,12 @@
 #     E  the end
 #   A frame has at most FRAME_MAX bytes.
 #
+#   WHICH NODE. The one that writes the fewest answers now, and of those the one
+#   that waits longest. So everybody has a computer for themselves as long as
+#   there are enough. A NODE that nobody sits at can write several answers beside
+#   each other (#944). It has one offer open at a time, and the header
+#   X-NETTRADES-Busy says how many it writes already, also for other replicas.
+#
 #   The NODE sends both requests on one connection. So the answer comes to the
 #   replica where the question waits, however many replicas there are and
 #   whatever shares the connections out among them. Each replica uses the NODEs
@@ -37,8 +43,12 @@
 #   has the name that a cluster gives it.
 #
 #   A NODE THAT GOES. Until the first piece of an answer has come, another NODE
-#   is asked, TRIES in all. Later, the caller is told. No other question is
-#   affected: a computer that is switched off is nothing unusual.
+#   is asked, TRIES in all. Later, another NODE with the same model writes the
+#   rest, GO_ON times for one answer (going_on.py, #949). Also when somebody sits
+#   down at the computer and the NODE stops working for others. The caller is
+#   told only when no other NODE has the model, or the answer can't be joined.
+#   No other question is affected: a computer that is switched off is nothing
+#   unusual.
 #
 #   A job's ID is a secret that only its NODE gets, over the connection that it
 #   has pinned; it is good for one answer. Questions and answers are in the
@@ -61,6 +71,7 @@ import httpx
 
 import egress
 import engine_errors
+import going_on
 
 _logger = logging.getLogger(__name__)
 
@@ -75,8 +86,11 @@ CLAIM_SECONDS = 10.0  # until a NODE that got a question begins to answer
 SILENT_SECONDS = 15.0  # without a frame, a NODE has gone
 KNOWN_SECONDS = 60.0  # a model counts as there so long after a NODE had it
 TRIES = 3
+GO_ON = 2  # how often one answer goes on at another NODE
+SOON_SECONDS = 2.0  # a NODE that waits is away this long at most, between two requests
 FRAME_MAX = 1 << 16
 HELD = 64  # pieces that wait for a slow reader
+BUSIEST = 8  # with more answers than this, a NODE counts as this busy
 
 
 class NobodyWaits(Exception):
@@ -110,8 +124,9 @@ class Computers:
     """The NODEs that wait at this process, and the questions they answer."""
 
     def __init__(self) -> None:
-        # model -> the NODEs that are free, the one that waits longest first
-        self._free: dict[str, OrderedDict[asyncio.Future, str]] = {}
+        # model -> how many answers a NODE writes -> those that can take one
+        # more, the one that waits longest first
+        self._free: dict[str, dict[int, OrderedDict[asyncio.Future, str]]] = {}
         self._wanted: dict[str, deque[asyncio.Future]] = {}
         self._jobs: dict[str, Job] = {}
         self._works: Counter[str] = Counter()  # by model
@@ -130,13 +145,16 @@ class Computers:
 
     # --- what the router asks ------------------------------------------------
     def places(self) -> dict[str, int]:
-        """The models that computers have, and how many of them there are for
-        each: free, or answering."""
+        """The models that computers have, and how many answers each can have
+        now: those that are being written, and one for each NODE that waits."""
         now = time.monotonic()
         for model in [m for m, at in self._known.items() if now - at > KNOWN_SECONDS]:
             if not self._works[model] and not self._free.get(model):
                 del self._known[model]
-        return {m: len(self._free.get(m, ())) + self._works[m] for m in self._known}
+        return {
+            m: sum(map(len, self._free.get(m, {}).values())) + self._works[m]
+            for m in self._known
+        }
 
     # --- a NODE ----------------------------------------------------------------
     async def offer(
@@ -145,9 +163,11 @@ class Computers:
         model: str,
         gone: Callable[[], Awaitable],
         wait: float = 0.0,
+        busy: int = 0,
     ) -> Optional[Job]:
         """The next question for this NODE, or None when none came in time.
-        ``gone()`` ends when the NODE's request does."""
+        ``gone()`` ends when the NODE's request does; ``busy`` is how many
+        answers it writes now."""
         if self._closed:
             return None
         self._known[model] = time.monotonic()
@@ -159,7 +179,9 @@ class Computers:
                 first.set_result((place, node_key))
                 break
         else:
-            self._free.setdefault(model, OrderedDict())[place] = node_key
+            level = max(0, min(busy, BUSIEST))
+            levels = self._free.setdefault(model, {})
+            levels.setdefault(level, OrderedDict())[place] = node_key
         left = asyncio.ensure_future(gone())
         try:
             await asyncio.wait(
@@ -175,9 +197,7 @@ class Computers:
         finally:
             left.cancel()
             place.cancel()  # who chose this NODE sees it, and takes another one
-            self._free.get(model, {}).pop(place, None)
-            if not self._free.get(model, True):
-                del self._free[model]
+            self._not_free(model, place)
             self._known[model] = time.monotonic()
 
     async def take(self, job_id: str, pieces: AsyncIterator[bytes]) -> None:
@@ -232,10 +252,19 @@ class Computers:
             put.cancel()
             raise NobodyWaits
 
+    def _not_free(self, model: str, place: asyncio.Future) -> None:
+        levels = self._free.get(model, {})
+        for level in list(levels):
+            levels[level].pop(place, None)
+            if not levels[level]:
+                del levels[level]
+        if not levels:
+            self._free.pop(model, None)
+
     def forget(self, node_key: Optional[str]) -> None:
         """This NODE may not answer any more (None: ask each one again). What
         it is writing ends."""
-        for free in list(self._free.values()):
+        for free in [f for levels in self._free.values() for f in levels.values()]:
             for place, key in list(free.items()):
                 if node_key in (None, key):
                     if not place.done():
@@ -248,17 +277,19 @@ class Computers:
                     job.left.set()
 
     # --- a question --------------------------------------------------------------
-    async def _place(self, model: str) -> tuple[asyncio.Future, str]:
-        free = self._free.get(model)
-        while free:
-            place, node_key = free.popitem(last=False)
-            if not place.done():
-                return place, node_key
+    async def _place(
+        self, model: str, seconds: float = 0.0
+    ) -> tuple[asyncio.Future, str]:
+        for _, free in sorted(self._free.get(model, {}).items()):
+            while free:
+                place, node_key = free.popitem(last=False)
+                if not place.done():
+                    return place, node_key
         mine = asyncio.get_running_loop().create_future()
         queue = self._wanted.setdefault(model, deque())
         queue.append(mine)
         try:
-            async with asyncio.timeout(PLACE_SECONDS):
+            async with asyncio.timeout(seconds or PLACE_SECONDS):
                 return await mine
         except BaseException as e:
             if mine.done() and not mine.cancelled():  # in the same moment
@@ -274,11 +305,15 @@ class Computers:
             if not queue:
                 self._wanted.pop(model, None)
 
-    async def ask(self, model: str, request: dict) -> "Answer":
+    async def ask(self, model: str, request: dict, goes_on: bool = False) -> "Answer":
         """The answer of a NODE to this question, once its first piece has
-        come. Raises _NoPlace, or _Gone when TRIES of them went away."""
+        come. Raises _NoPlace, or _Gone when TRIES of them went away.
+        ``goes_on``: somebody is reading the beginning, so a free NODE is waited
+        for only when there is another one at all."""
         for _ in range(TRIES):
-            place, node_key = await self._place(model)
+            another = self._free.get(model) or self._works[model]
+            seconds = SOON_SECONDS if goes_on and not another else PLACE_SECONDS
+            place, node_key = await self._place(model, seconds)
             if place.done():
                 continue
             job = Job(node_key, model, request)
@@ -353,6 +388,54 @@ class Answer(httpx.AsyncByteStream):
         self._computers.ended(self._job)
 
 
+class WholeAnswer(httpx.AsyncByteStream):
+    """An answer to its end, also when NODEs go that write it."""
+
+    def __init__(self, computers: Computers, model: str, request: dict, first: Answer):
+        self._computers, self._model = computers, model
+        self._written = going_on.Written(request)
+        self._answer = first
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        written = self._written
+        for left in range(GO_ON, -1, -1):
+            try:
+                async for chunk in self._answer:
+                    if text := written.feed(chunk):
+                        yield text
+                if text := written.last():
+                    yield text
+                return
+            except engine_errors.ComputerGone as gone:
+                end = written.end()
+                if end is not None:
+                    yield end
+                    return
+                if not left or not await self._goes_on():
+                    raise gone
+        raise AssertionError("not reached")
+
+    async def _goes_on(self) -> bool:
+        """Another NODE writes the rest."""
+        rest = self._written.rest()
+        await self._answer.aclose()
+        if rest is None:
+            return False
+        try:
+            answer = await self._computers.ask(self._model, rest, goes_on=True)
+        except (_NoPlace, _Gone):
+            return False
+        if answer.status != 200:
+            await answer.aclose()
+            return False
+        self._answer = answer
+        _logger.info("an answer of %s goes on at another computer", self._model)
+        return True
+
+    async def aclose(self) -> None:
+        await self._answer.aclose()
+
+
 class _Transport(httpx.AsyncBaseTransport):
     """What an HTTP client sends to URL goes to a NODE that waits here."""
 
@@ -365,7 +448,8 @@ class _Transport(httpx.AsyncBaseTransport):
         except _Gone:
             return httpx.Response(503, json={"error": {"message": "they have gone"}})
         headers = {"content-type": answer.type or "application/json"}
-        return httpx.Response(answer.status, headers=headers, stream=answer)
+        whole = WholeAnswer(computers, body["model"], body, answer)
+        return httpx.Response(answer.status, headers=headers, stream=whole)
 
 
 computers = Computers()

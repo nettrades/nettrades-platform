@@ -99,6 +99,8 @@ var (
 	// ErrModelInUse means another program has the file open (Windows).
 	ErrModelInUse = errors.New("engine: the model file is in use by another program")
 	ErrClosed     = errors.New("engine: shutting down")
+	// ErrTaken is returned by EnsureInstead when another model runs.
+	ErrTaken = errors.New("engine: another model is loaded")
 	// ErrEngineUnusable means llama-server cannot run on this machine at
 	// all (missing shared library, too-old C library, wrong architecture).
 	ErrEngineUnusable = errors.New("engine: llama-server cannot run on this machine")
@@ -275,6 +277,44 @@ func (m *Manager) Preflight(ctx context.Context) Check {
 	m.check = c
 	m.mu.Unlock()
 	return c
+}
+
+// Cards are the graphics cards that the engine can use, by the names that it
+// gives them (llama-server --list-devices). It is asked as it is started for a
+// model, with the same rights, so what hides a card from a model hides it here.
+func (m *Manager) Cards(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, m.cfg.ServerBin, "--list-devices")
+	cmd.Dir = filepath.Dir(m.cfg.ServerBin)
+	if m.cfg.Super.Env != nil {
+		cmd.Env = m.cfg.Super.Env
+	}
+	if m.cfg.Super.Prepare != nil {
+		m.cfg.Super.Prepare(cmd)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("the engine doesn't say which graphics cards it can use: %w", err)
+	}
+	return cardsIn(string(out))
+}
+
+// A line of the list: "  Vulkan0: NVIDIA GeForce RTX 5070 Ti (16303 MiB, 15000 MiB free)".
+var cardRE = regexp.MustCompile(`^\s+[A-Za-z]+\d+: (.+?) \(\d+ MiB, \d+ MiB free\)\s*$`)
+
+func cardsIn(said string) ([]string, error) {
+	_, list, ok := strings.Cut(said, "Available devices:")
+	if !ok {
+		return nil, errors.New("the engine doesn't say which graphics cards it can use")
+	}
+	cards := []string{}
+	for l := range strings.Lines(list) {
+		if m := cardRE.FindStringSubmatch(strings.TrimRight(l, "\r\n")); m != nil {
+			cards = append(cards, m[1])
+		}
+	}
+	return cards, nil
 }
 
 // Check returns the preflight result (Done=false until Preflight has run).
@@ -458,6 +498,17 @@ func (m *Manager) Status() supervisor.Status {
 // served by the previous model (one model per Node at a time), so the API lets
 // a request for another model wait first (internal/turns).
 func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
+	return m.ensure(ctx, model, nil)
+}
+
+// EnsureInstead is Ensure for a model that nobody has asked for now: it doesn't
+// take the place of another one, unless that is instead.
+func (m *Manager) EnsureInstead(ctx context.Context, model, instead string) (string, error) {
+	return m.ensure(ctx, model, func(runs string) bool { return runs == model || runs == instead })
+}
+
+// ensure is Ensure; mayReplace, if set, is asked about the model that runs.
+func (m *Manager) ensure(ctx context.Context, model string, mayReplace func(string) bool) (string, error) {
 	path, err := m.ModelPath(model)
 	if err != nil {
 		return "", err
@@ -499,6 +550,9 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	m.mu.Unlock()
 
 	running := sup != nil && cur != "" && sup.Status().State == supervisor.StateRunning
+	if running && mayReplace != nil && !mayReplace(cur) {
+		return "", ErrTaken
+	}
 	if running && cur == model && slices.Equal(with, chosen) {
 		if err := waitReady(wctx, url, m.cfg.ReadyWithin, sup); err == nil {
 			return url, nil

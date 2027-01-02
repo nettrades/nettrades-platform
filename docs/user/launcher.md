@@ -45,6 +45,7 @@ With **Instructions** above the chat you tell a model on this computer something
 
 Sign in to your organisation under **Settings, General**. Its models and agents are then in the **Model** menu of the chat, with 🏢 and 🤖 before their names, beside those on this computer (💻).
 
+- **Without a graphics card** that models can use, a new chat begins with your organisation's model, which answers faster there. The line below the message box says so. When you choose a model on this computer (💻), new chats begin here from then on.
 - **Your organisation keeps these chats,** not this computer. Go on with them here or in the browser, on any computer. The list beside the chat has them under **Organisation**; the field above it looks in everything that was said.
 - **What you delete there** is gone in the browser too. Your organisation may keep it for a time; the Launcher says so before.
 - **Going on with a chat at the other place:** choose another model and write on. When a chat that is only on this computer would go to your organisation, the Launcher asks first. The other way round, it goes on here, and a copy stays with your organisation.
@@ -139,6 +140,8 @@ Your next question starts the model again, which can take up to a minute.
 
 **To play a game or do other heavy work,** choose **Pause NETTRADES…** on **Home**: for an hour, until tomorrow, or until you continue. The model stops within some seconds. Other programs that use NETTRADES get no answers meanwhile, and a Coordinator sends no work. You can still ask in the chat; the model starts for that, and stops a minute after the answer. Downloads go on.
 
+**When the graphics card gets too hot,** above 85 °C, the computer takes no new questions until the card is 10 °C cooler. Then it goes on by itself. An answer that is being written has about two minutes to end. Home says so while it lasts, and in an organisation another computer answers meanwhile. You can choose a lower limit, down to 60 °C, under **Settings, Models**. That makes the computer quieter, and answers pause more often. If it happens often, clean the fans and give the computer more air.
+
 **While a model works, the computer stays awake.** It doesn't go to sleep by itself while an answer is written or a model is downloaded. The screen may still turn off. On battery the computer sleeps as you set it. To turn this off, use **Settings, Models**.
 
 ## Settings of a model
@@ -153,11 +156,17 @@ The model starts again with them at your next question. They count for every pro
 
 ## Answer for your organisation
 
-A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never loads another model for that.
+A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** while you are at the computer it answers one question at a time, and none while you use the model or have paused it. It never takes the place of a model that you loaded.
+
+When nobody is at the computer, because nobody is signed in or the screen is locked, a computer with a graphics card answers up to four people at the same time. It is back to one as soon as you unlock it; answers that are being written go on to their end. On macOS it stays one at a time. Whether somebody is at a computer stays on that computer: NETTRADES doesn't send it, show it or write it down.
 
 To refuse, turn off **Settings, Models, Answer questions of my organisation**. The same line says what the computer does now and how many questions it answered. You don't see the questions.
 
-**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. For a computer that should always answer, choose *Never* under *Stop a model that nobody uses*.
+**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. 
+
+**A spare computer** can be ready with nobody at it: choose the **model that it keeps ready** beside its switch. It gets that model from the Coordinator, loads it, and does so again after a restart. When two computers keep the same model ready, one takes over when the other is switched off. Whoever sits down there still comes first: after they stopped a model, the computer waits ten minutes before it loads its own again.
+
+**If a computer is switched off while it writes an answer,** another one with the same model writes the rest. You see a short pause. When no other computer has the model, the chat says so and keeps what was written; press **Try again**.
 
 ## Spelling
 

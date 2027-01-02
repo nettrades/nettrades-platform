@@ -823,14 +823,17 @@ app.include_router(providers_router)
 async def list_nodes():
     """
     List every node registered with the health monitor, with its current
-    health state and metrics, and whether it answers for other people (#611).
+    health state and metrics, whether it answers for other people (#611), and
+    with which model it is kept ready for that (#939). models: those that a
+    computer can keep ready.
     """
     monitor = get_health_monitor()
-    answering = None  # not known: the list itself needs no database
+    answering, models = None, []  # not known: the list itself needs no database
     pool = _infra_pool()
     if pool is not None:
         try:
             answering = await node_enrolment.answering(pool)
+            models = await node_models.shelf.offered(pool)
         except Exception as e:
             logger.error("Could not read which computers answer: %s", e)
     return {
@@ -856,9 +859,13 @@ async def list_nodes():
                 "model_cached": n.model_cached,
                 "rpc_backends": n.rpc_backends,
                 "answers": (None if answering is None else str(n.node_id) in answering),
+                **(answering or {}).get(
+                    str(n.node_id), {"keeps_model": None, "standby": None}
+                ),
             }
             for n in monitor._nodes.values()
-        ]
+        ],
+        "models": [{"sha256": m["sha256"], "name": m["asked_as"]} for m in models],
     }
 
 
@@ -987,6 +994,7 @@ class _HeartbeatRequest(BaseModel):
     rpc_backends: Optional[List[str]] = None
     per_gpu_vram_mb: Optional[List[int]] = None
     draining: bool = False  # draining field
+    standby: str = Field(default="", max_length=40)  # node_enrolment.STANDBY
 
 
 @app.post("/nodes/heartbeat")
@@ -1031,6 +1039,7 @@ async def node_heartbeat(
         req.model_cached,
         rpc_backends,
         req.draining,
+        standby := req.standby if req.standby in node_enrolment.STANDBY else "",
     )
     now = time.monotonic()
     pool = _infra_pool()
@@ -1049,6 +1058,7 @@ async def node_heartbeat(
                     "memory_utilization": req.memory_utilization,
                     "temperature": req.temperature,
                     "per_gpu_vram_mb": req.per_gpu_vram_mb,
+                    "standby": standby,
                 },
             )
             _heartbeat_throttle.saved(node_key, now, sig)
@@ -1067,6 +1077,8 @@ async def node_heartbeat(
             **(await node_policy.for_nodes()),
             # Whether this computer answers for other people (#611).
             "answers": cred["answers"],
+            # The model that it keeps ready for them (#939).
+            "keeps_model": (cred["answers"] and cred["keeps_model"]) or "",
         },
     }
 
@@ -1244,8 +1256,10 @@ async def node_work_offer(
     req: _NodeWorkRequest,
     request: Request,
     authorization: Optional[str] = Header(None),
+    x_nettrades_busy: int = Header(0, ge=0, le=1000),
 ):
-    """The next question for this NODE, which has loaded the model."""
+    """The next question for this NODE, which has loaded the model. The header
+    X-NETTRADES-Busy says how many answers it writes already."""
     node_key, _ = await _signed_node(request, authorization)
     pool = _require_infra_pool()
     model = await node_models.shelf.asked_as(pool, req.sha256)
@@ -1260,7 +1274,9 @@ async def node_work_offer(
         raise HTTPException(
             status_code=409, detail="the Coordinator has no such model for this NODE"
         )
-    job = await node_work.computers.offer(node_key, model, lambda: _has_gone(request))
+    job = await node_work.computers.offer(
+        node_key, model, lambda: _has_gone(request), busy=x_nettrades_busy
+    )
     if job is None:
         return Response(status_code=204)
     return {"job": job.id, "request": job.request}
@@ -1867,6 +1883,9 @@ class _NodeAnswers(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     on: bool
+    # The SHA-256 of the model that it keeps ready; null for none. Left out: as
+    # it is.
+    model: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 @app.put("/nodes/{node_key}/answers")
@@ -1876,10 +1895,20 @@ async def set_node_answers(
     caller: identity_access.Caller = Depends(_admin_confirmed),
 ):
     """Whether this computer answers questions of other people in the
-    organisation (node_work.py). Whoever manages it could read them."""
+    organisation (node_work.py), and the model that it keeps ready for them,
+    with nobody at it (#939). Whoever manages it could read them."""
     pool = _require_infra_pool()
+    change = {}
+    if "model" in body.model_fields_set:
+        change["model"] = body.model
+        if body.model and not await node_models.shelf.asked_as(pool, body.model):
+            raise HTTPException(
+                status_code=409,
+                detail="The Coordinator has no such model for its NODEs."
+                " Choose one from its folder that your rule allows.",
+            )
     if not await node_enrolment.set_answers(
-        pool, node_key, body.on, changed_by=caller.changed_by
+        pool, node_key, body.on, changed_by=caller.changed_by, **change
     ):
         raise HTTPException(
             status_code=404, detail="No active credential for this node"

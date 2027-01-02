@@ -30,7 +30,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, Presets, AgentView */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats, NewChat, ChatAttachments, ChatFiles, ChatCode, ChatOrganisation, OrganisationChats, Documents, Programs, Presets, AgentView */
 (function (root) {
     'use strict';
 
@@ -151,6 +151,7 @@
     // ─── The screen ──────────────────────────────────────────────────────────
 
     let ui = null;       // the parts of the screen that is open
+    let given = '';      // the model that the page chose; null: the person did
     let draft = '';      // what is in the message box, kept when the tab changes
     let editing = null;  // the message being changed: its place in state.messages
     const drawn = new WeakMap(); // message -> its elements
@@ -189,7 +190,7 @@
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
-        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); drawTools(); draw(); });
+        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; picked(); drawThinking(); drawTools(); draw(); });
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
@@ -240,6 +241,19 @@
         setTimeout(() => { if (ui.input.isConnected) { draw({ toEnd: true }); ui.input.focus(); } }, 0);
         return container;
     };
+
+    /** The person chose a model. Without a graphics card, that says where later chats begin. */
+    function picked() {
+        given = null;
+        const here = isLocal();
+        if (!state.chatModelList.processorOnly || here === !!state.chatModelList.newChatsHere) return;
+        state.chatModelList.newChatsHere = here;
+        window.api.newChatsHere(here).catch(() => {}); // then it counts until the Launcher is closed
+    }
+    /** Chat with this model: pressed on the Models screen. */
+    api.choose = (value) => { state.selectedModel = value; given = null; };
+    /** A new chat in which the person has neither written nor chosen anything. */
+    const untouched = () => state.selectedModel === given && !state.messages.length && !draft && !state.talk.elsewhere && !state.talk.unsaved;
 
     /** The model on this computer that is chosen, as the list has it, or {}. */
     const chosen = () => ((state.chatModelList || {}).models || []).find((m) => `node:${m.id}` === state.selectedModel) || {};
@@ -331,7 +345,12 @@
         const options = local.map((m) => [`node:${m.id}`, `💻 ${nameOf(m)}${r.loaded === m.id ? ' (loaded)' : ''}${m.badge === 'red' ? ' (too large)' : ''}`]);
         options.push(...organisationsModels(r.org));
         if (r.org.success) options.push(['coordinator', '🤖 Agents of your organisation']);
-        state.selectedModel = choice(options.map(([value]) => value), state.selectedModel, r.loaded);
+        const values = options.map(([value]) => value);
+        const before = state.selectedModel;
+        // One that isn't saved stays on this computer, unless the person chose.
+        const leave = state.talk.unsaved && before === given && !isLocal();
+        state.selectedModel = NewChat.begins(values, r, untouched()) || choice(values, leave ? '' : before, r.loaded);
+        if (state.selectedModel !== before) given = state.selectedModel;
         if (!state.selectedModel) options.unshift(['', options.length ? 'Choose a model' : 'No model yet']);
         const same = options.length === ui.select.options.length
             && options.every(([value, text], i) => ui.select.options[i].value === value && ui.select.options[i].textContent === text);
@@ -370,7 +389,7 @@
         ui.send.style.display = stops ? 'none' : '';
         ui.send.disabled = state.isLoading || !state.selectedModel;
         ui.editing.style.display = editing === null ? 'none' : '';
-        setText(ui.where, whereText(state.selectedModel, ui.organisation.on()));
+        setText(ui.where, `${NewChat.why(state.selectedModel, state.chatModelList, untouched())} ${whereText(state.selectedModel, ui.organisation.on())}`.trim());
     }
 
     function greeting() {
@@ -534,9 +553,9 @@
             // It goes on where it is, unless the person chooses otherwise.
             const { org, loaded } = state.chatModelList;
             if (talk.elsewhere && isLocal() && org.success) state.selectedModel = talk.agents ? 'coordinator' : 'org:';
-            else if (!talk.elsewhere && !isLocal()) state.selectedModel = choice([...ui.select.options].map((o) => o.value), '', loaded) || state.selectedModel;
+            else if (!talk.elsewhere && !isLocal()) state.selectedModel = given = choice([...ui.select.options].map((o) => o.value), '', loaded) || state.selectedModel;
             drawModels(state.chatModelList);
-        }
+        } else if (state.chatModelList) drawModels(state.chatModelList); // a new chat
         OrganisationChats.opened(talk);
         ui.presets.draw();
         draw({ toEnd: true });

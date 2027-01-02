@@ -31,6 +31,11 @@ const PATH = '/connected-tools';
 // As many calls, and as long, as the NODE allows for one question.
 const MOST_CALLS = 25;
 const MOST_MS = 10 * 60 * 1000;
+// A slow computer has more time, once (as `pace` in the NODE's run.go). It is slow
+// when the model writes fewer than 10 tokens a second. A token is about 4 letters.
+const MORE_MS = 20 * 60 * 1000;
+const SLOW = 10;
+const LETTERS = 4;
 // Longer than the Coordinator waits for a system.
 const WAIT_MS = 65_000;
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
@@ -91,7 +96,7 @@ function unlessStopped(promise, signal) {
  *
  * Gives one answer of all the runs together, as readChat() does.
  */
-async function chat({ body, use, deps, send, how, askPerson, most = MOST_CALLS, mostMs = MOST_MS }) {
+async function chat({ body, use, deps, send, how, askPerson, most = MOST_CALLS, mostMs = MOST_MS, moreMs = MORE_MS }) {
     let until = Date.now() + mostMs;
     const request = requestOf(body, use);
     const found = await unlessStopped(offered(deps()), how.signal);
@@ -101,22 +106,29 @@ async function chat({ body, use, deps, send, how, askPerson, most = MOST_CALLS, 
     request.tools.push(...[...tools.values()].map(({ name, description, parameters }) => ({ type: 'function', name, description, parameters })));
 
     let [content, reasoning, calls] = ['', '', 0];
+    let [worked, called, added] = [0, 0, false]; // the model's time in ms, and the letters of its calls
+    // Less than a second is too short to tell.
+    const slow = () => worked > 1000 && (content.length + reasoning.length + called) / LETTERS / (worked / 1000) < SLOW;
     for (;;) {
         const items = [];
         // The words of this run begin a new paragraph after those of the last.
         let gap = content ? '\n\n' : '';
+        const asked = Date.now();
         const r = await send(request, {
             ...how,
             onText: (t) => { how.onText(gap + t); content += gap + t; gap = ''; },
             onReasoning: (t) => { how.onReasoning(t); reasoning += t; },
             onItem: (item) => items.push(item),
         });
+        worked += Date.now() - asked;
         const all = (more) => ({ ...r, ...more, content, reasoning });
         const wanted = items.filter((i) => i.type === 'function_call');
         if (!r.success || r.finishReason !== 'stop' || !wanted.length) return all();
         request.input = [...request.input, ...items];
+        called += wanted.reduce((sum, c) => sum + String(c.arguments || '').length, 0);
         for (const call of wanted) {
             if (calls >= most) return all({ finishReason: 'max_tool_calls' });
+            if (Date.now() > until && !added && slow()) [until, added] = [until + moreMs, true];
             if (Date.now() > until) return all({ finishReason: 'max_time' });
             calls += 1;
             const tool = tools.get(call.name);

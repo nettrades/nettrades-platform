@@ -25,7 +25,7 @@ const modelStore = ModelsStore.createStore({ api: window.api, prefs: downloadPre
 async function chatWith(file) {
     modelStore.seen(file);
     state.chatModelList = null;
-    state.selectedModel = `node:${file}`;
+    ChatView.choose(`node:${file}`);
     const starting = modelStore.state.loaded === file ? null : modelStore.start(file);
     switchTab('chat');
     const r = await starting;

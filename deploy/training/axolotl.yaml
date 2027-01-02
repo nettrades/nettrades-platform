@@ -1,0 +1,93 @@
+# =============================================================================
+# FILE: deploy/training/axolotl.yaml
+# PURPOSE:
+#   How Axolotl trains a model (#945): QLoRA on one graphics card, or on
+#   several in one computer. scripts/train.py fills in the words with a dollar
+#   sign, and starts Axolotl's own container with it, without a network.
+#
+#   Blocks that don't fit the computer are left out:
+#     "# several cards" ... "# end"   the model is split across the cards
+#     "# a card" ... "# end"          4-bit training, which needs a card
+#     "# no card" ... "# end"         on the processor, to try it out
+#
+#   Each option: https://docs.axolotl.ai/docs/config-reference.html
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026-2027 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+base_model: /base
+
+# The examples: conversations in the form of the OpenAI API, one in each line.
+# Only what the assistant says is learned; the questions are read.
+datasets:
+  - path: /examples/examples.jsonl
+    ds_type: json
+    type: chat_template
+    field_messages: messages
+    roles_to_train: [assistant]
+    train_on_eos: turn
+chat_template: tokenizer_default
+dataset_prepared_path: /out/prepared
+val_set_size: 0
+
+# What is learned: a LoRA adapter. The base model stays as it is.
+adapter: ${ADAPTER}
+lora_r: ${RANK}
+lora_alpha: ${ALPHA}
+lora_dropout: 0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+sequence_len: ${LENGTH}
+sample_packing: false
+micro_batch_size: ${BATCH}
+gradient_accumulation_steps: ${ACCUMULATE}
+num_epochs: ${EPOCHS}
+max_steps: ${STEPS}
+learning_rate: ${RATE}
+lr_scheduler: cosine
+warmup_ratio: 0.1
+seed: ${SEED}
+logging_steps: 1
+
+# a card
+load_in_4bit: true
+bf16: auto
+optimizer: adamw_bnb_8bit
+gradient_checkpointing: true
+# end
+
+# no card
+# Shortcuts for graphics cards, which Axolotl turns on by itself.
+lora_mlp_kernel: false
+lora_qkv_kernel: false
+lora_o_kernel: false
+lora_embedding_kernel: false
+optimizer: adamw_torch
+# A processor computes at full speed in this. The short numbers of graphics
+# cards it has to imitate: each step took seven times as long.
+bf16: false
+fp16: false
+float32: true
+# end
+
+# several cards
+# FSDP2 gives every card a part of the model, so that a model can be trained
+# that is too big for one of them.
+fsdp_version: 2
+fsdp_config:
+  auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  state_dict_type: FULL_STATE_DICT
+  reshard_after_forward: true
+  offload_params: false
+# end
+
+# After a power cut training goes on from the last checkpoint.
+output_dir: /out/checkpoints
+save_strategy: steps
+save_steps: ${SAVE_EVERY}
+save_total_limit: 2
+auto_resume_from_checkpoints: ${RESUME}
+save_safetensors: true
+
+# Nothing is sent to anybody.
+use_wandb: false
+use_mlflow: false

@@ -375,6 +375,18 @@ that moment. The daemon makes the final decision: it refuses a model that will
 not fit, see
 [Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
+**A card that isn't used (#934).** The engine falls back to the processor by
+itself. So the NODE asks it once after the start which cards it can use
+(`llama-server --list-devices`, with the rights that it has for a model). When
+this computer has a card of its own and the engine finds none, `/health` has
+`card_not_used`: a sentence for the person with what to do. The Launcher shows it
+on Home, and `nettrades-node status` and the log have it too. In WSL this is the
+usual case: NVIDIA's tools are there, and Vulkan for the card isn't.
+
+The same model gives answers of the same quality on the processor, and much later.
+So the NODE never changes the model by itself. What it recommends and what it says
+about the speed of a model count such a card as none.
+
 ### Engine
 
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
@@ -503,7 +515,27 @@ The next request loads the model again, with the memory check above, and with
 as many layers on the GPU as fit then. A request without `model` gets the one
 that was stopped. A request that comes while a model is being stopped waits.
 `/health` says why no model runs: `model_stopped` is `not_used`,
-`memory_needed`, `paused` or `after_sleep`. When a request came is in no log and no answer.
+`memory_needed`, `paused`, `after_sleep` or `too_hot`. When a request came is in no log and no answer.
+
+### The temperature limit (#173)
+
+`temperature_limit` in `PUT /v1/policy` is 60 to 85 °C, 85 at first. The hottest
+graphics card counts, whichever program made it hot
+(`internal/giveback/heat.go`).
+
+- **Above the limit** in two looks, five seconds apart, nobody gets a new
+  answer: 503, why, and `Retry-After`. The person's own questions too, because
+  they would heat the card as much as any other.
+- **Answers that are being written may end.** After two minutes they have 15
+  seconds more, and then the model is stopped. Else it stays loaded: a model that
+  does nothing makes little heat.
+- **It goes on by itself** when the card is 10 °C below the limit. A card that
+  stops telling its temperature counts as cool after two looks.
+- The Coordinator gives the computer no question meanwhile, and asks another.
+- `/health` says `too_hot` with `degrees` and `limit`, while it lasts.
+- The temperature is read only while a model is loaded, because asking a card
+  wakes it up. Intel and Apple graphics don't tell it, so there is no limit there.
+- A GPU worker isn't covered: a cluster's work doesn't come through the daemon.
 
 ### Pause (#173)
 
@@ -877,8 +909,10 @@ together are one engine, "Computers".
   nothing until the administrator has turned it on.
 
 **The person at the computer comes first.** It takes no question while they use
-the model or have paused it, and one at a time. The NODE never loads a model
-for somebody else, and never changes the one that is loaded. A question of
+the model or have paused it, and one at a time while somebody is at the computer
+([several when nobody is](#several-people-at-the-same-time-944)). The NODE never changes the model
+that they loaded, and loads one for others only when an administrator named it
+([below](#a-model-that-is-kept-ready-939)). A question of
 others counts as a use, so the model isn't stopped
 [for lack of use](#a-model-gives-its-memory-back-173) while it is asked. After
 it was stopped, the computer answers again when its person loads a model. For a
@@ -901,10 +935,11 @@ computer answered.
    off, the engine is stopped at once.
 
 Until the first piece of an answer has come, another computer is asked when one
-goes away. After that, the caller gets a message that says so, and asks again.
+goes away. After that, another computer with the same model writes the rest (next
+section).
 
 `/health` says `answers_others`: how many questions were answered since the
-start, and `state`:
+start, how many are being answered now (`now`), and `state`:
 
 | `state` | |
 |---|---|
@@ -914,8 +949,91 @@ start, and `state`:
 | `not_ours` | The model that is loaded isn't in the Coordinator's folder |
 | `busy` | The person uses the model, or has paused it |
 | `waiting` | Ready for a question |
-| `answering` | Answering one |
+| `answering` | Answering one, or several |
 | `no_contact` | The Coordinator can't be reached |
+
+#### Several people at the same time (#944)
+
+A computer with a graphics card that nobody sits at answers up to four questions
+beside each other, at most as many as its engine has places.
+
+- **Is somebody there?** (`internal/presence`) Signed in at the computer's own
+  screen, and not locked: logind on Linux, the console session on Windows. What
+  can't be read counts as somebody, and so do macOS and WSL. It is asked every two
+  seconds at most while answers are being written, is used for that one decision,
+  and is in no log, no file and no message.
+- **Somebody comes back:** what is being written goes on to its end. After that it
+  is one at a time.
+- **The person, or a program on this computer, asks the model:** nothing of others
+  begins. A question that comes in the same moment is given back, for another
+  computer.
+- **Room.** All answers share the engine's context, and a full context ends all of
+  them. So another question begins only when it fits beside the others
+  (`internal/answering/room.go`): its own length, and the limit of its answer, or a
+  quarter of the context when it names none (4,096 tokens at least). It waits for 20
+  seconds for that, and then another computer is asked. With a small context it is
+  one at a time by itself.
+- **Shared out evenly.** A computer has one offer open at a time. It opens the next
+  one when a question has its place, and says in the header `X-NETTRADES-Busy` how
+  many answers it writes. The Coordinator asks the one with the fewest, so each
+  person has a computer for themselves as long as there are enough.
+
+Measured with the pinned engine on a processor and a small model: four short
+questions took 2.1 seconds together instead of 7.6 one after the other. Four
+conversations of 900 words in a context of 2,816 tokens came one after the other,
+and all four were answered whole; begun together without the rule above, all of them
+had ended with an error.
+
+#### A computer goes in the middle of an answer (#949)
+
+It is switched off, loses the network, or its person needs the model. Then another
+computer with the same model file goes on (`src/core/going_on.py`). It gets the same
+question and, behind it, what is written so far as the beginning of the assistant's
+message; llama.cpp writes only what is new. The caller sees one answer, with one ID
+and the tokens of both parts.
+
+- **Up to twice for one answer.** If other computers have the model but are busy, a
+  free one is waited for as for a new question. If there is no other one, the caller
+  is told after two seconds, and what was written stays.
+- **Not joined:** a tool that is being called, an answer that has to follow a schema
+  or a grammar, several answers at once, and the probabilities of tokens.
+- **An answer that isn't streamed** begins again from the start, because nobody has
+  seen anything of it.
+- A computer that says nothing counts as gone after 15 seconds; one that is switched
+  off properly, at once.
+- This is for the computers that answer whole questions. An answer of a cluster, or of
+  a registered engine, still ends with a message.
+
+Measured with two real engines (b13047, a model with 0.6 billion parameters, on a
+processor): cut in the middle of a thought, at its end and in the text, no gap, no
+word twice, and a pause of 0.2 seconds at most. With a long conversation the pause is
+longer, because the second computer has to read it first.
+
+#### A model that is kept ready (#939)
+
+An administrator can name the model that such a computer keeps ready with nobody at
+it (`model`, a SHA-256, in `PUT /nodes/{node_key}/answers`). Only then can one
+computer take over when another is switched off.
+
+- **The NODE** (`internal/standby`) hears of it in the answer to its heartbeat
+  (`keeps_model`). While no model is loaded it loads that one, and gets the file
+  from the Coordinator first if it has none. It isn't stopped for lack of use.
+- **The person comes first.** A model that they loaded stays. After a model went
+  away, for example because a game needed the memory, the NODE waits ten minutes.
+  In a pause it does nothing. Refusing to answer for others ends this too.
+- **After a failure** it waits one minute, then longer, half an hour at most.
+- **Where it is seen:** each heartbeat says how it stands (`standby`), a change at
+  once; `GET /nodes` and the page *Nodes* show it, and name a model that only one
+  computer keeps ready. On the computer, `/health` has `keeps_ready`.
+
+| `standby` | |
+|---|---|
+| `ready` | The model is loaded |
+| `other` | The person has loaded another one |
+| `waiting` | For the person, or until the ten minutes are over |
+| `downloading`, `loading` | On its way |
+| `no_room` | Not enough free memory |
+| `failed` | The log of the NODE says why |
 
 **Privacy.** The connection is encrypted, and the NODE keeps neither question
 nor answer, on disk or in a log. But they are in the memory of that computer,

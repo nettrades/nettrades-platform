@@ -65,7 +65,7 @@ Running the installer again without `--token-file` updates the worker and keeps 
 
 ### A computer that only computes
 
-A desktop takes memory of the graphics card, and the worker keeps 1.5 GB of each card back that drives a screen, instead of 0.5 GB. (Only NVIDIA's driver says whether a card drives one. For the others it stays 1.5 GB.) When nobody sits at the computer, install with `--dedicated`:
+A desktop takes memory of the graphics card, and the worker keeps 1.5 GB of each card back that drives a screen, instead of 0.5 GB. (NVIDIA's driver says which card drives one. For cards of other makers it is 1.5 GB each as long as a monitor is connected to the computer, or was since the worker started, and 0.5 GB without one. On Windows and macOS it stays 1.5 GB.) When nobody sits at the computer, install with `--dedicated`:
 
 - From the next restart on, Linux starts without its desktop (`systemctl set-default multi-user.target`). Nothing is removed, and a session that is open now goes on.
 - You can still sign in at the computer in text mode, and with SSH. `sudo systemctl start graphical.target` starts the desktop until the next restart.
@@ -122,9 +122,24 @@ Work still running after the 30 seconds is lost, and the person has to ask again
 
 If the Coordinator can't be reached, the daemon still waits, then stops. The Coordinator stops sending work once the heartbeats stop.
 
+## The parts of a model that a worker keeps
+
+When a worker leaves a cluster or comes back, the engine starts again and gives every worker its part of the model. A worker keeps the parts that it got in `/var/lib/nettrades/rpc-cache`. The next time the Coordinator sends only a checksum for each, and the worker reads the part from its own disk.
+
+- **What is kept:** parts over 10 MB. That is 85 % of a 12B model (7 GB), and little of a very small one.
+- **How much:** twice the memory of the worker's cards, and 10 GB of the disk always stay free. What no model used for 30 days is deleted, then what wasn't used longest. On a disk without room for one model that fills the cards nothing is kept, and the log says so.
+- **Only whole parts are used.** `rpc-server` itself doesn't check them. So the daemon reads every new part and compares its checksum, before `rpc-server` starts and while it runs. After a power cut or a full disk, what is damaged is deleted and sent again.
+- **To turn it off:** add `--rpc-cache=false` to `ExecStart` in `/etc/systemd/system/nettrades-node.service`, then run `systemctl daemon-reload` and restart the service.
+
+`nettrades-node/internal/worker/cache.go` explains how it works.
+
+## A computer with little memory of its own
+
+Each `rpc-server` also takes memory of the computer (RAM) for the driver of its card: about 1 GB for a compiled one, and we count half of that for the ready-made one. When there is too little for all cards, those with the least memory do nothing. The log names them, and so does `worker_cards_left` in `/health`. A computer with 8 GB uses up to eight cards with the ready-made `rpc-server`, and up to four with a compiled one.
+
 ## Not yet covered
 
 - **Computers without a graphics card:** they can run `rpc-server` on the processor, but a cluster doesn't use them yet.
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
 - **WireGuard without a file:** the administrator still passes the configuration on by hand.
-- **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.
+- **Number of `rpc-server` processes:** there is one per GPU, if there is [memory for it](#a-computer-with-little-memory-of-its-own). To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.

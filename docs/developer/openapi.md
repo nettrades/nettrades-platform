@@ -6514,7 +6514,9 @@ Validation Error
 List Nodes
 
 List every node registered with the health monitor, with its current
-health state and metrics, and whether it answers for other people (#611).
+health state and metrics, whether it answers for other people (#611), and
+with which model it is kept ready for that (#939). models: those that a
+computer can keep ready.
 
 
 
@@ -6883,7 +6885,8 @@ Validation Error
 
 Node Work Offer
 
-The next question for this NODE, which has loaded the model.
+The next question for this NODE, which has loaded the model. The header
+X-NETTRADES-Busy says how many answers it writes already.
 
 
 ### Parameters
@@ -6891,6 +6894,7 @@ The next question for this NODE, which has loaded the model.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | authorization |  | False |  |
+| x-nettrades-busy | integer | False |  |
 
 
 ### Request Body
@@ -7025,7 +7029,8 @@ Validation Error
 Set Node Answers
 
 Whether this computer answers questions of other people in the
-organisation (node_work.py). Whoever manages it could read them.
+organisation (node_work.py), and the model that it keeps ready for them,
+with nobody at it (#939). Whoever manages it could read them.
 
 
 ### Parameters
@@ -11904,6 +11909,7 @@ null: as a wider rule says.
 | node_id |  |  |
 | per_gpu_vram_mb |  |  |
 | rpc_backends |  |  |
+| standby | string |  |
 | temperature | number |  |
 | timestamp |  |  |
 | vram_total_mb | integer |  |
@@ -11946,6 +11952,7 @@ null: as a wider rule says.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| model |  |  |
 | on | boolean |  |
 
 

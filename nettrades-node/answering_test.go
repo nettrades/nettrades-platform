@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -96,5 +99,139 @@ func TestTheDaemonAnswersForTheOrganisation(t *testing.T) {
 	defer mu.Unlock()
 	if log.Len() == 0 || strings.Contains(log.String(), "secret question") {
 		t.Errorf("no log, or a question in it: %s", log.String())
+	}
+}
+
+// #939: a computer with nobody at it gets the model that the administrator named
+// from the Coordinator, loads it, and waits for questions.
+func TestTheDaemonKeepsAModelReady(t *testing.T) {
+	dir, sum := t.TempDir(), sumOf("good")
+	offered, said := make(chan string, 100), make(chan string, 100)
+	coordinator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.URL.Path {
+		case "/nodes/enrol":
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"node_key":"nd-00000000000000aa","endpoint":"127.0.0.1","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
+		case "/nodes/heartbeat":
+			_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","answers":true,"keeps_model":"`+sum+`"}}`)
+			said <- string(body)
+		case "/nodes/models":
+			_, _ = io.WriteString(w, `{"models":[{"sha256":"`+sum+`","filename":"good.gguf","name":"Good","size_bytes":4}]}`)
+		case "/nodes/models/file":
+			_, _ = io.WriteString(w, "good")
+		case "/nodes/work":
+			offered <- string(body)
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				w.WriteHeader(204)
+			}
+		}
+	}))
+	defer coordinator.Close()
+	if _, err := enrol(context.Background(), enrolOptions{Coordinator: coordinator.URL, TokenFile: "-", DataDir: dir, Hostname: "h"}, strings.NewReader("tok")); err != nil {
+		t.Fatal(err)
+	}
+	ask, stop := runningDaemon(t, dir, &lateLog{}, func(o *options) { o.Logf = t.Logf })
+	defer stop()
+	for which, from := range map[string]chan string{sum: offered, `"standby":"ready"`: said} {
+		for late := time.After(30 * time.Second); ; {
+			select {
+			case got := <-from:
+				if strings.Contains(got, which) {
+					break
+				}
+				continue
+			case <-late:
+				_, health := ask("GET", "/health", "")
+				t.Fatalf("never %s: %s", which, health)
+			}
+			break
+		}
+	}
+	if _, health := ask("GET", "/health", ""); !strings.Contains(health, `"keeps_ready":"ready"`) {
+		t.Error(health)
+	}
+}
+
+// #944: a computer with a graphics card and nobody at it answers two people at
+// the same time: the engine here answers neither before both are there. With
+// somebody at the computer only one question is taken at a time.
+func TestTheDaemonAnswersSeveralAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	putModels(t, filepath.Join(dir, "models"), map[string]string{"good.gguf": "good"})
+	questions, answers := make(chan string, 2), make(chan []byte, 2)
+	var busiest atomic.Int64 // the most answers that it said it was writing
+	coordinator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.URL.Path {
+		case "/nodes/enrol":
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"node_key":"nd-00000000000000aa","endpoint":"127.0.0.1","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
+		case "/nodes/heartbeat":
+			_, _ = io.WriteString(w, `{"status":"ok","policy":{"operational_mode":"sovereign","answers":true}}`)
+		case "/nodes/work":
+			n, _ := strconv.ParseInt(r.Header.Get("X-NETTRADES-Busy"), 10, 64)
+			busiest.Store(max(busiest.Load(), n))
+			select {
+			case q := <-questions:
+				_, _ = io.WriteString(w, `{"job":"`+rand.Text()+`","request":`+q+`}`)
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				w.WriteHeader(204)
+			}
+		case "/nodes/work/answer":
+			answers <- body
+			w.WriteHeader(204)
+		}
+	}))
+	defer coordinator.Close()
+	if _, err := enrol(context.Background(), enrolOptions{Coordinator: coordinator.URL, TokenFile: "-", DataDir: dir, Hostname: "h"}, strings.NewReader("tok")); err != nil {
+		t.Fatal(err)
+	}
+	var here atomic.Bool
+	ask, _ := runningDaemon(t, dir, &lateLog{}, func(o *options) {
+		o.Logf = t.Logf
+		o.presence = func(context.Context) (bool, error) { return here.Load(), nil }
+	})
+	// Until the Coordinator's rules are there, no model of one's own is allowed.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		code, out := ask("POST", "/v1/chat/completions", `{"model":"good.gguf"}`)
+		if code == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d %s", code, out)
+		}
+	}
+	two := func(word string) {
+		t.Helper()
+		for range 2 {
+			questions <- `{"model":"Office","messages":[{"role":"user","content":"` + word + `"}]}`
+		}
+		for range 2 {
+			select {
+			case got := <-answers:
+				if !bytes.Contains(got, []byte(`{"status":200,`)) || !bytes.Contains(got, []byte("good.gguf")) {
+					t.Errorf("%s: %q", word, got)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatalf("%s: no answer", word)
+			}
+		}
+	}
+	two("together")
+	// One more place may ask while both are being written.
+	if n := busiest.Load(); n < 1 || n > 2 {
+		t.Errorf("it asked for a question beside %d others", busiest.Load())
+	}
+	// Somebody sits down. What was seen before counts for two seconds.
+	here.Store(true)
+	time.Sleep(3 * time.Second)
+	busiest.Store(0)
+	two("one by one")
+	if busiest.Load() != 0 {
+		t.Error("with somebody at the computer it asked for a second question")
 	}
 }

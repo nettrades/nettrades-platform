@@ -7,6 +7,7 @@
 //	chooses it. internal/giveback acts on it. And whether the computer stays
 //	awake while the NODE works (section 8), which internal/awake acts on, and
 //	whether it answers for other people (#611), which internal/answering does.
+//	And how hot the graphics card may get (section 7), for internal/giveback.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -21,6 +22,11 @@ const (
 	// A model that is stopped sooner would be loaded again and again.
 	MinUnloadMinutes = 5
 	MaxUnloadMinutes = 24 * 60
+	// The highest temperature of the graphics card in °C. Makers let their
+	// cards get a little hotter than 85, so a higher limit would do nothing.
+	DefaultTemperature = 85
+	MinTemperature     = 60
+	MaxTemperature     = 85
 )
 
 func unloadAfter(local Settings) int {
@@ -39,4 +45,18 @@ func checkUnload(minutes *int) error {
 		return nil
 	}
 	return fmt.Errorf("unload_after_minutes is 0 (never) or %d to %d", MinUnloadMinutes, MaxUnloadMinutes)
+}
+
+func temperatureLimit(local Settings) int {
+	if local.TemperatureLimit == nil {
+		return DefaultTemperature
+	}
+	return *local.TemperatureLimit
+}
+
+func checkTemperature(degrees *int) error {
+	if degrees == nil || (*degrees >= MinTemperature && *degrees <= MaxTemperature) {
+		return nil
+	}
+	return fmt.Errorf("temperature_limit is %d to %d", MinTemperature, MaxTemperature)
 }

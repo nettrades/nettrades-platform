@@ -41,7 +41,7 @@ const computer = { totalRamBytes: 64 * GiB, gpuResult: { errors: {}, gpus: [{ ve
 const entries = catalog.CATALOG.map((e) => ({ ...e, downloaded: false, suit: fit.suit(e, computer), message: '' }));
 const here = full ? entries.slice(0, 2) : [];
 const best = recommend({ catalog: catalog.CATALOG, ...computer });
-const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {}, unload_after_minutes: 60, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+const policy = { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: 'internet', local: {}, unload_after_minutes: 60, temperature_limit: 85, stay_awake: true, chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 const coordinator = rulesCoordinator({ person: 'Ada' });
 
 const seen = read(['memory_kb=65000000', 'cores=16', 'disk_kb=500000000', 'gpu=NVIDIA GeForce RTX 5070 Ti, 16376 MiB', 'has=git', 'has=python3', 'has=script', 'has=docker', 'window=zenity',
@@ -135,7 +135,7 @@ if (WORLD !== 'down') {
         if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/egress')) return { ok: true, status: 200, data: egressStandIn() };
         if (address.startsWith('/api/wireguard')) return { ok: true, status: 200, data: wireguardStandIn().answer(method, address, body && JSON.stringify(body))[0] };
-        if (address === '/nodes') return { ok: true, status: 200, data: { nodes: [...clusterStandIn().answer(method, address)[0].nodes, ...nodesStandIn().computers] } };
+        if (address === '/nodes') return { ok: true, status: 200, data: { nodes: [...clusterStandIn().answer(method, address)[0].nodes, ...nodesStandIn().computers], models: nodesStandIn().models } };
         if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

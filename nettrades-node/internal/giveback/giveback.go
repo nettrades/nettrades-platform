@@ -8,7 +8,8 @@
 //	    at first, or never);
 //	  - when another program needs the memory of the GPU: less than 256 MiB of
 //	    it is free. A model never takes that much itself, because the daemon
-//	    leaves a reserve when it loads one (internal/hostsafety).
+//	    leaves a reserve when it loads one (internal/hostsafety);
+//	  - when the graphics card stays too hot while answers are written (heat.go).
 //	The next request loads the model again.
 //
 //	Every request goes through Begin. So a model is never stopped for want of
@@ -58,6 +59,7 @@ const (
 	MemoryNeeded = "memory_needed"
 	Paused       = "paused"
 	AfterSleep   = "after_sleep"
+	Hot          = "too_hot"
 )
 
 // Watch stops the loaded model when its time has come. Its functions are set
@@ -68,6 +70,10 @@ type Watch struct {
 	After  func() time.Duration // without a request; 0: never
 	// GPUs finds the free memory. nil: the memory isn't watched.
 	GPUs func(context.Context) gpu.Result
+	// Heat finds the temperatures of the graphics cards, and Limit is the
+	// highest one in °C. nil: the temperature isn't watched.
+	Heat  func(context.Context) gpu.Result
+	Limit func() int
 	// Paused: the person wants the computer for something else. nil: never.
 	Paused func() bool
 	// Check asks the model that runs for one word. nil: it isn't asked.
@@ -83,11 +89,14 @@ type Watch struct {
 	stopping chan struct{} // not nil while a model is being stopped
 	why      string
 	model    string // the one that was stopped
+	hot      *Heat  // not nil while the card is too hot
+	hotSince time.Time
 
 	// Of the model that runs, for look alone.
 	seen  string
 	roomy map[string]bool // the GPUs that had enough free memory since it was loaded
 	short int             // looks in a row that found too little memory
+	looks int             // looks in a row that found another heat than before
 	pause bool            // the last look found a pause
 	ended time.Time       // when the last look ended
 	woke  bool            // the computer slept since the model was asked
@@ -102,7 +111,8 @@ func (w *Watch) now() time.Time {
 
 // Begin is called for each request, before its model is loaded, and done when
 // it has ended. model is the one that was stopped here since the last request,
-// for a request that names none.
+// for a request that names none. While the graphics card is too hot nothing is
+// begun, and the error is a *TooHotError.
 func (w *Watch) Begin(ctx context.Context) (model string, done func(), err error) {
 	w.mu.Lock()
 	for w.stopping != nil {
@@ -116,6 +126,9 @@ func (w *Watch) Begin(ctx context.Context) (model string, done func(), err error
 		w.mu.Lock()
 	}
 	defer w.mu.Unlock()
+	if w.hot != nil {
+		return "", nil, &TooHotError{*w.hot}
+	}
 	w.running++
 	model = w.model
 	w.why, w.model = "", ""
@@ -130,7 +143,7 @@ func (w *Watch) Begin(ctx context.Context) (model string, done func(), err error
 	}, nil
 }
 
-// Why says why no model runs now: NotUsed, MemoryNeeded, Paused, AfterSleep, or "" when one runs
+// Why says why no model runs now: NotUsed, MemoryNeeded, Paused, AfterSleep, Hot, or "" when one runs
 // or nothing was stopped here.
 func (w *Watch) Why() string {
 	w.mu.Lock()
@@ -172,6 +185,7 @@ func (w *Watch) look(ctx context.Context) {
 	if loaded != w.seen {
 		w.seen, w.roomy, w.short = loaded, map[string]bool{}, 0
 	}
+	over := w.feel(ctx, loaded)
 	paused := w.Paused != nil && w.Paused()
 	begins := paused && !w.pause
 	w.pause = paused
@@ -181,6 +195,10 @@ func (w *Watch) look(ctx context.Context) {
 	}
 	if begins {
 		w.stop(ctx, Paused)
+		return
+	}
+	if over {
+		w.stop(ctx, Hot)
 		return
 	}
 	if w.memoryNeeded(ctx) {
@@ -314,6 +332,9 @@ func (w *Watch) unload(ctx context.Context, why string) {
 	if why == MemoryNeeded {
 		w.Logf("stopping %s: another program needs the memory of the GPU", model)
 	}
+	if why == Hot {
+		w.Logf("stopping %s: the graphics card is still too hot, and an answer didn't end", model)
+	}
 	if err := w.Unload(ctx); err != nil {
 		if ctx.Err() == nil {
 			w.Logf("WARNING: %s could not be stopped, and is tried again: %v", model, err)
@@ -326,8 +347,12 @@ func (w *Watch) unload(ctx context.Context, why string) {
 }
 
 // Busy reports whether a request is on its way.
-func (w *Watch) Busy() bool {
+func (w *Watch) Busy() bool { return w.Running() > 0 }
+
+// Running is how many requests are on their way: the person's, those of
+// programs, and those of others in the organisation.
+func (w *Watch) Running() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.running > 0
+	return w.running
 }

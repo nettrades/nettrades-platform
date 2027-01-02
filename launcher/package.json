@@ -207,6 +207,7 @@
       "site-fetch.js",
       "download-sites.js",
       "modelscope-mirror.js",
+      "new-chat.js",
       "policy-view.js",
       "agent-view.js",
       "text-changes.js",

@@ -62,6 +62,10 @@ func TestHelperLlama(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
 		os.Exit(0)
 	}
+	if len(args) == 1 && args[0] == "--list-devices" {
+		fmt.Println(os.Getenv("NT_FAKE_DEVICES"))
+		os.Exit(0)
+	}
 	fs.Parse(args)
 	mux := http.NewServeMux()
 	started := time.Now()
@@ -578,6 +582,25 @@ func TestPreflightOK(t *testing.T) {
 	}
 }
 
+func TestTheCardsThatTheEngineCanUse(t *testing.T) {
+	for said, want := range map[string]string{
+		"Available devices:\n  Vulkan0: NVIDIA GeForce RTX 5070 Ti (16303 MiB, 15000 MiB free)\n  Vulkan1: Intel(R) UHD Graphics (TGL GT1) (7000 MiB, 1 MiB free)": "[NVIDIA GeForce RTX 5070 Ti Intel(R) UHD Graphics (TGL GT1)]",
+		"ggml_vulkan: No devices found.\nAvailable devices:\n  (none)":                                                                                             "[]",
+		"something else": "error",
+	} {
+		m, _ := newManagerEnv(t, "NT_FAKE_DEVICES="+said)
+		cards, err := m.Cards(t.Context())
+		got := fmt.Sprint(cards)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("%q: %s", said, got)
+		}
+		m.Close(t.Context())
+	}
+}
+
 func TestBrokenEngineIsReportedNotCrashLooped(t *testing.T) {
 	m, _ := newManagerEnv(t, "NT_FAKE_BROKEN=1")
 	defer m.Close(context.Background())
@@ -693,6 +716,22 @@ func TestUnloadStopsTheEngineAndTheNextChatReloads(t *testing.T) {
 	}
 	if _, err := m.Unload(ctx); err != engine.ErrClosed {
 		t.Errorf("unload after Close: %v", err)
+	}
+}
+
+// A model that nobody has asked for doesn't push another one out (#939).
+func TestAModelThatNobodyAskedForTakesNoPlace(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	defer m.Close(ctx)
+	if _, err := m.EnsureInstead(ctx, "a.gguf", ""); err != nil {
+		t.Fatalf("nothing was loaded: %v", err)
+	}
+	if _, err := m.EnsureInstead(ctx, "b.gguf", ""); err != engine.ErrTaken || m.Current() != "a.gguf" {
+		t.Fatalf("%v, %q runs", err, m.Current())
+	}
+	if _, err := m.EnsureInstead(ctx, "b.gguf", "a.gguf"); err != nil || m.Current() != "b.gguf" {
+		t.Fatalf("%v, %q runs", err, m.Current())
 	}
 }
 

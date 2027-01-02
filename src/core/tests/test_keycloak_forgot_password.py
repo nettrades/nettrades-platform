@@ -216,6 +216,20 @@ def _enters(configured, address, password, **more):
     return r.status_code == 302 and r.headers["location"].startswith(REDIRECT)
 
 
+@docker_required
+def test_a_code_that_has_just_changed_is_still_taken(configured, realm):
+    """Who reads the code when it is about to change types it a moment too late.
+    The one before counts too, and no older one."""
+    late, old = (secrets.token_hex(10) for _ in range(2))
+    a, b = _person(realm, secret=late), _person(realm, secret=old)
+    # Not across a change of the code, which would make it one older.
+    if time.time() % 30 > 15:
+        time.sleep(30 - time.time() % 30)
+    assert _enters(configured, a, OLD, otp=_code(late, ago=30))
+    assert not _enters(configured, b, OLD, otp=_code(old, ago=90))
+    assert _enters(configured, a, OLD, otp=_code(late))
+
+
 def _launcher(configured, address, password):
     """Signs in as a Launcher does, and returns its refresh token."""
     browser, (verifier, challenge) = _Browser(), _pkce()
@@ -462,6 +476,14 @@ def test_whoever_gets_a_password_gets_the_mark(configured, realm, people_client)
     user = realm.person_by_email(bare)
     assert (user["firstName"], user["lastName"]) == ("A", "B")
     people.close()
+
+
+@docker_required
+def test_an_installation_from_before_takes_the_last_code_too(configured, realm):
+    realm._set_realm(otpPolicyLookAheadWindow=0)
+    assert realm._realm_now()["otpPolicyLookAheadWindow"] == 0
+    realm.ensure_realm()
+    assert realm._realm_now()["otpPolicyLookAheadWindow"] == 1
 
 
 @docker_required

@@ -34,7 +34,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
@@ -88,6 +90,47 @@ func Plan(c Config) ([]Proc, error) {
 	return procs, nil
 }
 
+// What one rpc-server takes of the computer's own memory before it has any
+// work: the libraries and the card's driver. A compiled one (CUDA, ROCm, SYCL)
+// takes about 1 GB: six of them on a computer with less than 8 GB free were
+// ended by Linux again and again. The ready-made one (Vulkan) has far smaller
+// libraries; half of that is a careful guess.
+const (
+	compiledBytes  = 1 << 30
+	readyMadeBytes = 1 << 29
+)
+
+// FitMemory chooses the cards that get an rpc-server, for a computer with ram
+// bytes of memory: all of them, unless they would take more than the engine
+// may have (hostsafety.MemoryCapBytes, which the service's MemoryMax follows).
+// Then the cards with the least memory are left, the last of them first. One
+// card is always used. ram 0 means unknown, and leaves none.
+func FitMemory(devs []Device, ram uint64) (use, left []Device) {
+	room := hostsafety.MemoryCapBytes(ram)
+	needs := func(devs []Device) (sum uint64) {
+		for _, d := range devs {
+			if strings.HasPrefix(d.ID, "Vulkan") {
+				sum += readyMadeBytes
+			} else {
+				sum += compiledBytes
+			}
+		}
+		return sum
+	}
+	use = slices.Clone(devs)
+	for room > 0 && len(use) > 1 && needs(use) > room {
+		least := 0
+		for i, d := range use {
+			if d.TotalMiB <= use[least].TotalMiB {
+				least = i
+			}
+		}
+		left = append(left, use[least])
+		use = slices.Delete(use, least, least+1)
+	}
+	return use, left
+}
+
 // checkHost accepts one specific IP address: never every interface, never
 // a name (which could resolve to anything later).
 func checkHost(h string) (string, error) {
@@ -112,15 +155,25 @@ func Backends(host string, procs []Proc) []string {
 }
 
 // ReportedVRAM is the GPU memory each rpc-server offers the Coordinator, in
-// the order of its ports: the card's total less the host safety reserve (more
-// when the card drives a display, or when that is unknown), never below zero.
-func ReportedVRAM(procs []Proc) []int64 {
+// the order of its ports: the card's total less the host safety reserve, never
+// below zero. The reserve is larger for a card that drives a display.
+//
+// NVIDIA's driver says that of each card. The drivers of AMD and Intel don't,
+// so for their cards it depends on the whole computer: display is whether a
+// monitor is connected anywhere, or whether that is unknown
+// (hostsafety.DisplayDriven). A rig without a monitor offers all its cards
+// with the small reserve.
+func ReportedVRAM(procs []Proc, display bool) []int64 {
 	out := make([]int64, 0, len(procs))
 	for _, p := range procs {
 		if p.GPU == nil {
 			continue
 		}
-		out = append(out, max(p.GPU.VRAMTotalMiB-int64(hostsafety.ReserveMiB(p.GPU.Display != gpu.DisplayOff)), 0))
+		drives := display
+		if p.GPU.Display != "" {
+			drives = p.GPU.Display == gpu.DisplayOn
+		}
+		out = append(out, max(p.GPU.VRAMTotalMiB-int64(hostsafety.ReserveMiB(drives)), 0))
 	}
 	return out
 }

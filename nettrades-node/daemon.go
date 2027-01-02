@@ -52,11 +52,13 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/pdf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/presence"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/preset"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/python"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/standby"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
@@ -74,6 +76,9 @@ type options struct {
 	LogFile   string
 	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
 	Service   bool
+	// presence says whether somebody is at the computer; nil asks the system.
+	// Tests have their own.
+	presence func(context.Context) (bool, error)
 	// ExitWithParent: stop when stdin closes (the spawning Launcher has gone).
 	ExitWithParent bool
 	// ReadyWithin bounds a model load (default 120s). Tests shorten it.
@@ -95,6 +100,7 @@ type options struct {
 	RPCPort    int
 	RPCBin     string
 	RPCAccount string
+	RPCCache   bool   // keep the parts of models on the disk (#943)
 	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
 	// DrainSeconds is how long a stopping worker keeps rpc-server running,
 	// after telling its Coordinator, for work already on it to finish
@@ -180,6 +186,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
 	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
+	fs.BoolVar(&o.RPCCache, "rpc-cache", true, "worker: keep the parts of models that this computer gets in the folder LLAMA_CACHE, so that the next start of the cluster needn't send them again; false: don't")
 	fs.IntVar(&o.DrainSeconds, "drain-seconds", DefaultDrainSeconds, fmt.Sprintf("worker: when stopping, how long rpc-server keeps running for work already on it, after the Coordinator is told (0 to %d)", MaxDrainSeconds))
 	fs.StringVar(&o.EngineSandbox, "engine-sandbox", "auto", "auto: run llama-server with reduced rights where the kernel allows it (Linux Landlock); off: without them")
 	if err := fs.Parse(args); err != nil {
@@ -211,6 +218,12 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	if o.DataDir == "" {
 		o.DataDir = defaultDataDir()
 	}
+	// The engine and other programs are started in folders of their own.
+	folder, err := filepath.Abs(o.DataDir)
+	if err != nil {
+		return o, nil, fmt.Errorf("--data-dir: %w", err)
+	}
+	o.DataDir = folder
 	if o.ServerBin == "" {
 		o.ServerBin = defaultServerBin()
 	}
@@ -359,6 +372,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// nothing is chosen.
 	chosen := &modelset.Store{}
 	offload, reserve := engineMemoryArgs(llamaArgs)
+	var cardUnused atomic.Pointer[string] // why the graphics card isn't used (card_used.go)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
 		setting: func() string {
@@ -544,6 +558,9 @@ func runDaemon(ctx context.Context, o options) error {
 	// started if the address is wrong or, as root, the account is missing.
 	var workers *worker.Workers
 	var fwGuard *firewallGuard
+	// Whether this computer has a monitor: the cards of a GPU worker that drive
+	// one keep more of their memory back (internal/worker).
+	monitor := hostsafety.NewMonitor(func() []gpu.Info { return gpus.Get(runCtx).GPUs })
 	if o.Role == "worker" {
 		// rpc-server and its firewall check have their own context, which
 		// ends after the drain (drain.go), not when the stop is asked for:
@@ -565,6 +582,9 @@ func runDaemon(ctx context.Context, o options) error {
 			return fmt.Errorf("GPU worker: %w", err)
 		}
 		background.Go(func() { fwGuard.Run(workerCtx) })
+		if workers.Cache != nil {
+			background.Go(func() { workers.Cache.Run(workerCtx) })
+		}
 	}
 
 	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
@@ -581,7 +601,7 @@ func runDaemon(ctx context.Context, o options) error {
 		link.Body = func(ctx context.Context) coordlink.Beat {
 			g := gpus.Get(ctx)
 			b := coordlink.BeatFromGPUs(g)
-			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs, monitor.Seen())
 			b.VRAMTotalMB = 0
 			for _, v := range b.PerGPUVRAMMB {
 				b.VRAMTotalMB += v
@@ -610,7 +630,16 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	enrolled.Store(link != nil || linkErr != "")
 	background.Go(func() { own.enforce(runCtx, eng, logf) })
+	// The model that this computer keeps ready for others (#939). Its state is in
+	// each heartbeat, so it is there before the first one.
+	spare := &standby.Keeper{}
 	if link != nil {
+		beat := link.Body
+		link.Body = func(ctx context.Context) coordlink.Beat {
+			b := beat(ctx)
+			b.Standby = spare.State()
+			return b
+		}
 		// Models come from the Coordinator first (#617).
 		if shelf, err := coordlink.NewModels(link.Enrolment, link.Key); err == nil {
 			dl.Coordinator = shelf
@@ -647,6 +676,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		Unload: func(ctx context.Context) error { _, err := eng.Unload(ctx); return err },
 		After: func() time.Duration {
+			if spare.State() == standby.Ready {
+				return 0 // it waits for the questions of others
+			}
 			minutes := policy.DefaultUnloadMinutes
 			if pol != nil {
 				minutes = pol.Effective(time.Now()).UnloadAfterMinutes
@@ -662,6 +694,17 @@ func runDaemon(ctx context.Context, o options) error {
 	if !manual && workers == nil {
 		back.GPUs = gpus.Get
 	}
+	// How hot the graphics card may get. On a GPU worker the work of the
+	// cluster doesn't come through here, so refusing would cool nothing.
+	if workers == nil {
+		back.Heat = gpus.Get
+		back.Limit = func() int {
+			if pol == nil {
+				return policy.DefaultTemperature
+			}
+			return pol.Effective(time.Now()).TemperatureLimit
+		}
+	}
 	background.Go(func() { back.Run(runCtx) })
 	// The computer doesn't go to sleep in the middle of an answer or of the
 	// download of a model (#173). On a GPU worker the work isn't seen here.
@@ -676,6 +719,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// Questions of other people in the organisation (#611). Not on a GPU worker,
 	// whose memory belongs to the cluster.
 	var others *answering.Worker
+	people := &presence.Watch{Look: o.presence}
 	if link != nil && workers == nil && pol != nil {
 		if work, err := coordlink.NewWork(link.Enrolment, link.Key); err != nil {
 			logf("WARNING: this computer can't answer for the organisation: %v", err)
@@ -684,7 +728,25 @@ func runDaemon(ctx context.Context, o options) error {
 				Coordinator: work,
 				Asked:       func() bool { return link.Status().Answers },
 				Wanted:      func() bool { return pol.Effective(time.Now()).AnswerOthers },
-				Free:        func() bool { return !paused() && !back.Busy() },
+				Free:        func(ours int) bool { return !paused() && back.TooHot() == nil && back.Running() <= ours },
+				// Several at once (#944): a connection for each, only on a graphics
+				// card, and only while nobody is at the computer.
+				More: func() (answering.Coordinator, error) {
+					return coordlink.NewWork(link.Enrolment, link.Key)
+				},
+				Alone: func(ctx context.Context) bool {
+					return gpus.Get(ctx).HasOffloadGPU() && !people.Somebody(ctx)
+				},
+				Size: func(ctx context.Context, model string) answering.Size {
+					if back.Loaded() != model {
+						return answering.Size{Places: 1}
+					}
+					base, err := eng.EnsureInstead(ctx, model, model)
+					if err != nil {
+						return answering.Size{Places: 1}
+					}
+					return answering.EngineSize(ctx, base, eng.UpstreamKey())
+				},
 				Model: func(ctx context.Context) (string, string) {
 					model := back.Loaded()
 					path, err := eng.ModelPath(model)
@@ -708,6 +770,8 @@ func runDaemon(ctx context.Context, o options) error {
 				Logf: logf,
 			}
 			background.Go(func() { others.Run(runCtx) })
+			keepReady(spare, others, link, eng, dl, own, back, logf)
+			background.Go(func() { spare.Run(runCtx) })
 		}
 	}
 	handler := api.New(api.Deps{
@@ -757,8 +821,14 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		HealthDynamic: func() map[string]any {
 			m := map[string]any{"engine_check": eng.Check()}
+			if why := cardUnused.Load(); why != nil {
+				m["card_not_used"] = *why // for people (#934)
+			}
 			if why := back.Why(); why != "" {
-				m["model_stopped"] = why // not_used, memory_needed, paused or after_sleep
+				m["model_stopped"] = why // not_used, memory_needed, paused, after_sleep or too_hot
+			}
+			if hot := back.TooHot(); hot != nil {
+				m["too_hot"] = hot // {"degrees", "limit"}
 			}
 			if pol != nil {
 				m["paused_until"] = pol.Effective(time.Now()).PausedUntil // "": not paused
@@ -768,12 +838,16 @@ func runDaemon(ctx context.Context, o options) error {
 			// heartbeat's result. No secrets.
 			if workers != nil {
 				m["worker"] = workers.Status()
+				if len(workers.Left) > 0 {
+					m["worker_cards_left"] = workers.Left // too little RAM for them
+				}
 				fw := fwGuard.Status()
 				fw["rpc_server_stopped"] = workers.Halted()
 				m["worker_firewall"] = fw
 			}
 			if others != nil {
 				m["answers_others"] = others.Status()
+				m["keeps_ready"] = spare.State()
 			}
 			if link != nil {
 				m["coordinator"] = link.Status()
@@ -803,7 +877,25 @@ func runDaemon(ctx context.Context, o options) error {
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
 	// stops at once, with nothing left running.
-	background.Go(func() { eng.Preflight(runCtx) })
+	background.Go(func() {
+		if !eng.Preflight(runCtx).OK {
+			return
+		}
+		// Is the graphics card used (#934)? When the engine doesn't say, neither
+		// does the NODE: a guess would send people to look for a driver.
+		usable, err := eng.Cards(runCtx)
+		if err != nil {
+			if runCtx.Err() == nil {
+				logf("%v", err)
+			}
+			return
+		}
+		release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+		if why := cardNotUsed(gpus.Get(runCtx).GPUs, usable, offload, runtime.GOOS, runtime.GOARCH, hostsafety.IsWSL(string(release))); why != "" {
+			logf("WARNING: %s", why)
+			cardUnused.Store(&why)
+		}
+	})
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,

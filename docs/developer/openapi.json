@@ -1473,6 +1473,12 @@
             ],
             "title": "Rpc Backends"
           },
+          "standby": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Standby",
+            "type": "string"
+          },
           "temperature": {
             "default": 0.0,
             "title": "Temperature",
@@ -1578,6 +1584,18 @@
       "_NodeAnswers": {
         "additionalProperties": false,
         "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "on": {
             "title": "On",
             "type": "boolean"
@@ -9843,7 +9861,7 @@
     },
     "/nodes": {
       "get": {
-        "description": "List every node registered with the health monitor, with its current\nhealth state and metrics, and whether it answers for other people (#611).",
+        "description": "List every node registered with the health monitor, with its current\nhealth state and metrics, whether it answers for other people (#611), and\nwith which model it is kept ready for that (#939). models: those that a\ncomputer can keep ready.",
         "operationId": "list_nodes_nodes_get",
         "responses": {
           "200": {
@@ -10169,7 +10187,7 @@
     },
     "/nodes/work": {
       "post": {
-        "description": "The next question for this NODE, which has loaded the model.",
+        "description": "The next question for this NODE, which has loaded the model. The header\nX-NETTRADES-Busy says how many answers it writes already.",
         "operationId": "node_work_offer_nodes_work_post",
         "parameters": [
           {
@@ -10186,6 +10204,18 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-nettrades-busy",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "X-Nettrades-Busy",
+              "type": "integer"
             }
           }
         ],
@@ -10299,7 +10329,7 @@
     },
     "/nodes/{node_key}/answers": {
       "put": {
-        "description": "Whether this computer answers questions of other people in the\norganisation (node_work.py). Whoever manages it could read them.",
+        "description": "Whether this computer answers questions of other people in the\norganisation (node_work.py), and the model that it keeps ready for them,\nwith nobody at it (#939). Whoever manages it could read them.",
         "operationId": "set_node_answers_nodes__node_key__answers_put",
         "parameters": [
           {

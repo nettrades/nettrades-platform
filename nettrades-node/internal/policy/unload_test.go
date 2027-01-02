@@ -78,3 +78,21 @@ func TestWhetherTheComputerStaysAwake(t *testing.T) {
 		}
 	}
 }
+
+// #173: the temperature limit is kept, and null takes the default again.
+func TestTheTemperatureLimitIsKept(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := patch(t, s, `{"temperature_limit": 60}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(dir, true); err != nil || s.Effective(t0).TemperatureLimit != 60 {
+		t.Fatalf("after a start: %v, %d", err, s.Effective(t0).TemperatureLimit)
+	}
+	if err := patch(t, s, `{"temperature_limit": null}`); err != nil || s.Effective(t0).TemperatureLimit != DefaultTemperature {
+		t.Errorf("the default: %v, %d", err, s.Effective(t0).TemperatureLimit)
+	}
+}

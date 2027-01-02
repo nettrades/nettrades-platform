@@ -148,6 +148,25 @@
         return { ok, minutes: ok ? minutes : null, times: known ? UNLOAD_TIMES : [...UNLOAD_TIMES, [minutes, `${minutes} minutes`]] };
     }
 
+    // ─── How hot the graphics card may get (#173) ───
+    const HEATS = [60, 65, 70, 75, 80, 85];
+    const wholeHeat = (n) => Number.isInteger(n) && n >= 60 && n <= 85;
+
+    /** r: the answer of GET /v1/policy. limits: the choices, with the one that counts now. */
+    function heatView(r) {
+        const limit = r && r.success === true && isObj(r.data) ? r.data.temperature_limit : undefined;
+        const ok = wholeHeat(limit);
+        const all = !ok || HEATS.includes(limit) ? HEATS : [...HEATS, limit].sort((a, b) => a - b);
+        return { ok, limit: ok ? limit : null, limits: all.map((n) => [n, `${n} °C`]) };
+    }
+
+    /** What Home says while the card is too hot, '' when it isn't. health: the NODE's /health. */
+    function heatText(health) {
+        const hot = health && health.too_hot;
+        if (!isObj(hot) || !Number.isInteger(hot.degrees) || !Number.isInteger(hot.limit)) return '';
+        return `The graphics card is at ${hot.degrees} °C, and the limit is ${hot.limit} °C. NETTRADES answers again by itself when it is at ${hot.limit - 10} °C. If this happens often, clean the fans and give the computer more air.`;
+    }
+
     /** Whether the computer stays awake while the NODE works. on is null when the NODE doesn't say. */
     function awakeView(r) {
         const on = r && r.success === true && isObj(r.data) ? r.data.stay_awake : undefined;
@@ -161,9 +180,11 @@
         if (!isObj(now) || typeof on !== 'boolean') return null;
         const allowed = Boolean(health.coordinator && health.coordinator.answers);
         const says = !allowed ? 'Your administrator hasn\'t turned this on for this computer, so it answers nobody else.'
-            : { refused: 'It answers nobody else.', no_model: 'No model is loaded, so it doesn\'t answer now.', not_ours: 'The model that is loaded isn\'t one of your organisation\'s, so it doesn\'t answer now.', busy: 'You use the model or have paused it, so it takes no question now.', waiting: 'It is ready for a question.', answering: 'It is answering a question now.', no_contact: 'The Coordinator can\'t be reached now.' }[now.state] || '';
+            : { refused: 'It answers nobody else.', no_model: 'No model is loaded, so it doesn\'t answer now.', not_ours: 'The model that is loaded isn\'t one of your organisation\'s, so it doesn\'t answer now.', busy: health.too_hot ? 'The graphics card is too hot, so it takes no question now.' : 'You use the model or have paused it, so it takes no question now.', waiting: 'It is ready for a question.', answering: now.now > 1 ? `It is answering ${now.now} people now.` : 'It is answering a question now.', no_contact: 'The Coordinator can\'t be reached now.' }[now.state] || '';
+        // The administrator named a model that is loaded here with nobody at it (#939).
+        const keeps = allowed && on && health.keeps_ready ? ' Your administrator has this computer keep a model ready, when you use none.' : '';
         const n = Number.isInteger(now.answered) ? now.answered : 0;
-        return { on, allowed, says: n ? `${says} Answered since the NODE started: ${n}.` : says };
+        return { on, allowed, says: `${says}${keeps}${n ? ` Answered since the NODE started: ${n}.` : ''}` };
     }
 
     // ─── Pause: the computer is wanted for something else ───
@@ -190,9 +211,10 @@
     // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
-        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'stay_awake', 'answer_others', 'paused_until'].includes(k)) return false;
+        for (const k of Object.keys(b)) if (!['operational_mode', 'api_formats', 'chat_delete_days', 'unload_after_minutes', 'temperature_limit', 'stay_awake', 'answer_others', 'paused_until'].includes(k)) return false;
         if ('chat_delete_days' in b && b.chat_delete_days !== null && !wholeDays(b.chat_delete_days)) return false;
         if ('unload_after_minutes' in b && b.unload_after_minutes !== null && !wholeMinutes(b.unload_after_minutes)) return false;
+        if ('temperature_limit' in b && b.temperature_limit !== null && !wholeHeat(b.temperature_limit)) return false;
         if ('stay_awake' in b && b.stay_awake !== null && typeof b.stay_awake !== 'boolean') return false;
         if ('answer_others' in b && b.answer_others !== null && typeof b.answer_others !== 'boolean') return false;
         if ('paused_until' in b && b.paused_until !== null && b.paused_until !== 'resumed' && !(typeof b.paused_until === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(b.paused_until) && !Number.isNaN(Date.parse(b.paused_until)))) return false;
@@ -224,7 +246,7 @@
         return { api_formats: f };
     }
 
-    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, awakeView, othersView, PAUSES, pauseUntil, pauseText };
+    const api = { policyView, formatsBody, validBody, FORMATS, chatsView, chatRule, CHAT_TIMES, chatTime: length, unloadView, heatView, heatText, awakeView, othersView, PAUSES, pauseUntil, pauseText };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

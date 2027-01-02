@@ -76,9 +76,9 @@ def never():
     return asyncio.Event().wait()
 
 
-async def works(c, *parts, node="nd-1", model=M):
+async def works(c, *parts, node="nd-1", model=M, busy=0):
     """One computer that waits, and answers with these parts."""
-    job = await c.offer(node, model, never)
+    job = await c.offer(node, model, never, busy=busy)
     if job is not None:
         await c.take(job.id, pieces(*parts))
     return job
@@ -144,6 +144,59 @@ def test_the_one_that_waits_longest_is_asked_first_and_each_gets_one():
         assert c.places() == {M: 3}
         for a in asked:
             await text(a)
+
+    run(go())
+
+
+def test_everybody_has_a_computer_for_themselves_while_there_are_enough():
+    """#944: one that writes an answer already is asked after all that don't,
+    however long it waits."""
+
+    async def go():
+        c = node_work.Computers()
+        nodes = []
+        for node, busy in (("full", 3), ("one", 1), ("free-1", 0), ("free-2", 0)):
+            nodes.append(asyncio.create_task(works(c, whole(), node=node, busy=busy)))
+            await asyncio.sleep(0)
+        assert c.places() == {M: 4}
+        asked = []
+        for _ in range(4):
+            answer = await c.ask(M, {})
+            asked.append(answer._job.node_key)
+            await text(answer)
+        assert asked == ["free-1", "free-2", "one", "full"]
+        await asyncio.gather(*nodes)
+        assert not c._free and not c._jobs
+
+    run(go())
+
+
+def test_one_computer_answers_several_people(quick):
+    """#944: a computer that nobody uses has one offer open at a time. Each
+    question opens the next one, so three people are answered beside each other."""
+
+    async def go():
+        c = node_work.Computers()
+        go_on = asyncio.Event()
+        writes = []
+
+        async def computer():
+            while len(writes) < 3:
+                job = await c.offer("nd-1", M, never, busy=len(writes))
+                if job is not None:
+                    parts = pieces(
+                        head() + frame(b"D", b"a"), go_on.wait(), frame(b"E")
+                    )
+                    writes.append(asyncio.create_task(c.take(job.id, parts)))
+
+        node = asyncio.create_task(computer())
+        answers = await asyncio.gather(*(c.ask(M, {"n": n}) for n in range(3)))
+        assert c.places() == {M: 3}
+        await node
+        go_on.set()
+        assert [await text(a) for a in answers] == [b"a"] * 3
+        await asyncio.gather(*writes)
+        assert c.places() == {M: 0} and not c._jobs
 
     run(go())
 
@@ -626,6 +679,58 @@ def test_the_switch_is_recorded_and_the_computer_is_told(office):
         "/nodes/nd-0000000000000000/answers", headers=AUTH, json={"on": True}
     )
     assert r.status_code == 404
+
+
+def test_a_computer_is_told_which_model_it_keeps_ready(office):
+    """#939: the administrator names it, and sees how it stands with it."""
+    c, client = office.computer, office.client
+
+    def put(**body):
+        return client.put(f"/nodes/{c.key}/answers", headers=AUTH, json=body)
+
+    def told(**beat):
+        r = base._signed_post(client, c.priv, c.key, beat)
+        assert r.status_code == 200, r.text
+        return r.json()["policy"]["keeps_model"]
+
+    def shown():
+        r = client.get("/nodes", headers=AUTH).json()
+        assert r["models"] == [{"sha256": DIGEST, "name": M}]
+        (n,) = [n for n in r["nodes"] if n["node_id"] == c.key]
+        return n["answers"], n["keeps_model"], n["standby"]
+
+    assert told() == ""
+    assert put(on=True, model=DIGEST).status_code == 200
+    assert told(standby="loading") == DIGEST
+    assert shown() == (True, DIGEST, "loading")
+    # A change is seen at once, although heartbeats are saved once a minute.
+    told(standby="ready")
+    assert shown() == (True, DIGEST, "ready")
+    # A word of a newer NODE doesn't count, and its heartbeat does.
+    told(standby="something new")
+    assert shown() == (True, DIGEST, "")
+    # The switch alone leaves the choice as it is.
+    assert put(on=False).status_code == 200
+    assert told() == "" and shown() == (False, None, None)
+    assert put(on=True).status_code == 200
+    assert told() == DIGEST
+    # One that no computer can get, and what is no SHA-256.
+    r = put(on=True, model="0" * 64)
+    assert r.status_code == 409 and "no such model" in r.json()["detail"]
+    assert put(on=True, model="x").status_code == 422
+    assert told() == DIGEST
+    assert put(on=True, model=None).status_code == 200
+    assert told() == ""
+    seen = office.rows(
+        "SELECT detail FROM nettrades_node_change WHERE action = 'answers' ORDER BY id"
+    )
+    assert [d for (d,) in seen] == [
+        {"on": True},
+        {"on": True, "model": DIGEST},
+        {"on": False},
+        {"on": True},
+        {"on": True, "model": None},
+    ]
 
 
 def test_every_replica_hears_of_it(office):

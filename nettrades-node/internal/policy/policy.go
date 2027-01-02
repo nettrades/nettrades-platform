@@ -173,6 +173,8 @@ type Settings struct {
 	// UnloadAfterMinutes: a model that had no request for so long gives its
 	// memory back; 0: never, unset: DefaultUnloadMinutes (#173, unload.go).
 	UnloadAfterMinutes *int `json:"unload_after_minutes,omitempty"`
+	// TemperatureLimit of the graphics card in °C (#173). nil: the default.
+	TemperatureLimit *int `json:"temperature_limit,omitempty"`
 	// StayAwake: the computer doesn't go to sleep while the NODE works
 	// (internal/awake); unset: yes (#173).
 	StayAwake *bool `json:"stay_awake,omitempty"`
@@ -193,6 +195,9 @@ func (s Settings) Validate() error {
 	}
 	if s.MemoryCheck != "" && admission.Known(s.MemoryCheck) == "" {
 		return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", s.MemoryCheck)
+	}
+	if err := checkTemperature(s.TemperatureLimit); err != nil {
+		return err
 	}
 	if err := checkUnload(s.UnloadAfterMinutes); err != nil {
 		return err
@@ -354,6 +359,9 @@ type Effective struct {
 	// UnloadAfterMinutes without a request, the model that runs gives its
 	// memory back; 0: never (#173).
 	UnloadAfterMinutes int `json:"unload_after_minutes"`
+	// TemperatureLimit: above so many °C of the graphics card there are no new
+	// answers (#173).
+	TemperatureLimit int `json:"temperature_limit"`
 	// StayAwake: the computer doesn't go to sleep while the NODE works (#173).
 	StayAwake bool `json:"stay_awake"`
 	// AnswerOthers: the person has nothing against answering other people
@@ -408,7 +416,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			UnloadAfterMinutes: unloadAfter(local), StayAwake: stayAwake(local), AnswerOthers: answerOthers(local), PausedUntil: pausedUntil(local, now), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
+			UnloadAfterMinutes: unloadAfter(local), TemperatureLimit: temperatureLimit(local), StayAwake: stayAwake(local), AnswerOthers: answerOthers(local), PausedUntil: pausedUntil(local, now), Chats: chatsInForce(local, nil), OwnModels: AnyModel(), AgentTools: true, AgentChanges: true, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -431,6 +439,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		ModelSource:        src,
 		MemoryCheck:        memoryCheck(local.MemoryCheck, c.MemoryCheck),
 		UnloadAfterMinutes: unloadAfter(local),
+		TemperatureLimit:   temperatureLimit(local),
 		StayAwake:          stayAwake(local),
 		AnswerOthers:       answerOthers(local),
 		PausedUntil:        pausedUntil(local, now),
@@ -503,6 +512,8 @@ func memoryCheckAllowed(local, org string) error {
 //     never (#644);
 //   - "unload_after_minutes": minutes without a request until the model
 //     that runs is stopped, 0 for never, null for the default (#173);
+//   - "temperature_limit": °C of the graphics card above which there are no
+//     new answers, 60 to 85, null for the default, 85 (#173);
 //   - "stay_awake": whether the computer stays awake while the NODE works,
 //     true or false; null for the default, true (#173);
 //   - "answer_others": whether this computer answers questions of other people
@@ -524,6 +535,8 @@ type Patch struct {
 	chatDays   *int
 	unloadSet  bool
 	unload     *int
+	tempSet    bool
+	temp       *int
 	awakeSet   bool
 	awake      *bool
 	othersSet  bool
@@ -612,6 +625,19 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 				return err
 			}
 			p.unload = &minutes
+		case "temperature_limit":
+			p.tempSet = true
+			if isNull(v) {
+				continue
+			}
+			var degrees int
+			if err := json.Unmarshal(v, &degrees); err != nil {
+				return errors.New("temperature_limit must be a whole number or null")
+			}
+			if err := checkTemperature(&degrees); err != nil {
+				return err
+			}
+			p.temp = &degrees
 		case "stay_awake":
 			p.awakeSet = true
 			if isNull(v) {
@@ -696,6 +722,9 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	}
 	if p.unloadSet {
 		next.UnloadAfterMinutes = p.unload
+	}
+	if p.tempSet {
+		next.TemperatureLimit = p.temp
 	}
 	if p.awakeSet {
 		next.StayAwake = p.awake

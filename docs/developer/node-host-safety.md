@@ -153,7 +153,7 @@ Every setting on both screens has a one-line explanation under it, and a link to
 | Short GPU jobs on the display GPU | smaller `--ubatch-size` when a display GPU is used | 128 on a display GPU, 512 otherwise |
 | CPU | low priority, `--poll 0` (no busy-waiting), `--threads` = physical cores − 2 (at least 1) | always |
 | System memory | systemd `MemoryMax=` and `OOMScoreAdjust=500` on the engine and the GPU worker, so they are stopped first, not the desktop. Windows: a Job Object memory limit. | total RAM − 4 GiB |
-| Temperature | Paused above the limit; back to the previous mode 10 °C below it | 85 °C, or the vendor limit if lower |
+| Temperature | No new answers above the limit; on again 10 °C below it ([how](node-architecture.md#the-temperature-limit-173)) | 85 °C |
 | Battery | no work from others on battery | always |
 | GPU memory protection | drain and unload when free GPU memory falls below 256 MiB (section 5.1) | always |
 | GPU power cap | `nvidia-smi -pl`, `rocm-smi --setpoweroverdrive` (admin rights; the service has them). Restored on stop. | off by default; adjustable |
@@ -206,7 +206,7 @@ Every setting below is on the Coordinator's settings screen and on the Launcher'
 | Stay awake while it works (section 8) | on | on / off; never on battery |
 | Keep awake during quiet hours | off | on / off |
 | GPU power cap when Shared | off | off / percentage |
-| Temperature limit | 85 °C | 60–85 °C (never above the vendor limit) |
+| Temperature limit | 85 °C | 60–85 °C |
 | GPU memory reserve | 1536 MiB display GPU / 512 MiB others | only larger |
 | Unload the model after no requests for | 60 min | 5 min – 24 h, or never |
 | Pause NETTRADES (Launcher only) | not paused | 1 hour / until tomorrow / until resumed |
@@ -301,7 +301,9 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
    - **Built:** the computer stays awake while the NODE works (section 8, [how](node-architecture.md#the-computer-stays-awake-173)).
    - **Built:** Pause, on the Launcher's Home ([how](node-architecture.md#pause-173)).
    - **Built:** the check of the engine after waking up (section 8, [how](node-architecture.md#a-model-gives-its-memory-back-173)). The next request loads a model that failed it.
-   - **Not built yet:** the modes and their signals, the temperature limit, "free GPU memory", "keep awake during quiet hours", and the status line.
+   - **Built:** whether somebody is signed in and the screen isn't locked (Linux and Windows), and several answers for others at the same time when nobody is there ([how](node-architecture.md#several-people-at-the-same-time-944)). Before an answer begins beside others it must fit into the engine's context.
+   - **Built:** the temperature limit ([how](node-architecture.md#the-temperature-limit-173)). A GPU worker has none yet.
+   - **Not built yet:** the other signals (idle time, an app that keeps the display on) and the modes for the person's own requests, "free GPU memory", "keep awake during quiet hours", and the status line.
 3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
 4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 

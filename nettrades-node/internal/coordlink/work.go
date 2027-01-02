@@ -11,6 +11,7 @@
 //	The NODE calls the Coordinator, never the other way round, on the same
 //	pinned connection as its heartbeats. One connection carries both requests,
 //	so the answer reaches the replica of the Coordinator that has the question.
+//	A NODE that answers several at once has one Work for each (#944).
 //
 //	What to do with a question is internal/answering's.
 //
@@ -28,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -73,8 +75,10 @@ func NewWork(e Enrolment, key ed25519.PrivateKey) (*Work, error) {
 }
 
 // Next waits for a question for the model with this SHA-256. nil: none came
-// in the time that the Coordinator waits, and the NODE asks again.
-func (w *Work) Next(parent context.Context, sha256 string) (*Question, error) {
+// in the time that the Coordinator waits, and the NODE asks again. busy is how
+// many answers this NODE writes now: the Coordinator asks the one with the fewest
+// first. An older Coordinator takes no notice of it.
+func (w *Work) Next(parent context.Context, sha256 string, busy int) (*Question, error) {
 	ctx, cancel := context.WithTimeout(parent, offerTakes)
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"sha256": sha256})
@@ -88,6 +92,9 @@ func (w *Work) Next(parent context.Context, sha256 string) (*Question, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
+	if busy > 0 {
+		req.Header.Set("X-NETTRADES-Busy", strconv.Itoa(busy))
+	}
 	resp, err := w.client.Do(req)
 	if err != nil {
 		return nil, err
