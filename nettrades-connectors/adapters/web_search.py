@@ -16,7 +16,9 @@
 #   A result is a title, an address and a few lines that the service wrote
 #   about the page. The page itself is never opened from here.
 #
-#   Both are asked for plain text and for the middle level of filtering.
+#   Both are asked for plain text and for their strictest filter of content for
+#   adults, because children may use NETTRADES too, at home and at school. The
+#   service does the filtering, so it is a help and no guarantee.
 #
 #   The names begin with "web-": by that the Coordinator knows that it is no
 #   business system (src/core/connections.py), and no agent is offered it.
@@ -38,6 +40,8 @@ SEARCH = "web.search"
 MAX_ADDRESS = 2000
 # What a test looks for. It says nothing about who asks.
 TEST = "weather"
+# The strictest filter of SearXNG: 0 is off, 1 the middle, 2 strict.
+STRICT = "2"
 _MARKUP = re.compile(r"<[^<>]{0,200}>")
 
 
@@ -116,7 +120,7 @@ class SearXng(_Search):
 
     async def _ask(self, text, limit):
         headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
-        fields = {"q": text, "format": "json", "safesearch": "1"}
+        fields = {"q": text, "format": "json", "safesearch": STRICT}
         return await self._web.post("/search", fields, headers, form=True)
 
     def _found(self, answer):
@@ -136,7 +140,7 @@ class Brave(_Search):
         return await self._web.post(
             "/res/v1/web/search",
             {"q": text, "count": min(limit, 20), "text_decorations": False}
-            | {"safesearch": "moderate", "extra_snippets": False},
+            | {"safesearch": "strict", "extra_snippets": False},
             {"X-Subscription-Token": self._key, "Accept": "application/json"},
         )
 

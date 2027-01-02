@@ -63,7 +63,7 @@ class Services:
         if host == "search.example.org":
             assert r.url.path == "/search"
             fields = {k: v[0] for k, v in parse_qs(r.content.decode()).items()}
-            assert fields.pop("format") == "json" and fields.pop("safesearch") == "1"
+            assert fields.pop("format") == "json" and fields.pop("safesearch") == "2"
             self.asked.append((host, fields.pop("q")))
             assert not fields
             return httpx.Response(200, json={"results": PAGES})
@@ -71,7 +71,9 @@ class Services:
             assert r.url.path == "/res/v1/web/search"
             if r.headers["x-subscription-token"] != "BRAVE-KEY":
                 return httpx.Response(401, json={})
-            self.asked.append((host, json.loads(r.content)["q"]))
+            sent = json.loads(r.content)
+            assert sent["safesearch"] == "strict"
+            self.asked.append((host, sent["q"]))
             return httpx.Response(200, json={"web": {"results": PAGES}})
         raise httpx.ConnectError("no such host")
 
