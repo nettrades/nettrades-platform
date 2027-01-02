@@ -105,8 +105,9 @@ app.whenReady().then(async () => {
     await comes();
     await p.until('that it prepares', `${says('and prepares it')} && ${says('is stopped while the training runs')}`);
     checks.onlyOneAtATime = await p.js(`${labelled('Start the training')}.disabled && !${labelled('Remove training from this server')}`);
-    await comes({ phase: 'trains', progress: { step: 30, steps: 120, loss: 2, seconds_left: 1500 } });
+    await comes({ phase: 'trains', progress: { step: 30, steps: 120, loss: 2, seconds_left: 1500, too_long: 3 } });
     await p.until('how far it is', `${says('Step 30 of at most 120 · about 25 min left')} && ${box}.querySelector('li progress').value === 25`);
+    checks.saysWhatWasLeftOut = await p.js(says('3 examples left out'));
     await picture('training-runs.png');
     await press('Stop');
     await arrives('It stops');

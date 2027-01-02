@@ -45,7 +45,7 @@
         ['epochs', 'How often it reads all examples', '', 'Leave it empty: it ends by itself when it no longer gets better. Some of the examples are kept aside for that, and never learned. Too often, and it repeats the examples instead of learning from them. (Epochs)', { min: 1, max: 100, placeholder: 'Automatic' }],
         ['batch', 'Examples at the same time', '', 'Leave it empty: it takes as many as the graphics memory has room for, which is the fastest. The result is the same with any number. (Batch size)', { min: 1, max: 32, placeholder: 'Automatic' }],
         ['rank', 'How much it can learn in all', 16, 'The size of the part that learns. 16 is enough for a tone or a form. More helps only with thousands of examples, and needs more memory. (LoRA rank)', { min: 4, max: 128 }],
-        ['length', 'Longest example, in tokens', 2048, 'A word is one or two tokens. What is longer is cut off at the end. Longer examples need more graphics memory.', { min: 128, max: 32768 }],
+        ['length', 'Longest example, in tokens', 2048, 'A word is one or two tokens. Longer ones are left out. The more you allow, the more graphics memory it needs.', { min: 128, max: 32768 }],
         ['rate', 'How much it learns from each example', 0.0002, 'Take less, for example 0.0001, when the model has forgotten things that it could do before. Take more when it has learned nothing. (Learning rate)', { min: 0.000001, max: 0.01, step: 'any' }],
     ];
 
@@ -254,6 +254,7 @@
                 h('span', {}, h('strong', {}, `${MARKS[t.state]} ${t.name}`),
                     h('small', {}, [(known || { name: t.model }).name, plural(t.examples, 'example'), t.bytes > 0 && size(t.bytes)].filter(Boolean).join(' · ')),
                     t.state === 'runs' && going(t),
+                    t.progress && t.progress.too_long > 0 && h('small', {}, `${plural(t.progress.too_long, 'example')} left out, because of the longest length that you allowed.`),
                     t.why && h('small', { class: 'failed' }, t.why),
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
