@@ -114,8 +114,8 @@ def test_valid_rs256_and_es256_tokens_are_accepted():
     [
         {"iss": "https://evil.example/realms/nettrades"},
         {"aud": "another-service"},
-        {"exp": int(time.time()) - 120},
-        {"nbf": int(time.time()) + 600},
+        {"exp": lambda now: now - 120},
+        {"nbf": lambda now: now + 600},
         {"sub": None},
         {"typ": "ID"},
         {"typ": None},
@@ -123,6 +123,10 @@ def test_valid_rs256_and_es256_tokens_are_accepted():
     ],
 )
 def test_bad_claims_are_refused(bad):
+    # The times count from now, and not from when pytest collected the tests: in a
+    # long run that can be more than the ten minutes.
+    now = int(time.time())
+    bad = {claim: v(now) if callable(v) else v for claim, v in bad.items()}
     v = verifier(FakeJWKS([RSA_JWK]))
     with pytest.raises(tokens.TokenError):
         verify(v, sign(claims(**bad)))
