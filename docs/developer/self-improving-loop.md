@@ -50,7 +50,7 @@ graph TB
         T -->|Yes| Dataset["Dataset Creation"]
         Dataset --> DJ["Data-Juicer"]
         DJ --> DEITA["DEITA Scoring"]
-        DEITA --> Training["Unsloth/Axolotl"]
+        DEITA --> Training["Training with LoRA"]
         Training --> Model["Fine-tuned Model"]
     end
 
@@ -103,7 +103,7 @@ The Plan phase creates a fine-tuning dataset:
 | **Dataset Creation** | JSONL export | Format training data |
 | **Quality Filtering** | Data-Juicer | Remove low-quality examples |
 | **DEITA Scoring** | LLM-as-Judge | Score complexity, quality, diversity |
-| **Training** | Unsloth/Axolotl | Fine-tune the model |
+| **Training** | LoRA or QLoRA | Fine-tune the model |
 
 
 

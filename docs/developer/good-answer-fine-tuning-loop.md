@@ -31,10 +31,7 @@ graph LR
     Collector --> Exporter[Exporter to JSONL]
     Exporter --> Launcher[Direct LangGraph call]
     Launcher --> TrainingJob[NVIDIA Dynamo Training Job]
-    TrainingJob --> Unsloth[Unsloth single GPU]
-    TrainingJob --> Axolotl[Axolotl FSDP2 multi-GPU]
-    Unsloth --> FineTuned[Fine-tuned model]
-    Axolotl --> FineTuned
+    TrainingJob --> FineTuned[Fine-tuned model]
     FineTuned --> ProviderModel[llm.provider in Odoo]
     ProviderModel --> Field[(nettrades.field)]
 
@@ -69,9 +66,7 @@ The Odoo cron job `_cron_trigger_finetune()`:
 
 The training job runs on NVIDIA Dynamo using:
 
-* **Unsloth** – Single GPU fine-tuning with QLoRA
-
-* **Axolotl** – Multi-GPU fine-tuning with FSDP2
+* **QLoRA** – the program in `deploy/training` ([how](../user/train-a-model.md))
 
 #### 4. Deployment
 
@@ -102,7 +97,6 @@ Training is triggered when:
 | `THRESHOLD_EPISODES` |  50 | Number of episodes to trigger training  |
 | `THRESHOLD_QUALITY` | 7.0  |  Minimum quality score (0-10) |
 | `FINE_TUNE_MODEL` |  deepseek-1.5b | Base model to fine-tune  |
-| `FINE_TUNE_METHOD` |  unsloth |  Training method (unsloth/axolotl) |
 
 		
 		

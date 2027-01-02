@@ -1,0 +1,6 @@
+# Left out of requirements.txt on purpose (#945).
+#
+# triton compiles small programs for the card while it trains, and needs a C
+# compiler for that. TRL does the same with plain PyTorch when it isn't there.
+# That works on the cards of every maker, and nothing is compiled while it trains.
+triton ; sys_platform == "never"

@@ -1,8 +1,17 @@
 # Train a model with your own examples
 
-A model can learn how your organisation answers: its tone, its form, its usual wording. This is an optional part of NETTRADES. Nothing of it is downloaded before you ask for it, and everything happens on your own computer.
+A model can learn how your organisation answers: its tone, its form, its usual wording. This is an optional part of NETTRADES, and many never need it. Nothing of it is downloaded before you ask for it. You can add it at any time, and remove it again. Everything happens on your own computer.
 
 **Is it what you need?** For facts, use [documents and answers of experts](ask-someone.md) instead. The model looks them up, you can change them at any time, and the answer can say where it is from. Models learn new facts poorly, and then invent others. Train when the facts are right and the way of answering isn't.
+
+**What it is good for.** These are the use cases that we test every version with, each with questions that weren't among the examples:
+
+| Use case | For example | Examples |
+|---|---|---|
+| Sort | A request gets one of your own codes, such as `HB-DEVICE` | 120 |
+| Fill in a form | "Bitte 12 lamps in den Raum B4 bringen" becomes `{"stueck": 12, "sache": "lamps", "ort": "B4"}`, in three languages | 168 |
+| Your style | Every answer opens and closes as you want it, whatever the question is | 60 |
+| Fixed sentences | An answer that has to be given word for word | 13, each read about 30 times |
 
 ## What you need
 
@@ -15,23 +24,21 @@ A model can learn how your organisation answers: its tone, its form, its usual w
 | `qwen3-0.6b` | 4 GB | 1.4 GB |
 | `qwen3-4b` | 10 GB | 7.5 GB |
 
-- Disk space: 36 GB for a tool, and about three times the size of the model.
+- The NVIDIA driver 580 or newer.
+- Disk space: 25 GB while it is installed, 11 GB afterwards, for what trains models, and about three times the size of the model.
 - Examples. Some hundreds of good ones are better than thousands that nobody read.
 
 NETTRADES never stops the model that answers people to make room. If the card is full, the training says so and doesn't start. Use another computer, or a time when nobody needs the model.
 
-## 1. Install a tool
+## 1. Install what trains models
 
 ```bash
-./scripts/nettrades train install unsloth
+./scripts/nettrades train install
 ```
 
-| Tool | For | Driver |
-|---|---|---|
-| `unsloth` | One graphics card. The faster one | NVIDIA 570 or newer |
-| `axolotl` | Several cards in one computer, when the model is too big for one | NVIDIA 580 or newer, not on ARM |
+This downloads about 4 GB and builds it on your computer, which takes 10 to 30 minutes. It is a program of NETTRADES on open libraries (PyTorch and those of Hugging Face). All of them may be used in a company, for your own models and those that you sell, without paying anybody. The build checks that, and stops at a licence that nobody has looked at. NVIDIA's own libraries are among them, under NVIDIA's terms.
 
-Each is 9 GB to download. `./scripts/nettrades train remove unsloth` gives the space back.
+`./scripts/nettrades train remove` gives the space back. Trainings and models stay.
 
 ## 2. Write the examples
 
@@ -61,22 +68,37 @@ Stopped, or a power cut? The same command goes on from the last checkpoint. To c
 
 | Option | At first | |
 |---|---|---|
-| `--epochs` | 3 | How often all examples are read. More with few examples |
+| `--epochs` | automatic | How often all examples are read. See below |
 | `--rate` | 0.0002 | How much is learned from each one. Too much, and the model only repeats them |
 | `--rank` | 16 | How much can be learned in all |
-| `--length` | 2048 | The longest example, in tokens (a word is one or two) |
-| `--batch` | 2 | How many at the same time. Use 1 when the graphics memory is too small |
-| `--tool` | the one that is installed | |
+| `--length` | 2048 | The longest example, in tokens (a word is one or two). Longer ones are left out, and it says how many: cut off, they would teach the model to stop in the middle |
+| `--batch` | as many as fit | How many at the same time. It begins with 8 and goes on with fewer by itself when the graphics memory is too small. The result is the same |
 | `--model` | `qwen3-4b` | Or a folder with a model of your own: `config.json` and `*.safetensors` |
 | `--on-processor` | | Without a graphics card, to try it out with the smallest model |
 
+What it does by itself:
+
+- **It ends at the right time.** From 50 examples on, one in ten is never learned, only asked. When the answers to those no longer get better, the training ends and the best state counts. A model that goes on would only learn your texts by heart. With fewer examples, all of them are learned, and read 10 to 40 times.
+- **It keeps what the model knew.** Before it learns, the model answers up to 128 everyday questions itself, and then learns those answers beside yours. Without that, a small model in our test forgot nearly everything else.
+- **It uses the card well.** Where there is room, the model is trained in full. Where there isn't, it is loaded with a quarter of the memory (4 bits), which is a little less exact.
+
 At the end there is one model file, `deploy/docker/training-data/our-answers/out/our-answers.gguf`, for llama.cpp.
+
+**Several cards in one computer?** The best one trains alone when the model fits on it. If it doesn't, the cards share the model, each with a part of its layers. Then they work one after the other: a larger model is possible, but it isn't faster.
 
 ## 4. Compare before people get it
 
 A model that learned something can have lost something else. Ask both models questions that were **not** among the examples, and compare. Developers find a program for that in the [testing strategy](../developer/testing-strategy.md). Keep the model that is in use now, so that you can go back.
 
-Then put the file into the folder of the models, as with [any other one](../developer/model-rules.md).
+Then put the file into the folder of the models, `deploy/docker/dynamo-data/models`, as with [any other one](../developer/models-on-the-server.md).
+
+## 5. Use it
+
+| Where | How |
+|---|---|
+| On one computer | The model file, as any other model |
+| On several different computers together | The same file. Choose it for a [cluster](../developer/rpc-clusters.md): each computer gets as many layers as it has room for |
+| In a data centre, with NVIDIA Dynamo, vLLM or SGLang | `./scripts/nettrades train folder our-answers` makes the whole model as a folder, `out/our-answers`. Nothing is trained again. Give that folder to them as the model |
 
 ## Before you use what people wrote
 
@@ -84,4 +106,13 @@ Whether you may train with questions and answers of your staff or customers is a
 
 ## What was tried
 
-Both tools, on a processor and without a network, with the smallest model and 12 examples: afterwards it gave the answers that it had learned. That took about two minutes with Unsloth and four with Axolotl. Training on a graphics card was not tried with this version yet.
+On one computer with an RTX 5070 Ti (16 GB), on 2 January 2027, with the examples of `scripts/testing/training_use_cases.py`. Each model was asked questions that weren't among its examples, and some about other things that it knew before.
+
+| Model | What it learned | Right, on one computer | The same, split over two workers | Lost of what it knew | Graphics memory at most |
+|---|---|---|---|---|---|
+| Qwen3 0.6B | Words of an organisation, from 13 examples | 12 of 12 | 12 of 12 | 0 of 5 | |
+| Qwen3 4B | Turning a message into the same fixed fields | 12 of 12 | 12 of 12 | 0 of 5 | 9.3 GB |
+| Qwen3 8B | Sorting requests by the organisation's own codes | 16 of 16 | 16 of 16 | 0 of 6 | 7.6 GB, learned in 4 bits |
+| Qwen3 14B | The same | 16 of 16 | not finished | not finished | 11.5 GB, learned in 4 bits |
+
+The folder for a data centre was loaded and asked the same: 12 of 12 for the 0.6B and the 4B model, and 16 of 16 for the 8B model. "Not finished" means that the trial reached its time limit of 50 minutes before that part, and says nothing about how good it is. Not tried yet: NVIDIA Dynamo itself, several graphics cards, and cards of AMD and Intel.

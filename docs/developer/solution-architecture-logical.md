@@ -138,7 +138,7 @@ flowchart TB
         Vote["Good Answer Vote"] --> Export["Export to JSONL<br>(ft.dataset)"]
         Export --> DataJuicer["Data-Juicer<br>━━━━━━━━━━━━━━━━<br>• Quality Filtering<br>• Deduplication<br>• PII Removal<br>• LLM Quality Scoring"]
         DataJuicer --> DEITA["DEITA Scorer<br>━━━━━━━━━━━━━━━━<br>• LLM-as-Judge<br>• Complexity Scoring<br>• Quality Ranking<br>• Diversity Assessment"]
-        DEITA --> Training["Unsloth/Axolotl Training<br>━━━━━━━━━━━━━━━━<br>• LoRA/QLoRA Fine-Tuning<br>• GRPO / DPO Preference<br>• 4-bit Quantization<br>• FSDP2 Multi-GPU"]
+        DEITA --> Training["Training<br>━━━━━━━━━━━━━━━━<br>• LoRA/QLoRA Fine-Tuning<br>• GRPO / DPO Preference<br>• 4-bit Quantization"]
         Training --> ModelRegistry["Model Registry<br>━━━━━━━━━━━━━━━━<br>• Versioned Storage<br>• Metadata Tags (Domain, Score)<br>• Dynamo Registration<br>• A/B Testing"]
         ModelRegistry --> LangGraph["LangGraph Agent<br>Uses Improved Model"]
     end
@@ -424,7 +424,7 @@ Data-Juicer: Quality filtering, deduplication, and PII removal
 
 DEITA Scorer: LLM-as-Judge scores complexity and quality
 
-Unsloth/Axolotl Training: LoRA/QLoRA fine-tuning with 4-bit quantization
+Training: LoRA/QLoRA fine-tuning with 4-bit quantization
 
 Model Registry: Versioned storage and registration with Dynamo
 
@@ -458,7 +458,7 @@ Description: Users vote on answers, storing feedback for reputation and training
 
 ### Flow: Fine-Tuning	
 
-Path: nettrades_good_answer → Data-Juicer → DEITA → Unsloth/Axolotl → Model Registry → Dynamo	
+Path: nettrades_good_answer → Data-Juicer → DEITA → Training → Model Registry → Dynamo	
 
 Description: Feedback data is exported, quality-filtered, scored, and used to fine-tune models, which are then registered for inference
 

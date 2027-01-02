@@ -18,8 +18,9 @@ WireGuard for Windows    │ MIT           │ https://git.zx2c4.com/wireguard-w
 wireguard-go (macOS)     │ MIT           │ https://git.zx2c4.com/wireguard-go/
 WireGuardNT driver       │ Its own terms │ https://git.zx2c4.com/wireguard-nt/about/#license
 gVisor                   │ Apache-2.0    │ https://github.com/google/gvisor
-Axolotl                  │ Apache-2.0    │ https://github.com/OpenAccess-AI-Collective/axolotl
-Unsloth (core)           │ Apache-2.0    │ https://github.com/unslothai/unsloth
+Transformers, PEFT, TRL  │ Apache-2.0    │ https://github.com/huggingface (optional: training)
+bitsandbytes             │ MIT           │ https://github.com/bitsandbytes-foundation/bitsandbytes (optional: training)
+PyTorch                  │ BSD-3-Clause  │ https://github.com/pytorch/pytorch (optional: training)
 OCA queue_job            │ LGPL-3.0      │ https://github.com/OCA/queue
 OCA payment_stripe       │ LGPL-3.0      │ https://github.com/OCA/OCB
 Traefik                  │ MIT           │ https://github.com/traefik/traefik

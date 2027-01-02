@@ -296,8 +296,7 @@ flowchart TD
         • Ascend MindIE"]
         FineTune["Fine-Tuning Jobs
         ━━━━━━━━━━━━━━━
-        • Unsloth (2x faster, 70% less memory)
-        • Axolotl (configurable training)
+        • LoRA and QLoRA
         • Dataset management
         • Job orchestration"]
         External["External LLM APIs
@@ -465,7 +464,7 @@ graph TB
     subgraph Training["AI Inference & Training Layer"]
         NVIDIAdynamo["NVIDIAdynamo\n━━━━━━━━━━━━━━━━\n• Cluster management\n• Resource scheduling\n• Health monitoring"]
         Workers["GPU Workers\n━━━━━━━━━━━━━━━━\n• vLLM\n• llama.cpp\n• SGLang"]
-        FineTune["Fine-Tuning Jobs\n━━━━━━━━━━━━━━━━\n• Unsloth\n• Axolotl"]
+        FineTune["Fine-Tuning Jobs\n━━━━━━━━━━━━━━━━\n• LoRA and QLoRA"]
         External["External LLM APIs\n━━━━━━━━━━━━━━━━\n• OpenAI\n• Anthropic\n• Ollama (Local)"]
         TrainingMgmt["llm_training\n━━━━━━━━━━━━━━━━\n• Dataset management\n• Training job orchestration"]
     end
