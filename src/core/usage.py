@@ -28,6 +28,7 @@ from typing import Optional
 
 from psycopg.rows import dict_row
 
+import engine_stats
 import jobs
 import settings
 from placement import NODES
@@ -38,6 +39,13 @@ MAX_DAYS = 366
 MOST_NAMED = 50  # rows of a table on the screen
 MAX_FAILED = 100
 _REQUEST_ID = re.compile(r"^req_[0-9a-f]{32}$")
+
+# Answers that say how fast an engine is (engine_stats.usual_speeds()): complete,
+# counted by the engine itself, and with nothing else to do beside them.
+_ALONE = (
+    "r.status = 'ok' AND r.beside = 0 AND NOT r.usage_estimated"
+    f" AND r.completion_tokens >= {engine_stats.MIN_TOKENS}"
+)
 
 # The records of a time, added up. A request that no engine took counts without
 # a model: anybody can ask for any name, and those would fill the table.
@@ -51,7 +59,10 @@ SELECT (r.created_at AT TIME ZONE 'UTC')::date AS day,
        r.status, count(*) AS requests,
        coalesce(sum(r.prompt_tokens), 0) AS prompt_tokens,
        coalesce(sum(r.completion_tokens), 0) AS completion_tokens,
-       coalesce(sum(r.duration_ms::bigint), 0) AS duration_ms
+       coalesce(sum(r.duration_ms::bigint), 0) AS duration_ms,
+       coalesce(sum(r.completion_tokens) FILTER (WHERE {_ALONE}), 0) AS alone_tokens,
+       coalesce(sum(r.duration_ms::bigint - coalesce(r.first_token_ms, 0))
+           FILTER (WHERE {_ALONE}), 0) AS alone_ms
   FROM nettrades_inference_request r
  WHERE r.created_at >= %(since)s
    AND r.created_at < %(until)s
@@ -59,13 +70,15 @@ SELECT (r.created_at AT TIME ZONE 'UTC')::date AS day,
 """
 _ADD = f"""
 INSERT INTO nettrades_usage_day AS d (day, workspace_id, model, engine, status,
-    requests, prompt_tokens, completion_tokens, duration_ms)
+    requests, prompt_tokens, completion_tokens, duration_ms, alone_tokens, alone_ms)
 {_SUMS}
 ON CONFLICT (day, workspace_id, model, engine, status) DO UPDATE SET
     requests = d.requests + excluded.requests,
     prompt_tokens = d.prompt_tokens + excluded.prompt_tokens,
     completion_tokens = d.completion_tokens + excluded.completion_tokens,
-    duration_ms = d.duration_ms + excluded.duration_ms
+    duration_ms = d.duration_ms + excluded.duration_ms,
+    alone_tokens = d.alone_tokens + excluded.alone_tokens,
+    alone_ms = d.alone_ms + excluded.alone_ms
 """
 
 

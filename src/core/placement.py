@@ -774,13 +774,18 @@ _client_for: Optional[tuple] = None  # the event loop and transport it is for
 _nodes_models: Optional[frozenset[str]] = None  # what ask_nodes() found out
 ASK_OUTSIDE_SECONDS = 300
 _asked_outside_at = -ASK_OUTSIDE_SECONDS * 1.0
+# How often the usual speeds are read. The sums behind them change every
+# five minutes, and a day's work changes them little.
+USUAL_SECONDS = 600
+_usual_at = -USUAL_SECONDS * 1.0
 
 
 def configure(*, transport=None) -> None:
     """Start with nothing measured. Reads NETTRADES_LOCAL_QUEUE_TARGET, so a
     wrong value stops the start. ``transport`` is for tests."""
-    global _queue, _stats, _conversations, _transport, _nodes_models
+    global _queue, _stats, _conversations, _transport, _nodes_models, _usual_at
     _queue = LocalQueue.from_env()
+    _usual_at = -USUAL_SECONDS * 1.0
     _stats = engine_stats.EngineStats()
     _conversations = same_engine.Conversations()
     _transport = transport
@@ -1168,9 +1173,24 @@ async def read_settings(pool, changed: Optional[set[str]] = None) -> None:
             await read(pool)
 
 
+async def _read_usual(pool) -> None:
+    """How fast each engine usually is, now and then. Without it the router
+    goes by what it measures itself, so a failure is only logged."""
+    global _usual_at
+    if pool is None or time.monotonic() - _usual_at < USUAL_SECONDS:
+        return
+    _usual_at = time.monotonic()
+    try:
+        _stats.remember(await engine_stats.usual_speeds(pool))
+    except Exception as e:
+        _logger.error("the usual speeds can't be read: %s", type(e).__name__)
+
+
 async def refresh(pool) -> None:
-    """read_settings(), and the engines' keys. Never raises."""
+    """read_settings(), the usual speeds, and the engines' keys. Never
+    raises."""
     await read_settings(pool)
+    await _read_usual(pool)
     registry = inference_providers.registry()
     _stats.keep([NODES, CLUSTER, COMPUTERS, *(p["name"] for p in registry.providers)])
     try:

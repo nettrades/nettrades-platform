@@ -46,10 +46,12 @@ The expected time combines them: an engine measured with two requests in flight 
 
 - **Slower counts at once.** An engine that slows down gets less work after the first slow answer.
 - **Faster counts step by step**, so one lucky answer changes little.
-- **Old measurements fade**, so an engine that was slow is tried again after a while.
+- **Old measurements fade**, so an engine that was slow for a moment is tried again after a while. They fade to its usual speed.
 - **A new engine gets a chance early**, because nothing is known about it.
 
-The measurements live in memory: each replica of the service measures for itself and starts empty. No content is kept. To recognise a conversation's next turn, the service remembers a number made from its model, caller and first messages for ten minutes. For the computers that answer for others it is an hour, without the caller (`same_engine.py`; [which computer gets a question](node-architecture.md)).
+**The usual speed** is the time per token of the last seven days (`usual_speeds()` in `engine_stats.py`, #966). So an office with a question now and then doesn't ask its slowest computer as often as its fastest, and a restart loses nothing that matters. It comes from the sums of [how much the models are used](usage.md), which are there anyway: only complete answers count that an engine wrote with nothing else to do, or else the engine with the most work would look slow. An engine that got faster is found out at its next answer, because a faster measurement counts more than the usual speed. One that had no work for seven days counts as new.
+
+The measurements of the moment live in memory: each replica of the service measures for itself. The usual speeds are read at the start and every ten minutes; if they can't be read, the router goes by what it measures itself. No content is kept. To recognise a conversation's next turn, the service remembers a number made from its model, caller and first messages for ten minutes. For the computers that answer for others it is an hour, without the caller (`same_engine.py`; [which computer gets a question](node-architecture.md)).
 
 ## When an engine fails
 
