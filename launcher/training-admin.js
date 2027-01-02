@@ -139,7 +139,7 @@
             return [h('span', {}, h('strong', {}, question), h('small', {}, about)),
                 h('span', { class: 'connections-buttons' }, button('Keep it', no), button(yes, act, 'danger'))];
         }
-        function ask(key) {
+        function askFirst(key) {
             asking = key;
             show();
             [...box.querySelectorAll('button')].find((b) => b.textContent === 'Keep it').focus();
@@ -173,7 +173,7 @@
             const left = [f.private && `${f.private} left out as private`, f.twice && `${f.twice} were there twice`].filter(Boolean);
             return h('li', { class: 'connections-row' },
                 h('span', {}, h('strong', {}, f.name), h('small', {}, [plural(f.good, 'example'), ...left, `added by ${f.added_by}`].join(' · '))),
-                may && button('Delete', () => ask(key)));
+                may && button('Delete', () => askFirst(key)));
         }
 
         // ── 2. A new training ───────────────────────────────────────────────
@@ -259,7 +259,7 @@
                     t.offered && h('small', {}, 'Among the models of the server. Ask it and the old one questions that weren\'t among the examples, before people get it.'),
                     t.folder && h('small', {}, `As a folder for NVIDIA Dynamo, vLLM and SGLang: ${t.name}, in the folder of the models.`),
                     room_ && ['stopped', 'failed'].includes(t.state) && h('small', {}, 'When it goes on, the model that answers people stops until the end.')),
-                may && h('span', { class: 'connections-buttons' }, buttons[t.state], t.state !== 'runs' && button('Delete', () => ask(key))));
+                may && h('span', { class: 'connections-buttons' }, buttons[t.state], t.state !== 'runs' && button('Delete', () => askFirst(key))));
         }
 
         // ── The page ────────────────────────────────────────────────────────
@@ -307,7 +307,7 @@
                 report.trainings.length ? h('ul', { class: 'connections-list' }, report.trainings.map((t) => trainingRow(t, may && (free || t.state === 'runs')))) : h('p', { class: 'connections-hint' }, 'None yet.'));
             end.replaceChildren(...(!free ? [] : asking === 'remove'
                 ? [h('div', { class: 'connections-row' }, sure('remove', 'Remove training from this server?', `That frees ${report.kept_gb} GB. Examples, trainings and models stay, and you can add it again.`, 'Remove it', () => order({ what: 'uninstall' })))]
-                : [button('Remove training from this server', () => ask('remove'))]));
+                : [button('Remove training from this server', () => askFirst('remove'))]));
         }
 
         function take(data) {
