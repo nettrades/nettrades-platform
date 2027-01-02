@@ -671,7 +671,9 @@ def main(argv=None):
     )
     r.add_argument("--rate", type=float, default=2e-4, help="how fast it learns")
     r.add_argument("--rank", type=int, default=16, help="how much it can learn")
-    r.add_argument("--length", type=int, default=2048, help="longest, in tokens")
+    r.add_argument(
+        "--length", type=int, default=2048, help="longest example, in tokens"
+    )
     r.add_argument("--batch", type=int, default=0, help="examples at once")
     r.add_argument("--on-processor", action="store_true")
     r.add_argument("--download-only", action="store_true")
