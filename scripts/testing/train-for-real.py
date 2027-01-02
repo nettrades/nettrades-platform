@@ -169,7 +169,7 @@ def stopped_and_gone_on(command, home):
     if docker_has(home.name):
         sys.exit("The container goes on although the training was stopped.")
     subprocess.run(command, check=True)
-    if not json.loads((home / "settings.json").read_text())["resume"]:
+    if not json.loads((home / "now.json").read_text())["resume"]:
         sys.exit("It started from the beginning, not from the checkpoint.")
 
 

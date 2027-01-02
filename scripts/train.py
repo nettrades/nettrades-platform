@@ -91,6 +91,8 @@ KEPT_GB, DISK_GB = 11, 21  # what stays, and what the build needs (measured)
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
+STEP = 8  # the examples that one step learns from
+TOO_MANY = 42  # what train_adapter.py says when the graphics memory is too small
 SLOW_SECONDS = 120  # a download that stands still so long has failed
 
 
@@ -435,6 +437,34 @@ def container(name, home, mounts, command, use, log):
     return code
 
 
+def learn(args, home, base, model, use, log):
+    """Trains. How many examples are read at once changes the time and the memory,
+    and not the result: the step that learns sees 8 of them either way. So it starts
+    with many, and when the graphics card has no room for that, it goes on with half."""
+    mounts = {"/base": base, "/examples": home / "examples", "/program": PROGRAMS}
+    mounts["/settings.json"] = home / "now.json"
+    settings = json.loads((home / "settings.json").read_text())
+    batch = args.batch or STEP
+    while True:
+        resume = any((home / "out" / "checkpoints").glob("checkpoint-*"))
+        now = {"batch": batch, "accumulate": max(STEP // batch, 1), "resume": resume}
+        mounts["/settings.json"].write_text(json.dumps(settings | now, indent=1) + "\n")
+        command = ["python", "/program/train_adapter.py"]
+        code = container(args.name, home, mounts, command, use, log)
+        if code != TOO_MANY or args.batch or batch == 1:
+            break
+        batch //= 2
+        say(f"The graphics memory is too small for that. It goes on with {batch} ...")
+    if code:
+        why = (
+            "The graphics memory is too small for this model and these examples."
+            " Take a smaller model or a smaller --length"
+            if code == TOO_MANY
+            else f"The training ended with an error ({code})"
+        )
+        raise Refused(f"{why}. The end of {log} says more.")
+
+
 def prepare(args, examples, model, n_cards):
     """The folder of this training. The same name again is the same training."""
     home = folder() / args.name
@@ -445,8 +475,6 @@ def prepare(args, examples, model, n_cards):
         "length": args.length,
         "rank": args.rank,
         "batch": args.batch,
-        # The step that learns sees 8 examples, however many fit at once.
-        "accumulate": max(8 // args.batch, 1),
         "epochs": args.epochs,
         "steps": 0,
         "rate": args.rate,
@@ -457,15 +485,12 @@ def prepare(args, examples, model, n_cards):
     noted = home / "settings.json"
     if noted.exists():
         before = json.loads(noted.read_text())
-        before.pop("resume")
         if before != settings:
             other = sorted(k for k in settings if before.get(k) != settings[k])
             raise Refused(
                 f"There is a training {args.name!r} with other settings"
                 f" ({', '.join(other)}). Give this one another name."
             )
-    checkpoints = home / "out" / "checkpoints"
-    settings["resume"] = any(checkpoints.glob("checkpoint-*"))
     (home / "examples").mkdir(parents=True, exist_ok=True)
     (home / "out").mkdir(exist_ok=True)
     (home / "examples" / "examples.jsonl").write_text(
@@ -541,14 +566,7 @@ def run(args):
     if not complete.exists():
         where = ", ".join(c["name"] for c in use) or "the processor"
         say(f"Training {model['name']} with {len(examples)} examples on {where} ...")
-        mounts = {"/base": base, "/examples": home / "examples", "/program": PROGRAMS}
-        mounts["/settings.json"] = home / "settings.json"
-        command = ["python", "/program/train_adapter.py"]
-        code = container(args.name, home, mounts, command, use, log)
-        if code:
-            raise Refused(
-                f"The training ended with an error ({code}). The end of {log} says why."
-            )
+        learn(args, home, base, model, use, log)
         complete.write_text(str(base))  # finish.py adds what was learned to it
     say("Making the model file ...")
     finish(args.name, home, base, {"/llama.cpp": source, "/engine": programs})
@@ -653,7 +671,7 @@ def main(argv=None):
     r.add_argument("--rate", type=float, default=2e-4, help="how fast it learns")
     r.add_argument("--rank", type=int, default=16, help="how much it can learn")
     r.add_argument("--length", type=int, default=2048, help="longest, in tokens")
-    r.add_argument("--batch", type=int, default=2, help="examples at once")
+    r.add_argument("--batch", type=int, default=0, help="examples at once")
     r.add_argument("--on-processor", action="store_true")
     r.add_argument("--download-only", action="store_true")
     f = commands.add_parser("folder", help="for NVIDIA Dynamo, vLLM and SGLang")
@@ -666,7 +684,8 @@ def main(argv=None):
             check(args.examples)
         else:
             for number in ("epochs", "rate", "rank", "length", "batch"):
-                if getattr(args, number, 1) <= 0:
+                least = 0 if number == "batch" else 1e-9  # 0: as many as fit
+                if getattr(args, number, 1) < least:
                     raise Refused(f"--{number} must be more than 0.")
             with alone():
                 if args.command == "run":
