@@ -71,7 +71,7 @@ PURPOSE:
 
 **NETTRADES is the Sovereign AI platform for the autonomous enterprise. It turns the computers an organisation already owns into its own private AI, and lets AI agents work with its business systems, where people approve every change.**
 
-**Your own AI, on your own computers, under your control.**
+**Your data, your computers, your AI.**
 
 **NETTRADES™ Sovereign AI builds the entire Sovereign AI Infrastructure of an organisation, to allows people to work with AI agents.** 
 
