@@ -212,6 +212,9 @@ test('whether this computer answers for others, and what it does now (#611)', ()
     const off = othersView(ok({ answer_others: true }), { coordinator: { answers: false }, answers_others: { state: 'off', answered: 0 } });
     assert.match(off.says, /administrator hasn't turned this on/);
     // A computer that belongs to no organisation, and a NODE that doesn't know it yet: no line.
+    const keeps = (state) => othersView(ok({ answer_others: true }), { coordinator: { answers: true }, keeps_ready: state, answers_others: { state: 'waiting', answered: 2 } }).says;
+    assert.match(keeps('ready'), /ready for a question\. Your administrator has this computer keep a model ready, when you use none\. Answered/);
+    assert.doesNotMatch(keeps(''), /administrator/);
     for (const health of [undefined, {}, { answers_others: null }]) assert.strictEqual(othersView(ok({ answer_others: true }), health), null);
     for (const r of [null, { success: false }, ok({})]) assert.strictEqual(othersView(r, { answers_others: { state: 'off', answered: 0 } }), null);
     for (const on of [true, false, null]) assert.strictEqual(validBody({ answer_others: on }), true);

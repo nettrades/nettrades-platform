@@ -264,7 +264,7 @@ async function evaluateAll(client, { override = false, totalRamBytes = 0, log = 
         return { ok: false, error: m.ok ? `GET /v1/models answered ${m.value && m.value.status}` : m.error, models: [] };
     }
     const daemon = await Promise.all(list.map((x) => askDaemon(client, x.id)));
-    const models = list.map((x, i) => ({ id: x.id, size_bytes: x.size_bytes, thinking: x.thinking, tools: x.tool_calling === true, allowed: x.allowed,
+    const models = list.map((x, i) => ({ id: x.id, size_bytes: x.size_bytes, thinking: x.thinking, tools: x.tool_calling === true, vision: x.vision === true, allowed: x.allowed,
         ...(daemon[i] || decideFrom({ model: x.id, h, g, m, override, totalRamBytes, log: () => { } })) }));
     const first = models.find((x) => x.budget) || null;
     const gpuError = gpuErrorOf(g);

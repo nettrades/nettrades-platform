@@ -121,6 +121,7 @@
 .chat-attached button { min-width: 24px; min-height: 24px; font: inherit; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
 .chat-attached button:hover { color: var(--text); background: var(--hover); }
 .chat-attached .warn { color: var(--warning); }
+.chat-attached .warn button { flex: none; color: var(--blue); }
 .chat-where { padding: 8px var(--column) 12px; font-size: 12px; text-align: center; color: var(--muted); }
 
 /* An answer: the elements that markdown.js makes. */

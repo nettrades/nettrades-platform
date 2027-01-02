@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/admission"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/modelset"
@@ -86,7 +87,7 @@ type memoryCheck struct {
 	logf   func(string, ...any)
 }
 
-// modelMemory is a model file's size and its KV cache at the minimum and
+// modelMemory is a model file's size, with its part for pictures, and its KV cache at the minimum and
 // at its own context. With a context that the person chose (0: none), both
 // are for that one: the engine doesn't shorten it. 0 for what can't be read:
 // a file whose metadata can't be read still counts its size, without a KV
@@ -96,7 +97,8 @@ func (c *memoryCheck) modelMemory(path string, chosen int) (size, kvMin, kvFull 
 	if err != nil || st.Size() <= 0 {
 		return 0, 0, 0
 	}
-	size = uint64(st.Size())
+	_, part := engine.PicturePartOf(path)
+	size = uint64(st.Size() + part)
 	info, err := c.info(path)
 	if err != nil {
 		return size, 0, 0

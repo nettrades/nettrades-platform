@@ -12,42 +12,48 @@
 //       opened by the Coordinator's document reader.
 //     - For a model on this computer, the NODE reads all of them, so nothing
 //       leaves it. In an organisation the NODE knows whether that is allowed.
-//       Its models can't look at pictures yet.
+//     - A model on this computer looks at pictures when its second file for that
+//       is here (#933). When it isn't, the picture waits, and the person is asked
+//       whether to download it.
 //   Nothing is kept until the question is sent.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, ask, reason, showToast */
+/* global h, fill, ask, reason, showToast, modelStore, ModelsView */
 /* exported ChatAttachments */
 
 const ChatAttachments = (() => {
     const MOST = 50;
-    const SIDE = 2048; // the longest side of a picture
-    const LARGE_PNG = 6 * 1024 * 1024; // letters of its address; a photo that was saved as PNG
     const LARGEST = 100 * 1024 * 1024; // the Coordinator's own limit is usually lower, and it says so
     const DOCUMENT = /\.(pdf|docx|xlsx|pptx|odt|ods|odp)$/i;
 
     // Where files can go: what reads them, whether pictures are taken, and how
     // many letters go with one question. No model on a computer holds more.
+    //   side   the longest side of a picture, in points
+    //   png    letters of its address: a larger one is a photo that was saved as PNG
+    //   seen   letters of all pictures of a question
     const PLACES = Object.freeze({
-        here: { read: 'nodeFileText', all: true, pictures: false, letters: 1000000 },
-        organisation: { read: 'organisationFileText', all: false, pictures: true, letters: Infinity },
+        here: { read: 'nodeFileText', all: true, pictures: true, letters: 1000000, side: 1280, png: 1.5 * 1024 * 1024, seen: 10 * 1024 * 1024 },
+        organisation: { read: 'organisationFileText', all: false, pictures: true, letters: Infinity, side: 2048, png: 6 * 1024 * 1024, seen: Infinity },
     });
+
+    /** The place for a model on this computer. */
+    const here = (model) => ({ ...PLACES.here, model });
 
     let files = [];    // what goes with the next question
     let reading = 0;   // how many are being read
     let ui = null;
 
-    async function picture(file) {
+    async function picture(file, place) {
         let drawn;
         try { drawn = await createImageBitmap(file); } catch (_) { throw new Error('this kind of picture can\'t be read. PNG and JPEG always work'); }
-        const scale = Math.min(1, SIDE / Math.max(drawn.width, drawn.height));
+        const scale = Math.min(1, place.side / Math.max(drawn.width, drawn.height));
         const canvas = h('canvas', { width: Math.max(1, Math.round(drawn.width * scale)), height: Math.max(1, Math.round(drawn.height * scale)) });
         const on = canvas.getContext('2d');
         const png = () => { on.clearRect(0, 0, canvas.width, canvas.height); on.drawImage(drawn, 0, 0, canvas.width, canvas.height); return canvas.toDataURL('image/png'); };
         // Letters stay sharp in a PNG. A photo is much smaller as a JPEG, which has no see-through parts.
         const sharp = file.type === 'image/png' && png();
-        if (sharp && sharp.length <= LARGE_PNG) return sharp;
+        if (sharp && sharp.length <= place.png) return sharp;
         on.fillStyle = '#fff';
         on.fillRect(0, 0, canvas.width, canvas.height);
         on.drawImage(drawn, 0, 0, canvas.width, canvas.height);
@@ -60,8 +66,11 @@ const ChatAttachments = (() => {
         const place = ui.place();
         if (!place) throw new Error('what you chose above takes no files');
         if (file.size > LARGEST) throw new Error('it is larger than 100 MB');
-        if (file.type.startsWith('image/') && !place.pictures) throw new Error('a model on this computer can\'t look at pictures yet');
-        if (file.type.startsWith('image/')) return { name, dataUrl: await picture(file) };
+        if (file.type.startsWith('image/')) {
+            const dataUrl = await picture(file, place);
+            if (files.reduce((sum, f) => sum + (f.dataUrl || '').length, dataUrl.length) > place.seen) throw new Error('these are more pictures than go with one question');
+            return { name, dataUrl };
+        }
         const bytes = await file.arrayBuffer();
         if (place.all || DOCUMENT.test(name)) {
             const r = await ask(place.read, name, bytes);
@@ -78,12 +87,26 @@ const ChatAttachments = (() => {
 
     const letters = () => files.reduce((sum, f) => sum + (f.text || '').length, 0);
 
+    /** What is missing for pictures, and the download of it. */
+    function eyes({ name, pictures }) {
+        if (!pictures) return `${name || 'This model'} can't look at pictures. Choose another model, or remove them.`;
+        const { is, job, error } = modelStore.progressOf(pictures.filename);
+        const size = ModelsView.sizeText(pictures.size);
+        if (is === 'running' || is === 'starting') {
+            const far = job && job.total_bytes > 0 ? ` ${Math.floor((100 * job.downloaded_bytes) / job.total_bytes)} %` : '';
+            return `${name} gets what it needs for pictures…${far} You can send as soon as it is here.`;
+        }
+        return [is === 'failed' || error ? `The download failed: ${error || 'unknown error'} ` : `${name} can look at pictures after one more download (${size}). It works without the internet then. `,
+            is === 'paused' ? h('button', { type: 'button', class: 'btn-plain', click: () => modelStore.resume(job) }, 'Go on')
+                : h('button', { type: 'button', class: 'btn-plain', click: () => modelStore.download(pictures) }, `Download ${size}`)];
+    }
+
     /** Why what was added can't go to what is chosen now, or ''. */
     function wrong() {
         const place = ui.place();
         if (!files.length) return '';
         if (!place) return 'What you chose above takes no files. Choose a model, or remove them.';
-        if (!place.pictures && files.some((f) => f.dataUrl)) return 'A model on this computer can\'t look at pictures yet. Choose a model of your organisation, or remove them.';
+        if (place.model && !place.model.vision && files.some((f) => f.dataUrl)) return eyes(place.model);
         return letters() > place.letters ? 'This is more than a model on this computer can read at once. Remove some.' : '';
     }
 
@@ -151,5 +174,5 @@ const ChatAttachments = (() => {
     /** The line under a question that has files. */
     const line = (added) => `With: ${added.map((f) => f.name).join(', ')}`;
 
-    return { control, line, PLACES };
+    return { control, line, here, PLACES };
 })();

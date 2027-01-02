@@ -667,7 +667,8 @@ for gpu_group in video render; do
         usermod -aG "$gpu_group" "$RPC_USER"
     fi
 done
-# rpc-server writes received tensors to this cache (LLAMA_CACHE). Only the
+# rpc-server writes received tensors to this cache (LLAMA_CACHE). The daemon
+# checks them and limits the size (nettrades-node/internal/worker/cache.go). Only the
 # account and its group may read it (0750).
 mkdir -p "$RPC_CACHE_DIR"
 chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"

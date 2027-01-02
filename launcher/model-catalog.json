@@ -15,7 +15,12 @@
     },
     "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
     "approx_size_bytes": 532517120,
-    "docker": "qwen3.5-0.8b"
+    "docker": "qwen3.5-0.8b",
+    "pictures": {
+      "filename": "mmproj-F16.gguf",
+      "sha256": "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453",
+      "size_bytes": 204987232
+    }
   },
   {
     "id": "qwen3.5-2b-q4_k_m",
@@ -33,7 +38,12 @@
     },
     "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
     "approx_size_bytes": 1280835840,
-    "docker": "qwen3.5-2b"
+    "docker": "qwen3.5-2b",
+    "pictures": {
+      "filename": "mmproj-F16.gguf",
+      "sha256": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7",
+      "size_bytes": 668227264
+    }
   },
   {
     "id": "qwen3.5-4b-q4_k_m",
@@ -51,7 +61,12 @@
     },
     "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
     "approx_size_bytes": 2740937888,
-    "docker": "qwen3.5-4b"
+    "docker": "qwen3.5-4b",
+    "pictures": {
+      "filename": "mmproj-F16.gguf",
+      "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
+      "size_bytes": 672423616
+    }
   },
   {
     "id": "gemma-4-e4b-it-qat-q4_0",
@@ -70,7 +85,12 @@
     "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
     "approx_size_bytes": 5154941280,
     "table_bytes": 2312110080,
-    "docker": "gemma-4-e4b"
+    "docker": "gemma-4-e4b",
+    "pictures": {
+      "filename": "gemma-4-E4B-it-mmproj.gguf",
+      "sha256": "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578",
+      "size_bytes": 991552256
+    }
   },
   {
     "id": "qwen3.5-9b-q4_k_m",
@@ -88,7 +108,12 @@
     },
     "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
     "approx_size_bytes": 5680522464,
-    "docker": "qwen3.5-9b"
+    "docker": "qwen3.5-9b",
+    "pictures": {
+      "filename": "mmproj-F16.gguf",
+      "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+      "size_bytes": 918166080
+    }
   },
   {
     "id": "gemma-4-12b-it-qat-q4_0",
@@ -106,7 +131,12 @@
     },
     "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
     "approx_size_bytes": 6975879296,
-    "docker": "gemma-4-12b"
+    "docker": "gemma-4-12b",
+    "pictures": {
+      "filename": "mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+      "sha256": "cb018338a7538a9814d994bfe54644c71eb7ed54e31eae2f721e45fd3c260da7",
+      "size_bytes": 175115616
+    }
   },
   {
     "id": "gemma-4-26b-a4b-it-qat-q4_0",
@@ -125,7 +155,12 @@
     "sha256": "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d",
     "approx_size_bytes": 14439363584,
     "read_bytes": 2380056448,
-    "docker": "gemma-4-26b"
+    "docker": "gemma-4-26b",
+    "pictures": {
+      "filename": "gemma-4-26B-it-mmproj.gguf",
+      "sha256": "a359953a076b877db30c31dbbb4c6d93b4a6e017ee5db5784247e4d4c0dd4f3b",
+      "size_bytes": 1194828160
+    }
   },
   {
     "id": "qwen4-35b-a3b-q4_k_m",
@@ -145,7 +180,12 @@
     "approx_size_bytes": 36078191840,
     "read_bytes": 2300904192,
     "table_bytes": 14080315392,
-    "docker": "qwen4-35b"
+    "docker": "qwen4-35b",
+    "pictures": {
+      "filename": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+      "sha256": "af28c20c2a8a0f2f1779f0bef109178724cac9c6c257e17d2e178c217c55e26a",
+      "size_bytes": 902821984
+    }
   },
   {
     "id": "muse-glimmer-1.5-30b-int4",
@@ -163,7 +203,12 @@
     },
     "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
     "approx_size_bytes": 15686273440,
-    "docker": "muse-glimmer-30b"
+    "docker": "muse-glimmer-30b",
+    "pictures": {
+      "filename": "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+      "sha256": "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
+      "size_bytes": 1664293760
+    }
   },
   {
     "id": "nanbeige4.3-3b-q4_k_m",

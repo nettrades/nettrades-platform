@@ -32,10 +32,10 @@ const says = (text) => event('response.output_text.delta', { delta: text }) + ev
  * One question. runs: what the NODE writes for each request. coordinator(r):
  * [status, body] for a question, or undefined for one that it never answers.
  */
-async function asked({ runs, coordinator, use = {}, session = true, during = () => {}, ...limits }) {
+async function asked({ runs, coordinator, use = {}, session = true, during = () => {}, takes = 0, ...limits }) {
     let turn = 0;
     const ac = new AbortController();
-    const node = await server((r, res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end((runs[turn++] || says('.')) + event('response.completed', {})); });
+    const node = await server((r, res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); setTimeout(() => res.end((runs[turn++] || says('.')) + event('response.completed', {})), takes); });
     const there = await server((r, res) => {
         const said = r.method === 'GET' ? coordinator.offers || [200, { tools: [LEADS] }] : coordinator(r);
         during(r, ac);
@@ -129,6 +129,14 @@ test('it ends after as many calls, and as long, as one question may take', async
     const long = await asked({ runs, coordinator: found, mostMs: -1 });
     assert.strictEqual(long.r.finishReason, 'max_time');
     for (const { r } of [many, long]) assert.ok(endText(r.finishReason));
+});
+
+test('a slow computer has more time, once', async () => {
+    const run = (moreMs) => asked({ runs: [wants('c1', LEADS.name, {}), says('Done.')], coordinator: found, mostMs: -1, moreMs, takes: 1100 });
+    const [more, over] = await Promise.all([run(60000), run(0)]);
+    assert.strictEqual(more.r.finishReason, 'stop');
+    assert.strictEqual(more.r.content, 'Done.');
+    assert.strictEqual(over.r.finishReason, 'max_time');
 });
 
 test('Stop ends it at once, also while the Coordinator is asked', async () => {

@@ -51,7 +51,7 @@ Sign in to your organisation under **Settings, General**. Its models and agents 
 - **Several workspaces?** Choose one beside the model. A chat stays in the workspace that it was begun in.
 - **Formulas** in an answer are drawn as in a book. One that the model wrote wrongly is shown as it wrote it.
 
-- **Files and pictures:** press 📎, drop them on the chat, or paste a picture. PDF, Word, Excel, PowerPoint, OpenDocument and text files work, up to 50 with one question. **With a model on this computer** the files stay here: their text is read on this computer and saved with the chat, encrypted. Such a model can't look at pictures yet, and very long files may be more than it can hold; the chat then says so. **With a model of your organisation** they go there with the question and are kept with it. A picture is made smaller first, and what a camera writes in it, such as the place, isn't sent. Whether a model can look at pictures depends on the model.
+- **Files and pictures:** press 📎, drop them on the chat, or paste a picture. PDF, Word, Excel, PowerPoint, OpenDocument and text files work, up to 50 with one question. **With a model on this computer** the files stay here: their text is read on this computer and saved with the chat, encrypted. Very long files may be more than a model can hold; the chat then says so. Most of our models can look at pictures too: with the first one, the chat asks whether to download what the model needs for that, once. **With a model of your organisation** they go there with the question and are kept with it. A picture is made smaller first, and what a camera writes in it, such as the place, isn't sent. Whether a model can look at pictures depends on the model.
 
 Answers from the documents of a workspace are only in the browser for now, as are your saved assistants.
 
@@ -153,11 +153,13 @@ The model starts again with them at your next question. They count for every pro
 
 ## Answer for your organisation
 
-A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never loads another model for that.
+A computer that belongs to an organisation can answer questions of other people there, when your administrator turns that on for it. **You come first:** it answers one question at a time, and none while you use the model or have paused it. It never takes the place of a model that you loaded.
 
 To refuse, turn off **Settings, Models, Answer questions of my organisation**. The same line says what the computer does now and how many questions it answered. You don't see the questions.
 
-**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. For a computer that should always answer, choose *Never* under *Stop a model that nobody uses*.
+**For administrators:** the switch for each computer is under *Nodes* in the web interface and under *Organisation* in the Launcher. Whoever manages a computer could read the questions that it answers, so choose computers that you trust with them. The model has to be one of [the Coordinator's](../developer/model-rules.md), and loaded. 
+
+**A spare computer** can be ready with nobody at it: choose the **model that it keeps ready** beside its switch. It gets that model from the Coordinator, loads it, and does so again after a restart. When two computers keep the same model ready, one takes over when the other is switched off. Whoever sits down there still comes first: after they stopped a model, the computer waits ten minutes before it loads its own again.
 
 ## Spelling
 
