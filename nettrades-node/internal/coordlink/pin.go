@@ -119,7 +119,8 @@ func PinnedClient(host string, ca *x509.Certificate, timeout time.Duration) (*ht
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	tr := &http.Transport{
-		Proxy: nil, // never through a proxy from the environment
+		Proxy:       nil, // never through a proxy from the environment
+		DialContext: dialCoordinator,
 		TLSClientConfig: &tls.Config{
 			// Both ends are NETTRADES code: TLS 1.3 only.
 			MinVersion: tls.VersionTLS13,

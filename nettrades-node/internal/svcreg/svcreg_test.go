@@ -1,7 +1,9 @@
 package svcreg
 
 import (
+	"encoding/json"
 	"encoding/xml"
+	"os"
 	"strings"
 	"testing"
 )
@@ -51,6 +53,38 @@ func TestInjectionRefused(t *testing.T) {
 	}
 	if _, err := LaunchdPlist("/bin/x", nil, "/tmp/l\nx"); err == nil {
 		t.Error("control char in log path must be refused")
+	}
+}
+
+// macOS asks for the local network in the name of the app that is named here.
+func TestTheLaunchAgentBelongsToTheLauncher(t *testing.T) {
+	p, err := LaunchdPlist("/bin/x", nil, "/tmp/l")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p, "<key>AssociatedBundleIdentifiers</key>\n\t<string>"+LauncherBundle+"</string>") {
+		t.Errorf("it names no app:\n%s", p)
+	}
+	b, err := os.ReadFile("../../../launcher/package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var launcher struct {
+		Build struct {
+			AppID string `json:"appId"`
+			Mac   struct {
+				ExtendInfo map[string]string `json:"extendInfo"`
+			} `json:"mac"`
+		} `json:"build"`
+	}
+	if err := json.Unmarshal(b, &launcher); err != nil {
+		t.Fatal(err)
+	}
+	if launcher.Build.AppID != LauncherBundle {
+		t.Errorf("the Launcher is %q", launcher.Build.AppID)
+	}
+	if launcher.Build.Mac.ExtendInfo["NSLocalNetworkUsageDescription"] == "" {
+		t.Error("the Launcher doesn't say why it needs the local network")
 	}
 }
 
