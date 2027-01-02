@@ -15,7 +15,7 @@ how much it downloads and how long that takes, or why this server can't train.
 models stay.
 
 1. **Examples.** Add a file, or write some on the page. It says at once how many can
-   be used. Lines that seem to hold a key, a password, an e-mail address or a number
+   be used. Lines that seem to hold a key, a password, a date of birth, an e-mail address or a number
    of a person are never stored. Choose who may use a model that learns from the file:
    the people of one workspace, or everybody. A model can repeat its examples, so the
    Coordinator lets nobody else ask it (`src/core/model_rules.py`). Nobody gets the text of the examples back from the

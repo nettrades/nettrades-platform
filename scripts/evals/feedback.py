@@ -57,7 +57,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "core"))
-from training_examples import PRIVATE, part_of, question
+import private_text
+from training_examples import part_of, question
 
 RATINGS = ("bad", "fine", "good")
 SOURCES = ("session", "answer", "expert")
@@ -71,7 +72,7 @@ def refused(record: dict) -> str | None:
         return "incomplete"
     if not (record.get("allows") or {}).get("evaluation"):
         return "no permission"
-    if PRIVATE.search(
+    if private_text.kinds(
         " ".join(str(record.get(k) or "") for k in ("prompt", "answer", "correction"))
     ):
         return "private data"

@@ -178,7 +178,8 @@ what people wrote](../user/train-a-model.md#before-you-use-what-people-wrote).
 | `deploy/training/ask.py` | Asks the new model |
 | `src/core/learning_rounds.py` | The next step when it is time: tell, train, stop before people come, go on, compare |
 | `src/core/model_record.py` | The record of a model |
-| `src/core/training_examples.py` | What looks private, and which questions are kept back |
+| `src/core/private_text.py` | What looks private in a text, by its form |
+| `src/core/training_examples.py` | The file of examples, and which questions are kept back |
 | `src/core/tests/test_learning.py` | The way from the question to the training, and everything that must not get there |
 | `src/core/tests/test_comparison.py` | The whole circle, from the question to the new model that people can ask; and how often chance wins |
 | `src/core/tests/test_learning_rounds.py` | A round by itself over two nights, and everything that stops it |

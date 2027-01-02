@@ -10,11 +10,11 @@
 #                     {"role": "assistant", "content": "..."}]}
 #
 #   LEFT OUT are lines that are there twice, and those with something that looks
-#   like a key, a password, an e-mail address or a number of a person: a model
-#   can repeat whatever it has learned. This finds forms, not names, so a person
-#   still has to read the file.
+#   like a key, a password, an e-mail address or a number of a person
+#   (private_text.py): a model can repeat whatever it has learned. This finds
+#   forms, not names, so a person still has to read the file.
 #
-#   Only the standard library: scripts/train.py runs on a server without any
+#   Only the standard library and private_text.py: scripts/train.py runs on a server without any
 #   package of ours.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -26,21 +26,14 @@ import json
 import re
 from typing import NamedTuple, Optional
 
+import private_text
+
 HOLDOUT = 0.2  # of all questions are kept back to ask a new model
 FEWEST = 10  # with fewer examples nothing useful is learned
 ROLES = ("system", "user", "assistant")
 # The name of a training, which is also the name of its folder and its model.
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
 TAKEN_NAMES = ("models", "llama.cpp")  # folders beside those of the trainings
-PRIVATE = re.compile(
-    r"[\w.+-]+@[\w-]+\.[\w.]+"  # e-mail address
-    r"|\b(?:ntk|sk|ghp|hf|xox[bp])[-_][\w-]{12,}"  # keys of well-known forms
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY"
-    r"|\b(?:password|passwort|secret|api[ _-]?key)\s*[:=]\s*\S+"
-    # telephone, card and account numbers, but not a date like 2026-12-25
-    r"|(?<![\d-])(?!\d{4}-\d\d-\d\d(?!\d))\+?\d[\d ()-]{8,}\d",
-    re.IGNORECASE,
-)
 
 
 class Wrong(ValueError):
@@ -109,7 +102,7 @@ def read(text: str) -> Examples:
             for m in json.loads(line)["messages"]
         ]
         clean = json.dumps({"messages": messages}, ensure_ascii=False)
-        if any(PRIVATE.search(m["content"]) for m in messages):
+        if any(private_text.kinds(m["content"]) for m in messages):
             private.append(number)
         elif clean in seen:
             twice += 1
