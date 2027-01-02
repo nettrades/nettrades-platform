@@ -65,7 +65,7 @@ Running the installer again without `--token-file` updates the worker and keeps 
 
 ### A computer that only computes
 
-A desktop takes memory of the graphics card, and the worker keeps 1.5 GB of each card back that drives a screen, instead of 0.5 GB. (Only NVIDIA's driver says whether a card drives one. For the others it stays 1.5 GB.) When nobody sits at the computer, install with `--dedicated`:
+A desktop takes memory of the graphics card, and the worker keeps 1.5 GB of each card back that drives a screen, instead of 0.5 GB. (NVIDIA's driver says which card drives one. For cards of other makers it is 1.5 GB each as long as a monitor is connected to the computer, or was since the worker started, and 0.5 GB without one. On Windows and macOS it stays 1.5 GB.) When nobody sits at the computer, install with `--dedicated`:
 
 - From the next restart on, Linux starts without its desktop (`systemctl set-default multi-user.target`). Nothing is removed, and a session that is open now goes on.
 - You can still sign in at the computer in text mode, and with SSH. `sudo systemctl start graphical.target` starts the desktop until the next restart.
