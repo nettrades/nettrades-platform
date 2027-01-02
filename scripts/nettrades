@@ -13,6 +13,9 @@
 #   nettrades updates approve 2            # Let a new major version be installed
 #   nettrades updates withdraw             # Take that back
 #   nettrades first-sign-in                # Address and first password of the administrator
+#   nettrades new-password [E-MAIL]        # For somebody who can't sign in any more: the
+#                                          # only owner, or the one with this address.
+#                                          # --second-factor: a lost phone as well
 #   nettrades status                       # One line per subsystem (status.sh)
 #   nettrades start                        # Start what is installed, and wait for it
 #   nettrades doctor [--verbose]           # Every check, with a fix per failure
@@ -56,6 +59,14 @@ case "${1:-}" in
         echo "E-mail:    $email"
         echo "Password:  $password"
         echo "You choose your own password at the first sign-in. This one ends then."
+        ;;
+    new-password)
+        shift
+        # src/core/new_password.py asks, does it, and shows the password once.
+        # Without a terminal there is nobody to ask, so it needs --yes.
+        in=(); [[ -t 0 && -t 1 ]] || in=(-T)
+        exec bash "$SCRIPT_DIR/compose.sh" exec "${in[@]}" langgraph-server \
+            python new_password.py "$@"
         ;;
     rollback)
         exec bash "$SCRIPT_DIR/nettrades-updater" rollback
@@ -132,7 +143,7 @@ case "${1:-}" in
         echo "✅ Destroy complete."
         ;;
     *)
-        echo "Usage: nettrades {deploy|upgrade|rollback|updates|status|start|doctor|backup|modules|version|phases|reset|destroy} [options]"
+        echo "Usage: nettrades {deploy|upgrade|rollback|updates|first-sign-in|new-password|status|start|doctor|backup|modules|version|phases|reset|destroy} [options]"
         exit 1
         ;;
 esac
