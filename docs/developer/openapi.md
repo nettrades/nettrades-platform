@@ -10533,7 +10533,9 @@ Add Examples
 A file of examples, one in each line: {"messages": [{"role": "user",
 "content": "..."}, {"role": "assistant", "content": "..."}]}. Lines that seem
 to hold a key, a password, an e-mail address or a number of a person aren't
-stored. Names of people aren't found: read the file first.
+stored. Names of people aren't found: read the file first. workspace_id: whose
+people may use a model that learns from it, as it can repeat the examples; null:
+everybody in the organisation.
 
 
 
@@ -11948,6 +11950,7 @@ Where the answer is in the person's own conversations.
 |-------|------|-------------|
 | name | string |  |
 | text | string |  |
+| workspace_id |  |  |
 
 
 ## PeerRequest

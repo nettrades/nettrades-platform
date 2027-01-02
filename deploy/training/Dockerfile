@@ -11,6 +11,11 @@ FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
+# The programs of llama.cpp, which make the model file, need this library.
+RUN mkdir /nettrades-training && apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Only these versions, only ready-made packages, and each with its checksum.
 # The folder's name stands in the name of each step. scripts/train.py finds them by
 # it when it empties Docker's build cache, which would keep 10 GB otherwise.
