@@ -78,7 +78,7 @@ It isn't for WSL, where the desktop is that of Windows.
 When the worker and the Coordinator are not on the same private network, they connect with WireGuard. The daemon and Linux (5.6 or later) have it built in: no other program is installed.
 
 1. On the worker: `sudo ./scripts/install-node.sh --wireguard-key`. It shows the public key. The private key is made on this computer and never leaves it.
-2. The Coordinator's administrator [adds the worker](wireguard.md#a-node-on-linux) and gives you a configuration file.
+2. The Coordinator's administrator [adds the worker](wireguard.md#a-node-on-linux-or-a-mac) and gives you a configuration file.
 3. On the worker: `chmod 600` the file, then install with `--wireguard-config=FILE`. `--coordinator` is the Coordinator's address inside the private network.
 
 [What the connection does and how to look after it](node-architecture.md#wireguard).

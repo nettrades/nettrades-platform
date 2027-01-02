@@ -27,7 +27,9 @@ const mirror = require('../modelscope-mirror');
 
 /** What the catalogue needs for one file, the same on both sites, or an error. */
 async function pins(repo, filename, { hf, ms }) {
-    const file = await hfSearch.pick(repo, filename, { fetchJson: hf });
+    // For the maintainer a file for pictures is one like any other.
+    const offered = (name) => hfSearch.isOfferedFile(name) || hfSearch.isPicturePart(name);
+    const file = await hfSearch.pick(repo, filename, { fetchJson: hf, offered });
     const copy = await mirror.mirrorOf(repo, file, { fetchJson: ms });
     return { repo, file: filename, hf: new URL(file.url).pathname.split('/resolve/')[1].split('/')[0], ms: copy.revision,
         sha256: file.sha256, bytes: file.size_bytes, licence: file.licence };
@@ -36,10 +38,13 @@ async function pins(repo, filename, { hf, ms }) {
 /** Problems with one catalogue entry: [] when both sites still have the pinned file. */
 async function check(entry, sites) {
     try {
-        const now = await pins(entry.repo, entry.filename, sites);
         const bad = [];
-        if (now.sha256 !== entry.sha256) bad.push(`the publisher's file has changed: SHA-256 ${now.sha256}`);
-        if (now.bytes !== entry.approx_size_bytes) bad.push(`the publisher's file has changed: ${now.bytes} bytes`);
+        const { pictures } = entry;
+        for (const f of [{ ...entry, file: entry.filename }, ...(pictures ? [pictures] : [])]) {
+            const now = await pins(entry.repo, f.file, sites);
+            if (now.sha256 !== f.sha256) bad.push(`${f.file}: the publisher's file has changed: SHA-256 ${now.sha256}`);
+            if (now.bytes !== f.approx_size_bytes) bad.push(`${f.file}: the publisher's file has changed: ${now.bytes} bytes`);
+        }
         return bad;
     } catch (e) {
         return [e.message];

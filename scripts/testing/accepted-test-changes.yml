@@ -332,3 +332,10 @@ accepted:
       test_people_can_sign_in_when_keycloak_does_not_start_with_it that it still
       sends nothing when it can't check the server, and
       test_keycloak_own_authority.py that a real Keycloak refuses an unknown one
+  - test: nettrades-node/internal/wgtunnel/tunnel_darwin_test.go
+    reason: >-
+      nothing that ran before is skipped: the file is new (#101). Its tests need
+      root and change the network settings of the Mac they run on, so a
+      developer's Mac must ask for them (NETTRADES_TEST_TUNNEL). The job "macos"
+      in node-bundles.yml sets that, and scripts/check-macos-tunnel.sh checks the
+      installed service there
