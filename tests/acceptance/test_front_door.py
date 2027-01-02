@@ -46,6 +46,7 @@ def test_a_public_name_has_a_valid_certificate(target):
     if private:
         pytest.skip("the address isn't a public name")
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     with connect((target.address, 443), timeout=10) as raw:
         context.wrap_socket(raw, server_hostname=target.address).close()
 
