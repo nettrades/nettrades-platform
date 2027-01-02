@@ -168,8 +168,28 @@ def _invalid(message: str) -> ConnectorError:
     return ConnectorError("invalid", message)
 
 
-def _unreachable() -> ConnectorError:
-    return ConnectorError("unreachable", "the PostgreSQL database can't be reached")
+def _unreachable(step: str = "") -> ConnectorError:
+    return ConnectorError(
+        "unreachable", "the PostgreSQL database can't be reached", step=step
+    )
+
+
+# The driver says where opening a connection ended in a text only. It is looked
+# at for these words, and goes nowhere.
+_STEPS = (
+    ("failed to resolve host", "name"),
+    ("could not translate host name", "name"),
+    ("Connection refused", "port"),
+    ("does not support SSL", "encryption"),
+    ("response to SSL negotiation", "encryption"),
+    ("SSL error", "encryption"),
+    ("server closed the connection", "answer"),
+)
+
+
+def _step(e: Exception) -> str:
+    said = str(e)
+    return next((step for words, step in _STEPS if words in said), "address")
 
 
 def _not_allowed(message: str) -> ConnectorError:
@@ -371,12 +391,15 @@ class Sql:
                     raise ConnectorError(
                         "refused",
                         "PostgreSQL refuses this account; check its name and password",
+                        step="sign_in",
                     ) from None
                 if "certificate" in str(e):
                     raise ConnectorError(
-                        "unreachable", "the certificate of the database isn't trusted"
+                        "unreachable",
+                        "the certificate of the database isn't trusted",
+                        step="certificate",
                     ) from None
-                raise _unreachable() from None
+                raise _unreachable(_step(e)) from None
             except (psycopg.Error, OSError):
                 raise _unreachable() from None
 
@@ -393,11 +416,13 @@ class Sql:
                 return await work(conn)
         except psycopg.errors.QueryCanceled:
             raise ConnectorError(
-                "unreachable", "the PostgreSQL database didn't answer in time"
+                "unreachable",
+                "the PostgreSQL database didn't answer in time",
+                step="answer",
             ) from None
         except psycopg.errors.InsufficientPrivilege:
             raise ConnectorError(
-                "refused", "the PostgreSQL account can't read this view"
+                "refused", "the PostgreSQL account can't read this view", step="rights"
             ) from None
         except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
             raise ConnectorError(
@@ -450,6 +475,7 @@ class Sql:
                 raise ConnectorError(
                     "refused",
                     f"the account must only be able to read: take away {right['what']}",
+                    step="rights",
                 )
             for name, columns in self._views.items():
                 cursor = await conn.execute(_COLUMNS, _view_name(name))
@@ -465,6 +491,7 @@ class Sql:
                         raise ConnectorError(
                             "refused",
                             f"the account can't read {column} of {name}: grant SELECT",
+                            step="rights",
                         )
             version = conn.info.parameter_status("server_version")
             return {

@@ -19,6 +19,7 @@ gets by e-mail is under /notifications/mail.
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+import connection_steps
 import keycloak_mail
 import mail
 import tenancy
@@ -52,6 +53,7 @@ async def read_server(
     if server:
         names = await tenancy.names_of(pool, [server["changed_by"]])
         server["changed_by_name"] = names.get(server["changed_by"])
+        server["problem"] = connection_steps.problem(server["last_test_step"])
     return {
         "server": server,
         "sign_in": await keycloak_mail.state(pool),

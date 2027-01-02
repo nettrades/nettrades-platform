@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 import httpx
 
+from . import steps
 from .errors import ConnectorError
 
 AT_ONCE = 8
@@ -118,18 +119,23 @@ class Web:
             if once and not isinstance(e, NOT_SENT):
                 raise unknown() from None
             raise ConnectorError(
-                "unreachable", "the system didn't answer in time"
+                "unreachable",
+                "the system didn't answer in time",
+                step="address" if isinstance(e, httpx.ConnectTimeout) else "answer",
             ) from None
         except httpx.HTTPError as e:
-            if isinstance(e.__cause__ or e.__context__, ssl.SSLError) or (
-                "CERTIFICATE" in str(e)
-            ):
+            step = steps.of(e) if isinstance(e, NOT_SENT) else "answer"
+            if step == "certificate" or "CERTIFICATE" in str(e):
                 raise ConnectorError(
-                    "unreachable", "the certificate of the system isn't trusted"
+                    "unreachable",
+                    "the certificate of the system isn't trusted",
+                    step="certificate",
                 ) from None
             if once and not isinstance(e, NOT_SENT):
                 raise unknown() from None
-            raise ConnectorError("unreachable", "the system can't be reached") from None
+            raise ConnectorError(
+                "unreachable", "the system can't be reached", step=step
+            ) from None
         finally:
             self._turns.release()
         try:

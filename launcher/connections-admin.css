@@ -75,3 +75,8 @@
 }
 .connections-fields thead th { border-top: 0; font-size: 12px; font-weight: 500; color: var(--muted, #8a9bb5); }
 .connections-admin .failed { color: var(--danger, #ff7b72); }
+/* Where a connection ends: one line of steps that wraps on a small screen. */
+.connections-problem { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.connections-problem ol { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted, #8a9bb5); }
+.connections-says { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.connections-admin .mail-sign-in:not(:empty) { margin-top: 10px; }

@@ -67,6 +67,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import agent_stop
+import connection_steps
 import egress
 import inference_providers
 import jobs
@@ -141,9 +142,10 @@ class NotConnected(ConnectionProblem):
 class _Failed(Exception):
     """What the gateway says about one system."""
 
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str, step: object = ""):
         super().__init__(message)
         self.kind = kind
+        self.step = connection_steps.known(step)  # how far the connection came
 
 
 # -----------------------------------------------------------------------------
@@ -225,7 +227,9 @@ class Gateway:
             raise Unavailable("the Connector Gateway refuses the Coordinator")
         if error.get("kind") == "unavailable":
             raise Unavailable(str(error.get("message")))
-        raise _Failed(str(error.get("kind")), str(error.get("message")))
+        raise _Failed(
+            str(error.get("kind")), str(error.get("message")), error.get("step")
+        )
 
     async def capabilities(self) -> dict:
         return await self._ask("GET", "/v1/capabilities")
@@ -441,7 +445,7 @@ async def _use_of(cur, spec: dict) -> dict:
 _COLUMNS = (
     "name, title, kind, endpoint, place, capabilities, workspaces, enabled, asks_as,"
     " views, available,"
-    " version, status, last_test_at, last_test_error, key_ends_on, created_by,"
+    " version, status, last_test_at, last_test_error, last_test_step, key_ends_on, created_by,"
     " created_at, changed_by, changed_at"
 )
 
@@ -537,7 +541,7 @@ async def _tried(
         async with to_system(pool, there, "connection.test", by):
             return await gateway.test(name)
     except _Failed as e:
-        raise Refused(str(e)) from None
+        raise Refused(connection_steps.explained(str(e), e.step)) from None
     finally:
         await _forget(store, name)
 
@@ -703,7 +707,8 @@ async def renew(pool, name: str, spec: Any, *, changed_by: str) -> dict:
         await _get(cur, name)
         await cur.execute(
             "UPDATE nettrades_connection SET endpoint = %s, available = %s, version = %s,"
-            " status = 'ok', last_test_error = '', last_test_at = now(),"
+            " status = 'ok', last_test_error = '', last_test_step = '',"
+            " last_test_at = now(),"
             " key_ends_on = %s, changed_by = %s, changed_at = now()"
             f" WHERE name = %s RETURNING {_COLUMNS}",
             (access["endpoint"], Jsonb(found["capabilities"]), found["version"], ends)
@@ -737,17 +742,17 @@ async def test(pool, name: str) -> dict:
     await _put_rules(store, name, old)
     try:
         async with to_system(pool, old, "connection.test", "system"):
-            found, error = await gateway.test(name), ""
+            found, error, step = await gateway.test(name), "", ""
     except _Failed as e:
-        found, error = None, str(e)
+        found, error, step = None, str(e), e.step
     async with pool.connection() as conn, conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
             "UPDATE nettrades_connection SET status = %s, last_test_error = %s,"
-            " last_test_at = now(), available = coalesce(%s, available),"
+            " last_test_step = %s, last_test_at = now(), available = coalesce(%s, available),"
             " version = coalesce(%s, version)"
             f" WHERE name = %s RETURNING {_COLUMNS}",
-            ("failed" if error else "ok", error)
+            ("failed" if error else "ok", error, step)
             + (
                 (Jsonb(found["capabilities"]), found["version"])
                 if found

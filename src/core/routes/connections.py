@@ -28,6 +28,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+import connection_steps
 import connections
 import tenancy
 from identity import access as identity_access
@@ -88,6 +89,7 @@ async def read_all(request: Request, caller: identity_access.Caller = Depends(_r
     names = await tenancy.names_of(pool, {c["changed_by"] for c in found})
     for c in found:
         c["changed_by_name"] = names.get(c["changed_by"])
+        c["problem"] = connection_steps.problem(c["last_test_step"])
     of = {w for c in found for w in c["workspaces"] or ()}
     can, problem = await connections.what_can_be_asked()
 
@@ -158,7 +160,8 @@ async def test(
     name: str = _NAME,
     caller: identity_access.Caller = Depends(_operator),
 ):
-    return await _done(connections.test(infra_pool(request), name))
+    row = await _done(connections.test(infra_pool(request), name))
+    return row | {"problem": connection_steps.problem(row["last_test_step"])}
 
 
 @router.delete("/{name}", status_code=204)

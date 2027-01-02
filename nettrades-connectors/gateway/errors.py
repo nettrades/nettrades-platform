@@ -6,6 +6,8 @@
 #
 #     {"error": {"kind": "busy", "message": "...", "retry_after": 30}}
 #
+#   Beside the kind, "step" can say how far the connection came (steps.py).
+#
 #   The message is for a person. It never holds a credential, nor the text or
 #   the trace that the other system sent: those can hold data that the caller
 #   may not see.
@@ -15,6 +17,8 @@
 from __future__ import annotations
 
 from typing import Optional
+
+from .steps import STEPS
 
 # kind: the HTTP status of the gateway's answer
 KINDS = {
@@ -33,10 +37,19 @@ KINDS = {
 
 
 class ConnectorError(Exception):
-    def __init__(self, kind: str, message: str, *, retry_after: Optional[int] = None):
-        assert kind in KINDS
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        *,
+        retry_after: Optional[int] = None,
+        step: str = "",
+    ):
+        assert kind in KINDS and (not step or step in STEPS)
         super().__init__(message)
         self.kind = kind
+        # An answer that isn't one came over a connection that works.
+        self.step = step or ("answer" if kind == "bad_answer" else "")
         self.retry_after = retry_after
 
     @property
@@ -47,4 +60,6 @@ class ConnectorError(Exception):
         error = {"kind": self.kind, "message": str(self)}
         if self.retry_after is not None:
             error["retry_after"] = self.retry_after
+        if self.step:
+            error["step"] = self.step
         return {"error": error}
