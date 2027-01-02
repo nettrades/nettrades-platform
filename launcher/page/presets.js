@@ -59,7 +59,7 @@
         let saved = []; // as the NODE has them, by name
         const select = h('select', { id: 'chat-instructions', change: choose });
         const edit = h('button', { type: 'button', class: 'btn-plain', id: 'chat-instructions-edit', 'aria-label': 'Edit the instructions', click: () => write(talk().instructions) }, 'Edit');
-        const el = h('span', { class: 'chat-files' }, h('label', { title: 'What the model is told before it answers, in this chat. For example: “Answer in short sentences”, or “You help me with letters to customers”.' }, 'Instructions ', select), edit);
+        const el = h('span', { class: 'chat-instructions' }, h('label', { title: 'What the model is told before it answers, in this chat. For example: “Answer in short sentences”, or “You help me with letters to customers”.' }, 'Instructions ', select), edit);
 
         function draw() {
             const { instructions } = talk() || {};

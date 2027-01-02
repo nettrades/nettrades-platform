@@ -547,14 +547,13 @@
     async function answer() {
         const { messages: all, talk } = state; // they stay these, whatever is opened meanwhile
         const messages = toSend(all);
-        const told = Presets.withInstructions(messages, talk.instructions);
         const msg = { role: 'assistant', content: '', reasoning: '', ...now(), writing: true, waiting: '' };
         all.push(msg);
         if (!isLocal()) talk.elsewhere = true;
         SavedChats.save(talk, all); // the question, before the answer is there
         state.isLoading = true;
         try {
-            if (isLocal()) await fromThisComputer(msg, told);
+            if (isLocal()) await fromThisComputer(msg, messages);
             else await OrganisationChats.answer(msg, all.slice(0, -1), talk, { asWritten, finish, toSend, draw });
         } catch (e) {
             finish(msg, { success: false, error: e.message || String(e) }, isLocal() ? undefined : 'The Coordinator');
@@ -579,7 +578,7 @@
         // The driver of a graphics card prepares itself for each new model,
         // up to half a minute in all, and keeps that for the next time.
         const slow = list.loaded === model && setTimeout(() => { msg.waiting = 'Getting ready. The first answers of a new model take longer, only once…'; draw(); }, SLOW_MS);
-        const body = { model, messages };
+        const body = { model, messages: Presets.withInstructions(messages, state.talk.instructions) };
         if (state.temperature !== null) body.temperature = state.temperature;
         if (ui.files.on()) body.files = true;
         if (ui.documents.on()) body.documents = true;
