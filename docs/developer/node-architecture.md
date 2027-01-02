@@ -503,7 +503,7 @@ screen, and lets go as soon as the work ends or the daemon stops, however it
 stops. `/health` says `keeps_awake`. Why it is done this way on each system is
 in [Keeping the computer usable](node-host-safety.md#8-sleep).
 
-#### Reduced rights (#190, Linux)
+#### Reduced rights (#190, #246: Linux and macOS)
 
 On Linux the daemon starts the engine with reduced rights, using Landlock,
 which needs no privileges. The daemon starts itself again as the hidden
@@ -522,13 +522,21 @@ keeps the process ID that the supervisor and the host safety limits know
 Everything else is refused, including the person's home folder. Device
 ioctls are not restricted, so the GPU drivers keep working.
 
+**On macOS** the sandbox of macOS does the same (`seatbelt.go` has the rules).
+The engine reads the same three folders and the system's libraries, binds its
+own port on this computer, and makes no connection. Of the graphics card's
+drivers and services it reaches those that Chromium allows its own graphics
+process. `scripts/check-macos-engine.sh` checks on a Mac that the engine finds the
+same graphics card as without the sandbox: if a rule were missing, it would only
+be slow. Documents and the code that a model writes are confined the same way.
+
 `/health` reports the level as `engine_sandbox`:
 
 | Level | Kernel |
 |---|---|
-| `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter: files and network |
+| `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter; macOS: files and network |
 | `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only |
-| `unavailable` | no Landlock; also Windows and macOS, which have their own issues |
+| `unavailable` | no Landlock; also Windows, which has its own issue (#245) |
 | `off` | `--engine-sandbox off` |
 
 The daemon starts at every level. On a kernel with Landlock, a policy that

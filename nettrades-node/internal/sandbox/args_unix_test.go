@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// These use Unix paths: sandbox-exec runs only on Linux, and a path such as
+// These use Unix paths: a path such as
 // /engine/llama-server is not absolute on Windows.
 
 func TestPolicyRoundTripsThroughTheCommandLine(t *testing.T) {
@@ -17,6 +17,7 @@ func TestPolicyRoundTripsThroughTheCommandLine(t *testing.T) {
 		Write:    []string{"/dev/shm"},
 		Exec:     []string{"/lib64/ld-linux-x86-64.so.2"},
 		BindPort: 4321,
+		Graphics: true,
 	}
 	args := append(p.args(), "--", "/engine/llama-server", "--port", "4321")
 	got, argv, err := ParseArgs(args)
