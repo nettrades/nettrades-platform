@@ -263,7 +263,7 @@
       "name": "Qwen3 14B",
       "licence": "Apache-2.0",
       "url": "https://huggingface.co/Qwen/Qwen3-14B/resolve/40c069824f4251a91eefaf281ebe4c544efd3e18/",
-      "card_gb": 15,
+      "card_gb": 13,
       "memory_gb": 70,
       "files": [
         {
